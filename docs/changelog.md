@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-11-18
+last_updated: 2026-12-02
 ---
 
 # Changelog
@@ -17,6 +17,9 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`url` 2.5.8 → 2.5.9 (RUSTSEC-2026-0592)**, a stack overflow in
+  `Url::origin()` on nested `blob:` URLs; `cargo audit` failed on it from
+  2026-12-02. `Cargo.lock` only (`form_urlencoded` 1.2.2 → 1.2.3 with it).
 - **The benchmark comparison scripts no longer pass when they compared
   nothing** (FND-351). `scripts/benchmark-compare-json.sh` printed "Result:
   PASSED" for a candidate that was not JSON, a missing file or an empty
