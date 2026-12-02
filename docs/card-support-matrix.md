@@ -78,6 +78,17 @@ Pinned against nec2c 1.3.1 in `apps/nec-cli/tests/line_comments_nec2c.rs`.
 
 ## Program-control cards
 
+**Card groups (FND-327).** `LD`, `EX` and `TL`/`NT` each form a *group* of
+consecutive cards, as nec2c's `iflow` has it. A card of another family — `FR`,
+`GN`, `GD`, `KH`, `EK`, `CP`, `XQ`, `RP`, `NE`, `NH` and every other card but
+`PT`, `PQ` and comments — between two cards of one family **discards the earlier
+cards of that family** when the later one arrives: `LD 5 / EX / LD 17` loads
+segment 17 only, `EX 1 / FR / EX 2` drives tag 2 only. fnec does the same, with
+one warning naming the restarting card, the card that broke the group and every
+discarded card. The echo of the deck (NEC-2D's `DATA CARD` list) still lists them;
+the GUI editor and Save-as do not show or write a discarded card. Cards that are
+together all stay: `TL` and `NT` are one family, and two loads on one segment add.
+
 | Card | Support | Notes |
 |------|---------|-------|
 | FR | Full | `FR I1 I2 I3 I4 F1 F2`, read by position (FND-287): I1 step type (0 linear, 1 multiplicative), I2 the number of frequencies (0 reads as 1), F1 the frequency in MHz, F2 the step; I3/I4 are not read. Every step is solved and reported. fnec's old 4-field shorthand `FR I1 I2 F1 F2` (read before 0.26 by counting fields) is refused with its rewrite when a field 3 or 4 is written as a real, as nec2c stops on it; an all-integer `FR 0 1 30 0` reads I3 = 30 and F1 = 0, and its "0 MHz" refusal names the fifth field. An integer field holding a fraction is refused on every card (FND-300) |

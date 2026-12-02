@@ -17,6 +17,20 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A group of `LD`, `EX` or `TL`/`NT` cards that another card interrupts is
+  discarded when the family's next card arrives, as nec2c discards it**
+  (FND-327, #674). nec2c's `iflow` frees the earlier cards of a family when an
+  LD, EX or TL/NT card follows any card but its own family's, PT's or PQ's; fnec
+  kept every card, exit 0, no word. `LD 5 / EX / LD 17` on a 10 m dipole now
+  gives 83.549 − j58.430 as nec2c does, where fnec gave 101.57 − j63.44 with both
+  loads; two dipoles with `EX 1 / LD / EX 2` drive tag 2 alone (41.089 − j99.902,
+  INPUT POWER 1.7607e-3 W, one FEEDPOINTS row), and `TL 50 / EX / TL 300` is the
+  300 Ω line alone. `FR`, `GN`, `GD` and the other cards fnec ignores break a
+  group too; `PT`, `PQ`, `CM` and comment lines do not. The parser drops the
+  earlier cards with one warning naming the restarting card, the card that
+  broke the group and each discarded card; the deck echo keeps them, as nec2c's
+  does. A discarded card is not shown by the GUI editor nor written by Save-as.
+  See the card-support matrix's [Program-control cards](card-support-matrix.md#program-control-cards).
 - **An `EX` voltage source written with no voltage is driven at 1 V, as NEC-2
   drives it** (FND-328, #672). nec2c replaces a type-0 or type-5 voltage below
   1e-20 — `EX 0 1 11 0`, blank fields read as zero — with 1 + j0 V; fnec kept
