@@ -99,6 +99,22 @@ pub enum ParseError {
     /// NEC-2 drives it at 1 + j0 V (nec2c `main.c:561-563`, `586-588`, any
     /// |V| < 1e-20), and so does fnec. A warning (FND-328).
     DefaultVoltage { line: usize, excitation_type: u32 },
+    /// An `LD`, `EX` or `TL`/`NT` card that restarts its group: a card of another
+    /// family sat between it and the earlier cards of its own, and NEC-2 then
+    /// discards those earlier cards (nec2c's `iflow`, `main.c`). fnec does too, so
+    /// they are gone from the solve. A warning (FND-327).
+    GroupRestart {
+        line: usize,
+        /// `"LD"`, `"EX"` or `"TL/NT"`.
+        family: &'static str,
+        /// The restarting card, shortened to [`QUOTE_CHARS`] characters.
+        text: String,
+        /// The first card after the earlier group that was not of its family:
+        /// its line and text.
+        breaker: Option<(usize, String)>,
+        /// The discarded cards: line and text of each.
+        dropped: Vec<(usize, String)>,
+    },
     /// A card did not have enough fields.
     TooFewFields {
         line: usize,
@@ -181,6 +197,33 @@ impl std::fmt::Display for ParseError {
                  drives such a source at 1 + j0 V and fnec does too; write the voltage to \
                  silence this"
             ),
+            ParseError::GroupRestart {
+                line,
+                family,
+                text,
+                breaker,
+                dropped,
+            } => {
+                write!(f, "line {line}: `{text}` restarts the {family} group")?;
+                if let Some((bline, btext)) = breaker {
+                    write!(f, " after `{btext}` (line {bline}) broke it")?;
+                }
+                write!(
+                    f,
+                    "; NEC-2 then discards the earlier {family} card(s), and fnec does too: "
+                )?;
+                for (i, (dline, dtext)) in dropped.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "line {dline} `{dtext}`")?;
+                }
+                write!(
+                    f,
+                    ". Put the {family} cards together to keep them all, or delete the \
+                     discarded ones to silence this"
+                )
+            }
             ParseError::TabLedLine { line } => write!(
                 f,
                 "line {line} begins with a tab; NEC-2 reads a card's mnemonic from the line's \
@@ -316,6 +359,148 @@ pub struct ParseResult {
     pub warnings: Vec<ParseError>,
 }
 
+/// The three families nec2c's `iflow` groups (FND-327): a card of a family that
+/// arrives when the last card was of another family (PT and PQ aside) discards the
+/// earlier cards of its own family. `TL` and `NT` are one family.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Family {
+    Loads,
+    Excitation,
+    Network,
+}
+
+impl Family {
+    const ALL: [Family; 3] = [Family::Loads, Family::Excitation, Family::Network];
+
+    fn of(mnemonic: &str) -> Option<Family> {
+        match mnemonic {
+            "LD" => Some(Family::Loads),
+            "EX" => Some(Family::Excitation),
+            "TL" | "NT" => Some(Family::Network),
+            _ => None,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Family::Loads => "LD",
+            Family::Excitation => "EX",
+            Family::Network => "TL/NT",
+        }
+    }
+}
+
+/// A card kept in `deck.cards` that belongs to a [`Family`].
+struct Kept {
+    family: Family,
+    /// Its index in `deck.cards`.
+    index: usize,
+    line: usize,
+    text: String,
+}
+
+/// nec2c's `iflow` as `parse` follows it (FND-327).
+#[derive(Default)]
+struct Groups {
+    /// The family of the last card that was not neutral; `None` after any other card.
+    open: Option<Family>,
+    kept: Vec<Kept>,
+    /// Per family: the first card after its last card that was not of the family.
+    breaker: [Option<(usize, String)>; 3],
+    /// The card being parsed, to be recorded once it is stored.
+    pending: Option<(Family, usize, String)>,
+}
+
+/// A line shortened to [`QUOTE_CHARS`] characters, for a warning.
+fn quote(text: &str) -> String {
+    let mut quoted: String = text.chars().take(QUOTE_CHARS).collect();
+    if text.chars().nth(QUOTE_CHARS).is_some() {
+        quoted.push('…');
+    }
+    quoted
+}
+
+impl Groups {
+    /// Called for every card before it is parsed. PT, PQ, CM, CE and EN leave the
+    /// group alone (nec2c's `iflow` is untouched by PT and PQ; the others are not
+    /// control cards of the solve); any other card closes it. An LD, EX or TL/NT
+    /// card that opens a group its family already had discards the earlier cards of
+    /// the family, with one warning.
+    fn see(
+        &mut self,
+        mnemonic: &str,
+        line: usize,
+        text: &str,
+        deck: &mut NecDeck,
+        warnings: &mut Vec<ParseError>,
+    ) {
+        if matches!(mnemonic, "PT" | "PQ" | "CM" | "CE" | "EN") {
+            return;
+        }
+        let quoted = quote(text);
+        let family = Family::of(mnemonic);
+        for f in Family::ALL {
+            if Some(f) != family
+                && self.breaker[f as usize].is_none()
+                && self.kept.iter().any(|k| k.family == f)
+            {
+                self.breaker[f as usize] = Some((line, quoted.clone()));
+            }
+        }
+        let Some(f) = family else {
+            self.open = None;
+            return;
+        };
+        if self.open != Some(f) {
+            let gone: Vec<usize> = self
+                .kept
+                .iter()
+                .filter(|k| k.family == f)
+                .map(|k| k.index)
+                .collect();
+            if !gone.is_empty() {
+                warnings.push(ParseError::GroupRestart {
+                    line,
+                    family: f.name(),
+                    text: quoted.clone(),
+                    breaker: self.breaker[f as usize].take(),
+                    dropped: self
+                        .kept
+                        .iter()
+                        .filter(|k| k.family == f)
+                        .map(|k| (k.line, k.text.clone()))
+                        .collect(),
+                });
+                let mut i = 0;
+                deck.cards.retain(|_| {
+                    let keep = !gone.contains(&i);
+                    i += 1;
+                    keep
+                });
+                self.kept.retain(|k| k.family != f);
+                for k in &mut self.kept {
+                    k.index -= gone.iter().filter(|&&g| g < k.index).count();
+                }
+            }
+            self.open = Some(f);
+        }
+        self.breaker[f as usize] = None;
+        self.pending = Some((f, line, quoted));
+    }
+
+    /// Called at the end of a card's arm: records the card `see` announced.
+    fn stored(&mut self, cards: usize) {
+        if let Some((family, line, text)) = self.pending.take() {
+            self.kept.push(Kept {
+                family,
+                index: cards - 1,
+                line,
+                text,
+            });
+        }
+    }
+}
+
 /// Parse a NEC deck from a string.
 ///
 /// Returns `Err` on the first fatal parse error.  Unknown cards are collected
@@ -336,6 +521,10 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
     // not a `'` comment; only a blank line or a `#`/space comment line, which
     // nec2c's `load_line` discards before the GC is read (FND-329).
     let mut taper_pending: Option<(usize, u32, u32)> = None;
+    // FND-327: nec2c's `iflow`. An LD, EX or NT/TL card that arrives when the last
+    // card was of another family (PT and PQ aside) discards the earlier cards of
+    // its own family before it is stored. `groups` follows those cards.
+    let mut groups = Groups::default();
 
     for (idx, raw_line) in input.lines().enumerate() {
         let lineno = idx + 1;
@@ -349,14 +538,10 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
                 let text = raw_line.trim();
                 let mnemonic = split_mnemonic(text).0.to_ascii_uppercase();
                 if is_known_card(&mnemonic) {
-                    let mut quoted: String = text.chars().take(QUOTE_CHARS).collect();
-                    if text.chars().nth(QUOTE_CHARS).is_some() {
-                        quoted.push('…');
-                    }
                     warnings.push(ParseError::IndentedCard {
                         line: lineno,
                         mnemonic,
-                        text: quoted,
+                        text: quote(text),
                     });
                 }
             }
@@ -414,6 +599,8 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
         if is_program_card(&upper) {
             deck.program_cards.push(program_card(lineno, &upper, rest));
         }
+
+        groups.see(&upper, lineno, line, &mut deck, &mut warnings);
 
         match upper.as_str() {
             "CM" => {
@@ -1174,6 +1361,8 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
                 }
             },
         }
+
+        groups.stored(deck.cards.len());
     }
 
     if let Some((line, tag, _)) = taper_pending {
@@ -3052,5 +3241,202 @@ EN
             .expect("EX echoed");
         let f = ex.fields.as_ref().expect("fields");
         assert_eq!(f.1[0], 0.0, "{ex:?}");
+    }
+
+    // ---- FND-327: nec2c's `iflow` groups ----
+
+    /// Two dipoles, GE on line 3 and FR on line 4; `control` follows from line 5.
+    fn grouped(control: &str) -> ParseResult {
+        let deck = format!(
+            "GW 1 21 0 0 -5 0 0 5 0.001\nGW 2 21 1 0 -5 1 0 5 0.001\nGE 0\n\
+             FR 0 1 0 0 14 0\n{control}\nEN\n"
+        );
+        parse(&deck).unwrap_or_else(|e| panic!("{control}: {e}"))
+    }
+
+    fn lds(r: &ParseResult) -> Vec<u32> {
+        r.deck
+            .cards
+            .iter()
+            .filter_map(|c| match c {
+                Card::Ld(l) => Some(l.seg_first),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn exs(r: &ParseResult) -> Vec<u32> {
+        r.deck
+            .cards
+            .iter()
+            .filter_map(|c| match c {
+                Card::Ex(e) => Some(e.tag),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn tls(r: &ParseResult) -> Vec<f64> {
+        r.deck
+            .cards
+            .iter()
+            .filter_map(|c| match c {
+                Card::Tl(t) => Some(t.z0),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn restarts(r: &ParseResult) -> Vec<&ParseError> {
+        r.warnings
+            .iter()
+            .filter(|w| matches!(w, ParseError::GroupRestart { .. }))
+            .collect()
+    }
+
+    const EX1: &str = "EX 0 1 11 0 1 0";
+    const EX2: &str = "EX 0 2 11 0 1 0";
+    const LD5: &str = "LD 0 1 5 5 50 0 0";
+    const LD17: &str = "LD 0 1 17 17 50 0 0";
+    const TL50: &str = "TL 1 11 2 11 50 0 0 0 0 0";
+    const TL300: &str = "TL 1 11 2 11 300 0 0 0 0 0";
+
+    /// nec2c: `EX / LD / EX` leaves tag 2 alone; the echo (`program_cards`) keeps
+    /// all three cards, as nec2c's `DATA CARD NO.` list does.
+    #[test]
+    fn an_ex_group_split_by_a_load_keeps_only_the_later_group() {
+        let r = grouped(&format!("{EX1}\nLD 0 2 1 1 10 0 0\n{EX2}"));
+        assert_eq!(exs(&r), [2]);
+        assert_eq!(lds(&r), [1]);
+        let w = restarts(&r);
+        let [ParseError::GroupRestart {
+            line,
+            family,
+            breaker,
+            dropped,
+            ..
+        }] = w.as_slice()
+        else {
+            panic!("{:?}", r.warnings);
+        };
+        assert_eq!((*line, *family), (7, "EX"));
+        assert_eq!(breaker.as_ref().map(|b| b.0), Some(6));
+        assert_eq!(dropped.iter().map(|d| d.0).collect::<Vec<_>>(), [5]);
+        let msg = w[0].to_string();
+        assert!(msg.contains("line 5 `EX 0 1 11 0 1 0`"), "{msg}");
+        assert!(msg.contains("(line 6) broke it"), "{msg}");
+        let echoed = r
+            .deck
+            .program_cards
+            .iter()
+            .filter(|c| matches!(c.mnemonic.as_str(), "EX" | "LD"))
+            .count();
+        assert_eq!(echoed, 3);
+    }
+
+    #[test]
+    fn a_load_group_split_by_an_ex_keeps_only_the_later_load() {
+        let r = grouped(&format!("{LD5}\n{EX1}\n{LD17}"));
+        assert_eq!(lds(&r), [17]);
+        assert_eq!(exs(&r), [1]);
+        assert_eq!(restarts(&r).len(), 1);
+    }
+
+    #[test]
+    fn a_line_group_split_by_an_ex_keeps_only_the_later_line() {
+        let r = grouped(&format!("{TL50}\n{EX1}\n{TL300}"));
+        assert_eq!(tls(&r), [300.0]);
+        assert_eq!(restarts(&r).len(), 1);
+    }
+
+    /// TL and NT are one family; adjacent cards of a family are one group.
+    #[test]
+    fn adjacent_cards_of_a_family_are_kept() {
+        let r = grouped(&format!("{TL50}\nNT 1 11 2 11 0 0 0 0 0 0\n{TL300}"));
+        assert_eq!(tls(&r), [50.0, 300.0]);
+        let r = grouped(&format!("{LD5}\n{LD17}\n{EX1}\n{EX2}"));
+        assert_eq!((lds(&r), exs(&r)), (vec![5, 17], vec![1, 2]));
+        assert!(restarts(&r).is_empty());
+    }
+
+    /// nec2c's `iflow` is untouched by PT and PQ, and a comment never reaches it.
+    #[test]
+    fn pt_pq_and_comments_do_not_split_a_group() {
+        for sep in [
+            "PT 0 1 1 21",
+            "PQ 0 0 0 0",
+            "CM a note",
+            "# a note",
+            "' a note",
+            "",
+        ] {
+            let r = grouped(&format!("{LD5}\n{sep}\n{LD17}"));
+            assert_eq!(lds(&r), [5, 17], "{sep:?}");
+            assert!(restarts(&r).is_empty(), "{sep:?}");
+        }
+    }
+
+    /// Any other card between two cards of a family splits it.
+    #[test]
+    fn any_other_card_splits_a_group() {
+        for sep in [
+            "FR 0 1 0 0 14 0",
+            "GN -1",
+            "GD 0 0 0 0 0 0",
+            "KH 0 0 0 0 0 0",
+            "RP 0 1 1 0 0 0 0 0",
+            "NE 0 1 1 1 0 0 0 0 0 0",
+            "XQ 0",
+        ] {
+            let r = grouped(&format!("{LD5}\n{sep}\n{LD17}"));
+            assert_eq!(lds(&r), [17], "{sep}: {:?}", r.warnings);
+            assert_eq!(restarts(&r).len(), 1, "{sep}");
+        }
+        let r = grouped(&format!("{EX1}\nFR 0 1 0 0 14 0\n{EX2}"));
+        assert_eq!(exs(&r), [2]);
+    }
+
+    /// FND-329 runs first: an indented EX is a comment, so the two loads are
+    /// adjacent and both stay (nec2c: 102.72 − j61.140, not 83.549).
+    #[test]
+    fn an_indented_card_does_not_split_a_group() {
+        let r = grouped(&format!("{LD5}\n {EX1}\n{LD17}\n{EX1}"));
+        assert_eq!(lds(&r), [5, 17]);
+        assert_eq!(exs(&r), [1]);
+    }
+
+    /// FND-328 happens per card: a dropped zero-volt source is gone, and the
+    /// kept one is driven at 1 V.
+    #[test]
+    fn the_default_voltage_and_the_group_rule_compose() {
+        let r = grouped("EX 0 1 11 0 0 0\nFR 0 1 0 0 14 0\nEX 0 2 11 0 0 0");
+        let kept: Vec<_> = r
+            .deck
+            .cards
+            .iter()
+            .filter_map(|c| match c {
+                Card::Ex(e) => Some((e.tag, e.voltage_real)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(kept, [(2, 1.0)]);
+        assert_eq!(restarts(&r).len(), 1);
+        let dv = r
+            .warnings
+            .iter()
+            .filter(|w| matches!(w, ParseError::DefaultVoltage { .. }))
+            .count();
+        assert_eq!(dv, 2);
+    }
+
+    /// Dropping a card of one family must not disturb the others' bookkeeping.
+    #[test]
+    fn a_restart_keeps_the_other_families_cards_in_order() {
+        let r = grouped(&format!("{LD5}\n{TL50}\n{EX1}\n{LD17}\n{TL300}\n{EX2}"));
+        assert_eq!(
+            (lds(&r), tls(&r), exs(&r)),
+            (vec![17], vec![300.0], vec![2])
+        );
+        assert_eq!(restarts(&r).len(), 3);
     }
 }

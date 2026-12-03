@@ -137,7 +137,8 @@ fn error_card(e: &ParseError) -> Option<&str> {
         | ParseError::TooFewFields { card, .. } => Some(card),
         ParseError::TaperPairing { .. }
         | ParseError::TabLedLine { .. }
-        | ParseError::DefaultVoltage { .. } => None,
+        | ParseError::DefaultVoltage { .. }
+        | ParseError::GroupRestart { .. } => None,
     }
 }
 
