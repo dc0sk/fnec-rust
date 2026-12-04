@@ -81,6 +81,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `apps/nec-cli/tests/near_field_ground.rs` | 3 | FND-201: near fields over ground — over PEC a monopole and a horizontal dipole equal their free-space doubles (E and H), a vertical dipole matches nec2c; a finite ground carries a caveat. | FND-201 |
 | `apps/nec-cli/tests/near_field_spherical.rs` | 2 | PH9-CHK-004: spherical NE/NH near-field grids (NEC-2 I1=1). | PH9-CHK-004 |
 | `apps/nec-cli/tests/nec2d_ground_route.rs` | 6 | The NEC-2D report over a finite ground. FND-286: `--output-format nec2d` with `--ground-solver sommerfeld` over `GN 0` is refused before solving (exit 1, no stdout, the message names FND-286 and `--solver mpie`). Controls, one per route that differs: `--solver mpie` prints, with Z = V/I and within 1 % of nec2c GN 2 (87.80 + j68.63); free space prints; the plain run prints the rcm solve (self-pin 30.70 + j34.15). D1: a text run that applied the correction prints its `info:` line once, including for a 3-point sweep, and a declined (bent) or rcm run does not. FND-303: `GN 0 0 0 0 13 -5` echoes CONDUCTIVITY 3.950E-03 and 13 − j5, as nec2c does; the positive-σ control matches nec2c (5.000E-03, 13 − j6.3296). Seven sabotages caught: refusal deleted, refusal unconditional, `environment` reverted to its own copy, the `info:` line dropped, printed per point, printed unconditionally, and `conductivity_s_per_m` returning σ. | FND-286, FND-303 |
+| `apps/nec-cli/tests/negative_resistance_array.rs` | 4 | FND-330 — the negative-resistance caveat is decided on net input power with several sources: nec2c 1.3.1's phased pair (feed 2 −6.3977 + j53.763 Ω, −1.0912e-3 W, INPUT = RADIATED) earns none on Hallén and MPIE, with the sources in either order and swept, and the corpus U plus a 1 µV source 500 m away still warns, as one line | FND-330 |
 | `apps/nec-cli/tests/negative_load_caveat.rs` | 1 | FND-209: a negative load is named as the cause of a negative feedpoint resistance whether it is an `LD` card or a `--loads-config` load, and the caveat does not send the user to an MPIE that refuses the run. | FND-209 |
 | `apps/nec-cli/tests/non_finite_currents.rs` | 4 | FND-126 / FND-127 — a solve that did not converge must not be reported as an answer, on any drive. | FND-126, FND-127 |
 | `apps/nec-cli/tests/normalized_pattern.rs` | 3 | PH9-CHK-004: RP XNDA-driven normalized gain output (NORMALIZED_PATTERN); FND-298: the request is the N (hundreds) digit, and 4nec2's `1000` (X) does not normalize. | PH9-CHK-004, FND-298 |
@@ -184,7 +185,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/interior_joins.rs` | 4 | FND-192: a T drawn with its stem on a bar joint is the T (equal to the T drawn as halves, against nec2c), an X crossing at a shared joint is four arms, the merged wire list sees the junction, a plane wave on it is received exactly as on the T drawn as halves | FND-192 |
 | `crates/nec_worker/tests/gpu_exec.rs` | 2 | Worker-level GPU execution vs CPU parity | PH7-CHK-004 |
 
-Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1016 --> **1016** test
+Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1020 --> **1020** test
 functions across the `tests/` binaries listed above.
 
 ## Unit tests (in `src/`)
@@ -195,21 +196,21 @@ functions across the `tests/` binaries listed above.
 
 | Crate | # `#[test]` | Concentration |
 |:------|:------------|:--------------|
-| `nec_solver` | 331 | residual caveat threshold, the `ResidualKind` predicate's every arm and the shared NaN-is-worst reduction (FND-302), convergence (the settle rule), refine (the finer mesh's map), lnetwork (L-network matching, with a proptest that every network presents its target), loads, corner term, geometry, excitation, linear, matrix, farfield, basis, tl, planewave, sommerfeld permittivity, finite-ground remainder (split, table, graded panels) |
+| `nec_solver` | 334 | residual caveat threshold, the `ResidualKind` predicate's every arm and the shared NaN-is-worst reduction (FND-302), convergence (the settle rule), refine (the finer mesh's map), lnetwork (L-network matching, with a proptest that every network presents its target), loads, corner term, geometry, excitation, linear, matrix, farfield, basis, tl, planewave, sommerfeld permittivity, finite-ground remainder (split, table, graded panels) |
 | `nec_worker` | 112 | worker, solve, capability, protocol, hosts, pool, controller, ssh_worker, pipe (incl. FND-326's answer pairing: banner, stale id, frequency, `"unknown"`, the stray cap, the reader's bounded queue, strays not extending the deadline) |
-| `nec-gui` | 103 | the FND-302 caveat firing through the single solve and the sweep stream, app_state, model_doc, mesh, camera, solve |
-| `apps/nec-cli` | 60 | main (incl. FND-326's frequency tripwire), match_cmd (impedance spellings, text and JSON blocks), exec_profile, kernel (the PAR-011 kernel path, CRLF and warnings, its failure), sweep_config, warnings, solve_session (CPU points concurrently, GPU points in turn, hybrid's GPU lane and CPU pool at once — every point once — and the lane stops after a fallback) |; the sweep's memory budget (FND-187: one slot never overlaps two points, two slots do, hybrid keeps a CPU worker; the budget arithmetic)
+| `nec-gui` | 104 | the FND-302 caveat firing through the single solve and the sweep stream, app_state, model_doc, mesh, camera, solve |
+| `apps/nec-cli` | 61 | main (incl. FND-326's frequency tripwire), match_cmd (impedance spellings, text and JSON blocks), exec_profile, kernel (the PAR-011 kernel path, CRLF and warnings, its failure), sweep_config, warnings, solve_session (CPU points concurrently, GPU points in turn, hybrid's GPU lane and CPU pool at once — every point once — and the lane stops after a fallback) |; the sweep's memory budget (FND-187: one slot never overlaps two points, two slots do, hybrid keeps a CPU worker; the budget arithmetic)
 | `nec_parser` | 73 | lib (incl. the FND-327 card groups, the FND-236 card treatments, FND-237 comma fields, the FND-329 line conventions, the FND-328 default voltage, the PAR-011 program-card records, and the positional reading of FR/RP/GN/TL/NT/PT with its refusals, FND-283/284/285/287/298/300), template |
 | `nec_accel` | 42 | kernel_reference 20, lib 4, `wgpu_device` RUST_LOG filter 3 (FND-190), GPU wait 7 (timeout FND-196, lost-device panic FND-321), failure backoff 3 (FND-234), `gpu_test` re-run policy 4 (FND-215) |
 | `nec_report` | 33 | lib 25, sweep 5 (`SWEEP_POINTS` and `INPUT_IMPEDANCE`, FND-309), fortran 3 (NEC-2 FORMAT lines lifted from the kernel fixtures, records, edge cases) |
 | `nec_project` | 21 | lib 21 |
 | `nec_model` | 8 | lib 7, constants 1 (μ0 ε0 c² = 1, FND-297 b) |
 
-Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=783 --> **783** `#[test]` functions.
+Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=788 --> **788** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1806 --> **1806** = 783 unit + 1016 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1815 --> **1815** = 788 unit + 1020 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 

@@ -370,8 +370,10 @@ interior. Over `GN 2` it uses the usual reflection-coefficient ground (so the
 low-height caveats apply). A junction or loop deck outside that scope keeps the
 old per-wire fallback and is **warned about, not blocked**; the warning names
 `--solver mpie` where the MPIE takes the deck. A negative feedpoint resistance
-is reported as an explicit warning, since a passive antenna cannot have one
-(PH9-CHK-005).
+is reported as an explicit warning, since a passive antenna with one source
+cannot have one (PH9-CHK-005); with several sources a port's own resistance may
+be negative on a correct phased array, so the warning reads the net input power
+and fires only when the sources together deliver negative power (FND-330).
 
 **Coarse meshes.** On a straight dipole Hallén converges to nec2c's answer, but
 its error on a coarse mesh is 2.5–3× nec2c's (FND-315): the 5 m, 1 mm dipole at

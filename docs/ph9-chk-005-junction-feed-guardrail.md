@@ -64,13 +64,15 @@ The junction-*fed* warning is a pre-solve check on the feed location, so it miss
 a genuinely mis-solved junction geometry that happens to be fed *away* from the
 junction (e.g. a bent dipole fed mid-arm still yields a nonsense impedance).
 `warn_if_negative_resistance` closes that gap after the solve: **a passive antenna
-cannot have a negative input resistance**, so a negative `Re(Z)` on the Hallén path
-is a reliable, general signal that the result is unphysical (in practice a
-junctioned-geometry limitation — see PH9-CHK-002). It is scoped to `--solver hallen`
-because the pulse current-source path has documented negative-`R` corpus values.
-Together the two checks cover both junction-fed and fed-away failure modes without
-false-warning on any valid geometry (all passing corpus/reference cases on the
-Hallén path have `Re(Z) > 0`).
+accepts non-negative net input power**. With one source that is a non-negative
+`Re(Z)`, so a negative one is a reliable, general signal that the result is
+unphysical (in practice a junctioned-geometry limitation — see PH9-CHK-002). With
+several sources one port's active resistance may be negative on a correct phased
+array (it absorbs what another port delivers), so the check reads the sum
+`Σ ½Re(V·I*)` instead (FND-330). Every solver basis reports, the pulse bases in
+their own wording (FND-080/081). Together the two checks cover both junction-fed
+and fed-away failure modes without false-warning on any valid geometry (all
+passing single-source corpus/reference cases have `Re(Z) > 0`).
 
 ## Validation (`apps/nec-cli/tests/junction_feedpoint.rs`)
 

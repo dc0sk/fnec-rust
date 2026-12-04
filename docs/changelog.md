@@ -17,6 +17,25 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The negative-resistance caveat is decided on net input power when several
+  sources drive the deck, so a phased array's absorbing port is no longer called
+  "physically impossible"** (FND-330, #676). A passive N-port accepts non-negative
+  *net* power, `Σ ½Re(V·I*) ≥ 0`; one port's active impedance carries the mutual
+  coupling and is negative on a correct array — two 5 m dipoles 1.25 m apart,
+  `EX 0 1 11 0 1 0` / `EX 0 2 11 0 -0.7071 -0.7071`, 29.9 MHz: nec2c 1.3.1 prints
+  feed 2 at −6.3977 + j53.763 Ω absorbing 1.0912e-3 W of the 6.1230e-3 W feed 1
+  delivers (INPUT POWER 5.0318e-3 W = RADIATED), and fnec's −5.715 + j50.991 had
+  the same sign and a "result is unreliable — please report it" line, in the CLI,
+  the sweep aggregate ("4 of 5 sweep points…"), the GUI and `fnec_py`. A point
+  whose ports together accept power is now silent; one that delivers negative
+  power is ONE line naming the net power and the negative ports. A single source
+  is unchanged to the byte (`Re Z < 0`), and a second source does not silence a
+  wrong solve: the corpus U plus a 1 µV dipole 500 m away still warns (net
+  −5.35e-6 W; nec2c +5.52e-6 W). The pulse and continuity bases take the same
+  predicate. The GUI's single solve decides on net power; its sweep points carry
+  one feed (FND-336), so a several-source GUI sweep gets no negative-resistance
+  aggregate. Anchors and the order-swapped deck:
+  `apps/nec-cli/tests/negative_resistance_array.rs`.
 - **A group of `LD`, `EX` or `TL`/`NT` cards that another card interrupts is
   discarded when the family's next card arrives, as nec2c discards it**
   (FND-327, #674). nec2c's `iflow` frees the earlier cards of a family when an

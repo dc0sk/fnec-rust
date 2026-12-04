@@ -80,18 +80,21 @@ is the authoritative end; path 6 is fail-fast UX.
 
 ## C2 — Negative-resistance tripwire
 
-A passive antenna cannot have `Re(Z) < 0`; when one is reported the result is
-unphysical and the user must be told.
+A passive structure accepts non-negative **net** input power, `Σ ½Re(V·I*) ≥ 0`.
+With one driven source that is `Re(Z) ≥ 0`; with several it constrains the sum
+only — a phased array's absorbing port is negative on a correct result (FND-330).
+When the net power is negative the result is unphysical and the user must be told.
 
 | # | Path | Covered | Evidence |
 |:--|:-----|:--------|:---------|
 | 1 | CLI, `--solver hallen` | yes | `apps/nec-cli/tests/junction_feedpoint.rs` |
 | 2 | CLI, `--solver mpie` | yes | armed as a standing tripwire in #365 |
-| 3 | CLI, pulse / continuity / sinusoidal | n/a | deliberately skipped: the current-source corpus has documented negative-`R` values |
+| 3 | CLI, pulse / continuity / sinusoidal | yes | every basis reports (FND-080/081); the pulse bases take the same net-power predicate with their own wording (FND-330) — `several_ports_are_judged_on_their_net_power` |
+| 3b | CLI, several sources, any basis | yes | one line per violating point, silence for a passive array — `negative_resistance_array.rs` (nec2c-anchored phased pair, order-swapped, swept, and the 1 µV-second-source control) |
 | 4 | GUI, single solve, Hallén | yes | `a_negative_resistance_solve_carries_a_caveat` |
 | 4b | GUI, single solve, MPIE | yes | the cause is routed by `SolverContext` since #415, so the GUI's MPIE arm is the CLI's — `the_mpie_arm_blames_the_solver_rather_than_the_geometry` covers the shared producer |
-| 5 | GUI, sweep | yes | `the_sweep_caveat_is_one_line_for_the_whole_sweep`; the swept cause takes the same context |
-| 6 | Python bindings | yes | `test_a_negative_resistance_deck_raises_a_warning` |
+| 5 | GUI, sweep | yes | `the_sweep_caveat_is_one_line_for_the_whole_sweep`; the swept cause takes the same context; a several-source deck gets no aggregate, the point carries one feed (FND-336) — `a_phased_arrays_absorbing_first_feed_carries_no_caveat` |
+| 6 | Python bindings | yes | `test_a_negative_resistance_deck_raises_a_warning`; several sources: `test_a_phased_arrays_absorbing_port_raises_no_negative_resistance_warning` |
 | 7 | Remote worker (`--hosts`) | yes | `a_negative_distributed_result_earns_a_caveat_naming_the_real_feedpoint` |
 
 C2 demonstrated before the fix: a 3-segment 40 m wire reports `Re(Z) = -162.547 Ω`;
