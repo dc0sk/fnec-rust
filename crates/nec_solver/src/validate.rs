@@ -915,6 +915,95 @@ pub fn negative_resistance_warning(
     ))
 }
 
+/// One driven port of a frequency point, as the passivity check reads it (FND-330).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FeedPort {
+    pub tag: usize,
+    pub seg: usize,
+    /// The port's own `Re(V/I)` — with several ports, its *active* resistance.
+    pub z_re: f64,
+}
+
+/// Whether a frequency point's drive is impossible for a passive structure
+/// (FND-330).
+///
+/// "A passive antenna cannot have `Re Z < 0`" is true of the **net** power a
+/// passive N-port accepts, `Σ ½Re(V·I*) ≥ 0`. With one port that is `Re Z ≥ 0`,
+/// the check as it always was. With several, one port's active impedance
+/// `Z_kk + Σ Z_kj I_j/I_k` may be negative while the array is passive: that port
+/// absorbs power another port delivers. nec2c prints such a row, and its power
+/// budget closes. `net_power_w` is the sum over the driven ports, priced through
+/// the same drive seam as the FEEDPOINTS rows; `NaN` is not a violation (FND-030).
+pub fn passivity_violated(feeds: usize, lowest_z_re: f64, net_power_w: f64) -> bool {
+    if feeds > 1 {
+        net_power_w < 0.0
+    } else {
+        is_negative_resistance(lowest_z_re)
+    }
+}
+
+/// The value a sweep counter tests with [`is_negative_resistance`] for one point:
+/// the lowest port resistance when the point violates passivity, else never
+/// negative. Keeps [`swept_negative_resistance_caveat`] a count of negative
+/// numbers while the decision stays [`passivity_violated`]'s.
+pub fn passivity_witness_re(z_res: &[f64], net_power_w: f64) -> Option<f64> {
+    let lowest = z_res.iter().copied().reduce(f64::min)?;
+    Some(if passivity_violated(z_res.len(), lowest, net_power_w) {
+        lowest.min(-f64::MIN_POSITIVE)
+    } else if z_res.len() > 1 {
+        0.0
+    } else {
+        lowest
+    })
+}
+
+/// The caveat for one frequency point's ports, or `None` (FND-330).
+///
+/// One port: the per-port sentence, byte for byte as before. Several: nothing
+/// unless the ports together deliver negative power, then ONE line naming the net
+/// power and the ports whose own resistance is negative — "physically impossible"
+/// is true of the sum, not of a row. `ports` may list fewer ports than `feeds`
+/// (the GUI shows the first feed only, FND-336); `net_power_w` is the whole
+/// point's.
+pub fn feed_passivity_warning(
+    ports: &[FeedPort],
+    feeds: usize,
+    net_power_w: f64,
+    deck: &NecDeck,
+    segs: &[Segment],
+    ctx: SolverContext<'_>,
+) -> Option<String> {
+    let lowest = ports.iter().map(|p| p.z_re).reduce(f64::min)?;
+    if !passivity_violated(feeds, lowest, net_power_w) {
+        return None;
+    }
+    if feeds <= 1 {
+        let p = ports.iter().find(|p| p.z_re == lowest)?;
+        return negative_resistance_warning(p.z_re, p.tag, p.seg, deck, segs, ctx);
+    }
+    let negative: Vec<String> = ports
+        .iter()
+        .filter(|p| is_negative_resistance(p.z_re))
+        .map(|p| {
+            format!(
+                "tag {} segment {} {NEGATIVE_RESISTANCE_PHRASE} (Re Z = {:.3} Ω)",
+                p.tag, p.seg, p.z_re
+            )
+        })
+        .collect();
+    let named = if negative.is_empty() {
+        String::new()
+    } else {
+        format!("; {}", negative.join(", "))
+    };
+    Some(format!(
+        "the {feeds} feedpoints {NEGATIVE_RESISTANCE_PHRASE_MULTI} \
+         (Σ ½Re(V·I*) = {net_power_w:.4e} W{named}), \
+         which is physically impossible for a passive antenna; the result is unreliable — {}",
+        negative_resistance_cause(deck, segs, ctx)
+    ))
+}
+
 /// The canonical sentence, with the cause supplied by the caller.
 ///
 /// Public so the one caller that supplies its own cause — the CLI's MPIE arm,
@@ -939,6 +1028,10 @@ pub fn negative_resistance_message(z_re: f64, tag: usize, seg: usize, cause: &st
 /// stop recognising it because the wording moved.
 const NEGATIVE_RESISTANCE_PHRASE: &str = "has negative resistance";
 
+/// The invariant part of the several-port sentence, recognised by
+/// [`is_negative_resistance_message`] beside [`NEGATIVE_RESISTANCE_PHRASE`].
+const NEGATIVE_RESISTANCE_PHRASE_MULTI: &str = "together deliver negative power";
+
 /// The single predicate for "this resistance earns the negative-resistance
 /// caveat", so a sweep counter, a solver-mode arm and the shared seam cannot
 /// disagree about one value.
@@ -961,6 +1054,7 @@ pub fn is_negative_resistance(z_re: f64) -> bool {
 /// produces it rather than in each frontend's filter.
 pub fn is_negative_resistance_message(message: &str) -> bool {
     message.contains(NEGATIVE_RESISTANCE_PHRASE)
+        || message.contains(NEGATIVE_RESISTANCE_PHRASE_MULTI)
 }
 
 /// The relative Hallén residual above which a solve is caveated (FND-302).
@@ -3244,6 +3338,83 @@ mod tests {
         assert!(msg.ends_with("open the Currents tab"), "{msg}");
         // NTHETA/NPHI are not a location; the message must not cite them as one.
         assert!(!msg.contains("segment"), "{msg}");
+    }
+
+    /// FND-330: the passivity decision, one port and several. Rows: nec2c 1.3.1's
+    /// phased pair (powers +6.1230e-3 and −1.0912e-3 W, net +5.0318e-3) must be
+    /// silent whatever port 2's resistance; the U plus a 1 µV source (net −5.35e-6
+    /// W) must not be.
+    #[test]
+    fn passivity_is_decided_on_net_power_with_several_ports() {
+        // One port: exactly the old rule, power ignored.
+        assert!(passivity_violated(1, -0.1, 1.0));
+        assert!(!passivity_violated(1, 0.0, -1.0));
+        assert!(!passivity_violated(1, 73.0, -1.0));
+        // Several ports: the sum decides, not the lowest port.
+        assert!(!passivity_violated(2, -6.3977, 5.0318e-3));
+        assert!(passivity_violated(2, -2.117, -5.35e-6));
+        assert!(passivity_violated(2, 12.0, -1e-9));
+        assert!(!passivity_violated(2, -3.0, 0.0));
+        // NaN is not a violation (FND-030).
+        assert!(!passivity_violated(1, f64::NAN, f64::NAN));
+        assert!(!passivity_violated(2, f64::NAN, f64::NAN));
+    }
+
+    #[test]
+    fn the_sweep_witness_is_negative_only_for_a_violating_point() {
+        assert_eq!(passivity_witness_re(&[], 1.0), None);
+        assert_eq!(passivity_witness_re(&[-5.0], 1.0), Some(-5.0));
+        assert_eq!(passivity_witness_re(&[12.0], -1.0), Some(12.0));
+        let absorbing = passivity_witness_re(&[23.181, -6.3977], 5.0318e-3).unwrap();
+        assert!(!is_negative_resistance(absorbing), "{absorbing}");
+        let wrong = passivity_witness_re(&[-2.117, 0.1455], -5.35e-6).unwrap();
+        assert!(is_negative_resistance(wrong), "{wrong}");
+        assert_eq!(wrong, -2.117);
+    }
+
+    #[test]
+    fn a_several_port_violation_is_one_line_naming_net_power_and_the_negative_ports() {
+        let (deck, segs) = deck_and_segs(CLEAN_DIPOLE);
+        let ports = [
+            FeedPort {
+                tag: 1,
+                seg: 5,
+                z_re: -2.117,
+            },
+            FeedPort {
+                tag: 4,
+                seg: 11,
+                z_re: 0.145,
+            },
+        ];
+        let ctx = SolverContext::cli_hallen();
+        let w = feed_passivity_warning(&ports, 2, -5.35e-6, &deck, &segs, ctx).expect("violation");
+        assert!(
+            w.contains("the 2 feedpoints together deliver negative power"),
+            "{w}"
+        );
+        assert!(w.contains("-5.3500e-6 W"), "{w}");
+        assert!(
+            w.contains("tag 1 segment 5 has negative resistance (Re Z = -2.117 Ω)"),
+            "{w}"
+        );
+        assert!(!w.contains("tag 4"), "a positive port is not named: {w}");
+        assert!(
+            is_negative_resistance_message(&w),
+            "sweep filters must hold it back"
+        );
+        // A passive array: silent, even though port 1 is negative.
+        assert_eq!(
+            feed_passivity_warning(&ports, 2, 5.0318e-3, &deck, &segs, ctx),
+            None
+        );
+        // One port keeps the per-port sentence, byte for byte.
+        let one = feed_passivity_warning(&ports[..1], 1, 1.0, &deck, &segs, ctx);
+        assert_eq!(
+            one,
+            negative_resistance_warning(-2.117, 1, 5, &deck, &segs, ctx)
+        );
+        assert!(one.is_some());
     }
 
     #[test]

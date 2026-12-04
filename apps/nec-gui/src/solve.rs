@@ -474,10 +474,23 @@ pub(crate) fn solve_deck_str_at(
     // `warnings` is already rendered by `impedance_view`, so this needs no new
     // display path — only the check that was missing.
     let mut warnings = warnings;
-    if let Some(w) = nec_solver::validate::negative_resistance_warning(
-        z.re,
-        tag,
-        seg,
+    // FND-330: decided on net input power when several feedpoints drive the deck —
+    // the first feed's own `Re Z` may be negative on a passive phased array. The
+    // GUI still shows the first feed only (FND-336), so it names only that port.
+    let feeds = nec_solver::driven_segments(deck, &segs).map_or(1, |d| d.len().max(1));
+    let net_power_w = if feeds > 1 {
+        nec_solver::feedpoint_input_power(deck, &segs, &v_vec, &source_currents, port_voltage)
+    } else {
+        0.0
+    };
+    if let Some(w) = nec_solver::validate::feed_passivity_warning(
+        &[nec_solver::validate::FeedPort {
+            tag,
+            seg,
+            z_re: z.re,
+        }],
+        feeds,
+        net_power_w,
         deck,
         &segs,
         gui_ctx(solver).with_loads(nec_solver::validate::RunLoads::of_run(
@@ -952,6 +965,16 @@ impl SweepJob {
     pub fn negative_resistance_caveat(&self, points: &[SweepPoint]) -> Option<String> {
         // Through the shared producer: `fnec_py` needs the same sentence, and a
         // second copy is how the GUI's fix stayed local (FND-032).
+        //
+        // FND-330: a sweep point carries the FIRST feed's resistance only
+        // (FND-336), and with several sources that one port's sign says nothing
+        // about passivity — a phased array's absorbing port is negative on a
+        // correct result. Net input power is the test and the point does not carry
+        // it, so a several-source sweep gets no aggregate here; the single solve
+        // and the CLI/Python sweeps decide on net power.
+        if nec_solver::more_than_one_feedpoint(&self.deck, &self.segs).is_some() {
+            return None;
+        }
         let z_res: Vec<f64> = points.iter().map(|p| p.z_re).collect();
         nec_solver::validate::swept_negative_resistance_caveat(
             &z_res,
@@ -1260,6 +1283,47 @@ mod tests {
         assert_eq!(err.matches(GUI_MPIE_REMEDY).count(), 1, "{err}");
         assert!(!err.contains("--solver"), "{err}");
         assert!(solve_deck_str(arc, SolverKind::Mpie).is_ok());
+    }
+
+    /// FND-330: nec2c 1.3.1's phased pair (29.9 MHz, drives 1∠0 and 1∠−135°) has
+    /// feed 2 at −6.3977 + j53.763 Ω and net input +5.0318e-3 W. The absorbing
+    /// port's `EX` goes FIRST so it is the feed the GUI shows (FND-336): the
+    /// caveat is decided on the net power, and a correct array earns none.
+    const PHASED_PAIR_ABSORBING_FIRST: &str = "CE\nGW 1 21 0 0 -2.5 0 0 2.5 0.001\nGW 2 21 1.25 0 -2.5 1.25 0 2.5 0.001\nGE 0\nEX 0 2 11 0 -0.7071 -0.7071\nEX 0 1 11 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n";
+
+    #[test]
+    fn a_phased_arrays_absorbing_first_feed_carries_no_caveat() {
+        let r = solve_deck_str(PHASED_PAIR_ABSORBING_FIRST, SolverKind::Hallen).expect("solve");
+        assert!(
+            (r.z_re - -6.3977).abs() < 2.0 && (r.z_im - 53.763).abs() < 8.0,
+            "the first feed is nec2c's absorbing port: {} + j{}",
+            r.z_re,
+            r.z_im
+        );
+        assert!(
+            r.warnings.iter().all(|w| !w.contains("negative")),
+            "a passive array earned a negative-resistance caveat: {:?}",
+            r.warnings
+        );
+        // And its sweep: the point carries one feed only, so no aggregate.
+        let job = SweepJob::prepare(
+            PHASED_PAIR_ABSORBING_FIRST,
+            29.5,
+            30.3,
+            0.2,
+            SolverKind::Hallen,
+        )
+        .expect("job");
+        let pts: Vec<_> = job
+            .freqs_mhz()
+            .iter()
+            .map(|f| job.solve_at(*f).unwrap())
+            .collect();
+        assert!(
+            pts.iter().any(|p| p.z_re < 0.0),
+            "fixture: a negative first feed"
+        );
+        assert_eq!(job.negative_resistance_caveat(&pts), None);
     }
 
     #[test]

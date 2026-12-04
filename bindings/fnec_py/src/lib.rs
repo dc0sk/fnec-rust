@@ -188,6 +188,8 @@ struct FeedRow {
 struct ImpedanceRecord {
     freq_mhz: f64,
     feeds: Vec<FeedRow>,
+    /// `Σ ½Re(V·I*)` over the feeds, what the passivity check reads (FND-330).
+    net_power_w: f64,
 }
 
 impl ImpedanceRecord {
@@ -196,12 +198,12 @@ impl ImpedanceRecord {
         self.feeds[0]
     }
 
-    /// The lowest feedpoint resistance, as the CLI's swept caveat reads it.
+    /// The resistance the swept caveat tests, as the CLI's `min_feed_re`: the
+    /// lowest feedpoint's when the point violates passivity, never negative
+    /// otherwise (FND-330).
     fn min_z_re(&self) -> f64 {
-        self.feeds
-            .iter()
-            .map(|f| f.z.re)
-            .fold(f64::INFINITY, f64::min)
+        let z: Vec<f64> = self.feeds.iter().map(|f| f.z.re).collect();
+        nec_solver::validate::passivity_witness_re(&z, self.net_power_w).unwrap_or(f64::INFINITY)
     }
 
     /// The Python dict: the first feedpoint's keys at the top level, as before,
@@ -273,6 +275,7 @@ fn solve_at_freq(
     // here by name; unreachable today, as the solve above refuses it first.
     let driven = nec_solver::driven_segments(deck, &segs).map_err(|e| e.to_string())?;
     let mut feeds = Vec::new();
+    let mut net_power_w = 0.0;
     for d in driven.iter() {
         let (idx, role, ex) = (d.idx, d.role, d.cards[0]);
         let seg = &segs[idx];
@@ -294,23 +297,33 @@ fn solve_at_freq(
         let z =
             nec_solver::feedpoint_impedance(v, current, seg.tag as usize, seg.tag_index as usize)
                 .map_err(|e| e.to_string())?;
-        // FND-014: a negative Re(Z) is physically impossible for a passive antenna.
-        // The CLI warns per feedpoint row; so do these bindings now.
-        if let Some(w) = nec_solver::validate::negative_resistance_warning(
-            z.re,
-            seg.tag as usize,
-            seg.tag_index as usize,
-            deck,
-            &segs,
-            loads(),
-        ) {
-            warnings.push(w);
-        }
+        net_power_w += 0.5 * (v * current.conj()).re;
         feeds.push(FeedRow {
             tag: seg.tag,
             seg: seg.tag_index,
             z,
         });
+    }
+    // FND-014 / FND-330: a passive structure accepts non-negative net power. One
+    // feedpoint: its own `Re Z`; several: the sum, since one port of a phased array
+    // may absorb what another delivers. The CLI decides through the same function.
+    let ports: Vec<_> = feeds
+        .iter()
+        .map(|f| nec_solver::validate::FeedPort {
+            tag: f.tag as usize,
+            seg: f.seg as usize,
+            z_re: f.z.re,
+        })
+        .collect();
+    if let Some(w) = nec_solver::validate::feed_passivity_warning(
+        &ports,
+        ports.len(),
+        net_power_w,
+        deck,
+        &segs,
+        loads(),
+    ) {
+        warnings.push(w);
     }
     if feeds.is_empty() {
         // A plane-wave receive deck: solvable, but with no feedpoint to price. The
@@ -324,6 +337,7 @@ fn solve_at_freq(
         ImpedanceRecord {
             freq_mhz: freq_hz / 1e6,
             feeds,
+            net_power_w,
         },
         warnings,
     ))
