@@ -839,7 +839,21 @@ fn main() -> ExitCode {
             None
         }
     };
-    if !exec_flag_explicitly_set && profile == CompatibilityProfile::Native {
+    // The NEC-2D report prints the pattern's field components, which the device
+    // pattern does not keep, so a device solve of a NEC-2D run is refused only
+    // after it has been paid for (FND-334). Decided here, before the pick and
+    // before the device is probed, and read by the automatic pick and by hybrid's
+    // GPU lane alike; an explicit `--exec gpu` was already refused up front.
+    let nec2d_bar: Option<&str> = (output_format == OutputFormat::Nec2d).then_some(
+        "--output-format nec2d prints the pattern's field components, which the device \
+         pattern does not keep",
+    );
+    if let (Some(why), false, CompatibilityProfile::Native) =
+        (nec2d_bar, exec_flag_explicitly_set, profile)
+    {
+        eprintln!("info: exec auto: selected_exec=cpu ({why})");
+        execution_mode = ExecutionMode::Cpu;
+    } else if !exec_flag_explicitly_set && profile == CompatibilityProfile::Native {
         // On an interactive run of a deck the calibration could matter for, offer
         // to measure this host if it has no calibration, or one from another GPU,
         // driver or CPU. A fresh one is read from the offer, not from `loaded()`,
@@ -878,6 +892,7 @@ fn main() -> ExitCode {
     // pool, and says why.
     let gpu_lane = execution_mode == ExecutionMode::Hybrid && freqs_hz.len() > 1 && {
         let why = match gpu_deck_class {
+            _ if nec2d_bar.is_some() => nec2d_bar.map(str::to_string),
             Err(why) => Some(format!("not a deck the GPU solves: {why}")),
             Ok(()) => match device_capacity() {
                 None => Some("no hardware GPU".to_string()),

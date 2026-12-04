@@ -323,3 +323,125 @@ fn calibrate_prints_this_hosts_key_or_says_there_is_no_device() {
         assert!(stderr.contains("no GPU device"), "{stderr}");
     }
 }
+
+// --- FND-334: a NEC-2D run never takes the device pattern ---------------------
+
+/// A free-space dipole with an `RP` card — NEC-2D refuses a run that executes
+/// nothing, and the device pattern is the free-space one.
+fn dipole_with_pattern(n: usize, points: usize) -> String {
+    dipole(n, points).replace("EN\n", "RP 0 3 1 1000 0 0 45 0\nEN\n")
+}
+
+/// Run fnec on `deck` with `args` and the calibration at `calibration`, whatever
+/// the exit status: (success, stdout, stderr).
+fn run_status(
+    name: &str,
+    deck: &str,
+    args: &[&str],
+    calibration: &std::path::Path,
+) -> (bool, Vec<u8>, String) {
+    let path = common::TempDeck::new(&format!("exec-auto-{name}.nec"), deck);
+    let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+        .env("FNEC_EXEC_CALIBRATION", calibration)
+        .env("RAYON_NUM_THREADS", "4")
+        .args(args)
+        .arg(&path)
+        .output()
+        .expect("run fnec");
+    (
+        out.status.success(),
+        out.stdout,
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// The report minus the lines that carry a clock.
+fn without_timing(stdout: &[u8]) -> String {
+    String::from_utf8_lossy(stdout)
+        .lines()
+        .filter(|l| !l.contains("TIME") && !l.contains("SEC."))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// At and above the crossover, the pick for a NEC-2D run is the CPU, for the
+/// request's own reason and without probing the device: the run succeeds and its
+/// report is the `--exec cpu` one. Before the fix a host with a calibrated GPU
+/// solved this on the device and then exited 1 with nothing on stdout; one
+/// without said "no hardware GPU".
+#[test]
+fn nec2d_without_exec_stays_on_the_cpu_at_the_crossover() {
+    let key = host_key();
+    let cal = calibration("nec2d-at-crossover", key.as_deref());
+    let deck = dipole_with_pattern(551, 1);
+    let (ok, stdout, err) = run_status("nec2d-auto", &deck, &["--output-format", "nec2d"], &cal);
+    assert!(ok, "{err}");
+    assert_eq!(selected(&err), "cpu", "{err}");
+    assert!(err.contains("nec2d"), "{err}");
+    assert!(!err.contains("no hardware GPU"), "{err}");
+    assert!(!stdout.is_empty(), "{err}");
+    let (ok, cpu, err) = run_status(
+        "nec2d-cpu",
+        &deck,
+        &["--exec", "cpu", "--output-format", "nec2d"],
+        &cal,
+    );
+    assert!(ok, "{err}");
+    assert_eq!(without_timing(&stdout), without_timing(&cpu));
+}
+
+/// Hybrid's GPU lane has no size threshold, so a small sweep reached the device
+/// and the NEC-2D report was refused afterwards. It now opens no lane, and says so.
+#[test]
+fn nec2d_under_hybrid_opens_no_gpu_lane() {
+    let dir = common::TempDir::new("exec-auto-nec2d-hybrid");
+    let deck = dipole_with_pattern(51, 2);
+    let (ok, stdout, err) = run_status(
+        "nec2d-hybrid",
+        &deck,
+        &["--exec", "hybrid", "--output-format", "nec2d"],
+        &dir.join("no-calibration.toml"),
+    );
+    assert!(ok, "{err}");
+    assert!(
+        err.contains("info: --exec hybrid runs on the CPU only:") && err.contains("nec2d"),
+        "{err}"
+    );
+    assert!(!err.contains("no hardware GPU"), "{err}");
+    assert!(!err.contains("sweep points solved on the GPU"), "{err}");
+    assert!(!stdout.is_empty(), "{err}");
+}
+
+/// An explicit `--exec gpu` is still a request that cannot be honoured, refused
+/// before anything is solved.
+#[test]
+fn nec2d_with_an_explicit_exec_gpu_is_still_refused_before_solving() {
+    let dir = common::TempDir::new("exec-auto-nec2d-gpu");
+    let (ok, stdout, err) = run_status(
+        "nec2d-gpu",
+        &dipole_with_pattern(551, 1),
+        &["--exec", "gpu", "--output-format", "nec2d"],
+        &dir.join("no-calibration.toml"),
+    );
+    assert!(!ok && stdout.is_empty(), "{err}");
+    assert!(err.contains("cannot be combined with --exec gpu"), "{err}");
+    assert!(!err.contains("diag:"), "{err}");
+}
+
+/// Below the crossover the run is the CPU's, and so is its report.
+#[test]
+fn nec2d_below_the_crossover_is_unaffected() {
+    let key = host_key();
+    let cal = calibration("nec2d-below", key.as_deref());
+    let deck = dipole_with_pattern(301, 1);
+    let (ok, stdout, err) = run_status("nec2d-below", &deck, &["--output-format", "nec2d"], &cal);
+    assert!(ok, "{err}");
+    assert_eq!(selected(&err), "cpu", "{err}");
+    let (_, cpu, _) = run_status(
+        "nec2d-below-cpu",
+        &deck,
+        &["--exec", "cpu", "--output-format", "nec2d"],
+        &cal,
+    );
+    assert_eq!(without_timing(&stdout), without_timing(&cpu));
+}
