@@ -2215,6 +2215,55 @@ mod tests {
         }
     }
 
+    /// One port of a several-port point, with the drive its power is priced from.
+    fn port(z_re: f64, v: f64, i_re: f64) -> FeedpointRow {
+        FeedpointRow {
+            tag: 1,
+            seg: 5,
+            v_source: Complex64::new(v, 0.0),
+            current: Complex64::new(i_re, 0.0),
+            z_in: Complex64::new(z_re, 0.0),
+        }
+    }
+
+    /// FND-330, every basis: net input power decides with several ports. nec2c's
+    /// phased pair delivers +6.1230e-3 W and absorbs 1.0912e-3 W; the second port's
+    /// −6.4 Ω is no defect. A net-negative point is ONE line, not one per port.
+    #[test]
+    fn several_ports_are_judged_on_their_net_power() {
+        let (deck, segs) = deck_and_segs(BENT);
+        // ½·v·i: port 1 +6.123e-3 W, port 2 −1.0912e-3 W.
+        let passive = [port(23.2, 1.0, 12.246e-3), port(-6.4, 1.0, -2.1824e-3)];
+        // Net negative: port 1 +1e-6 W, port 2 −6e-6 W.
+        let wrong = [port(-2.1, 1.0, 2e-6), port(0.1, 1.0, -12e-6)];
+        for mode in [
+            SolverMode::Hallen,
+            SolverMode::Mpie,
+            SolverMode::Sinusoidal,
+            SolverMode::Pulse,
+            SolverMode::Continuity,
+        ] {
+            let w = negative_resistance_warnings(&passive, &deck, &segs, mode, RunLoads::NONE);
+            assert!(w.is_empty(), "{mode:?}: a passive array earned {w:?}");
+            let w = negative_resistance_warnings(&wrong, &deck, &segs, mode, RunLoads::NONE);
+            assert_eq!(w.len(), 1, "{mode:?}: {w:?}");
+            assert!(
+                w[0].contains("together deliver negative power"),
+                "{mode:?}: {}",
+                w[0]
+            );
+        }
+        // The sweep counter sees the same verdict.
+        let witness = |rows: &[FeedpointRow]| {
+            nec_solver::validate::passivity_witness_re(
+                &rows.iter().map(|r| r.z_in.re).collect::<Vec<_>>(),
+                super::solve_session::rows_net_power_w(rows),
+            )
+        };
+        assert!(witness(&passive).is_some_and(|z| z >= 0.0));
+        assert!(witness(&wrong).is_some_and(|z| z < 0.0));
+    }
+
     /// `--hosts` refuses `--ground-solver sommerfeld`, so its low-ground caveat must
     /// not name it (FND-217). Differential, on a deck the remedy applies to: the
     /// producer offered the remedy DOES name it here, so the fixture earns it, and

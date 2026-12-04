@@ -359,6 +359,34 @@ def test_a_negative_resistance_deck_raises_a_warning():
     )
 
 
+PHASED_PAIR = """CE
+GW 1 21 0 0 -2.5 0 0 2.5 0.001
+GW 2 21 1.25 0 -2.5 1.25 0 2.5 0.001
+GE 0
+EX 0 2 11 0 -0.7071 -0.7071
+EX 0 1 11 0 1 0
+FR 0 1 0 0 29.9 0
+EN
+"""
+
+
+def test_a_phased_arrays_absorbing_port_raises_no_negative_resistance_warning():
+    """FND-330: nec2c 1.3.1 prints feed 2 of this pair at -6.3977 + j53.763 Ω and
+    its net input power is +5.0318e-3 W: a passive array, whose absorbing port is
+    no defect. Decided on net power, not on the row's sign."""
+    import warnings as pywarnings
+
+    with pywarnings.catch_warnings(record=True) as caught:
+        pywarnings.simplefilter("always")
+        got = fnec_py.solve_deck_str(PHASED_PAIR)
+        swept = fnec_py.sweep_deck_str(PHASED_PAIR.replace("FR 0 1 0 0 29.9 0", "FR 0 5 0 0 29.5 0.2"))
+
+    assert got["z_re"] < 0.0, "the first feed is the absorbing port"
+    assert len(swept) == 5
+    texts = [str(w.message) for w in caught]
+    assert not any("negative" in t for t in texts), texts
+
+
 def test_a_clean_deck_raises_no_negative_resistance_warning():
     """Negative control: the tripwire must not fire on a sound deck."""
     import warnings as pywarnings

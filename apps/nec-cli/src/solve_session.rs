@@ -243,8 +243,9 @@ pub(super) struct FrequencySolveResult {
     /// This point's negative-resistance sentences, returned rather than printed
     /// so a sweep can report them once (FND-069).
     pub(super) negative_r: Vec<String>,
-    /// The lowest feedpoint resistance at this point, for the sweep aggregate;
-    /// `None` when nothing is priced (a receive deck).
+    /// The resistance the sweep aggregate tests at this point: the lowest
+    /// feedpoint's when the point violates passivity, never negative otherwise
+    /// (FND-330); `None` when nothing is priced (a receive deck).
     pub(super) min_feed_re: Option<f64>,
     /// Whether the device solved this point (a GPU sweep reports the count).
     pub(super) ran_on_gpu: bool,
@@ -709,8 +710,9 @@ impl PtSelection {
     }
 }
 
-/// PH9-CHK-005: a passive antenna cannot have a negative input resistance, so a
-/// negative `Re(Z)` means the reported result is unreliable.
+/// PH9-CHK-005: a passive structure cannot accept negative net power, so a
+/// negative `Re(Z)` on a one-source deck — or negative net input power on a
+/// several-source one (FND-330) — means the reported result is unreliable.
 ///
 /// The Hallén-basis diagnosis moved to [`nec_solver::validate::negative_resistance_warning`]
 /// in FND-014 — it was private here and reachable from one call site, so the GUI,
@@ -724,8 +726,6 @@ impl PtSelection {
 /// Hallén-only. If the GUI ever gains an MPIE picker, the compiler will require
 /// that decision to be made explicitly rather than a `false` silently travelling.
 ///
-/// Still skipped for `pulse`/`continuity`/`sinusoidal`, whose current-source corpus
-/// has documented negative-`R` values.
 /// The negative-resistance caveat for a whole run (FND-069).
 ///
 /// A single frequency keeps the per-point sentence, which names the segment and
@@ -804,15 +804,37 @@ pub(super) fn negative_resistance_warnings(
 ) -> Vec<String> {
     // `negative_resistance_cause` takes the solver context and picks the cause
     // itself, so the GUI's MPIE runs get the same "report it as a solver defect"
-    // wording. FND-081: every mode reports a negative resistance, which is
+    // wording. FND-081: every mode reports a violation, which is
     // physically impossible whatever produced it; the pulse bases get their own
     // wording, since for them it is the expected output of an unvalidated solver.
+    let ports: Vec<nec_solver::validate::FeedPort> = rows
+        .iter()
+        .map(|r| nec_solver::validate::FeedPort {
+            tag: r.tag,
+            seg: r.seg,
+            z_re: r.z_in.re,
+        })
+        .collect();
+    let net_w = rows_net_power_w(rows);
     let ctx = match solver_ctx(solver_mode) {
         Some(ctx) => ctx.with_loads(run_loads),
         None => {
+            // The shared predicate (FND-330), the pulse bases' own wording.
+            let lowest = ports.iter().map(|p| p.z_re).reduce(f64::min);
+            if !lowest
+                .is_some_and(|z| nec_solver::validate::passivity_violated(rows.len(), z, net_w))
+            {
+                return Vec::new();
+            }
+            if rows.len() > 1 {
+                return vec![format!(
+                    "the {} feedpoints together deliver negative power (Σ ½Re(V·I*) = {net_w:.4e} W), \
+                     which is physically impossible — the output of an unvalidated solver (FND-080)",
+                    rows.len()
+                )];
+            }
             return rows
                 .iter()
-                .filter(|r| r.z_in.re < 0.0)
                 .map(|r| {
                     format!(
                         "tag {} seg {}: negative feedpoint resistance ({:.3} ohm), which is \
@@ -823,13 +845,18 @@ pub(super) fn negative_resistance_warnings(
                 .collect();
         }
     };
-    rows.iter()
-        .filter_map(|r| {
-            nec_solver::validate::negative_resistance_warning(
-                r.z_in.re, r.tag, r.seg, deck, segs, ctx,
-            )
-        })
+    nec_solver::validate::feed_passivity_warning(&ports, rows.len(), net_w, deck, segs, ctx)
+        .into_iter()
         .collect()
+}
+
+/// `Σ ½Re(V·I*)` over a point's FEEDPOINTS rows: the net power the driven ports
+/// accept, which is what passivity constrains (FND-330). Each row's `v_source` is
+/// already priced through the shared drive seam.
+pub(super) fn rows_net_power_w(rows: &[FeedpointRow]) -> f64 {
+    rows.iter()
+        .map(|r| 0.5 * (r.v_source * r.current.conj()).re)
+        .sum()
 }
 
 /// Whether the opt-in Sommerfeld surface-wave correction (PH9-CHK-006) actually
@@ -1971,7 +1998,12 @@ pub(super) fn solve_frequency_point(
         warn_if_sommerfeld_declined(sommerfeld_outcome);
     }
     let negative_r = negative_resistance_warnings(&rows, deck, segs, solver_mode, run_loads);
-    let min_feed_re = rows.iter().map(|r| r.z_in.re).reduce(f64::min);
+    // The resistance the sweep counter tests: the lowest port's when the point
+    // violates passivity, never negative otherwise (FND-330).
+    let min_feed_re = nec_solver::validate::passivity_witness_re(
+        &rows.iter().map(|r| r.z_in.re).collect::<Vec<_>>(),
+        rows_net_power_w(&rows),
+    );
 
     // One row per deck segment: a refined end's flanks are not the deck's, and its
     // centre's current is the current at the deck segment's midpoint (FND-227).
