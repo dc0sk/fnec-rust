@@ -43,7 +43,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `apps/nec-cli/tests/refusal_remedy.rs` | 8 | FND-271 — a Hallén-only refusal names the MPIE the way each frontend reaches it; FND-276 — only for a deck the MPIE solves (end feed, feed between junctions, wire on the ground refused without it; a caveat drops the MPIE remedy for an end-fed deck) | — |
 | `apps/nec-cli/tests/sinusoidal_chain_order.rs` | 6 | FND-233 — `--solver sinusoidal` solves a collinear chain in any `GW` order: a loaded, unequally segmented split dipole gives the same Z and the same current on every deck segment in three orders, on the plain route, within 2 % of Hallén; a scrambled T is still refused; FND-249 — a reversed middle wire fed on itself equals the forward chain in every order, and the `GX` dipole equals the one-wire dipole current for current, each segment in its own sense. | FND-233, FND-249 |
 | `apps/nec-cli/tests/ex_cards.rs` | 11 | `EX` types 0/1/3 feedpoint parity; unsupported types rejected | CP-003, PH8-CHK-001/002 (baseline) |
-| `apps/nec-cli/tests/exec_auto.rs` | 13 | Without `--exec` the deck picks CPU or GPU: 599 segments is the CPU to the byte, 601 (one point) the GPU within 2 Ω where there is one, a sweep below 800 stays on the CPU and past it counts its device points, a bent or loaded large deck stays on the CPU, while one whose `LD` stamps zero gets its LD-free twin's pick (FND-297 a); the small-deck GPU warning prints once per run | FND-185, FND-190, FND-297 |
+| `apps/nec-cli/tests/exec_auto.rs` | 17 | Without `--exec` the deck picks CPU or GPU: 599 segments is the CPU to the byte, 601 (one point) the GPU within 2 Ω where there is one, a sweep below 800 stays on the CPU and past it counts its device points, a bent or loaded large deck stays on the CPU, while one whose `LD` stamps zero gets its LD-free twin's pick (FND-297 a); the small-deck GPU warning prints once per run; `--output-format nec2d` stays on the CPU under the auto pick and under hybrid (no device pattern, so no field components lost), and an explicit `--exec gpu` is still refused before solving (FND-334) | FND-185, FND-190, FND-297, FND-334 |
 | `apps/nec-cli/tests/exec_modes.rs` | 27 | `--exec` selection, drop-in alias resolution (a kernel name with a deck is plain fnec: the retired filename steering prints nothing, PAR-011), sandbox paths; a parallel CPU sweep is ordered and byte-identical to a single-thread run (the hybrid lane's re-run is `nec_accel::gpu_test`'s, tested there, FND-215) | DEC-003, CP-012 |
 | `apps/nec-cli/tests/experimental_solver_gate.rs` | 3 | pulse/continuity refused without `--experimental-solver`; with it every text report and JSON record carries the caveat; validated solvers unchanged, shown to have printed their results (FND-080, FND-296) | NFR-004 |
 | `apps/nec-cli/tests/gain_load_loss.rs` | 3 | FND-200: a lossy load costs gain in free space and over PEC — vs nec2c at two meshes with unloaded controls, a `--loads-config` twin equal to its `LD` card, and the RP A-digit average power gain equal to the efficiency. | FND-200 |
@@ -185,7 +185,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/interior_joins.rs` | 4 | FND-192: a T drawn with its stem on a bar joint is the T (equal to the T drawn as halves, against nec2c), an X crossing at a shared joint is four arms, the merged wire list sees the junction, a plane wave on it is received exactly as on the T drawn as halves | FND-192 |
 | `crates/nec_worker/tests/gpu_exec.rs` | 2 | Worker-level GPU execution vs CPU parity | PH7-CHK-004 |
 
-Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1020 --> **1020** test
+Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1024 --> **1024** test
 functions across the `tests/` binaries listed above.
 
 ## Unit tests (in `src/`)
@@ -210,7 +210,7 @@ Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=788 --> **788** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1815 --> **1815** = 788 unit + 1020 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1819 --> **1819** = 788 unit + 1024 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 

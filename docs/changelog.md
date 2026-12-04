@@ -36,6 +36,18 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   one feed (FND-336), so a several-source GUI sweep gets no negative-resistance
   aggregate. Anchors and the order-swapped deck:
   `apps/nec-cli/tests/negative_resistance_array.rs`.
+
+- **`--output-format nec2d` without `--exec`, or with `--exec hybrid`, stays on the
+  CPU** (FND-334, #675). The automatic pick and hybrid's GPU lane chose the device
+  for a free-space deck with an `RP` card; the device pattern keeps no field
+  components, so the solve was paid for and the report then refused: a 505-segment
+  dipole exited 1 with 0 bytes on stdout, and a 55-segment `--exec hybrid` sweep
+  did the same (the lane has no size threshold). The request is now decided
+  before the pick, ahead of the device probe and the calibration offer: exit 0 with
+  the `--exec cpu` report, and one `info:` line giving the reason (the pick's own
+  line, or hybrid's "runs on the CPU only"). An explicit `--exec gpu` is still
+  refused before solving. The guide's example drops `--exec cpu`.
+
 - **A group of `LD`, `EX` or `TL`/`NT` cards that another card interrupts is
   discarded when the family's next card arrives, as nec2c discards it**
   (FND-327, #674). nec2c's `iflow` frees the earlier cards of a family when an

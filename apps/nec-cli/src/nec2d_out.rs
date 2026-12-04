@@ -13,7 +13,9 @@
 //!
 //! What NEC-2's output would print and fnec cannot (yet) produce is refused before
 //! the solve, by [`check_admissible`], so a partial block never reaches a reader
-//! that takes it as the kernel's.
+//! that takes it as the kernel's. The automatic exec pick and hybrid's GPU lane
+//! keep a NEC-2D run on the CPU for the same reason (FND-334), so the late
+//! field-component check in `render` is a tripwire, not a path.
 
 use crate::exec_profile::ExecutionMode;
 use crate::solve_session::{sommerfeld_requested, GroundSolver, SolverMode};
