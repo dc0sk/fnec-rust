@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/ph9-chk-005-junction-feed-guardrail.md
 status: living
-last_updated: 2026-07-04
+last_updated: 2026-12-04
 ---
 
 # PH9-CHK-005: difficult-geometry accuracy — the junction-fed limitation
