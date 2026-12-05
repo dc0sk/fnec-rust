@@ -587,12 +587,13 @@ fn tag_numbering_is_a_label() {
     }
 }
 
-/// The members of the class that are still open, named and held where they are.
-/// Each asserts the tag-dependence TODAY, so the day one is fixed this fails and
-/// the entry must be deleted — the allowlist shrinks by itself, it is never
-/// forgotten. (FND-343: `segment_intersection_error` skips equal-tag pairs, so two
-/// crossing wires on one tag are solved, silently; the slant caveat's grounded-tag
-/// set, FND-361, exempts a tilted wire that shares a grounded wire's tag.)
+/// The member of the class that is still open, named and held where it is: FND-343
+/// (`segment_intersection_error` skips equal-tag pairs, so two crossing wires on
+/// one tag are solved, silently). It asserts the tag-dependence TODAY, so the day it
+/// is fixed this fails and the entry must be deleted into `tag_numbering_is_a_label`
+/// — the allowlist shrinks by itself, it is never forgotten. The slant caveat's
+/// grounded-tag set (FND-361) is the other open member; it needs a grounded-sloper
+/// family here first.
 #[test]
 fn the_open_members_of_the_tag_class_are_still_open() {
     // FND-343: two wires that cross at their middles. Two tags: refused. One tag:
