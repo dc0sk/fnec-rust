@@ -104,6 +104,11 @@ pub(crate) fn run() -> ExitCode {
     }
 }
 
+/// The arguments the kernel runs fnec with on a deck: always `--exec cpu`
+/// (FND-348). Changing them is FND-357's work and must change the two doc
+/// sentences beside it (`kernel_args_and_the_docs_agree`).
+const KERNEL_ARGS: [&str; 4] = ["--exec", "cpu", "--output-format", "nec2d"];
+
 /// The output file's content for `input`: the report, or the kernel's failure.
 fn solve(input: &std::path::Path) -> String {
     if !input.is_file() {
@@ -117,10 +122,13 @@ fn solve(input: &std::path::Path) -> String {
         Err(e) => return failure(&format!("FNEC: CANNOT FIND ITS OWN EXECUTABLE: {e}")),
     };
     // The same binary, as the CLI: a drop-in name with a deck argument is plain
-    // fnec. The CPU path, until the host is calibrated for the device (P3).
+    // fnec. Always the CPU path: a calibrated default is not implemented, and
+    // needs FND-357 (a device solve with a CPU pattern) and the drop-in profile
+    // joining the automatic pick; `docs/par011-dropin-contract.md` (P3) and
+    // `docs/4nec2-drop-in.md` say so, and `KERNEL_ARGS`'s test holds them to it.
     // The child reads nothing: it must not inherit the half-read nec2d.tmp.
     let child = Command::new(exe)
-        .args(["--exec", "cpu", "--output-format", "nec2d"])
+        .args(KERNEL_ARGS)
         .arg(input)
         .stdin(Stdio::null())
         .output();
@@ -167,6 +175,40 @@ mod tests {
         assert_eq!(
             out,
             "A\r\n\r\n FNEC WARNING: one\r\n FNEC WARNING: two\r\n RUN TIME =     0.010\r\n"
+        );
+    }
+
+    /// FND-348: the contract's P3 and the drop-in guide say the kernel is always
+    /// `--exec cpu` and name FND-357 as the way out. The row claimed a calibrated
+    /// default the code never had; here the constant and both docs are read, so
+    /// editing the arguments alone (a device default) or either doc alone turns this
+    /// red, and the failure names the lines to change.
+    #[test]
+    fn kernel_args_and_the_docs_agree() {
+        const CONTRACT: &str = include_str!("../../../docs/par011-dropin-contract.md");
+        const GUIDE: &str = include_str!("../../../docs/4nec2-drop-in.md");
+        let exec = format!("`{} {}`", KERNEL_ARGS[0], KERNEL_ARGS[1]);
+        for (name, text, line) in [
+            (
+                "docs/par011-dropin-contract.md",
+                CONTRACT,
+                "P3 (`**P3: Windows build**`)",
+            ),
+            ("docs/4nec2-drop-in.md", GUIDE, "the `CPU only` bullet"),
+        ] {
+            assert!(
+                text.contains(&exec),
+                "KERNEL_ARGS runs fnec with {exec} but {name} ({line}) does not say so; \
+                 change the constant and both docs together"
+            );
+            assert!(
+                text.contains("FND-357"),
+                "{name} ({line}) must name FND-357, the work a calibrated default needs"
+            );
+        }
+        assert!(
+            !CONTRACT.contains("unless the host has been calibrated"),
+            "the contract claims a calibrated default the kernel does not have (FND-348)"
         );
     }
 
