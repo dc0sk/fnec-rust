@@ -3107,11 +3107,13 @@ mod feed_pricing_pins {
         (deck, segs)
     }
 
-    /// A zero current at a tag-0 card's segment: the CLI's error names the CARD's
-    /// own `tag 0, segment 32`, where `fnec_py` names the resolved segment (tag 2,
-    /// segment 11, FND-282). One of the two must give way in the shared seam.
+    /// A zero current at a tag-0 card's segment: the error names the segment the
+    /// card resolved to (tag 2, segment 11), as the row label and `fnec_py` do
+    /// (FND-282). The CLI used to name the card's own `tag 0, segment 32`
+    /// (measured on the pre-change binary), an absolute segment number under the
+    /// label of a tag.
     #[test]
-    fn a_zero_current_error_names_the_card_of_a_tag_0_feed() {
+    fn a_zero_current_error_names_the_resolved_segment_of_a_tag_0_feed() {
         let (deck, segs) = deck_segs(
             "GW 1 21 0 0 -5 0 0 5 0.001\nGW 2 21 2 0 -5 2 0 5 0.001\nGE\n\
              EX 0 0 32 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
@@ -3132,7 +3134,7 @@ mod feed_pricing_pins {
             GroundSolver::Rcm,
         )
         .expect_err("a zero current has no impedance");
-        assert!(e.contains("tag 0, segment 32"), "{e}");
+        assert!(e.contains("tag 2, segment 11"), "{e}");
     }
 
     /// A current source with no solved port voltage, on the retained pulse path
@@ -3148,7 +3150,9 @@ mod feed_pricing_pins {
         let i: Vec<Complex64> = (0..n)
             .map(|k| Complex64::new(0.01 + 0.001 * k as f64, 0.0))
             .collect();
-        let idx = 5;
+        // The mesh splits a free end in thirds (FND-227), so the card's segment 6
+        // is not index 5.
+        let idx = nec_solver::find_deck_segment(&segs, 1, 6).expect("segment 6");
         let constraint = PulseCurrentSourceConstraint {
             seg_index: idx,
             source_current: Complex64::new(1.0, 0.0),

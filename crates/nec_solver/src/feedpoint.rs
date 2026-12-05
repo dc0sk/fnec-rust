@@ -361,6 +361,12 @@ mod tests {
     /// Two wires of 11 segments: tag 1 is segments 0..11, tag 2 is 11..22.
     const TWO_WIRES: &str = "GW 1 11 0 0 -2.5 0 0 2.5 0.001\nGW 2 11 2 0 -2.5 2 0 2.5 0.001\nGE\n";
 
+    /// The index of `(tag, seg)`: the mesh splits a free end in thirds (FND-227),
+    /// so segment 6 of an 11-segment wire is not index 5.
+    fn at(segs: &[crate::Segment], tag: u32, seg: u32) -> usize {
+        crate::find_deck_segment(segs, tag, seg).expect("a segment of the deck")
+    }
+
     /// A voltage vector with `volts` over the segment's length at `idx`.
     fn volts_at(segs: &[crate::Segment], idx: usize, volts: Complex64) -> Vec<Complex64> {
         let mut v = vec![c(0.0, 0.0); segs.len()];
@@ -372,11 +378,12 @@ mod tests {
     fn two_delta_gaps_are_two_feeds_in_deck_order() {
         let (deck, segs) =
             deck_and_segs(&format!("{TWO_WIRES}EX 0 2 6 0 0 1\nEX 0 1 6 0 1 0\nEN\n"));
-        let mut v = volts_at(&segs, 16, c(0.0, 1.0));
-        v[5] = c(1.0, 0.0) / segs[5].length;
+        let (a, b) = (at(&segs, 1, 6), at(&segs, 2, 6));
+        let mut v = volts_at(&segs, b, c(0.0, 1.0));
+        v[a] = c(1.0, 0.0) / segs[a].length;
         let mut i = vec![c(0.0, 0.0); segs.len()];
-        i[5] = c(0.01, -0.002);
-        i[16] = c(0.02, 0.004);
+        i[a] = c(0.01, -0.002);
+        i[b] = c(0.02, 0.004);
         let feeds = price_feedpoints(&deck, &segs, &v, &i, None, |_| None).expect("priced");
         // Deck order is the cards' order, not the segments': tag 2 first.
         assert_eq!(
@@ -397,9 +404,10 @@ mod tests {
         let (deck, segs) = deck_and_segs(&format!(
             "{TWO_WIRES}EX 0 1 6 0 1 0\nEX 0 1 6 0 0.5 0\nEN\n"
         ));
-        let v = volts_at(&segs, 5, c(0.5, 0.0));
+        let a = at(&segs, 1, 6);
+        let v = volts_at(&segs, a, c(0.5, 0.0));
         let mut i = vec![c(0.0, 0.0); segs.len()];
-        i[5] = c(0.01, 0.0);
+        i[a] = c(0.01, 0.0);
         let feeds = price_feedpoints(&deck, &segs, &v, &i, None, |_| None).expect("priced");
         assert_eq!(feeds.len(), 1);
         assert!((feeds[0].z.re - 50.0).abs() < 1e-9);
@@ -410,9 +418,10 @@ mod tests {
     #[test]
     fn a_current_source_needs_its_port_voltage() {
         let (deck, segs) = deck_and_segs(&format!("{TWO_WIRES}EX 4 1 6 0 1 0\nEN\n"));
+        let a = at(&segs, 1, 6);
         let v = vec![c(0.0, 0.0); segs.len()];
         let mut i = vec![c(0.0, 0.0); segs.len()];
-        i[5] = c(1.0, 0.0);
+        i[a] = c(1.0, 0.0);
         let feeds = price_feedpoints(&deck, &segs, &v, &i, Some(c(80.0, 45.0)), |_| None)
             .expect("priced from the port voltage");
         assert!((feeds[0].z - c(80.0, 45.0)).norm() < 1e-12);
@@ -425,15 +434,21 @@ mod tests {
         assert!((f[0].z - c(3.0, 0.0)).norm() < 1e-12);
     }
 
-    /// FND-282: a tag-0 card names an absolute segment (22 is tag 2, segment 11),
-    /// and a refused feed names the segment the card RESOLVED to.
+    /// FND-282: a tag-0 card names an absolute segment (the second wire's segment
+    /// 6 here, whatever the mesh makes its number), and a refused feed names the
+    /// segment the card RESOLVED to, not the card's own `tag 0`.
     #[test]
     fn a_tag_0_card_is_named_by_its_resolved_segment() {
-        let (deck, segs) = deck_and_segs(&format!("{TWO_WIRES}EX 0 0 22 0 1 0\nEN\n"));
-        let v = volts_at(&segs, 21, c(1.0, 0.0));
+        let (deck0, segs) = deck_and_segs(&format!("{TWO_WIRES}EX 0 2 6 0 1 0\nEN\n"));
+        let abs = segs[at(&segs, 2, 6)].abs_index;
+        drop(deck0);
+        let (deck, segs) = deck_and_segs(&format!("{TWO_WIRES}EX 0 0 {abs} 0 1 0\nEN\n"));
+        let b = at(&segs, 2, 6);
+        let v = volts_at(&segs, b, c(1.0, 0.0));
         let zero = vec![c(0.0, 0.0); segs.len()];
         let e = price_feedpoints(&deck, &segs, &v, &zero, None, |_| None).expect_err("I = 0");
-        assert!(e.contains("tag 2") && e.contains("segment 11"), "{e}");
+        assert!(e.contains("tag 2") && e.contains("segment 6"), "{e}");
+        assert!(!e.contains("tag 0"), "{e}");
     }
 
     /// A plane wave beside a source is not a feed: no row, no tag/segment
@@ -443,9 +458,10 @@ mod tests {
         let (deck, segs) = deck_and_segs(&format!(
             "{TWO_WIRES}EX 1 1 0 0 90 0 0 0 0\nEX 0 2 6 0 1 0\nEN\n"
         ));
-        let v = volts_at(&segs, 16, c(1.0, 0.0));
+        let b = at(&segs, 2, 6);
+        let v = volts_at(&segs, b, c(1.0, 0.0));
         let mut i = vec![c(0.0, 0.0); segs.len()];
-        i[16] = c(0.02, 0.0);
+        i[b] = c(0.02, 0.0);
         let feeds = price_feedpoints(&deck, &segs, &v, &i, None, |_| None).expect("priced");
         assert_eq!(
             feeds.iter().map(|f| (f.tag, f.seg)).collect::<Vec<_>>(),
@@ -458,10 +474,11 @@ mod tests {
     fn a_second_feed_with_no_current_is_refused_by_name() {
         let (deck, segs) =
             deck_and_segs(&format!("{TWO_WIRES}EX 0 1 6 0 1 0\nEX 0 2 6 0 1 0\nEN\n"));
-        let mut v = volts_at(&segs, 5, c(1.0, 0.0));
-        v[16] = c(1.0, 0.0) / segs[16].length;
+        let (a, b) = (at(&segs, 1, 6), at(&segs, 2, 6));
+        let mut v = volts_at(&segs, a, c(1.0, 0.0));
+        v[b] = c(1.0, 0.0) / segs[b].length;
         let mut i = vec![c(0.0, 0.0); segs.len()];
-        i[5] = c(0.01, 0.0);
+        i[a] = c(0.01, 0.0);
         let e = price_feedpoints(&deck, &segs, &v, &i, None, |_| None).expect_err("I = 0");
         assert!(e.contains("tag 2") && e.contains("segment 6"), "{e}");
     }
