@@ -855,7 +855,7 @@ pub(super) fn negative_resistance_warnings(
 /// already priced through the shared drive seam.
 pub(super) fn rows_net_power_w(rows: &[FeedpointRow]) -> f64 {
     rows.iter()
-        .map(|r| 0.5 * (r.v_source * r.current.conj()).re)
+        .map(|r| nec_solver::accepted_power_w(r.v_source, r.current))
         .sum()
 }
 
@@ -1079,44 +1079,32 @@ pub(super) fn build_feedpoint_rows(
     // tag/segment fields carry NTHETA/NPHI, not a driven segment — while current
     // sources ARE feedpoints here: the CLI prices one from the solved port voltage,
     // corpus-pinned under PH8-CHK-001 (`dipole-ex4-freesp-51seg`).
-    let driven = nec_solver::driven_segments(deck, segs).map_err(|e| e.to_string())?;
-    for d in driven.iter() {
-        let (idx, role, seg) = (d.idx, d.role, &segs[d.idx]);
-
-        let current = i_vec[idx];
-        // Through the shared seam, so this column and the GUI's gain correction
-        // cannot disagree about what a feedpoint's voltage is — they did, and the
-        // GUI lost 5.78 dB on every current-source deck over lossy ground
-        // (FND-114). Sabotaging that one function now moves BOTH.
-        let v_source =
-            nec_solver::feedpoint_drive_voltage(role, seg.length, v_vec[idx], current_source_port)
-                .unwrap_or_else(|| {
-                    // Reached only for a current source with no solved port voltage. The
-                    // dormant pulse path is retained here rather than deleted: EX 4 with
-                    // any non-Hallén solver is refused at function entry and that refusal
-                    // is corpus-pinned, so this is unreachable today (FND-130).
-                    if matches!(solver_mode, SolverMode::Pulse) {
-                        pulse_current_sources
-                            .iter()
-                            .find(|constraint| constraint.seg_index == idx)
-                            .map(|constraint| {
-                                pulse_current_source_voltage(constraint, i_vec, seg.length, freq_hz)
-                            })
-                            .unwrap_or(v_vec[idx] * seg.length)
-                    } else {
-                        v_vec[idx] * seg.length
-                    }
-                });
-        // The shared seam: a zero current has no impedance, and printing the
-        // source voltage instead was reporting a different quantity in the units
-        // of the one asked for (FND-050/058).
-        let mut z_in = nec_solver::feedpoint_impedance(
-            v_source,
-            current,
-            d.cards[0].tag as usize,
-            d.cards[0].segment as usize,
-        )
-        .map_err(|e| e.to_string())?;
+    // One walk and one pricing for every frontend (`nec_solver::price_feedpoints`):
+    // the drive through the shared voltage seam (the GUI lost 5.78 dB on every
+    // current-source deck over lossy ground when a second copy of it skipped the
+    // port voltage, FND-114), and a zero current has no impedance — printing the
+    // source voltage instead reported a different quantity in the units of the one
+    // asked for (FND-050/058). The error names the RESOLVED segment (FND-282).
+    //
+    // The fallback is the dormant pulse path, kept rather than deleted: it is
+    // reached only for a current source with no solved port voltage, and EX 4 with
+    // any non-Hallén solver is refused at function entry, corpus-pinned (FND-130).
+    let priced =
+        nec_solver::price_feedpoints(deck, segs, v_vec, i_vec, current_source_port, |d| {
+            let len = segs[d.idx].length;
+            Some(if matches!(solver_mode, SolverMode::Pulse) {
+                pulse_current_sources
+                    .iter()
+                    .find(|constraint| constraint.seg_index == d.idx)
+                    .map(|constraint| pulse_current_source_voltage(constraint, i_vec, len, freq_hz))
+                    .unwrap_or(v_vec[d.idx] * len)
+            } else {
+                v_vec[d.idx] * len
+            })
+        })?;
+    for feed in priced.iter() {
+        let idx = feed.idx;
+        let (v_source, current, mut z_in) = (feed.v, feed.current, feed.z);
 
         // PH9-CHK-006: add the Sommerfeld surface-wave correction to the near-ground
         // feedpoint impedance for any straight wire — horizontal, vertical, or tilted
@@ -1143,8 +1131,8 @@ pub(super) fn build_feedpoint_rows(
         }
 
         rows.push(FeedpointRow {
-            tag: seg.tag as usize,
-            seg: seg.tag_index as usize,
+            tag: feed.tag,
+            seg: feed.seg,
             v_source,
             current,
             z_in,
@@ -3102,5 +3090,91 @@ mod budget_tests {
     fn a_deck_with_no_grid_is_one_batch() {
         assert_eq!(sweep_parallelism(51, NO_GRID, None, 8).chunk, usize::MAX);
         assert_eq!(sweep_parallelism(51, NO_GRID, None, 8).held_per_point, 0);
+    }
+}
+
+/// The two corners of feed pricing the shared `price_feedpoints` seam must
+/// decide (gui-caveats, PR 1), pinned BEFORE the loops moved so the change to
+/// each is a visible edit of one assertion, not a silent drift.
+#[cfg(test)]
+mod feed_pricing_pins {
+    use super::*;
+    use num_complex::Complex64;
+
+    fn deck_segs(text: &str) -> (nec_model::deck::NecDeck, Vec<Segment>) {
+        let deck = nec_parser::parse(text).expect("parses").deck;
+        let segs = nec_solver::build_geometry(&deck).expect("geometry");
+        (deck, segs)
+    }
+
+    /// A zero current at a tag-0 card's segment: the CLI's error names the CARD's
+    /// own `tag 0, segment 32`, where `fnec_py` names the resolved segment (tag 2,
+    /// segment 11, FND-282). One of the two must give way in the shared seam.
+    #[test]
+    fn a_zero_current_error_names_the_card_of_a_tag_0_feed() {
+        let (deck, segs) = deck_segs(
+            "GW 1 21 0 0 -5 0 0 5 0.001\nGW 2 21 2 0 -5 2 0 5 0.001\nGE\n\
+             EX 0 0 32 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
+        );
+        let n = segs.len();
+        let v = vec![Complex64::new(0.0, 0.0); n];
+        let i = vec![Complex64::new(0.0, 0.0); n];
+        let e = build_feedpoint_rows(
+            &deck,
+            &segs,
+            &v,
+            &i,
+            &[],
+            SolverMode::Hallen,
+            None,
+            14.2e6,
+            &GroundModel::FreeSpace,
+            GroundSolver::Rcm,
+        )
+        .expect_err("a zero current has no impedance");
+        assert!(e.contains("tag 0, segment 32"), "{e}");
+    }
+
+    /// A current source with no solved port voltage, on the retained pulse path
+    /// (unreachable from the CLI today: FND-130): priced from the constraint's
+    /// impressed field, not refused.
+    #[test]
+    fn a_pulse_current_source_without_a_port_voltage_is_priced_from_its_constraint() {
+        let (deck, segs) = deck_segs(
+            "GW 1 11 0 0 -2.5 0 0 2.5 0.001\nGE\nEX 4 1 6 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
+        );
+        let n = segs.len();
+        let v = vec![Complex64::new(0.0, 0.0); n];
+        let i: Vec<Complex64> = (0..n)
+            .map(|k| Complex64::new(0.01 + 0.001 * k as f64, 0.0))
+            .collect();
+        let idx = 5;
+        let constraint = PulseCurrentSourceConstraint {
+            seg_index: idx,
+            source_current: Complex64::new(1.0, 0.0),
+            original_row: (0..n)
+                .map(|c| Complex64::new(1.0 + c as f64, 0.5))
+                .collect(),
+        };
+        let expect = pulse_current_source_voltage(&constraint, &i, segs[idx].length, 14.2e6);
+        let (rows, _) = build_feedpoint_rows(
+            &deck,
+            &segs,
+            &v,
+            &i,
+            &[constraint],
+            SolverMode::Pulse,
+            None,
+            14.2e6,
+            &GroundModel::FreeSpace,
+            GroundSolver::Rcm,
+        )
+        .expect("priced from the constraint");
+        assert_eq!(rows.len(), 1);
+        assert!(
+            (rows[0].v_source - expect).norm() < 1e-12 * expect.norm(),
+            "{} vs {expect}",
+            rows[0].v_source
+        );
     }
 }

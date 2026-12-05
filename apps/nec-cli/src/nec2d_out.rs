@@ -578,7 +578,7 @@ pub(crate) fn render(
                     segment: idx as u32 + 1,
                     voltage: r.v_source,
                     current: r.current,
-                    power_w: 0.5 * (r.v_source * r.current.conj()).re,
+                    power_w: nec_solver::accepted_power_w(r.v_source, r.current),
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
