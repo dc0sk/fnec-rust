@@ -18,7 +18,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Fixed
 
 - **A deck with an `EX 5` card now says it is solved as `EX 0`, and the docs stop
-  calling the difference from nec2c "about 6 %"** (FND-339). fnec solves `EX 5`
+  calling the difference from nec2c "about 6 %"** (FND-339, #699). fnec solves `EX 5`
   through the applied-field source and gives `EX 0`'s impedance; the unflagged number
   differs from nec2c's `EX 5`, and nec2c's own `EX 5` differs from its `EX 0` by an
   amount that depends on the mesh and does not converge: half-wave dipole, 1 mm,
