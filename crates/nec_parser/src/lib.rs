@@ -596,8 +596,18 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
             }
         }
 
-        if is_program_card(&upper) {
-            deck.program_cards.push(program_card(lineno, &upper, rest));
+        // Every program card is read once, by position (FND-345). A field the
+        // reader refuses is refused for the card, after its own arm has had its
+        // say (so `FR 0 1 29.9 0` still gets the shorthand message and `NX 0.5` the
+        // reason it is not modelled); a card fnec ignores is read like one it
+        // parses, as nec2c reads it, so there is no unreadable record to carry.
+        let positional = is_program_card(&upper).then(|| read_positional(lineno, &upper, rest));
+        if let Some(Ok(p)) = &positional {
+            deck.program_cards.push(ProgramCard {
+                line: lineno,
+                mnemonic: upper.clone(),
+                fields: (p.ints, p.floats),
+            });
         }
 
         groups.see(&upper, lineno, line, &mut deck, &mut warnings);
@@ -1336,6 +1346,9 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
                 }));
             }
             "EN" => {
+                // EN ends the loop, so the check after the match is never reached
+                // for it: `EN 0.5` is read by nec2c, which stops on it.
+                refuse_unread_fields(positional)?;
                 deck.cards.push(Card::En(EnCard));
                 // Stop at EN per NEC spec.
                 break;
@@ -1362,6 +1375,7 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
             },
         }
 
+        refuse_unread_fields(positional)?;
         groups.stored(deck.cards.len());
     }
 
@@ -1477,18 +1491,31 @@ fn is_program_card(mnemonic: &str) -> bool {
     )
 }
 
-/// A program card as NEC reads it, for the record of every program card: its
-/// fields through the one positional reader, [`read_positional`]. A field NEC
-/// could not read — not a number, or a fraction in an integer field — leaves the
-/// fields unreadable (`None`), which only a card fnec ignores can carry: every
-/// card fnec parses refuses such a field.
-fn program_card(line: usize, mnemonic: &str, rest: &str) -> ProgramCard {
-    ProgramCard {
-        line,
-        mnemonic: mnemonic.to_string(),
-        fields: read_positional(line, mnemonic, rest)
-            .ok()
-            .map(|p| (p.ints, p.floats)),
+/// The refusal of a program card whose own arm did not already refuse it: a
+/// field the one positional reader could not read, on a card fnec ignores or on
+/// `EN` (FND-345). nec2c stops on a fraction or a stray character in an integer
+/// field of any card, so a deck that solved here ran where nec2c stops.
+fn refuse_unread_fields(
+    positional: Option<Result<Positional<'_>, ParseError>>,
+) -> Result<(), ParseError> {
+    match positional {
+        Some(Err(ParseError::BadField {
+            line,
+            card,
+            field,
+            raw,
+        })) => Err(ParseError::UnsupportedValue {
+            line,
+            card,
+            field,
+            raw,
+            reason: "not a number: every field of a card is read, ignored cards too, and a \
+                     card takes no trailing text, so a comment after it is refused (as after \
+                     a card fnec solves)"
+                .to_string(),
+        }),
+        Some(Err(e)) => Err(e),
+        _ => Ok(()),
     }
 }
 
@@ -3106,7 +3133,7 @@ EN
             .program_cards
             .iter()
             .map(|c| {
-                let (i, f) = c.fields.expect("readable");
+                let (i, f) = c.fields;
                 (c.mnemonic.as_str(), c.line, i, f)
             })
             .collect();
@@ -3136,24 +3163,102 @@ EN
         .deck;
         assert_eq!(
             deck.program_cards[0].fields,
-            Some(([0, 1, 3, 0], [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]))
+            ([0, 1, 3, 0], [1.0, 0.0, 0.0, 0.0, 0.0, 0.0])
         );
     }
 
-    /// A card fnec ignores is not checked, so its fields may not be numbers; the
-    /// record says so instead of inventing zeros, and the deck still parses.
+    /// FND-345: a card fnec ignores, and `EN`, are read field by field as every
+    /// other program card is, and a field NEC could not read refuses the deck by
+    /// card, field and line. Before, the record carried `fields: None` and the deck
+    /// solved, where nec2c stops (exit 255, "NON-NUMERICAL CHARACTER '.' IN INTEGER
+    /// FIELD") on `KH 0.5`, `PQ 0.5`, `WG 1.5`, `CP 1.5 1 2 1`, `PL 1.5`, `EK 0.5`,
+    /// `GD 0.5`, `XQ 0.5`, `EN 0.5` and `CP 99999999999 1 2 1`; nec2c solves `EN
+    /// 0.5` first and stops on the EN. Iterated over `OTHER_CARDS`' ignored entries
+    /// plus `EN`, so an ignored card added later is covered by construction.
     #[test]
-    fn an_unreadable_field_on_an_ignored_card_is_recorded_as_unreadable() {
-        let deck = parse("GW 1 5 0 0 -1 0 0 1 .001\nGE\nXQ x\nEX 0 1 3 0 1\nFR 0 1 0 0 14.2\nEN\n")
-            .unwrap()
-            .deck;
-        let xq = &deck.program_cards[0];
-        assert_eq!((xq.mnemonic.as_str(), xq.fields), ("XQ", None));
-        assert!(
-            deck.program_cards[1].fields.is_some(),
-            "EX: {:?}",
-            deck.program_cards[1]
-        );
+    fn a_fraction_in_an_integer_field_of_an_ignored_card_or_en_is_refused() {
+        let mut cards: Vec<&str> = OTHER_CARDS
+            .iter()
+            .filter(|(_, t)| matches!(t, OtherCard::Ignored(_)))
+            .map(|(m, _)| *m)
+            .collect();
+        cards.push("EN");
+        assert!(cards.len() >= 9, "{cards:?}");
+        for card in cards {
+            if is_program_card(card) {
+                for bad in ["0.5", "99999999999", "1x"] {
+                    let deck = format!("GW 1 5 0 0 -1 0 0 1 .001\nGE\n{card} {bad}\nEN\n");
+                    let err = parse(&deck)
+                        .err()
+                        .unwrap_or_else(|| panic!("{card} {bad}: parsed"));
+                    assert!(
+                        matches!(&err, ParseError::UnsupportedValue { line: 3, card: c, field: 1, .. }
+                            if c == card),
+                        "{card} {bad}: {err:?}"
+                    );
+                }
+            }
+        }
+        // Every kind of bad field, not a fraction only: a real field, a word, and
+        // a trailing comment. nec2c reads `PQ x` as 0 and `XQ 'text` as a card with
+        // a comment, and solves both; typed cards are stricter than nec2c here
+        // already (`EX 0 1 11 x 1 0` is refused), so the rule is one rule.
+        for line in [
+            "KH 0 0 0 0 abc",
+            "PQ x",
+            "GD 0 0 0 0 x",
+            "EN x",
+            "XQ 'a comment",
+            "EK ! x",
+        ] {
+            let err = parse(&format!("GW 1 5 0 0 -1 0 0 1 .001\nGE\n{line}\nEN\n"))
+                .err()
+                .unwrap_or_else(|| panic!("{line}: parsed"));
+            let msg = err.to_string();
+            assert!(
+                matches!(&err, ParseError::UnsupportedValue { line: 3, .. })
+                    && msg.contains("takes no trailing text"),
+                "{line}: {msg}"
+            );
+        }
+    }
+
+    /// The controls of FND-345: fields the reader accepts keep the old behaviour,
+    /// the better typed messages still outrank the generic one, and a refused
+    /// card's reason outranks its field.
+    #[test]
+    fn the_ignored_cards_controls_keep_their_behaviour() {
+        for line in [
+            "KH 0 0 0 0 0.5",
+            "PQ -1 0 0 0",
+            "PL 3 1 0 4",
+            "XQ",
+            "EK",
+            // An eleventh field stays unread.
+            "KH 0 0 0 0 0 0 0 0 0 0 junk",
+        ] {
+            let r = parse(&format!("GW 1 5 0 0 -1 0 0 1 .001\nGE\n{line}\nEN\n"))
+                .unwrap_or_else(|e| panic!("{line}: {e}"));
+            assert!(
+                r.warnings
+                    .iter()
+                    .any(|w| matches!(w, ParseError::IgnoredCard { .. })),
+                "{line}: {:?}",
+                r.warnings
+            );
+            assert!(r.deck.program_cards.iter().any(|c| c.line == 3), "{line}");
+        }
+        assert!(parse("GW 1 5 0 0 -1 0 0 1 .001\nGE\nEN\n").is_ok());
+        // FR's shorthand rewrite is the message for `FR 0 1 29.9 0`, not the field.
+        let err = parse("GW 1 5 0 0 -1 0 0 1 .001\nGE\nFR 0 1 29.9 0\nEN\n")
+            .err()
+            .expect("refused");
+        assert!(!err.to_string().contains("takes no trailing text"), "{err}");
+        // NX is not modelled, and says so before it says anything of its fields.
+        let err = parse("GW 1 5 0 0 -1 0 0 1 .001\nGE\nNX 0.5\nEN\n")
+            .err()
+            .expect("refused");
+        assert!(matches!(err, ParseError::RefusedCard { .. }), "{err:?}");
     }
 
     /// FND-328: the EX card on the dipole, parsed.
@@ -3239,7 +3344,7 @@ EN
             .iter()
             .find(|c| c.mnemonic == "EX")
             .expect("EX echoed");
-        let f = ex.fields.as_ref().expect("fields");
+        let f = &ex.fields;
         assert_eq!(f.1[0], 0.0, "{ex:?}");
     }
 

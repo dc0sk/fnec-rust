@@ -17,6 +17,22 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **An ignored card, and `EN`, with a field NEC could not read now refuse the deck, by
+  card, field and line** (FND-345). `KH 0.5`, `PQ 0.5`, `WG 1.5`, `CP 1.5 1 2 1`,
+  `PL 1.5`, `EK 0.5`, `GD 0.5`, `XQ 0.5`, `EN 0.5` and `CP 99999999999 1 2 1` solved
+  with only an "ignored" warning (and `EN 0.5` with no message at all), where nec2c
+  stops (exit 255, "NON-NUMERICAL CHARACTER '.' IN INTEGER FIELD"; for `EN 0.5` after
+  it has solved), and `--output-format nec2d` refused them with a generic sentence
+  naming no line. Every program card is now read by the one positional reader and
+  refused by its message; `ProgramCard.fields` is no longer an `Option`, and NEC-2D's
+  generic refusal is gone. **Breaking for a deck that ran:** this reverses the tested
+  decision that "a card fnec ignores is not checked", and is stricter than nec2c on a
+  field that starts with a non-digit (`PQ x`, `EN x`: nec2c reads 0), as typed cards
+  already are. The case that will actually meet it is **a trailing comment**: `XQ
+  'comment` and `EK ! x` solve in nec2c and are now refused, with a message that says a
+  card takes no trailing text (a typed card, short of ten fields, already refused the
+  same). None of the 75 tracked decks is affected. `FR 0 1 29.9 0` keeps its shorthand
+  message and `NX 0.5` its "not modelled" reason.
 - **`--ground-solver sommerfeld` reads its surface-wave correction off the kernel, not
   off a grid coarser than the kernel** (FND-354, FND-365, #681). The correction
   tabulated the difference kernel on a uniform 256-point ρ grid (a horizontal wire)
