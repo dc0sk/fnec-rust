@@ -2563,6 +2563,31 @@ mod radius_step_route_tests {
         );
         assert!(!takes_graph(&deck, &segs), "a taper has no node to take");
     }
+
+    /// FND-335: the step is on the graph whatever the cards are tagged. Three `GW`
+    /// cards on ONE tag were one wire, so the step sat inside it and the plain
+    /// route took the deck; a 0.5 µm difference is still one radius.
+    #[test]
+    fn a_radius_step_on_one_tag_takes_the_section_graph() {
+        for tag in [0u32, 1] {
+            let text = format!(
+                "GW {tag} 72 0 0 -5.2 0 0 -1.26 0.005\nGW {tag} 45 0 0 -1.26 0 0 1.26 0.004\n\
+                 GW {tag} 72 0 0 1.26 0 0 5.2 0.005\nGE 0\nEX 0 {tag} {} 0 1 0\n\
+                 FR 0 1 0 0 14.2 0\nEN\n",
+                72 + 23
+            );
+            let (deck, segs) = deck_and_segs(&text);
+            assert!(takes_graph(&deck, &segs), "tag {tag}");
+            assert_eq!(crate::wire_endpoints_from_segs(&segs).len(), 3, "tag {tag}");
+        }
+        let text = "GW 1 72 0 0 -5.2 0 0 -1.26 0.005\nGW 1 45 0 0 -1.26 0 0 1.26 0.0049995\n\
+                    GW 1 72 0 0 1.26 0 0 5.2 0.005\nGE 0\nEX 0 1 95 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
+        let (deck, segs) = deck_and_segs(text);
+        assert!(
+            !takes_graph(&deck, &segs),
+            "a 0.5 µm difference is one radius"
+        );
+    }
 }
 
 /// FND-305 beneath the frontends' refusal (U3): every frontend refuses a TL/NT

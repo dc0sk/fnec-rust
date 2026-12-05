@@ -515,7 +515,10 @@ const RADIUS_STEP_RATIO: f64 = 1.01;
 /// and gives 76.40 + j14.16; the solve takes it there
 /// ([`crate::hallen_session::takes_graph`]), and this caveat is silent. Not along
 /// one wire, where there is no node, and not where the graph refuses the deck (a
-/// run one segment long). nec2c is no reference on a step: on the same element it
+/// run one segment long). A wire is one generated wire — one `GW`, or one copy of
+/// it — whatever its tag, so three `GW` cards on ONE tag are three wires, the step
+/// is a node, and the caveat is as silent as it is on three tags (FND-335); it
+/// speaks of a taper only for a `GC` card. nec2c is no reference on a step: on the same element it
 /// drifts with the mesh (j31.8 → j35.7) toward the one-`(C, D)` value.
 ///
 /// Wires of different radius that do not touch — a Yagi's elements — are not a

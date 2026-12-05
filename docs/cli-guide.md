@@ -212,7 +212,7 @@ else `true`.
 **Refused** (exit 1, before any mesh is solved, nothing on stdout): a receiving
 antenna (`EX 1/2/3`); a reference with tag 0 and a segment number (an absolute
 segment number, not mapped yet — FND-282; give the wire a tag); under `keep`, a
-reference into a one-segment wire; a factor that takes any segment under the
+reference into a one-segment wire (a wire as the solve sees it: two collinear cards of one radius are one wire, so a reference at their join is not an end); a factor that takes any segment under the
 thin-wire kernel's 2 radii, or the structure past 10 000 segments (the message
 names the largest usable factor); anything the main command refuses, on any
 mesh, with its sentence and the factor.
@@ -352,6 +352,12 @@ Augmented Hallén integral equation with 8-point Gauss-Legendre quadrature and
 analytic singularity subtraction.  Produces physically accurate feedpoint
 impedance for thin-wire antennas when all wires are collinear with the driven
 segment axis.
+
+A tag addresses a segment and nothing else: which segments form a wire, a loop or
+a stepped element is decided by the cards that built them (one `GW`, `GA`, `GH` or
+copy is one wire) and by where their ends meet, as nec2c decides it — so a loop,
+a folded dipole or a stepped element written on one tag, or on tag 0, solves as it
+does on distinct tags (FND-335).
 
 Bent and junctioned geometry also solves: the augmented system enforces current
 continuity at wire junctions per connected conductor path, so an inverted-V, a

@@ -24,7 +24,9 @@
 use nec_model::card::{Card, FeedpointRole, LdCard};
 use nec_model::deck::NecDeck;
 
-use crate::geometry::{build_deck_geometry, find_deck_segment, wire_endpoints_from_segs, Segment};
+use crate::geometry::{
+    build_deck_geometry, find_deck_segment, merge_collinear_wire_endpoints, Segment,
+};
 
 /// What happens to a reference on a wire's first or last segment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,8 +119,8 @@ impl Mapper<'_> {
         let mapped = match self.ends {
             EndRule::Keep if at_start && at_end => {
                 return Err(format!(
-                    "refine: tag {tag} has one segment; its `{card}` reference touches both \
-                     ends — give the wire two segments or use `--ends centre`"
+                    "refine: the wire through tag {tag} segment {k} is one segment long; its \
+                     `{card}` reference touches both ends — give the wire two segments or use `--ends centre`"
                 ));
             }
             EndRule::Keep if at_start => s * (k - 1) + 1,
@@ -159,7 +161,10 @@ pub fn refine_deck(deck: &NecDeck, factor: u32, ends: EndRule) -> Result<Refined
     let segs = build_deck_geometry(deck).map_err(|e| format!("refine: {e}"))?;
     let mapper = Mapper {
         segs: &segs,
-        wires: wire_endpoints_from_segs(&segs),
+        // The wires as the solve sees them: a collinear, same-radius card boundary
+        // is not a wire end (FND-335) — a uniform dipole written as two cards has two
+        // free ends, not four.
+        wires: merge_collinear_wire_endpoints(&segs),
         factor,
         ends,
     };
@@ -522,13 +527,17 @@ mod tests {
             "CE\nGW 1 10 0 0 -2.64 0 0 0 .001\nGW 2 10 0 0 0 0 0 2.64 .001\nGE 0\n\
              EX 0 1 10 0 1 0\nFR 0 1 0 0 28.4 0\nEN\n",
         );
+        // The join of two collinear cards is no wire end — the solve merges them
+        // into one wire — so the feed takes its centre sub-segment, the one-card
+        // deck's (FND-335); it used to keep the card's end, 30 and 90, moving the
+        // feed a third of a segment off.
         assert_eq!(
             ex_segments(&refine_deck(&top, 3, EndRule::Keep).unwrap().deck),
-            [30]
+            [29]
         );
         assert_eq!(
             ex_segments(&refine_deck(&top, 9, EndRule::Keep).unwrap().deck),
-            [90]
+            [86]
         );
         assert_eq!(
             ex_segments(&refine_deck(&top, 3, EndRule::Centre).unwrap().deck),

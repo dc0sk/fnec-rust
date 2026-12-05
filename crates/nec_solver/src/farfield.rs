@@ -101,6 +101,7 @@ fn pec_image_farfield(seg: &Segment) -> Segment {
     Segment {
         tag: seg.tag,
         tag_index: seg.tag_index,
+        wire: seg.wire,
         abs_index: seg.abs_index,
         global_index: seg.global_index,
         start: [seg.start[0], seg.start[1], -seg.start[2]],
@@ -1073,6 +1074,7 @@ mod tests {
         Segment {
             tag: 1,
             tag_index: 1,
+            wire: 1,
             abs_index: 0,
             global_index: 0,
             start: [0.0, 0.0, 0.0],
@@ -1200,6 +1202,7 @@ mod tests {
         let seg = Segment {
             tag: 1,
             tag_index: 1,
+            wire: 1,
             abs_index: 0,
             global_index: 0,
             start: [0.0, 0.0, -half],
@@ -1291,6 +1294,7 @@ mod tests {
         let seg = Segment {
             tag: 1,
             tag_index: 1,
+            wire: 1,
             abs_index: 0,
             global_index: 0,
             start: [0.0, 0.0, 1.0],
@@ -1315,6 +1319,7 @@ mod tests {
         let seg = Segment {
             tag: 1,
             tag_index: 1,
+            wire: 1,
             abs_index: 0,
             global_index: 0,
             start: [-1.0, 0.0, 2.0],
