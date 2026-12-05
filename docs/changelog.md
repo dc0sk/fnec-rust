@@ -104,6 +104,14 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Changed
 
+- **The scratch-path test gate sees more than one spelling** (FND-352, #688).
+  `scripts/check-scratch-paths.py` matched `temp_dir(` only, and seven CLI test files
+  that built their scratch paths another way passed it while printing OK. It now
+  also matches `CARGO_TARGET_TMPDIR`, `OUT_DIR`, a `.tmp/` path, a `"/tmp` literal
+  and the link and copy primitives `symlink(`, `hard_link(` and `fs::copy(`, and
+  says in its docstring what it still cannot see. The last four files move onto
+  `TempDeck` / `TempDir`. Tests and tooling only; no change to the product.
+
 - **A sweep's run-level stderr lines come after its points, and a sweep killed
   half way leaves a prefix on stdout** (FND-332, part 2). The lines that need every
   point (`N of M sweep points solved on the GPU`, the surface-wave note, the
