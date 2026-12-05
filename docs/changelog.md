@@ -95,7 +95,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Changed
 
 - **One pricing for every feedpoint: the CLI, `fnec_py`, the GUI, the worker and the
-  gain correction price through `nec_solver::price_feedpoints`** (FND-380, #PRNUM).
+  gain correction price through `nec_solver::price_feedpoints`** (FND-380, #695).
   Five frontends each walked the driven segments, resolved the drive voltage and
   divided it by the current, and three more copies of `Σ ½Re(V·I*)` sat beside
   them. Two differences between the copies were pinned and decided: a zero current
@@ -810,12 +810,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 - **A ledger row that turns `fixed` must name the PR that fixed it** (FND-323).
   Any `#N` in a `fixed` row's evidence satisfied the checker, so FND-320's row,
   citing `#656` (the PR that added the ban) beside a placeholder `FIXED in
-  #PRNUM`, passed `check-all.sh` locally on an uncommitted tree. It was never
+  #695`, passed `check-all.sh` locally on an uncommitted tree. It was never
   committed, and no CI run exists for #659. A row whose state turns `fixed`
   against `merge-base HEAD origin/main` (or `--base REF`; with neither the
   checker exits 2) now needs `FIXED in #N` in its evidence; the 114 older rows
   without that phrase are grandfathered by their state at the base. A
-  placeholder (`#PRNUM`, `#TBD`, `#?`) outside backticks is refused on every
+  placeholder (`#695`, `#TBD`, `#?`) outside backticks is refused on every
   row, and in PR CI the cited number must be the PR's own or a merged one's,
   so a predicted number that another PR took fails. The same class as FND-134
   and FND-317, a third time.
