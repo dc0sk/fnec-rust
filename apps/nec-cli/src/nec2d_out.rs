@@ -150,6 +150,31 @@ pub(crate) fn check_admissible(deck: &NecDeck, options: &RunOptions) -> Result<(
     if cards.iter().any(|c| c.fields.is_none()) {
         return refuse("a card field that is not a number".to_string());
     }
+    // A NEC-2D report is built whole, as one string, so unlike the text report it
+    // cannot print a frequency and drop it: every frequency's tables are held
+    // until the last is solved (measured 237 MB per frequency of a 1e6-point
+    // grid, FND-332). The rows of the whole report are capped at the constant
+    // that bounds one point's grid, so a report is at most about 120 MB.
+    let (grid, _) = nec_solver::validate::deck_grid_points(deck);
+    let freqs = deck
+        .cards
+        .iter()
+        .find_map(|c| match c {
+            Card::Fr(fr) => Some(u64::from(fr.steps.max(1))),
+            _ => None,
+        })
+        .unwrap_or(1);
+    let rows = grid.saturating_mul(freqs);
+    if rows > nec_solver::validate::MAX_GRID_POINTS {
+        return Err(format!(
+            "--output-format nec2d: this deck asks for {grid} observation points at each of \
+             {freqs} frequencies, {rows} rows in all, and the NEC-2D report is built whole \
+             in memory, so it is limited to {} rows (FND-332). Reduce the grid or the \
+             frequency count, split the deck into several runs, or use --output-format text, \
+             which prints each frequency as it goes",
+            nec_solver::validate::MAX_GRID_POINTS
+        ));
+    }
     if let Some(rp) = cards.iter().find(|c| c.mnemonic == "RP") {
         let (ints, _) = rp.fields.expect("checked above");
         let xnda = ints[3];

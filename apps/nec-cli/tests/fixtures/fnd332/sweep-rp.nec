@@ -1,0 +1,8 @@
+CM FND-332 anchor: 3-frequency sweep with a pattern cut
+CE
+GW 1 51 0 0 -5 0 0 5 0.001
+GE 0
+EX 0 1 26 0 1 0
+FR 0 3 0 0 10 5
+RP 0 3 1 1000 30 0 30 0
+EN
