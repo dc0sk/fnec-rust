@@ -17,6 +17,22 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **An integer field that would saturate or truncate is refused, by name and line**
+  (FND-337). `GM`'s ITGI read `GM 1.5 1 …` as 1 and solved a two-wire array nec2c
+  stops on (exit 255); a negative `GW` tag, `GM` NRPT or ITS and `NE`/`NH` I1-I4
+  saturated to 0 (`GW -1` tagged 0, `GM … -2` read ITS 0, `GM 1 -1 …` moved in
+  place); a value past `u32` saturated to its limit. `parse_u32` and `parse_i32`,
+  the lossy readers, are deleted, so every integer field now goes through the one
+  range-checked reader, and `nec_parser` denies the lossy casts so a new card cannot
+  bring one back. **Behaviour changes:** a negative `GW` tag (nec2c solves it as tag
+  -1; fnec's tags are unsigned), a `GW` segment count below 1 (it was refused by the
+  geometry builder without a line), and a negative `GM` NRPT/ITS or `NE`/`NH` I1-I4
+  are now refused at the parse; **a `GW` tag, `GM` count or `NE` field above
+  2147483647 is refused, including `GW 3000000000 …`, which used to solve with that
+  tag exactly** (nec2c reads a C `int` and wraps it). Whole numbers written as reals
+  (`GW 1. 21. …`, `GM 1.0 …`), tag 0, `GM 0 0` and a bare `GM` are unchanged. The
+  geometry cards' own integer fields that fnec never reads (`GS`, `GC`, `GE`'s second
+  field) are still not checked: FND-370.
 - **`--ground-solver sommerfeld` reads its surface-wave correction off the kernel, not
   off a grid coarser than the kernel** (FND-354, FND-365, #681). The correction
   tabulated the difference kernel on a uniform 256-point ρ grid (a horizontal wire)

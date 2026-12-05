@@ -862,7 +862,9 @@ mod wire_frequency_gate_tests {
     #[test]
     fn a_task_with_a_broken_deck_and_a_bad_frequency_reports_the_deck() {
         let err = solve_deck_at_frequency(
-            "GW 1 0 0 0 0 0 0 1 0.001
+            // A fault only the geometry builder sees: a wire of zero length (the
+            // parser refuses NS < 1 since FND-337, so that no longer proves the order).
+            "GW 1 5 0 0 0 0 0 0 0.001
 GE
 EN
 ",
