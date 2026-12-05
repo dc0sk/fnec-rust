@@ -17,6 +17,26 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`--output-format json` and the probes build only what they print** (FND-359,
+  #PRNUM). A JSON run built the pattern and near-field tables of every frequency and
+  printed none of them: a four-frequency sweep of a 1e6-point `RP` card held 744 MB
+  for 1 130 bytes of output, and a `NE 100 100 100` card cost 0.8 s and 98 MB per
+  point. `sweep --resonance` paid it at every bisection step (17.5 s and 121 MB for
+  an `NE 100 100 100` template against 0.00 s without the card, the same stdout);
+  `fnec match` runs a JSON child and paid it too. They are no longer built. The
+  `diag:` line reads `rp_exec=skipped` / `nf_exec=skipped` for a card the deck has
+  (`none` keeps meaning the deck has none; documented in the diag table), a JSON run
+  says once on stderr which cards it did not compute (`info: this run prints
+  feedpoint impedances only; not computed: the deck's RP card (2701 points × 4
+  frequencies). The text report carries them`, worded by the cards and not by a flag,
+  so `fnec match` does not name one the user never typed), and the sweep's memory
+  budget no longer counts the grid of a format that builds none, so a JSON sweep of
+  an `RP` deck is not throttled for tables nobody prints. **Stderr and the `diag:`
+  line change; the JSON document and the text and NEC-2D reports do not.** The
+  plane-wave receive sweep is still computed (it is fallible, so skipping it would
+  change an exit status), and the grid cap of #677 still refuses an over-cap deck in
+  JSON. `docs/json-output-schema.md` documents it. Follow-up: `--hosts` drops the
+  same cards without a word (FND-360).
 - **`--ground-solver sommerfeld` reads its surface-wave correction off the kernel, not
   off a grid coarser than the kernel** (FND-354, FND-365, #681). The correction
   tabulated the difference kernel on a uniform 256-point ρ grid (a horizontal wire)
