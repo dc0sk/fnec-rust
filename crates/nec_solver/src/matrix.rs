@@ -290,6 +290,7 @@ fn image_segment(seg: &Segment) -> Segment {
     Segment {
         tag: seg.tag,
         tag_index: seg.tag_index,
+        wire: seg.wire,
         abs_index: seg.abs_index,
         global_index: seg.global_index,
         start: [seg.start[0], seg.start[1], -seg.start[2]],
@@ -464,6 +465,7 @@ mod tests {
         Segment {
             tag,
             tag_index: idx,
+            wire: tag,
             abs_index: 0,
             global_index: global,
             start: mad3(midpoint, -half, direction),
