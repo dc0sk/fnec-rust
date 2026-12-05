@@ -268,6 +268,34 @@ fn the_small_deck_gpu_warning_quotes_the_calibration_once_per_run() {
     assert!(!uncal.contains("slower than the CPU"), "{uncal}");
 }
 
+/// FND-358: `--exec hybrid` never typed `--exec gpu`, so no line it prints names
+/// it. A hybrid lane point is solved on the device, and the small-deck sentence
+/// keyed on that mode; it printed on 5 of 5 12-point runs (a 2-point sweep is a
+/// race the CPU workers usually win, so 12). The lane must have taken a point in
+/// this very run, or the absence proves nothing.
+#[test]
+fn a_hybrid_sweep_never_names_an_exec_gpu_it_was_not_given() {
+    let key = host_key();
+    let cal = calibration("hybrid-small", key.as_deref());
+    let (_, err) = run_with("hybrid-small", &dipole(51, 12), &["--exec", "hybrid"], &cal);
+    if key.is_some() {
+        let summary = err
+            .lines()
+            .find(|l| l.contains("of 12 sweep points solved on the GPU"))
+            .unwrap_or_else(|| panic!("the lane took no point, the run proves nothing:\n{err}"));
+        let k: usize = summary
+            .split("of 12 sweep points")
+            .next()
+            .and_then(|head| head.split_whitespace().last())
+            .and_then(|t| t.parse().ok())
+            .unwrap_or_else(|| panic!("no device count in {summary}"));
+        assert!(k >= 1, "{summary}");
+    }
+    for line in err.lines() {
+        assert!(!line.contains("--exec gpu"), "{line}\n{err}");
+    }
+}
+
 /// A deck with a load card stays on the CPU: the device re-solves from raw
 /// segments and would not see the stamp. Checked before any GPU is asked about,
 /// so the reason is the same on every host.
