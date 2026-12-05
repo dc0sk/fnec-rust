@@ -2082,42 +2082,32 @@ pub(super) fn solve_frequency_point(
             .map(|p| (p.theta_deg, p.phi_deg))
             .collect();
 
-        let gpu_results = pollster::block_on(nec_accel::wgpu_device::run_rp_farfield_batch_wgpu(
-            &gpu_segments,
-            &i_vec,
-            k,
-            total_radiated,
-            &points_tuples,
-        ));
-
-        match gpu_results {
-            Some(rows) => {
-                rp_on_device = true;
-                rows.iter()
-                    .map(|r| PatternRow {
-                        theta_deg: r.theta_deg,
-                        phi_deg: r.phi_deg,
-                        gain_total_dbi: r.gain_total_dbi,
-                        gain_theta_dbi: r.gain_theta_dbi,
-                        gain_phi_dbi: r.gain_phi_dbi,
-                        axial_ratio: r.axial_ratio,
-                        // The device path computes gains only.
-                        e_field: None,
-                        ellipse: None,
-                    })
+        // The device's pattern is f32; a few of its directions are recomputed in
+        // f64 and compared before it is printed, and its absence says which way it
+        // failed (FND-346).
+        let bound_db = crate::device_pattern::device_pattern_max_db()?;
+        let (rows, on_device) = crate::device_pattern::device_pattern_or_cpu(
+            device_origin,
+            pattern_points,
+            bound_db,
+            || {
+                pollster::block_on(nec_accel::wgpu_device::run_rp_farfield_batch_wgpu(
+                    &gpu_segments,
+                    &i_vec,
+                    k,
+                    total_radiated,
+                    &points_tuples,
+                ))
+            },
+            |pts| {
+                compute_radiation_pattern(segs, &i_vec, freq_hz, pts, ground)
+                    .iter()
+                    .map(pattern_row)
                     .collect()
-            }
-            None => {
-                // No adapter available — fall back to CPU path silently.
-                eprintln!(
-                    "warning: {}: no wgpu adapter available, falling back to CPU RP",
-                    device_origin.label()
-                );
-                let results =
-                    compute_radiation_pattern(segs, &i_vec, freq_hz, pattern_points, ground);
-                results.iter().map(pattern_row).collect()
-            }
-        }
+            },
+        );
+        rp_on_device = on_device;
+        rows
     } else {
         // Standard CPU path
         let results = compute_radiation_pattern(segs, &i_vec, freq_hz, pattern_points, ground);

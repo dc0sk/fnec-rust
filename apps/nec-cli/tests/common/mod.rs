@@ -274,6 +274,10 @@ impl std::fmt::Debug for GpuMiss {
 /// The phrase of `nec_solver::validate::device_residual_decline`'s warning.
 pub const DEVICE_RESIDUAL_DECLINE: &str = "the device's currents miss the f64 problem";
 
+/// The phrase of the device pattern's f64 spot-check decline (FND-346). A decline
+/// of this kind is deterministic, and a gate that sees it fails by name.
+pub const DEVICE_PATTERN_DECLINE: &str = "the device pattern misses the f64 pattern";
+
 pub fn classify_gpu_stderr(stderr: &str) -> GpuRun {
     let fallbacks: Vec<&str> = stderr
         .lines()
@@ -289,6 +293,7 @@ pub fn classify_gpu_stderr(stderr: &str) -> GpuRun {
         l.contains("storage binding holds")
             || l.contains("did not converge")
             || l.contains(DEVICE_RESIDUAL_DECLINE)
+            || l.contains(DEVICE_PATTERN_DECLINE)
     };
     if let Some(l) = fallbacks.iter().find(|l| !deterministic(l)) {
         return GpuRun::Missed(l.to_string());
