@@ -42,6 +42,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `apps/nec-cli/tests/gpu_rerun_policy.rs` | 1 | FND-215 — no workspace member's `tests/` calls the adapter probe itself (only `gpu_concurrent_init.rs`, whose subject it is): GPU tests skip and re-run through `nec_accel::gpu_test`; the scan reads the members from the root manifest and refuses an empty or mis-rooted file set | FND-215 |
 | `apps/nec-cli/tests/refusal_remedy.rs` | 8 | FND-271 — a Hallén-only refusal names the MPIE the way each frontend reaches it; FND-276 — only for a deck the MPIE solves (end feed, feed between junctions, wire on the ground refused without it; a caveat drops the MPIE remedy for an end-fed deck) | — |
 | `apps/nec-cli/tests/same_tag_wires_nec2c.rs` | 14 | FND-335, FND-342, FND-343 — a wire is one generated wire, whatever its tag: a stepped element on one tag against nec2c's Leeson-equivalent value and the MPIE and silent, five numberings of it giving one answer and one set of warnings, one-tag square loops (four `GW`, `GW` + `GR 0 4`) and a delta loop against nec2c, a folded dipole on one tag solved and cautioned as on four, an octagon on one tag against nec2c and its one-segment-sided twin refused, a loop with a vertex on `GN 1` on all-zero tags (nec2c 41.996 − j1099.2); controls that must not move (a straight uniform split, an L bend, a run one segment long) and `tag_numbering_is_a_label` over nine families; FND-343 — crossing wires refused whatever their tags (nine decks, Hallén and MPIE), the crossing made a junction solved against nec2c's 82.340 + j39.808, and the arc, helix, `GM` and `GR` decks that are not crossings still solved |
+| `apps/nec-cli/tests/slant_caveat_grounded_nec2c.rs` | 6 | FND-361 — the slant caveat exempts no wire for touching the ground: a clear 45° wire and a grounded 45° sloper are cautioned whatever their tags and card split (same Z, same warnings), a grounded sloper in the Hallén fallback is cautioned and measured more than 20 % off nec2c's 49.831 + j114.98 (so a repaired fallback demands the caveat's removal), the same sloper with its layout is silent and within 1 % of nec2c, a grounded vertical with the stub is not cautioned, and the caveat does not offer an MPIE that refuses the deck | FND-361 |
 | `apps/nec-cli/tests/sinusoidal_chain_order.rs` | 6 | FND-233 — `--solver sinusoidal` solves a collinear chain in any `GW` order: a loaded, unequally segmented split dipole gives the same Z and the same current on every deck segment in three orders, on the plain route, within 2 % of Hallén; a scrambled T is still refused; FND-249 — a reversed middle wire fed on itself equals the forward chain in every order, and the `GX` dipole equals the one-wire dipole current for current, each segment in its own sense. | FND-233, FND-249 |
 | `apps/nec-cli/tests/ex_cards.rs` | 11 | `EX` types 0/1/3 feedpoint parity; unsupported types rejected | CP-003, PH8-CHK-001/002 (baseline) |
 | `apps/nec-cli/tests/exec_auto.rs` | 17 | Without `--exec` the deck picks CPU or GPU: 599 segments is the CPU to the byte, 601 (one point) the GPU within 2 Ω where there is one, a sweep below 800 stays on the CPU and past it counts its device points, a bent or loaded large deck stays on the CPU, while one whose `LD` stamps zero gets its LD-free twin's pick (FND-297 a); the small-deck GPU warning prints once per run; `--output-format nec2d` stays on the CPU under the auto pick and under hybrid (no device pattern, so no field components lost), and an explicit `--exec gpu` is still refused before solving (FND-334) | FND-185, FND-190, FND-297, FND-334 |
@@ -188,7 +189,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/interior_joins.rs` | 4 | FND-192: a T drawn with its stem on a bar joint is the T (equal to the T drawn as halves, against nec2c), an X crossing at a shared joint is four arms, the merged wire list sees the junction, a plane wave on it is received exactly as on the T drawn as halves | FND-192 |
 | `crates/nec_worker/tests/gpu_exec.rs` | 2 | Worker-level GPU execution vs CPU parity | PH7-CHK-004 |
 
-Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1057 --> **1057** test
+Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1063 --> **1063** test
 functions across the `tests/` binaries listed above.
 
 ## Unit tests (in `src/`)
@@ -199,7 +200,7 @@ functions across the `tests/` binaries listed above.
 
 | Crate | # `#[test]` | Concentration |
 |:------|:------------|:--------------|
-| `nec_solver` | 352 | residual caveat threshold, the `ResidualKind` predicate's every arm and the shared NaN-is-worst reduction (FND-302), convergence (the settle rule), refine (the finer mesh's map), lnetwork (L-network matching, with a proptest that every network presents its target), loads, corner term, geometry, excitation, linear, matrix, farfield, basis, tl, planewave, sommerfeld permittivity, finite-ground remainder (split, table, graded panels); the Hallén mutual element reads the source segment only and, far apart, scales with the source's length (`mutual_element_reads_the_source_segment_only`, `far_apart_mutual_elements_scale_with_the_source_length`), while the three mirrored-pair tests say what holds by geometry, not reciprocity (FND-353) |
+| `nec_solver` | 353 | residual caveat threshold, the `ResidualKind` predicate's every arm and the shared NaN-is-worst reduction (FND-302), convergence (the settle rule), refine (the finer mesh's map), lnetwork (L-network matching, with a proptest that every network presents its target), loads, corner term, geometry, excitation, linear, matrix, farfield, basis, tl, planewave, sommerfeld permittivity, finite-ground remainder (split, table, graded panels); the Hallén mutual element reads the source segment only and, far apart, scales with the source's length (`mutual_element_reads_the_source_segment_only`, `far_apart_mutual_elements_scale_with_the_source_length`), while the three mirrored-pair tests say what holds by geometry, not reciprocity (FND-353) |
 | `nec_worker` | 114 | worker, solve, capability, protocol, hosts, pool, controller, ssh_worker, pipe (incl. FND-326's answer pairing: banner, stale id, frequency, `"unknown"`, the stray cap, the reader's bounded queue, strays not extending the deadline; FND-355's lenient task id: named lines answered by their id, unnamed and duplicate-id lines by `"unknown"`, a panic naming its task) |
 | `nec-gui` | 104 | the FND-302 caveat firing through the single solve and the sweep stream, app_state, model_doc, mesh, camera, solve |
 | `apps/nec-cli` | 65 | main (incl. FND-326's frequency tripwire), match_cmd (impedance spellings, text and JSON blocks), exec_profile, kernel (the PAR-011 kernel path, CRLF and warnings, its failure), sweep_config, warnings, solve_session (CPU points concurrently, GPU points in turn, hybrid's GPU lane and CPU pool at once — every point once — and the lane stops after a fallback) |; the sweep's memory budget (FND-187: one slot never overlaps two points, two slots do, hybrid keeps a CPU worker; the budget arithmetic)
@@ -209,11 +210,11 @@ functions across the `tests/` binaries listed above.
 | `nec_project` | 21 | lib 21 |
 | `nec_model` | 8 | lib 7, constants 1 (μ0 ε0 c² = 1, FND-297 b) |
 
-Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=812 --> **812** `#[test]` functions.
+Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=813 --> **813** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1876 --> **1876** = 812 unit + 1055 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1883 --> **1883** = 812 unit + 1055 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 
