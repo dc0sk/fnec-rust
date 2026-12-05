@@ -2432,33 +2432,96 @@ const POINT_MATRICES: u64 = 7;
 /// What the process holds besides its points (measured ~9 MB).
 const PROCESS_FIXED_BYTES: u64 = 10_000_000;
 
-/// How many sweep points may be in flight at once.
+/// What a finished point's tables hold, per observation point, while it waits
+/// for the chunk to be emitted (FND-332). Measured on `d7be18b`: 112 B per `RP`
+/// point held (a 1000 x 1000 grid, 32 points, one thread) and 70 B per `NE`/`NH`
+/// point, rounded up like [`POINT_MATRICES`].
+const HELD_BYTES_PER_FAR_POINT: u64 = 120;
+const HELD_BYTES_PER_NEAR_POINT: u64 = 80;
+/// What a point in flight holds beyond its held tables, per observation point:
+/// the parallel runs peaked at 180 B per `RP` point against 112 B held.
+const TRANSIENT_BYTES_PER_POINT: u64 = 80;
+/// What emitting one point costs at once, per `RP` point: the rendered report
+/// `String` (about 50 B per point) and the shared `pattern_points` vector. One
+/// point at a time, so it is part of the fixed term, not multiplied by anything.
+const EMIT_BYTES_PER_POINT: u64 = 64;
+/// How many bytes of finished tables a sweep may keep waiting when no budget is
+/// known (`sweep_memory_budget` is `None` off Linux): a chunk is always finite.
+const DEFAULT_HELD_BUDGET: u64 = 1_000_000_000;
+
+/// The observation points one frequency point builds: the deck's `RP` points
+/// (the far-field table) and its `NE`/`NH` points (the near-field tables).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct GridPoints {
+    pub far: u64,
+    pub near: u64,
+}
+
+impl GridPoints {
+    fn total(self) -> u64 {
+        self.far.saturating_add(self.near)
+    }
+}
+
+/// How many sweep points may be in flight at once, and how many may be solved
+/// before the batch is printed and dropped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct SweepBudget {
+    /// Points in flight at once.
     pub threads: usize,
+    /// What one point in flight needs: its matrices and its table transient.
     pub per_point: u64,
+    /// Points solved per batch before it is emitted and dropped (FND-332). At
+    /// least `threads`, and finite even with no budget.
+    pub chunk: usize,
+    /// What one finished point's tables hold (0 for a deck with no grid card).
+    pub held_per_point: u64,
 }
 
 /// The points in flight for `n_segs` segments within `budget` bytes, at most
-/// `pool_threads` and never fewer than one. No budget, no cap.
+/// `pool_threads` and never fewer than one, and the batch of finished points
+/// that fits beside them. No budget, no cap on the points in flight and a
+/// default cap on the held tables.
 pub(super) fn sweep_parallelism(
     n_segs: usize,
+    grid: GridPoints,
     budget: Option<u64>,
     pool_threads: usize,
 ) -> SweepBudget {
     let n = n_segs as u64;
-    let per_point = POINT_MATRICES
+    let matrices = POINT_MATRICES
         .saturating_mul(16)
         .saturating_mul(n.saturating_mul(n));
+    let per_point = matrices.saturating_add(TRANSIENT_BYTES_PER_POINT.saturating_mul(grid.total()));
+    let fixed = PROCESS_FIXED_BYTES.saturating_add(EMIT_BYTES_PER_POINT.saturating_mul(grid.far));
     let pool = pool_threads.max(1);
     let threads = match budget {
         None => pool,
         Some(b) => {
-            let fit = b.saturating_sub(PROCESS_FIXED_BYTES) / per_point.max(1);
+            let fit = b.saturating_sub(fixed) / per_point.max(1);
             usize::try_from(fit).unwrap_or(usize::MAX).clamp(1, pool)
         }
     };
-    SweepBudget { threads, per_point }
+    let held_per_point = HELD_BYTES_PER_FAR_POINT
+        .saturating_mul(grid.far)
+        .saturating_add(HELD_BYTES_PER_NEAR_POINT.saturating_mul(grid.near));
+    let chunk = if held_per_point == 0 {
+        usize::MAX
+    } else {
+        let b = budget.unwrap_or(DEFAULT_HELD_BUDGET);
+        let left = b
+            .saturating_sub(fixed)
+            .saturating_sub(per_point.saturating_mul(threads as u64));
+        usize::try_from(left / held_per_point)
+            .unwrap_or(usize::MAX)
+            .max(threads)
+    };
+    SweepBudget {
+        threads,
+        per_point,
+        chunk,
+        held_per_point,
+    }
 }
 
 /// The memory a sweep may use: `FNEC_SWEEP_MEMORY_BUDGET_MB` when set, else half
@@ -2523,6 +2586,10 @@ fn available_memory() -> Option<u64> {
 /// The GPU lane is a `std::thread`, never a rayon worker: its solve parks in
 /// `pollster::block_on`, and a parked worker would shrink the pool.
 ///
+/// `lane_open` is the lane's state, owned by the caller so that it outlives one
+/// call: a sweep solved in batches ([`sweep_in_chunks`]) must not rebuild a lost
+/// device, and say so, once per batch (FND-332).
+///
 /// Returns results indexed by frequency position, unsorted. The caller is
 /// responsible for sorting by index and emitting per-result warnings.
 #[allow(clippy::type_complexity)]
@@ -2531,6 +2598,7 @@ pub(super) fn execute_frequency_sweep<R, F>(
     execution_mode: ExecutionMode,
     gpu_lane: bool,
     max_parallel: usize,
+    lane_open: &std::sync::atomic::AtomicBool,
     solve_one: F,
 ) -> Vec<(usize, R, u128)>
 where
@@ -2538,7 +2606,7 @@ where
     F: Fn(f64, ExecutionMode) -> R + Sync,
 {
     use rayon::prelude::*;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     let timed = |idx: usize, mode: ExecutionMode| {
         let t0 = std::time::Instant::now();
@@ -2559,7 +2627,6 @@ where
             // lane that retires on a fallback would leave the rest unsolved.
             let cpu_workers = cpu_workers.min(max_parallel.saturating_sub(1)).max(1);
             let next = AtomicUsize::new(0);
-            let lane_open = AtomicBool::new(true);
             let solved = std::sync::Mutex::new(Vec::with_capacity(freqs_hz.len()));
             let take = || {
                 let i = next.fetch_add(1, Ordering::Relaxed);
@@ -2619,6 +2686,52 @@ where
     }
 }
 
+/// Solve a sweep in batches of `chunk` points and hand each batch, sorted and
+/// indexed by position in the WHOLE sweep, to `sink` by value (FND-332).
+///
+/// This is how a sweep's memory stops growing with its frequency count: the sink
+/// prints the batch and drops it before the next is solved, so at most `chunk`
+/// points' tables are alive. A batch is today's schedule — every point in
+/// parallel, then the caller works through them — repeated, so no thread ever
+/// waits on another point: a panic, a closed pipe or a nested `par_iter` cannot
+/// deadlock it, which an ordered window inside the pool could (the review of
+/// FND-332's design measured that hang).
+///
+/// The indices are global because the blank line between text reports, the bench
+/// run number and the names of failed frequencies all read them.
+pub(super) fn sweep_in_chunks<R, F, S>(
+    freqs_hz: &[f64],
+    execution_mode: ExecutionMode,
+    gpu_lane: bool,
+    max_parallel: usize,
+    chunk: usize,
+    solve_one: F,
+    mut sink: S,
+) where
+    R: LaneResult + Send,
+    F: Fn(f64, ExecutionMode) -> R + Sync,
+    S: FnMut(Vec<(usize, R, u128)>),
+{
+    let lane_open = std::sync::atomic::AtomicBool::new(true);
+    let chunk = chunk.max(1);
+    for (k, part) in freqs_hz.chunks(chunk).enumerate() {
+        let start = k * chunk;
+        let mut solved = execute_frequency_sweep(
+            part,
+            execution_mode,
+            gpu_lane,
+            max_parallel,
+            &lane_open,
+            &solve_one,
+        );
+        solved.sort_by_key(|(idx, _, _)| *idx);
+        for point in &mut solved {
+            point.0 += start;
+        }
+        sink(solved);
+    }
+}
+
 /// The pulse solvers' right-hand-side scaling, as one function so the source
 /// vector and the load diagonal cannot be scaled differently: a lumped load is a
 /// source of `−Z_p·I_p` and must carry the source's units (FND-124).
@@ -2631,8 +2744,9 @@ fn scale_pulse_rhs(v: &[Complex64], mode: PulseRhsMode, freq_hz: f64) -> Vec<Com
 
 #[cfg(test)]
 mod sweep_tests {
-    use super::{execute_frequency_sweep, ExecutionMode, LaneResult};
-    use std::sync::{Condvar, Mutex};
+    use super::{execute_frequency_sweep, sweep_in_chunks, ExecutionMode, LaneResult};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Arc, Condvar, Mutex};
     use std::time::Duration;
 
     /// A point's stand-in result: its frequency, and the lane that solved it.
@@ -2682,32 +2796,39 @@ mod sweep_tests {
         let cv = Condvar::new();
         let met = Mutex::new(false);
         let solved = in_pool(|| {
-            execute_frequency_sweep(freqs, mode, gpu_lane, max_parallel, |freq, mode| {
-                let mut n = arrived.lock().unwrap();
-                *n += 1;
-                if *n == 1 {
-                    let (n, timeout) = cv
-                        .wait_timeout_while(n, Duration::from_secs(2), |n| *n < 2)
-                        .unwrap();
-                    if !timeout.timed_out() && *n >= 2 {
-                        *met.lock().unwrap() = true;
+            execute_frequency_sweep(
+                freqs,
+                mode,
+                gpu_lane,
+                max_parallel,
+                &AtomicBool::new(true),
+                |freq, mode| {
+                    let mut n = arrived.lock().unwrap();
+                    *n += 1;
+                    if *n == 1 {
+                        let (n, timeout) = cv
+                            .wait_timeout_while(n, Duration::from_secs(2), |n| *n < 2)
+                            .unwrap();
+                        if !timeout.timed_out() && *n >= 2 {
+                            *met.lock().unwrap() = true;
+                        }
+                    } else {
+                        cv.notify_all();
+                        drop(n);
                     }
-                } else {
-                    cv.notify_all();
-                    drop(n);
-                }
-                // A CPU point is slower than a device point, as on real decks
-                // past the crossover; instant CPU points would let the pool
-                // drain the sweep before the GPU thread had started.
-                if mode == ExecutionMode::Cpu {
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                Point {
-                    freq,
-                    mode,
-                    on_gpu: mode == ExecutionMode::Gpu && device_ok,
-                }
-            })
+                    // A CPU point is slower than a device point, as on real decks
+                    // past the crossover; instant CPU points would let the pool
+                    // drain the sweep before the GPU thread had started.
+                    if mode == ExecutionMode::Cpu {
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    Point {
+                        freq,
+                        mode,
+                        on_gpu: mode == ExecutionMode::Gpu && device_ok,
+                    }
+                },
+            )
         });
         let met = *met.lock().unwrap();
         (met, solved.into_iter().map(|(i, p, _)| (i, p)).collect())
@@ -2805,11 +2926,118 @@ mod sweep_tests {
             "the lane kept pulling after a fallback: {to_gpu} points"
         );
     }
+
+    /// A stand-in whose lifetime is counted: `live` is how many exist now.
+    struct Counted {
+        freq: f64,
+        mode: ExecutionMode,
+        live: Arc<AtomicUsize>,
+    }
+
+    impl Drop for Counted {
+        fn drop(&mut self) {
+            self.live.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    impl LaneResult for Counted {
+        fn ran_on_gpu(&self) -> bool {
+            self.mode == ExecutionMode::Gpu
+        }
+    }
+
+    /// Run `sweep_in_chunks` over `freqs`; returns the indices the sink saw, in
+    /// order, the peak number of live results, and how many points the device
+    /// lane took.
+    fn chunked(
+        mode: ExecutionMode,
+        gpu_lane: bool,
+        freqs: &[f64],
+        chunk: usize,
+    ) -> (Vec<usize>, usize, usize) {
+        let live = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let to_gpu = Arc::new(AtomicUsize::new(0));
+        let seen = Mutex::new(Vec::new());
+        in_pool(|| {
+            sweep_in_chunks(
+                freqs,
+                mode,
+                gpu_lane,
+                usize::MAX,
+                chunk,
+                |freq, m| {
+                    if m == ExecutionMode::Gpu {
+                        to_gpu.fetch_add(1, Ordering::SeqCst);
+                    }
+                    let now = live.fetch_add(1, Ordering::SeqCst) + 1;
+                    peak.fetch_max(now, Ordering::SeqCst);
+                    if m == ExecutionMode::Cpu {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    // The device is lost: a device point comes back from the CPU.
+                    Counted {
+                        freq,
+                        mode: if m == ExecutionMode::Gpu {
+                            ExecutionMode::Cpu
+                        } else {
+                            m
+                        },
+                        live: Arc::clone(&live),
+                    }
+                },
+                |batch| {
+                    for (idx, point, _) in &batch {
+                        assert_eq!(point.freq, freqs[*idx], "point {idx} is not its own");
+                        seen.lock().unwrap().push(*idx);
+                    }
+                    // The batch is dropped here, before the next is solved.
+                },
+            );
+        });
+        assert_eq!(
+            live.load(Ordering::SeqCst),
+            0,
+            "a result outlived the sweep"
+        );
+        (
+            seen.into_inner().unwrap(),
+            peak.load(Ordering::SeqCst),
+            to_gpu.load(Ordering::SeqCst),
+        )
+    }
+
+    /// FND-332. The indices stay those of the whole sweep (the blank line
+    /// between reports, the bench run number and the failed-frequency names read
+    /// them), and no more than one batch of results is ever alive.
+    #[test]
+    fn a_chunked_sweep_keeps_global_indices_and_holds_one_chunk() {
+        let freqs: Vec<f64> = (0..23).map(|i| 1e6 * f64::from(i + 1)).collect();
+        let (seen, peak, _) = chunked(ExecutionMode::Cpu, false, &freqs, 5);
+        assert_eq!(seen, (0..23).collect::<Vec<_>>());
+        assert!(peak <= 5, "{peak} results alive at once, chunk is 5");
+        assert!(peak >= 2, "the chunk ran one point at a time: {peak}");
+        // The control: one chunk is today's behaviour, every point alive at once.
+        let (_, peak_all, _) = chunked(ExecutionMode::Cpu, false, &freqs, usize::MAX);
+        assert!(peak_all > 5, "an unchunked sweep held only {peak_all}");
+    }
+
+    /// FND-332: the device lane's state lives across chunks, so a lost device
+    /// is found and warned about once, not once per chunk.
+    #[test]
+    fn a_failing_lane_takes_exactly_one_point_over_a_chunked_sweep() {
+        let freqs: Vec<f64> = (0..64).map(|i| 1e6 * f64::from(i + 1)).collect();
+        let (seen, _, to_gpu) = chunked(ExecutionMode::Hybrid, true, &freqs, 8);
+        assert_eq!(seen, (0..64).collect::<Vec<_>>());
+        assert_eq!(to_gpu, 1, "the lane was reopened by a later chunk");
+    }
 }
 
 #[cfg(test)]
 mod budget_tests {
-    use super::{sweep_parallelism, POINT_MATRICES, PROCESS_FIXED_BYTES};
+    use super::{sweep_parallelism, GridPoints, POINT_MATRICES, PROCESS_FIXED_BYTES};
+
+    const NO_GRID: GridPoints = GridPoints { far: 0, near: 0 };
 
     fn per_point(n: u64) -> u64 {
         POINT_MATRICES * 16 * n * n
@@ -2818,25 +3046,61 @@ mod budget_tests {
     #[test]
     fn the_budget_fits_whole_points_after_the_fixed_overhead() {
         let pp = per_point(1001);
-        let b = |bytes| sweep_parallelism(1001, Some(bytes), 24).threads;
+        let b = |bytes| sweep_parallelism(1001, NO_GRID, Some(bytes), 24).threads;
         assert_eq!(b(PROCESS_FIXED_BYTES + 3 * pp), 3);
         assert_eq!(
             b(PROCESS_FIXED_BYTES + 3 * pp - 1),
             2,
             "a partial point does not fit"
         );
-        assert_eq!(sweep_parallelism(1001, Some(1), 24).per_point, pp);
+        assert_eq!(sweep_parallelism(1001, NO_GRID, Some(1), 24).per_point, pp);
     }
 
     #[test]
     fn never_fewer_than_one_nor_more_than_the_pool() {
-        assert_eq!(sweep_parallelism(3001, Some(1), 24).threads, 1);
-        assert_eq!(sweep_parallelism(11, Some(u64::MAX), 24).threads, 24);
-        assert_eq!(sweep_parallelism(11, Some(u64::MAX), 0).threads, 1);
+        assert_eq!(sweep_parallelism(3001, NO_GRID, Some(1), 24).threads, 1);
+        assert_eq!(
+            sweep_parallelism(11, NO_GRID, Some(u64::MAX), 24).threads,
+            24
+        );
+        assert_eq!(sweep_parallelism(11, NO_GRID, Some(u64::MAX), 0).threads, 1);
     }
 
     #[test]
     fn no_budget_is_no_cap() {
-        assert_eq!(sweep_parallelism(3001, None, 24).threads, 24);
+        assert_eq!(sweep_parallelism(3001, NO_GRID, None, 24).threads, 24);
+    }
+
+    /// FND-332: a deck with a grid has held tables, and the batch is what fits
+    /// beside the points in flight; never fewer than the points in flight, and
+    /// finite with no budget.
+    #[test]
+    fn the_batch_is_what_the_held_tables_leave_room_for() {
+        let grid = GridPoints {
+            far: 1_000_000,
+            near: 0,
+        };
+        let no_budget = sweep_parallelism(51, grid, None, 8);
+        assert_eq!(no_budget.threads, 8);
+        assert!(no_budget.held_per_point >= 100_000_000);
+        assert!(
+            (8..=10).contains(&no_budget.chunk),
+            "no budget must still bound the batch: {}",
+            no_budget.chunk
+        );
+        // A generous budget holds more, a starved one never drops under the
+        // points in flight.
+        let big = sweep_parallelism(51, grid, Some(100_000_000_000), 8);
+        assert!(big.chunk > no_budget.chunk);
+        let starved = sweep_parallelism(51, grid, Some(1), 8);
+        assert_eq!((starved.threads, starved.chunk), (1, 1));
+        // The table term also lowers the points in flight.
+        assert!(sweep_parallelism(51, grid, Some(500_000_000), 8).threads < 8);
+    }
+
+    #[test]
+    fn a_deck_with_no_grid_is_one_batch() {
+        assert_eq!(sweep_parallelism(51, NO_GRID, None, 8).chunk, usize::MAX);
+        assert_eq!(sweep_parallelism(51, NO_GRID, None, 8).held_per_point, 0);
     }
 }
