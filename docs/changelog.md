@@ -18,7 +18,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Fixed
 
 - **`--hosts` says which of a deck's `RP`/`NE`/`NH` cards it does not compute**
-  (FND-360, FND-403, #PRNUM). A distributed run of a deck with an `RP` card returned
+  (FND-360, FND-403, #700). A distributed run of a deck with an `RP` card returned
   the feedpoint impedances, exit 0, and dropped the pattern without a word: a
   3-frequency, 21-segment dipole with `RP 0 37 73 …` printed 24 lines and no
   `RADIATION_PATTERN` section where the same deck run locally printed three, and
