@@ -18,7 +18,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Fixed
 
 - **An integer field that would saturate or truncate is refused, by name and line**
-  (FND-337). `GM`'s ITGI read `GM 1.5 1 …` as 1 and solved a two-wire array nec2c
+  (FND-337, #684). `GM`'s ITGI read `GM 1.5 1 …` as 1 and solved a two-wire array nec2c
   stops on (exit 255); a negative `GW` tag, `GM` NRPT or ITS and `NE`/`NH` I1-I4
   saturated to 0 (`GW -1` tagged 0, `GM … -2` read ITS 0, `GM 1 -1 …` moved in
   place); a value past `u32` saturated to its limit. `parse_u32` and `parse_i32`,
