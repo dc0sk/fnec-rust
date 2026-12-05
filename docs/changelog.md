@@ -17,6 +17,34 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A sweep is solved and printed a batch at a time, so its memory stops growing
+  with its frequency count** (FND-332, part 2, #678). The CLI held every
+  frequency's pattern and near-field tables until the last was solved: a
+  1000 x 1000 grid cost about 180 MB per frequency, N = 8 reached 1.47 GB, and
+  N = 32 under a 4 GB address-space limit aborted with exit 134 and no output
+  (nec2c holds 3.0 MB flat). The sweep now solves as many frequencies as the
+  memory budget leaves room for (the points in flight plus the finished tables
+  waiting), prints and drops them, and goes on; the budget counts the tables and
+  the report being rendered, and the batch is finite even without a budget and for
+  `--exec gpu`. On the branch, 24 frequencies of a 500 000-point grid under
+  `ulimit -v` 1 GB abort unbatched and finish at 566 MB. The report on stdout is
+  byte-identical whatever the batch size or thread count. A NEC-2D run moves its
+  point reports instead of cloning each one beside the original.
+
+### Changed
+
+- **A sweep's run-level stderr lines come after its points, and a sweep killed
+  half way leaves a prefix on stdout** (FND-332, part 2). The lines that need every
+  point (`N of M sweep points solved on the GPU`, the surface-wave note, the
+  residual caveat and the negative-resistance aggregate) now follow the last
+  point and precede the closing `SWEEP_POINTS` section or JSON document; before,
+  they preceded the first. A single-frequency run keeps its order byte for byte,
+  and `--hosts`, which holds no tables, keeps its own. A text sweep that dies
+  (an allocation abort, a panic, a closed pipe, Ctrl-C) used to leave stdout
+  empty and now leaves the complete blocks printed so far, with no closing
+  `SWEEP_POINTS` section and a non-zero status; a script that reads stdout
+  should check the status.
+
 - **A deck's observation grids are capped in total, and a NEC-2D report has a row
   cap** (FND-332, part 1, #677). `MAX_GRID_POINTS` capped each `RP`, `NE` or `NH`
   card on its own, but a frequency point builds every card's table at once: four
