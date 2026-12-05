@@ -6,20 +6,24 @@
 
 use std::process::{Command, Output};
 
+mod common;
+
+use common::TempDeck;
+
 const PAIR: &str =
     "CE\nGW 1 51 0 0 -5.282 0 0 5.282 0.001\nGW 2 51 1 0 -5.282 1 0 5.282 0.001\nGE\n";
 const TAIL: &str = "EX 0 1 26 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nEN\n";
 
 fn run(cards: &str, args: &[&str], tag: &str) -> Output {
-    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
-    let path = dir.join(format!("tl-cards-{tag}-{}.nec", std::process::id()));
-    std::fs::write(&path, format!("{PAIR}{cards}{TAIL}")).expect("write deck");
+    let path = TempDeck::new(
+        &format!("tl-cards-{tag}.nec"),
+        &format!("{PAIR}{cards}{TAIL}"),
+    );
     let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
         .args(args)
         .arg(&path)
         .output()
         .expect("run fnec");
-    let _ = std::fs::remove_file(&path);
     out
 }
 
