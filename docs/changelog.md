@@ -18,7 +18,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Fixed
 
 - **The 4nec2 kernel's docs say what it does: always `--exec cpu`, and slower than a
-  NEC-2 kernel on a large deck** (FND-348, FND-404, #PRNUM). `docs/par011-dropin-contract.md`
+  NEC-2 kernel on a large deck** (FND-348, FND-404, #702). `docs/par011-dropin-contract.md`
   marked P3 "in place … defaulting to `--exec cpu` unless the host has been
   calibrated", which the code never implemented; `docs/4nec2-drop-in.md` said "CPU
   only" with no cost. Both now say the kernel always runs `--exec cpu`, that a
