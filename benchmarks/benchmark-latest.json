@@ -1,188 +1,188 @@
 {
   "schema_version": "1",
-  "generated_at": "2026-12-05T10:45:03Z",
-  "git_sha": "958b95b",
+  "generated_at": "2026-12-05T11:11:45Z",
+  "git_sha": "43d9658",
   "runner_nproc": 4,
   "runs": [
     {
       "deck": "dipole-freesp-51seg",
       "solver": "hallen",
       "exec_mode": "cpu-single",
-      "elapsed_ms": 5
-    },
-    {
-      "deck": "dipole-freesp-51seg",
-      "solver": "hallen",
-      "exec_mode": "cpu-single",
-      "elapsed_ms": 5
-    },
-    {
-      "deck": "dipole-freesp-51seg",
-      "solver": "hallen",
-      "exec_mode": "cpu-single",
-      "elapsed_ms": 5
-    },
-    {
-      "deck": "dipole-freesp-51seg",
-      "solver": "hallen",
-      "exec_mode": "cpu-multi",
       "elapsed_ms": 6
     },
     {
       "deck": "dipole-freesp-51seg",
       "solver": "hallen",
-      "exec_mode": "cpu-multi",
-      "elapsed_ms": 5
-    },
-    {
-      "deck": "dipole-freesp-51seg",
-      "solver": "hallen",
-      "exec_mode": "cpu-multi",
-      "elapsed_ms": 5
-    },
-    {
-      "deck": "dipole-freesp-51seg",
-      "solver": "hallen",
-      "exec_mode": "gpu",
-      "elapsed_ms": 103
-    },
-    {
-      "deck": "dipole-freesp-51seg",
-      "solver": "hallen",
-      "exec_mode": "gpu",
-      "elapsed_ms": 23
-    },
-    {
-      "deck": "dipole-freesp-51seg",
-      "solver": "hallen",
-      "exec_mode": "gpu",
-      "elapsed_ms": 17
-    },
-    {
-      "deck": "dipole-freesp-51seg",
-      "solver": "pulse",
       "exec_mode": "cpu-single",
-      "elapsed_ms": 17
+      "elapsed_ms": 6
     },
     {
       "deck": "dipole-freesp-51seg",
-      "solver": "pulse",
+      "solver": "hallen",
       "exec_mode": "cpu-single",
-      "elapsed_ms": 17
+      "elapsed_ms": 6
     },
     {
       "deck": "dipole-freesp-51seg",
-      "solver": "pulse",
-      "exec_mode": "cpu-single",
-      "elapsed_ms": 17
-    },
-    {
-      "deck": "dipole-freesp-51seg",
-      "solver": "pulse",
-      "exec_mode": "cpu-multi",
-      "elapsed_ms": 15
-    },
-    {
-      "deck": "dipole-freesp-51seg",
-      "solver": "pulse",
-      "exec_mode": "cpu-multi",
-      "elapsed_ms": 14
-    },
-    {
-      "deck": "dipole-freesp-51seg",
-      "solver": "pulse",
+      "solver": "hallen",
       "exec_mode": "cpu-multi",
       "elapsed_ms": 7
     },
     {
       "deck": "dipole-freesp-51seg",
-      "solver": "pulse",
+      "solver": "hallen",
+      "exec_mode": "cpu-multi",
+      "elapsed_ms": 7
+    },
+    {
+      "deck": "dipole-freesp-51seg",
+      "solver": "hallen",
+      "exec_mode": "cpu-multi",
+      "elapsed_ms": 7
+    },
+    {
+      "deck": "dipole-freesp-51seg",
+      "solver": "hallen",
       "exec_mode": "gpu",
-      "elapsed_ms": 5
+      "elapsed_ms": 42
+    },
+    {
+      "deck": "dipole-freesp-51seg",
+      "solver": "hallen",
+      "exec_mode": "gpu",
+      "elapsed_ms": 8
+    },
+    {
+      "deck": "dipole-freesp-51seg",
+      "solver": "hallen",
+      "exec_mode": "gpu",
+      "elapsed_ms": 7
+    },
+    {
+      "deck": "dipole-freesp-51seg",
+      "solver": "pulse",
+      "exec_mode": "cpu-single",
+      "elapsed_ms": 6
+    },
+    {
+      "deck": "dipole-freesp-51seg",
+      "solver": "pulse",
+      "exec_mode": "cpu-single",
+      "elapsed_ms": 6
+    },
+    {
+      "deck": "dipole-freesp-51seg",
+      "solver": "pulse",
+      "exec_mode": "cpu-single",
+      "elapsed_ms": 6
+    },
+    {
+      "deck": "dipole-freesp-51seg",
+      "solver": "pulse",
+      "exec_mode": "cpu-multi",
+      "elapsed_ms": 6
+    },
+    {
+      "deck": "dipole-freesp-51seg",
+      "solver": "pulse",
+      "exec_mode": "cpu-multi",
+      "elapsed_ms": 6
+    },
+    {
+      "deck": "dipole-freesp-51seg",
+      "solver": "pulse",
+      "exec_mode": "cpu-multi",
+      "elapsed_ms": 6
     },
     {
       "deck": "dipole-freesp-51seg",
       "solver": "pulse",
       "exec_mode": "gpu",
-      "elapsed_ms": 5
+      "elapsed_ms": 6
     },
     {
       "deck": "dipole-freesp-51seg",
       "solver": "pulse",
       "exec_mode": "gpu",
-      "elapsed_ms": 5
-    },
-    {
-      "deck": "dipole-ground-51seg",
-      "solver": "hallen",
-      "exec_mode": "cpu-single",
-      "elapsed_ms": 18
-    },
-    {
-      "deck": "dipole-ground-51seg",
-      "solver": "hallen",
-      "exec_mode": "cpu-single",
-      "elapsed_ms": 17
-    },
-    {
-      "deck": "dipole-ground-51seg",
-      "solver": "hallen",
-      "exec_mode": "cpu-single",
-      "elapsed_ms": 15
-    },
-    {
-      "deck": "dipole-ground-51seg",
-      "solver": "hallen",
-      "exec_mode": "cpu-multi",
       "elapsed_ms": 6
     },
     {
-      "deck": "dipole-ground-51seg",
-      "solver": "hallen",
-      "exec_mode": "cpu-multi",
-      "elapsed_ms": 6
-    },
-    {
-      "deck": "dipole-ground-51seg",
-      "solver": "hallen",
-      "exec_mode": "cpu-multi",
-      "elapsed_ms": 6
-    },
-    {
-      "deck": "dipole-ground-51seg",
-      "solver": "hallen",
+      "deck": "dipole-freesp-51seg",
+      "solver": "pulse",
       "exec_mode": "gpu",
       "elapsed_ms": 6
     },
     {
       "deck": "dipole-ground-51seg",
       "solver": "hallen",
-      "exec_mode": "gpu",
-      "elapsed_ms": 6
+      "exec_mode": "cpu-single",
+      "elapsed_ms": 7
+    },
+    {
+      "deck": "dipole-ground-51seg",
+      "solver": "hallen",
+      "exec_mode": "cpu-single",
+      "elapsed_ms": 7
+    },
+    {
+      "deck": "dipole-ground-51seg",
+      "solver": "hallen",
+      "exec_mode": "cpu-single",
+      "elapsed_ms": 7
+    },
+    {
+      "deck": "dipole-ground-51seg",
+      "solver": "hallen",
+      "exec_mode": "cpu-multi",
+      "elapsed_ms": 8
+    },
+    {
+      "deck": "dipole-ground-51seg",
+      "solver": "hallen",
+      "exec_mode": "cpu-multi",
+      "elapsed_ms": 7
+    },
+    {
+      "deck": "dipole-ground-51seg",
+      "solver": "hallen",
+      "exec_mode": "cpu-multi",
+      "elapsed_ms": 7
     },
     {
       "deck": "dipole-ground-51seg",
       "solver": "hallen",
       "exec_mode": "gpu",
+      "elapsed_ms": 7
+    },
+    {
+      "deck": "dipole-ground-51seg",
+      "solver": "hallen",
+      "exec_mode": "gpu",
+      "elapsed_ms": 7
+    },
+    {
+      "deck": "dipole-ground-51seg",
+      "solver": "hallen",
+      "exec_mode": "gpu",
+      "elapsed_ms": 7
+    },
+    {
+      "deck": "dipole-ground-51seg",
+      "solver": "pulse",
+      "exec_mode": "cpu-single",
       "elapsed_ms": 6
     },
     {
       "deck": "dipole-ground-51seg",
       "solver": "pulse",
       "exec_mode": "cpu-single",
-      "elapsed_ms": 5
+      "elapsed_ms": 6
     },
     {
       "deck": "dipole-ground-51seg",
       "solver": "pulse",
       "exec_mode": "cpu-single",
-      "elapsed_ms": 5
-    },
-    {
-      "deck": "dipole-ground-51seg",
-      "solver": "pulse",
-      "exec_mode": "cpu-single",
-      "elapsed_ms": 5
+      "elapsed_ms": 6
     },
     {
       "deck": "dipole-ground-51seg",
@@ -194,31 +194,31 @@
       "deck": "dipole-ground-51seg",
       "solver": "pulse",
       "exec_mode": "cpu-multi",
-      "elapsed_ms": 6
+      "elapsed_ms": 7
     },
     {
       "deck": "dipole-ground-51seg",
       "solver": "pulse",
       "exec_mode": "cpu-multi",
-      "elapsed_ms": 5
+      "elapsed_ms": 7
     },
     {
       "deck": "dipole-ground-51seg",
       "solver": "pulse",
       "exec_mode": "gpu",
-      "elapsed_ms": 5
+      "elapsed_ms": 6
     },
     {
       "deck": "dipole-ground-51seg",
       "solver": "pulse",
       "exec_mode": "gpu",
-      "elapsed_ms": 5
+      "elapsed_ms": 6
     },
     {
       "deck": "dipole-ground-51seg",
       "solver": "pulse",
       "exec_mode": "gpu",
-      "elapsed_ms": 5
+      "elapsed_ms": 6
     }
   ],
   "summary": [
@@ -227,69 +227,51 @@
       "solver": "hallen",
       "exec_mode": "cpu-single",
       "n_runs": 3,
-      "avg_ms": 5,
-      "min_ms": 5,
-      "max_ms": 5
-    },
-    {
-      "deck": "dipole-freesp-51seg",
-      "solver": "hallen",
-      "exec_mode": "cpu-multi",
-      "n_runs": 3,
-      "avg_ms": 5,
-      "min_ms": 5,
+      "avg_ms": 6,
+      "min_ms": 6,
       "max_ms": 6
     },
     {
       "deck": "dipole-freesp-51seg",
       "solver": "hallen",
-      "exec_mode": "gpu",
-      "n_runs": 3,
-      "avg_ms": 47,
-      "min_ms": 17,
-      "max_ms": 103
-    },
-    {
-      "deck": "dipole-freesp-51seg",
-      "solver": "pulse",
-      "exec_mode": "cpu-single",
-      "n_runs": 3,
-      "avg_ms": 17,
-      "min_ms": 17,
-      "max_ms": 17
-    },
-    {
-      "deck": "dipole-freesp-51seg",
-      "solver": "pulse",
       "exec_mode": "cpu-multi",
       "n_runs": 3,
-      "avg_ms": 12,
+      "avg_ms": 7,
       "min_ms": 7,
-      "max_ms": 15
+      "max_ms": 7
+    },
+    {
+      "deck": "dipole-freesp-51seg",
+      "solver": "hallen",
+      "exec_mode": "gpu",
+      "n_runs": 3,
+      "avg_ms": 19,
+      "min_ms": 7,
+      "max_ms": 42
+    },
+    {
+      "deck": "dipole-freesp-51seg",
+      "solver": "pulse",
+      "exec_mode": "cpu-single",
+      "n_runs": 3,
+      "avg_ms": 6,
+      "min_ms": 6,
+      "max_ms": 6
+    },
+    {
+      "deck": "dipole-freesp-51seg",
+      "solver": "pulse",
+      "exec_mode": "cpu-multi",
+      "n_runs": 3,
+      "avg_ms": 6,
+      "min_ms": 6,
+      "max_ms": 6
     },
     {
       "deck": "dipole-freesp-51seg",
       "solver": "pulse",
       "exec_mode": "gpu",
       "n_runs": 3,
-      "avg_ms": 5,
-      "min_ms": 5,
-      "max_ms": 5
-    },
-    {
-      "deck": "dipole-ground-51seg",
-      "solver": "hallen",
-      "exec_mode": "cpu-single",
-      "n_runs": 3,
-      "avg_ms": 16,
-      "min_ms": 15,
-      "max_ms": 18
-    },
-    {
-      "deck": "dipole-ground-51seg",
-      "solver": "hallen",
-      "exec_mode": "cpu-multi",
-      "n_runs": 3,
       "avg_ms": 6,
       "min_ms": 6,
       "max_ms": 6
@@ -297,7 +279,34 @@
     {
       "deck": "dipole-ground-51seg",
       "solver": "hallen",
+      "exec_mode": "cpu-single",
+      "n_runs": 3,
+      "avg_ms": 7,
+      "min_ms": 7,
+      "max_ms": 7
+    },
+    {
+      "deck": "dipole-ground-51seg",
+      "solver": "hallen",
+      "exec_mode": "cpu-multi",
+      "n_runs": 3,
+      "avg_ms": 7,
+      "min_ms": 7,
+      "max_ms": 8
+    },
+    {
+      "deck": "dipole-ground-51seg",
+      "solver": "hallen",
       "exec_mode": "gpu",
+      "n_runs": 3,
+      "avg_ms": 7,
+      "min_ms": 7,
+      "max_ms": 7
+    },
+    {
+      "deck": "dipole-ground-51seg",
+      "solver": "pulse",
+      "exec_mode": "cpu-single",
       "n_runs": 3,
       "avg_ms": 6,
       "min_ms": 6,
@@ -306,29 +315,20 @@
     {
       "deck": "dipole-ground-51seg",
       "solver": "pulse",
-      "exec_mode": "cpu-single",
-      "n_runs": 3,
-      "avg_ms": 5,
-      "min_ms": 5,
-      "max_ms": 5
-    },
-    {
-      "deck": "dipole-ground-51seg",
-      "solver": "pulse",
       "exec_mode": "cpu-multi",
       "n_runs": 3,
-      "avg_ms": 5,
-      "min_ms": 5,
-      "max_ms": 6
+      "avg_ms": 6,
+      "min_ms": 6,
+      "max_ms": 7
     },
     {
       "deck": "dipole-ground-51seg",
       "solver": "pulse",
       "exec_mode": "gpu",
       "n_runs": 3,
-      "avg_ms": 5,
-      "min_ms": 5,
-      "max_ms": 5
+      "avg_ms": 6,
+      "min_ms": 6,
+      "max_ms": 6
     }
   ]
 }
