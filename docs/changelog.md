@@ -18,7 +18,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Fixed
 
 - **`--output-format json` and the probes build only what they print** (FND-359,
-  #PRNUM). A JSON run built the pattern and near-field tables of every frequency and
+  #697). A JSON run built the pattern and near-field tables of every frequency and
   printed none of them: a four-frequency sweep of a 1e6-point `RP` card held 744 MB
   for 1 130 bytes of output, and a `NE 100 100 100` card cost 0.8 s and 98 MB per
   point. `sweep --resonance` paid it at every bisection step (17.5 s and 121 MB for
