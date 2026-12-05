@@ -92,7 +92,7 @@ fn warnings(stderr: &str) -> Vec<String> {
     stderr
         .lines()
         .filter(|l| l.starts_with("warning:"))
-        .map(|l| l.to_string())
+        .map(ToString::to_string)
         .collect()
 }
 
