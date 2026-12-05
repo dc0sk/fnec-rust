@@ -171,53 +171,9 @@ pub fn horizontal_ground_z_correction(
         return None;
     }
 
-    let i_feed = currents[feed_idx];
-    if i_feed.norm() < 1e-60 {
-        return None;
-    }
-    let gamma = scalar_gamma(freq_hz, eps_r, sigma);
-    let d = 2.0 * h;
-
-    // The difference kernel is smooth in ρ, so precompute it on a grid and
-    // interpolate — O(grid) integral evaluations instead of O(n²).
-    let mut rho_max = 0.0f64;
-    for m in 0..n {
-        for k in 0..n {
-            let dx = midpoints[m][0] - midpoints[k][0];
-            let dy = midpoints[m][1] - midpoints[k][1];
-            rho_max = rho_max.max((dx * dx + dy * dy).sqrt());
-        }
-    }
-    let ng = 256usize;
-    let step = rho_max / (ng - 1) as f64;
-    let grid: Vec<Complex64> = (0..ng)
-        .map(|g| {
-            let rho = step * g as f64;
-            reflected_ex_horizontal(rho, d, freq_hz, eps_r, sigma, false)
-                - gamma * reflected_ex_horizontal(rho, d, freq_hz, eps_r, sigma, true)
-        })
-        .collect();
-    let interp = |rho: f64| -> Complex64 {
-        if step <= 0.0 {
-            return grid[0];
-        }
-        let t = (rho / step).min((ng - 1) as f64);
-        let i = (t.floor() as usize).min(ng - 2);
-        let frac = t - i as f64;
-        grid[i] * (1.0 - frac) + grid[i + 1] * frac
-    };
-
-    let mut acc = Complex64::new(0.0, 0.0);
-    for m in 0..n {
-        let mom_m = currents[m] * lengths[m];
-        for k in 0..n {
-            let dx = midpoints[m][0] - midpoints[k][0];
-            let dy = midpoints[m][1] - midpoints[k][1];
-            let rho = (dx * dx + dy * dy).sqrt();
-            acc += interp(rho) * mom_m * (currents[k] * lengths[k]);
-        }
-    }
-    Some(acc / (i_feed * i_feed))
+    reaction_correction(
+        midpoints, axis, lengths, currents, feed_idx, freq_hz, eps_r, sigma,
+    )
 }
 
 /// Whether the segments form one straight line wholly above `z = 0`: every
@@ -404,9 +360,10 @@ pub fn below_measured_band_caveat(height_wavelengths: f64) -> String {
 
 /// Surface-wave ΔZ correction for **any straight wire** over finite ground
 /// (PH9-CHK-006 Level 1) — the arbitrary-orientation generalization of
-/// [`horizontal_ground_z_correction`]. Horizontal wires dispatch to the fast
-/// ρ-grid path; vertical / tilted / sloping straight wires use the general fast
-/// dyadic [`reflected_e_projected_fast`] over a `(Δs, Σs)` grid.
+/// [`horizontal_ground_z_correction`]. Horizontal and tilted wires take the same
+/// sum ([`reaction_correction`]): the perfect image in closed form plus the
+/// MPIE's [`ReflectedRemainder`] table (FND-354 — they used to read two separate
+/// grids that disagreed by ohms across a hundredth of a degree of tilt).
 ///
 /// Returns `ΔZ_sw = ΔZ_Sommerfeld − ΔZ_scalarΓ` (induced-EMF reaction over the solved
 /// currents), to add to fnec's scalar-Γ feedpoint `Z`. Returns `None` unless the
@@ -433,86 +390,99 @@ pub fn ground_z_correction(
         return None;
     }
     let axis = directions[0];
-    // Horizontal wire: fast ρ-grid path.
+    // Horizontal wire: its own entry point (the same sum, with the horizontal checks).
     if axis[2].abs() <= TOL {
         return horizontal_ground_z_correction(
             midpoints, directions, lengths, currents, feed_idx, freq_hz, eps_r, sigma,
         );
     }
 
+    reaction_correction(
+        midpoints, axis, lengths, currents, feed_idx, freq_hz, eps_r, sigma,
+    )
+}
+
+/// The induced-EMF reaction `Σ_m Σ_k I_m L_m · [E_Sommerfeld − Γ E_PEC](m, k) · I_k L_k / I_feed²`
+/// of one straight wire over finite ground: the body of both correction entry
+/// points (FND-354).
+///
+/// The difference kernel is `(K − Γ) E_image + remainder`, `K` the ground's
+/// quasi-static image factor, `Γ` the scalar coefficient the default model already
+/// applied. `E_image` is the perfect ground's image field — the point-element field
+/// of the mirrored current element, which is closed-form and carries the whole
+/// `1/R³` peak at `2H` — and `remainder` is [`ReflectedRemainder`], the table the
+/// MPIE fill reads, tabulated in `(ln d, asinh(ρ/d) + k0 ρ)` where the peak is
+/// resolved by construction.
+///
+/// The correction used to tabulate the difference kernel itself, on a uniform
+/// 256-point ρ grid (a horizontal wire) or a uniform 40 × 40 `(Δs, Σs)` grid
+/// (any other straight wire). A grid of that spacing cannot resolve a peak of width
+/// `2H`, and the segment-to-height bound lets a segment be as long as `H`: a 15 m
+/// wire on 315 segments 0.10 m up read X 332.5 Ω against the kernel's own 294.7 Ω,
+/// and the answer moved with the mesh (FND-354). FND-239 had replaced those same two
+/// constructs in the MPIE fill.
+///
+/// The table spans the *midpoint* heights (`d = z_m + z_k`), not the segment ends
+/// the MPIE fill uses: the sum only ever evaluates midpoint pairs, and a wire whose
+/// end touches the plane has midpoints above it.
+#[allow(clippy::too_many_arguments)]
+fn reaction_correction(
+    midpoints: &[[f64; 3]],
+    axis: [f64; 3],
+    lengths: &[f64],
+    currents: &[Complex64],
+    feed_idx: usize,
+    freq_hz: f64,
+    eps_r: f64,
+    sigma: f64,
+) -> Option<Complex64> {
+    let n = midpoints.len();
     let i_feed = currents[feed_idx];
     if i_feed.norm() < 1e-60 {
         return None;
     }
-    let gamma = scalar_gamma(freq_hz, eps_r, sigma);
-
-    // Signed arc position of each midpoint along the axis, from the centroid.
-    let mut cx = 0.0;
-    let mut cy = 0.0;
-    let mut cz = 0.0;
-    for m in midpoints {
-        cx += m[0];
-        cy += m[1];
-        cz += m[2];
-    }
-    let (cx, cy, cz) = (cx / n as f64, cy / n as f64, cz / n as f64);
-    let s: Vec<f64> = midpoints
-        .iter()
-        .map(|m| (m[0] - cx) * axis[0] + (m[1] - cy) * axis[1] + (m[2] - cz) * axis[2])
-        .collect();
-    let (mut smin, mut smax) = (f64::INFINITY, f64::NEG_INFINITY);
-    for &si in &s {
-        smin = smin.min(si);
-        smax = smax.max(si);
-    }
-
-    // Difference kernel on a (Δs ∈ [smin−smax, smax−smin], Σs ∈ [2smin, 2smax]) grid.
-    // dx = Δs·ax, dy = Δs·ay, d = 2cz + Σs·az. Bilinear interpolation per pair.
-    let ng = 40usize;
-    let ds_lo = smin - smax;
-    let ds_span = 2.0 * (smax - smin);
-    let sg_lo = 2.0 * smin;
-    let sg_span = 2.0 * (smax - smin);
-    let kernel = |dss: f64, sgg: f64| -> Complex64 {
-        let dx = dss * axis[0];
-        let dy = dss * axis[1];
-        let d = 2.0 * cz + sgg * axis[2];
-        reflected_e_projected_fast(axis, axis, dx, dy, d, freq_hz, eps_r, sigma, false)
-            - gamma * reflected_e_projected_fast(axis, axis, dx, dy, d, freq_hz, eps_r, sigma, true)
-    };
-    let mut grid = vec![Complex64::new(0.0, 0.0); ng * ng];
-    for i in 0..ng {
-        let dss = ds_lo + ds_span * i as f64 / (ng - 1) as f64;
-        for k in 0..ng {
-            let sgg = sg_lo + sg_span * k as f64 / (ng - 1) as f64;
-            grid[i * ng + k] = kernel(dss, sgg);
+    let (mut z_lo, mut z_hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    let mut rho_max = 0.0f64;
+    for m in 0..n {
+        z_lo = z_lo.min(midpoints[m][2]);
+        z_hi = z_hi.max(midpoints[m][2]);
+        for k in 0..n {
+            let dx = midpoints[m][0] - midpoints[k][0];
+            let dy = midpoints[m][1] - midpoints[k][1];
+            rho_max = rho_max.max((dx * dx + dy * dy).sqrt());
         }
     }
-    let interp = |dss: f64, sgg: f64| -> Complex64 {
-        let fi = if ds_span > 0.0 {
-            ((dss - ds_lo) / ds_span * (ng - 1) as f64).clamp(0.0, (ng - 1) as f64)
-        } else {
-            0.0
-        };
-        let fk = if sg_span > 0.0 {
-            ((sgg - sg_lo) / sg_span * (ng - 1) as f64).clamp(0.0, (ng - 1) as f64)
-        } else {
-            0.0
-        };
-        let (i0, k0) = (fi.floor() as usize, fk.floor() as usize);
-        let (i0, k0) = (i0.min(ng - 2), k0.min(ng - 2));
-        let (a, b) = (fi - i0 as f64, fk - k0 as f64);
-        grid[i0 * ng + k0] * (1.0 - a) * (1.0 - b)
-            + grid[(i0 + 1) * ng + k0] * a * (1.0 - b)
-            + grid[i0 * ng + k0 + 1] * (1.0 - a) * b
-            + grid[(i0 + 1) * ng + k0 + 1] * a * b
-    };
+    // The table's constructor asserts a positive height sum; a midpoint on or
+    // below the plane has no reflected field to tabulate.
+    if !(z_lo > 0.0) || !z_hi.is_finite() {
+        return None;
+    }
+    let table = ReflectedRemainder::new(freq_hz, eps_r, sigma, 2.0 * z_lo, 2.0 * z_hi, rho_max);
+    let image_factor = ground_image_factor(freq_hz, eps_r, sigma);
+    let weight = image_factor - scalar_gamma(freq_hz, eps_r, sigma);
+    let k0 = 2.0 * std::f64::consts::PI * freq_hz / C0;
+    let image_dir = crate::farfield::pec_image_direction(axis);
+    // The kernels of this module carry the impedance's sign, `+jωμ0[…]` (see
+    // `eproj_freespace` in the tests), which is the *negative* of the radiated field
+    // `hertzian_element_field` returns: the reaction `⟨I, E⟩` enters `Z` with a minus.
+    let unit_moment = Complex64::new(-ETA0 / (4.0 * std::f64::consts::PI), 0.0);
 
     let mut acc = Complex64::new(0.0, 0.0);
     for m in 0..n {
         let mom_m = currents[m] * lengths[m];
         for k in 0..n {
-            acc += interp(s[m] - s[k], s[m] + s[k]) * mom_m * (currents[k] * lengths[k]);
+            let dx = midpoints[m][0] - midpoints[k][0];
+            let dy = midpoints[m][1] - midpoints[k][1];
+            let d = midpoints[m][2] + midpoints[k][2];
+            // The image of segment `k` sits at `(x_k, y_k, −z_k)`: the observer's
+            // displacement from it is `(dx, dy, z_m + z_k)`.
+            let image =
+                crate::farfield::hertzian_element_field(image_dir, [dx, dy, d], k0, unit_moment)
+                    .map_or(Complex64::new(0.0, 0.0), |e| {
+                        e[0] * axis[0] + e[1] * axis[1] + e[2] * axis[2]
+                    });
+            let kernel = weight * image + table.kernel(axis, axis, dx, dy, d);
+            acc += kernel * mom_m * (currents[k] * lengths[k]);
         }
     }
     Some(acc / (i_feed * i_feed))
@@ -1650,6 +1620,233 @@ mod tests {
             horizontal_ground_z_correction(&mids, &dirs, &lens, &curr, 0, FREQ, 13.0, 0.005)
                 .is_none()
         );
+    }
+
+    /// One straight wire `length` long, `n` segments, its centre `height` above the
+    /// ground and tilted `tilt_deg` from horizontal in the xz plane, carrying the
+    /// standing-wave current of a centre-fed dipole.
+    #[allow(clippy::type_complexity)]
+    fn tilted_wire(
+        length: f64,
+        height: f64,
+        tilt_deg: f64,
+        n: usize,
+    ) -> (
+        Vec<[f64; 3]>,
+        Vec<[f64; 3]>,
+        Vec<f64>,
+        Vec<Complex64>,
+        [f64; 3],
+    ) {
+        let a = tilt_deg.to_radians();
+        let axis = [a.cos(), 0.0, a.sin()];
+        let half = length / 2.0;
+        let k = k0();
+        let s: Vec<f64> = (0..n)
+            .map(|i| -half + length * (i as f64 + 0.5) / n as f64)
+            .collect();
+        let mids = s
+            .iter()
+            .map(|&si| [si * axis[0], 0.0, height + si * axis[2]])
+            .collect();
+        let curr = s
+            .iter()
+            .map(|&si| Complex64::new((k * (half - si.abs())).sin(), 0.0))
+            .collect();
+        (mids, vec![axis; n], vec![length / n as f64; n], curr, axis)
+    }
+
+    /// The correction's own reaction sum with the difference kernel read straight off
+    /// the integrals at every pair, no table and no image split: the oracle for the
+    /// quadrature (FND-354). Independent of [`reaction_correction`] — it shares only
+    /// [`reflected_e_projected_fast`], which `fast_dyadic_pec_matches_image_all_orientations`
+    /// and `fast_dyadic_matches_2d_oracle` pin. Memoised by pair geometry, so a
+    /// uniform mesh costs one evaluation per distinct separation.
+    #[allow(clippy::too_many_arguments)]
+    fn direct_correction(
+        mids: &[[f64; 3]],
+        lens: &[f64],
+        curr: &[Complex64],
+        axis: [f64; 3],
+        feed: usize,
+        eps_r: f64,
+        sigma: f64,
+    ) -> Complex64 {
+        let gamma = scalar_gamma(FREQ, eps_r, sigma);
+        let mut memo: std::collections::HashMap<(i64, i64, i64), Complex64> = Default::default();
+        let q = |v: f64| (v * 1e9).round() as i64;
+        let mut acc = Complex64::new(0.0, 0.0);
+        for m in 0..mids.len() {
+            for k in 0..mids.len() {
+                let dx = mids[m][0] - mids[k][0];
+                let dy = mids[m][1] - mids[k][1];
+                let d = mids[m][2] + mids[k][2];
+                let kern = *memo.entry((q(dx), q(dy), q(d))).or_insert_with(|| {
+                    reflected_e_projected_fast(axis, axis, dx, dy, d, FREQ, eps_r, sigma, false)
+                        - gamma
+                            * reflected_e_projected_fast(
+                                axis, axis, dx, dy, d, FREQ, eps_r, sigma, true,
+                            )
+                });
+                acc += kern * (curr[m] * lens[m]) * (curr[k] * lens[k]);
+            }
+        }
+        acc / (curr[feed] * curr[feed])
+    }
+
+    /// Relative difference of the correction from the direct sum, in `|ΔZ|`.
+    fn correction_error(
+        length: f64,
+        height: f64,
+        tilt_deg: f64,
+        n: usize,
+        eps_r: f64,
+        sigma: f64,
+    ) -> (f64, Complex64, Complex64) {
+        let (mids, dirs, lens, curr, axis) = tilted_wire(length, height, tilt_deg, n);
+        let feed = n / 2;
+        let got = ground_z_correction(&mids, &dirs, &lens, &curr, feed, FREQ, eps_r, sigma)
+            .expect("a straight wire above ground qualifies");
+        let want = direct_correction(&mids, &lens, &curr, axis, feed, eps_r, sigma);
+        ((got - want).norm() / want.norm(), got, want)
+    }
+
+    /// The closed-form image field the correction takes from
+    /// [`crate::farfield::hertzian_element_field`] equals the independent free-space
+    /// dyadic [`eproj_freespace`] for every orientation pair, so `K − Γ` multiplies
+    /// the field `reflected_e_projected_fast(.., pec = true)` returns (FND-354).
+    /// `eproj_freespace` stays here, as the oracle: the product has one copy of the
+    /// element field, and this is what it is pinned against.
+    #[test]
+    fn the_corrections_image_field_is_the_free_space_dyadic_of_the_mirrored_element() {
+        let unit = Complex64::new(-ETA0 / (4.0 * std::f64::consts::PI), 0.0); // impedance sign
+        let cases: &[([f64; 3], [f64; 3], f64, f64, f64)] = &[
+            ([1.0, 0.0, 0.0], [1.0, 0.0, 0.0], 0.3 * LAM, 0.0, 0.2 * LAM),
+            ([0.0, 0.0, 1.0], [0.0, 0.0, 1.0], 0.2 * LAM, 0.0, 0.1 * LAM),
+            (
+                [1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0],
+                0.25 * LAM,
+                0.1 * LAM,
+                0.2 * LAM,
+            ),
+            (
+                [0.0, 0.0, 1.0],
+                [1.0, 0.0, 0.0],
+                0.25 * LAM,
+                0.1 * LAM,
+                0.2 * LAM,
+            ),
+            (
+                [FRAC, 0.0, FRAC],
+                [0.0, FRAC, FRAC],
+                0.2 * LAM,
+                0.15 * LAM,
+                0.05 * LAM,
+            ),
+        ];
+        for &(src, obs, dx, dy, d) in cases {
+            let image_dir = crate::farfield::pec_image_direction(src);
+            let e = crate::farfield::hertzian_element_field(image_dir, [dx, dy, d], k0(), unit)
+                .expect("away from the element");
+            let proj = e[0] * obs[0] + e[1] * obs[1] + e[2] * obs[2];
+            let want = eproj_freespace(image_dir, obs, dx, dy, d);
+            let rel = (proj - want).norm() / want.norm();
+            assert!(rel < 1e-9, "src={src:?} obs={obs:?} rel={rel:.2e}");
+        }
+    }
+
+    /// FND-354, unit tier: the horizontal correction equals the direct sum of its own
+    /// kernel on a wire whose segments are as coarse as the verdict allows. The old
+    /// 256-point uniform ρ grid read the peak at `2H` off steps of `L/255`: on the
+    /// 15 m wire 0.10 m up, 19.8 % of `|ΔZ|` off on 157 segments and 9.1 % on 315 —
+    /// and a different answer on each mesh. Tier: self-consistency against an
+    /// independent quadrature, not a validation of the physics (the sea-water row
+    /// is a second ground, the `0.20 m` row a control that passed before).
+    #[test]
+    fn the_horizontal_correction_reads_its_kernel_as_the_direct_sum_does() {
+        for &(h, n, eps_r, sigma, label) in &[
+            (0.10, 157usize, 13.0, 0.005, "15 m, 0.10 m, 157 segments"),
+            (0.10, 315, 13.0, 0.005, "15 m, 0.10 m, 315 segments"),
+            (0.10, 315, 81.0, 5.0, "sea water"),
+            (0.20, 315, 13.0, 0.005, "control: 0.20 m, passed before"),
+        ] {
+            let (err, got, want) = correction_error(15.0, h, 0.0, n, eps_r, sigma);
+            assert!(
+                err < 0.005,
+                "{label}: ΔZ {got:.4} against the direct sum {want:.4} ({:.3} % of |ΔZ|)",
+                100.0 * err
+            );
+        }
+    }
+
+    /// FND-354, unit tier: the tilted branch had the same defect on a 40 × 40
+    /// `(Δs, Σs)` grid. 15 m wire, centre 0.6 m, 3° — inside the verdict's bounds on
+    /// 189 segments, deliberately coarse here at 21 (the function does not consult the
+    /// verdict): 37.5 % of `|ΔZ|` before, 0.002 % after.
+    #[test]
+    fn the_tilted_correction_reads_its_kernel_as_the_direct_sum_does() {
+        let (err, got, want) = correction_error(15.0, 0.6, 3.0, 21, 13.0, 0.005);
+        assert!(
+            err < 0.005,
+            "ΔZ {got:.4} against the direct sum {want:.4} ({:.3} % of |ΔZ|)",
+            100.0 * err
+        );
+    }
+
+    /// The direct sum on a 30° wire 1.6 m up, where the image's vertical component
+    /// matters: this is the detector for that sign (a flipped `z` component of the
+    /// mirrored element moves it 118 %), and is green on the old grid (0.22 %).
+    #[test]
+    fn a_30_degree_wire_agrees_with_the_direct_sum_so_the_images_vertical_sign_is_right() {
+        let (err, got, want) = correction_error(5.0, 1.6, 30.0, 21, 13.0, 0.005);
+        assert!(
+            err < 0.005,
+            "ΔZ {got:.4} against the direct sum {want:.4} ({:.3} % of |ΔZ|)",
+            100.0 * err
+        );
+    }
+
+    /// Tilting a horizontal wire by a hundredth of a degree must not move its
+    /// correction: the two branches used to read two different grids, 2.5 Ω apart on
+    /// the 15 m wire at 0.6 m (FND-354). Needs no oracle.
+    #[test]
+    fn a_hundredth_of_a_degree_of_tilt_does_not_move_the_correction() {
+        let n = 189;
+        let (mids, dirs, lens, curr, _) = tilted_wire(15.0, 0.6, 0.0, n);
+        let flat =
+            horizontal_ground_z_correction(&mids, &dirs, &lens, &curr, n / 2, FREQ, 13.0, 0.005)
+                .expect("horizontal");
+        let (mids, dirs, lens, curr, _) = tilted_wire(15.0, 0.6, 0.01, n);
+        let tilted = ground_z_correction(&mids, &dirs, &lens, &curr, n / 2, FREQ, 13.0, 0.005)
+            .expect("tilted");
+        assert!(
+            (flat - tilted).norm() < 0.05,
+            "flat {flat:.4}, 0.01° {tilted:.4}"
+        );
+    }
+
+    /// Toward a perfect ground the correction vanishes (the scalar-Γ image is then
+    /// exact): on a horizontal wire at σ = 1e7 S/m it is 0.005 Ω. An absolute control
+    /// on the image split — a `K − Γ` that did not cancel would leave volts here.
+    /// (A wire with a vertical part keeps a floor of tenths of an ohm, FND-366.)
+    #[test]
+    fn a_horizontal_wire_over_a_near_perfect_ground_needs_no_correction() {
+        let (_, got, _) = correction_error(5.0, 0.3, 0.0, 21, 13.0, 1.0e7);
+        assert!(got.norm() < 0.02, "ΔZ {got:.5}");
+    }
+
+    /// A tilted wire whose lower end rests on the ground plane has every midpoint
+    /// above it: the table's height range comes from the midpoints, so its
+    /// constructor's `d_min > 0` assertion cannot fire on a public function.
+    #[test]
+    fn a_tilted_wire_resting_on_the_ground_does_not_panic_the_table() {
+        let n = 21;
+        let (mids, dirs, lens, curr, _) = tilted_wire(5.0, 1.25, 30.0, n);
+        let lowest = mids.iter().map(|m| m[2]).fold(f64::INFINITY, f64::min);
+        assert!(lowest > 0.0 && lowest < 0.2, "lowest midpoint {lowest}");
+        let dz = ground_z_correction(&mids, &dirs, &lens, &curr, n / 2, FREQ, 13.0, 0.005);
+        assert!(dz.is_some_and(|z| z.re.is_finite() && z.im.is_finite()));
     }
 
     /// Lossy ground: the reflected kernel must produce a *positive* real part at the

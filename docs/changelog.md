@@ -17,6 +17,30 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`--ground-solver sommerfeld` reads its surface-wave correction off the kernel, not
+  off a grid coarser than the kernel** (FND-354, FND-365, #681). The correction
+  tabulated the difference kernel on a uniform 256-point ρ grid (a horizontal wire)
+  or a uniform 40 × 40 `(Δs, Σs)` grid (any other straight wire), steps the segment
+  bound lets exceed the ground distance, so the peak at `2H` was interpolated
+  wrongly and the answer moved with the mesh: a 15 m wire 0.10 m up read X 399.55
+  on 157 segments and 352.69 on 315 (the kernel read directly: 296.0 and 294.7), and
+  now reads 316.26 and 315.60. The tilted branch was worse and inside both of
+  FND-325's bounds, with no warning: 15 m, centre 0.6 m, 189 segments, a hundredth
+  of a degree of tilt moved Z by 2.06 + j1.47 Ω and 3° read X 29 Ω below the
+  `--solver mpie` value (174.74 + j41.70 against 176.37 + j71.09); it now reads
+  177.40 + j74.65, and flat and tilted agree to 0.001 Ω. Both branches take one sum,
+  the perfect image's field in closed form plus the MPIE fill's remainder table,
+  which resolves the peak by construction. On a 5 m wire 0.3 m up at 3°, nec2c
+  reads X 62.100 and fnec 61.198 before, 62.011 after. **Results change:** a corrected
+  impedance moves in the fourth or fifth digit on a well-resolved deck (the 5 m /
+  0.30 m control moves 0.04 Ω) and by ohms where the grid was wrong — tilted wires
+  near ground, and long low wires. The table costs up to about 3 s per frequency on
+  a long low wire over a conductive ground (a 65 m wire 0.05 m up over `σ = 1e7`);
+  it is faster on every tilted wire and on ordinary ground. `docs/cli-guide.md`'s
+  λ/2-dipole table, stale by about 5 Ω in X (FND-368), is re-measured. Follow-ups
+  filed: FND-366 (a perfect-conductor floor in the remainder integrals) and FND-367
+  (nec2c's `GN 2` on wires over a wavelength, and the caveat's "1.5 λ wire" clause).
+
 - **The negative-resistance caveat is decided on net input power when several
   sources drive the deck, so a phased array's absorbing port is no longer called
   "physically impossible"** (FND-330, #676). A passive N-port accepts non-negative
