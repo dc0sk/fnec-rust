@@ -94,6 +94,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Changed
 
+- **The Hallén "reciprocity" tests say what they test** (FND-353, #693). Three unit
+  tests in `nec_solver::matrix` named reciprocity used a mirrored pair of identical
+  segments, so they held by geometry and could not fail on a confused observer and
+  source (the point-matched pulse-basis Hallén matrix is not symmetric for unequal
+  segments). They are renamed for what holds, and two tests through
+  `assemble_z_matrix` pin what the element reads: the source segment's length, not
+  the observer's, and `abs(A01)/abs(A10) = l1/l0` far apart, which fails on a
+  transposed fill. Tests only; no change to the product. A port-level reciprocity
+  gate was not added: no sabotage it would fail was found (see the ledger).
+
 - **A sweep's run-level stderr lines come after its points, and a sweep killed
   half way leaves a prefix on stdout** (FND-332, part 2). The lines that need every
   point (`N of M sweep points solved on the GPU`, the surface-wave note, the
