@@ -17,6 +17,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A test run can no longer truncate the binary under test** (FND-410, #683). Two
+  CLI test files kept their own copy of the drop-in alias helper; one never got
+  FND-001's counter, so two parallel tests could pick one alias path, and the
+  loser's `fs::copy` fallback opened that path, a symlink to `target/debug/fnec`,
+  for writing: every spawn of the binary then failed `Text file busy`, and the
+  binary was left at 0 bytes, which cargo does not rebuild (CI run 46921680362).
+  One owner, `common::TempAlias`, now makes every alias in a directory of its
+  own, and no creation primitive it uses can write through an existing path. No
+  change to the product.
+
 - **`--ground-solver sommerfeld` reads its surface-wave correction off the kernel, not
   off a grid coarser than the kernel** (FND-354, FND-365, #681). The correction
   tabulated the difference kernel on a uniform 256-point ρ grid (a horizontal wire)
@@ -103,6 +113,14 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   the observer's, and `abs(A01)/abs(A10) = l1/l0` far apart, which fails on a
   transposed fill. Tests only; no change to the product. A port-level reciprocity
   gate was not added: no sabotage it would fail was found (see the ledger).
+
+- **The scratch-path test gate sees more than one spelling** (FND-352, #688).
+  `scripts/check-scratch-paths.py` matched `temp_dir(` only, and seven CLI test files
+  that built their scratch paths another way passed it while printing OK. It now
+  also matches `CARGO_TARGET_TMPDIR`, `OUT_DIR`, a `.tmp/` path, a `"/tmp` literal
+  and the link and copy primitives `symlink(`, `hard_link(` and `fs::copy(`, and
+  says in its docstring what it still cannot see. The last four files move onto
+  `TempDeck` / `TempDir`. Tests and tooling only; no change to the product.
 
 - **A sweep's run-level stderr lines come after its points, and a sweep killed
   half way leaves a prefix on stdout** (FND-332, part 2). The lines that need every
