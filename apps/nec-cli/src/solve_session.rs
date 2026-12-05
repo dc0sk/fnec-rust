@@ -2505,16 +2505,16 @@ pub(super) fn sweep_parallelism(
     let held_per_point = HELD_BYTES_PER_FAR_POINT
         .saturating_mul(grid.far)
         .saturating_add(HELD_BYTES_PER_NEAR_POINT.saturating_mul(grid.near));
-    let chunk = if held_per_point == 0 {
-        usize::MAX
-    } else {
+    let chunk = if let Some(held) = std::num::NonZeroU64::new(held_per_point) {
         let b = budget.unwrap_or(DEFAULT_HELD_BUDGET);
         let left = b
             .saturating_sub(fixed)
             .saturating_sub(per_point.saturating_mul(threads as u64));
-        usize::try_from(left / held_per_point)
+        usize::try_from(left / held.get())
             .unwrap_or(usize::MAX)
             .max(threads)
+    } else {
+        usize::MAX
     };
     SweepBudget {
         threads,

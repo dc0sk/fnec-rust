@@ -1712,7 +1712,6 @@ fn run_distributed_solve(
     // which is how a policy decision comes to be made twice and, eventually,
     // differently.
     warn_negative_resistance_for_run(&solved, deck, segs, solver_mode);
-    let mut solved = solved;
     let failed = emit_sweep_points(
         &mut solved,
         output_format,
