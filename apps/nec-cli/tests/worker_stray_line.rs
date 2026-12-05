@@ -154,18 +154,26 @@ fn a_stale_result_line_does_not_shift_the_sweep() {
     assert_paired(&solved(out));
 }
 
-/// T4, the negative control for strictness: a task the worker could not read
-/// is answered with `task_id: "unknown"` (FND-060), and that answer reaches the
-/// task at once. A matcher that skipped `"unknown"` would wait out the deadline
-/// and evict a healthy worker. The task's frequency is NaN, which JSON writes
-/// as `null`, so the real worker cannot decode the task line.
+/// T4, the negative control for strictness: a task line the worker cannot
+/// NAME is answered with `task_id: "unknown"` (FND-060, FND-096), and that answer
+/// reaches the task at once. A matcher that skipped `"unknown"` would wait out the
+/// deadline and evict a healthy worker. The line here is one past the protocol's
+/// 4 MiB maximum, which the worker discards unread (so it has no id to echo) and
+/// answers `resource_exhausted`; the controller has no send-side cap, so a task
+/// with a big enough deck really sends one.
+///
+/// Before FND-355 this test sent a NaN frequency (`null` on the wire), which the
+/// real worker answered `"unknown"`; it now answers that task's own id, which is
+/// the next test.
 #[cfg(unix)]
 #[test]
 fn an_unknown_answer_reaches_its_task_at_once() {
     let mut pool = WorkerPool::new_local(1, FNEC).expect("spawn fnec");
     pool.set_deadline(Duration::from_secs(30));
     let start = Instant::now();
-    let unreadable = pool.dispatch(&task("na-0", f64::NAN));
+    let mut huge = task("na-0", 13.0e6);
+    huge.deck_b64 = "A".repeat(nec_worker::protocol::MAX_LINE_BYTES as usize + 1);
+    let unreadable = pool.dispatch(&huge);
     let took = start.elapsed();
     // And a task that decodes but carries a deck that is not base64: the
     // worker's error names the real id.
@@ -175,8 +183,18 @@ fn an_unknown_answer_reaches_its_task_at_once() {
     let kept = pool.len();
     pool.shutdown_all();
     match unreadable {
-        Ok((TaskResult::Error { task_id, .. }, _)) => assert_eq!(task_id, "unknown"),
-        other => panic!("the unreadable task must get the worker's error: {other:?}"),
+        Ok((
+            TaskResult::Error {
+                task_id,
+                error_code,
+                ..
+            },
+            _,
+        )) => {
+            assert_eq!(task_id, "unknown");
+            assert_eq!(error_code, nec_worker::ErrorCode::ResourceExhausted);
+        }
+        other => panic!("the over-long task must get the worker's error: {other:?}"),
     }
     assert!(
         took < Duration::from_secs(10),
@@ -186,6 +204,44 @@ fn an_unknown_answer_reaches_its_task_at_once() {
         Ok((TaskResult::Error { task_id, .. }, _)) => assert_eq!(task_id, "na-1"),
         other => panic!("a bad deck must get the worker's error: {other:?}"),
     }
+    assert_eq!(kept, 1, "the worker stays");
+}
+
+/// FND-355: a task line the worker cannot decode but can NAME (a NaN frequency
+/// is `null` on the wire) is answered with its own id, not `"unknown"`, so the
+/// operator's message and any pipelined controller know which task failed. The
+/// answer still reaches the task at once and the worker stays.
+#[cfg(unix)]
+#[test]
+fn an_undecodable_task_is_answered_by_its_own_id() {
+    let mut pool = WorkerPool::new_local(1, FNEC).expect("spawn fnec");
+    pool.set_deadline(Duration::from_secs(30));
+    let start = Instant::now();
+    let answer = pool.dispatch(&task("na-0", f64::NAN));
+    let took = start.elapsed();
+    let kept = pool.len();
+    pool.shutdown_all();
+    match answer {
+        Ok((
+            TaskResult::Error {
+                task_id,
+                error_code,
+                ..
+            },
+            _,
+        )) => {
+            assert_eq!(
+                task_id, "na-0",
+                "the worker names the task it could not decode"
+            );
+            assert_eq!(error_code, nec_worker::ErrorCode::ParseError);
+        }
+        other => panic!("the undecodable task must get the worker's error: {other:?}"),
+    }
+    assert!(
+        took < Duration::from_secs(10),
+        "took {took:?}: waited, not paired"
+    );
     assert_eq!(kept, 1, "the worker stays");
 }
 

@@ -104,6 +104,15 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Changed
 
+- **A worker names the task it could not decode when it can read the task's id**
+  (FND-355, #696). `fnec worker --stdio` answered a task line it could not fully
+  decode (a `null` or missing `frequency_hz`, a wrong-typed field) with
+  `task_id: "unknown"`, so the operator's message and any pipelined controller lost
+  which task failed. It now answers with the line's own `task_id` when that is a
+  string; a line with no readable id, a duplicated `task_id` and an over-long line
+  still answer `"unknown"`. Controllers are unchanged: they accept the task's id or
+  `"unknown"`, so every released controller reads the new answers.
+
 - **The Hallén "reciprocity" tests say what they test** (FND-353, #693). Three unit
   tests in `nec_solver::matrix` named reciprocity used a mirrored pair of identical
   segments, so they held by geometry and could not fail on a confused observer and
