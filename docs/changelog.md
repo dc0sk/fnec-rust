@@ -18,7 +18,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Fixed
 
 - **The GUI's deck-caveat strip is asked of the frequencies the run solves: a sweep
-  of a deck whose own `FR` is unusable shows the deck's caveats** (FND-344, #PRNUM).
+  of a deck whose own `FR` is unusable shows the deck's caveats** (FND-344, #701).
   The strip asked `diagnose`, which reads the deck's `FR`, while `SweepJob::prepare`
   asks the swept range: an end-fed wire with `FR 0 1 0 0 -14.2` swept 10-12 MHz
   solved three points and showed an empty strip, where `fnec --sweep-config` prints
