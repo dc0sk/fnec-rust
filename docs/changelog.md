@@ -17,6 +17,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **Two wires that cross mid-span are refused whatever their tags** (FND-343, #685). `segment_intersection_error` skipped every pair of segments on one tag before it looked at their geometry, so a second `GW 1` crossing the first, a `GM` turnstile with tag increment 0 (`GM 0 1 0 90 0 0 0 0 1`) and a `GR 0` copy were solved with exit 0 and no word, where the same crossing on two tags (and `GM 1`, `GR 1`) was refused with "unsupported intersecting-wire geometry". The skip is deleted; no pair is exempted by a label, and a pair inside one straight wire cannot qualify (its neighbours share an endpoint, and collinear segments meet at an end, never mid-span). **Some decks that returned a number are now refused:** an asymmetric cross on one tag read 81.425 + j37.640 (Hallén) with no caveat, and the symmetric turnstile read the plain dipole's 78.858 + j38.829 because the crossed wire carries no current by symmetry. The refusal names the pair by its tag and the segment's number within that tag, so on one tag the numbers are absolute (`tag 1 seg 12 and tag 1 seg 32`). nec2c is no reference for a crossing without a junction: it answers 116.43 + j32.590 for the asymmetric deck, 41 % in R from its own 82.340 + j39.808 for the same conductors joined at the crossing, which fnec solves (Hallén 81.778 + j37.489, MPIE 81.810 + j39.134) and which is the remedy the refusal implies. Measured across the 75 tracked `*.nec` decks: no exit status changes. Tests: `crossing_wires_are_refused_whatever_their_tags` (nine decks, Hallén and MPIE), `a_crossing_made_a_junction_solves_against_nec2c`, `what_is_not_a_crossing_is_not_refused`, and three `validate.rs` unit tests; the `the_open_members_of_the_tag_class_are_still_open` entry that pinned the bug is deleted.
+
 - **`--ground-solver sommerfeld` reads its surface-wave correction off the kernel, not
   off a grid coarser than the kernel** (FND-354, FND-365, #681). The correction
   tabulated the difference kernel on a uniform 256-point ρ grid (a horizontal wire)
@@ -72,8 +74,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   nec2c gives 0.01768 + j193.67, and is now refused with the sentence the
   distinct-tag deck always got. Two decks that settled differently under
   `fnec converge` — a feed at a collinear join — now settle on the one-card
-  deck's value. `FND-343` (equal-tag crossing wires) and the slant caveat's
-  grounded-tag set (FND-361) read the tag the same way and stay open; the new
+  deck's value. `FND-343` (equal-tag crossing wires, fixed in #685) and the slant caveat's
+  grounded-tag set (FND-361) read the tag the same way; the new
   `tag_numbering_is_a_label` check holds the rest of the class.
 
 - **The `GC` taper gates bound fnec against nec2c at every mesh, and see the taper's direction** (FND-333, #679). Test-only. The two nec2c checks in `gc_card_nec2c.rs` asked only that each finer mesh sit nearer nec2c's 189-segment value, so a series shifted by −5, −10 or −50 Ω in X, a wrong `RDEL` (1.05 for 1.1, 35 % off) or wrong radii (0.5 → 1 mm) passed, and every centre-fed fixture reads the same whichever way the taper runs. Each series is now banded against nec2c at the same mesh (Hallén radius 4 / 1.5 / 0.3 %, length 5.5 / 2.6 / 1.3 %; MPIE length 3 / 1.2 / 0.9 %), `a_reversed_taper_is_not_the_taper` feeds segment 6 on both solvers against nec2c and the twin, and the band helper has a known-fail test of its own. No product change.
