@@ -2234,6 +2234,35 @@ fn check_segment_budget(have: usize, adding: u64, card: &'static str) -> Result<
     Ok(())
 }
 
+/// How many copies a `GM` or `GR` card may make of `src_len` segments, `have`
+/// segments being in the structure already: `copies` when the structure stays
+/// within [`MAX_SEGMENTS`], 0 when there is nothing to copy, an error otherwise.
+///
+/// The count is a deck-supplied number up to `i32::MAX`, and a loop over it that
+/// copies no segment still costs a pass per count: `GM 0 2147483647 …` before any
+/// wire spun 4.9 s and `GR 0 2147483647` 32.5 s (FND-340), where the budget check
+/// `0 × count` passed. nec2c copies nothing and solves in a millisecond. So an
+/// empty source is zero copies, which the budget could not say.
+fn bounded_copy_count(
+    src_len: usize,
+    have: usize,
+    copies: u32,
+    card: &'static str,
+) -> Result<u32, GeometryError> {
+    if src_len == 0 {
+        return Ok(0);
+    }
+    check_segment_budget(have, src_len as u64 * u64::from(copies), card)?;
+    Ok(copies)
+}
+
+// Passes of the copy loops of `apply_gm` and `apply_gr`, counted by their tests:
+// a wall-clock assertion on "spins 5 seconds" is a flaky gate, a count is not.
+#[cfg(test)]
+thread_local! {
+    static COPY_PASSES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// The shortest segment a `GC` taper may make, absolute: three junction
 /// tolerances, since the Hallén refinement splits a free-end segment into thirds
 /// before the tolerance is applied to them (FND-227).
@@ -2396,15 +2425,14 @@ fn apply_gm(
     }
 
     // Before the loop, and in u64: NRPT is a deck-supplied multiplier exactly
-    // like GR's count, and fifteen composing GM cards was FND-125's lesson.
-    check_segment_budget(
-        segs.len(),
-        suffix_len as u64 * u64::from(gm.repeat_count),
-        "GM",
-    )?;
+    // like GR's count, and fifteen composing GM cards was FND-125's lesson. An
+    // empty suffix makes no copy, whatever NRPT is (FND-340).
+    let copies = bounded_copy_count(suffix_len, segs.len(), gm.repeat_count, "GM")?;
 
     let mut src = start_idx..segs.len();
-    for _ in 0..gm.repeat_count {
+    for _ in 0..copies {
+        #[cfg(test)]
+        COPY_PASSES.with(|c| c.set(c.get() + 1));
         let next_start = segs.len();
         let mut wires = CopyWires::new(next_wire);
         for i in src.clone() {
@@ -2532,13 +2560,13 @@ fn apply_gr(
     }
     // Snapshot original set of segments (before any copies).
     let originals: Vec<Segment> = segs.clone();
-    check_segment_budget(
-        segs.len(),
-        originals.len() as u64 * u64::from(gr.occurrences - 1),
-        "GR",
-    )?;
+    // A card before any wire repeats nothing: no copy, no tag arithmetic, and so no
+    // tag-overflow refusal about a structure that has no tags (FND-340).
+    let copies = bounded_copy_count(originals.len(), segs.len(), gr.occurrences - 1, "GR")?;
     let step_deg = 360.0 / f64::from(gr.occurrences);
-    for copy_idx in 1..gr.occurrences {
+    for copy_idx in 1..=copies {
+        #[cfg(test)]
+        COPY_PASSES.with(|c| c.set(c.get() + 1));
         // Loop-invariant, and the multiply is where the overflow actually happens.
         let step =
             gr.tag_increment
@@ -3111,6 +3139,145 @@ mod tests {
         let err = build_geometry(&deck).expect_err("3e9 * 2 overflows u32");
         assert!(
             matches!(err, GeometryError::TagOverflow { card: "GR", .. }),
+            "{err:?}"
+        );
+    }
+
+    /// FND-340: a count on an empty structure copies nothing, and the helper that
+    /// bounds a copy says so directly: an empty source is 0 copies whatever the
+    /// count, a non-empty one is the count inside the budget, and past it an error.
+    #[test]
+    fn bounded_copy_count_is_zero_for_an_empty_source() {
+        assert_eq!(bounded_copy_count(0, 0, u32::MAX, "GM").unwrap(), 0);
+        assert_eq!(bounded_copy_count(0, 7, i32::MAX as u32, "GR").unwrap(), 0);
+        assert_eq!(bounded_copy_count(3, 0, 2, "GM").unwrap(), 2);
+        let err = bounded_copy_count(1, 0, 10_001, "GM").expect_err("past the budget");
+        assert!(
+            matches!(err, GeometryError::SegmentBudgetExceeded { card: "GM", .. }),
+            "{err:?}"
+        );
+    }
+
+    /// FND-340: `GM`/`GR` before any wire make no pass of their copy loop, so the
+    /// card costs nothing, and neither writes `next_wire`. Before, `GM 0
+    /// 2147483647` spun 4.9 s and `GR 0 2147483647` 32.5 s, empty passes both. The
+    /// pass counter is the gate, not the clock: if either function stops asking the
+    /// helper, this fails (after the spin) on the count.
+    #[test]
+    fn a_copy_card_on_an_empty_structure_makes_no_pass() {
+        let mut segs: Vec<Segment> = Vec::new();
+        let mut next_wire = 0;
+        COPY_PASSES.with(|c| c.set(0));
+        apply_gm(
+            &make_gm(0, i32::MAX as u32, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+            &mut segs,
+            &mut next_wire,
+        )
+        .expect("GM on nothing is a no-op");
+        assert_eq!(COPY_PASSES.with(std::cell::Cell::get), 0, "GM passes");
+        apply_gr(
+            &GrCard {
+                tag_increment: 0,
+                occurrences: i32::MAX as u32,
+            },
+            &mut segs,
+            &mut next_wire,
+        )
+        .expect("GR on nothing is a no-op");
+        assert_eq!(COPY_PASSES.with(std::cell::Cell::get), 0, "GR passes");
+        assert!((segs.is_empty(), next_wire) == (true, 0));
+        // A named start tag that does not exist is still refused.
+        let err = apply_gm(
+            &make_gm(0, 3, 5, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+            &mut segs,
+            &mut next_wire,
+        )
+        .expect_err("ITS names no wire");
+        assert!(
+            matches!(err, GeometryError::StartTagNotFound { tag: 5 }),
+            "{err:?}"
+        );
+    }
+
+    /// FND-340, the deterministic one: `GR 5 2147483647` before the wire refused
+    /// with a tag overflow about a structure that has no tags, after 6 s; nec2c
+    /// repeats nothing and solves the wire (79.004 + j41.448 at 21 segments, 5 m,
+    /// 29.9 MHz, measured 2026-12-05). A wall clock is not the test; the refusal is.
+    #[test]
+    fn a_gr_before_the_wire_does_not_refuse_the_wire() {
+        let mut deck = NecDeck::new();
+        deck.cards.push(Card::Gr(GrCard {
+            tag_increment: 5,
+            occurrences: i32::MAX as u32,
+        }));
+        deck.cards.push(Card::Gw(GwCard {
+            segments: 21,
+            start: [0.0, 0.0, -2.5],
+            end: [0.0, 0.0, 2.5],
+            ..one_segment_wire(1)
+        }));
+        let segs = build_geometry(&deck).expect("the wire is built");
+        // The wire alone, whatever the free-end refinement makes of 21 segments.
+        let mut alone = NecDeck::new();
+        alone.cards.push(deck.cards[1].clone());
+        assert_eq!(segs.len(), build_geometry(&alone).unwrap().len());
+        assert!(segs.iter().all(|s| s.tag == 1));
+    }
+
+    /// The controls of FND-340: a real GR still tags 1, 6, 11; a real tag overflow
+    /// on an off-axis wire (so the overlap check is not what refuses it) still
+    /// refuses; a huge count on a wire still fails the budget.
+    #[test]
+    fn the_copy_cards_keep_their_refusals_on_a_real_structure() {
+        let wire = |deck: &mut NecDeck| {
+            deck.cards.push(Card::Gw(GwCard {
+                start: [1.0, 0.0, 0.0],
+                end: [2.0, 0.0, 0.0],
+                ..one_segment_wire(1)
+            }));
+        };
+        let mut deck = NecDeck::new();
+        wire(&mut deck);
+        deck.cards.push(Card::Gr(GrCard {
+            tag_increment: 5,
+            occurrences: 3,
+        }));
+        let tags: Vec<u32> = build_geometry(&deck)
+            .unwrap()
+            .iter()
+            .filter(|s| s.is_deck_segment())
+            .map(|s| s.tag)
+            .collect();
+        assert_eq!(tags, [1, 6, 11]);
+
+        let mut deck = NecDeck::new();
+        wire(&mut deck);
+        deck.cards.push(Card::Gr(GrCard {
+            tag_increment: 2_000_000_000,
+            occurrences: 4,
+        }));
+        let err = build_geometry(&deck).expect_err("2e9 * 3 overflows u32");
+        assert!(
+            matches!(err, GeometryError::TagOverflow { card: "GR", .. }),
+            "{err:?}"
+        );
+
+        let mut deck = NecDeck::new();
+        wire(&mut deck);
+        deck.cards.push(Card::Gm(make_gm(
+            0,
+            i32::MAX as u32,
+            0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+        )));
+        let err = build_geometry(&deck).expect_err("past the budget");
+        assert!(
+            matches!(err, GeometryError::SegmentBudgetExceeded { card: "GM", .. }),
             "{err:?}"
         );
     }
