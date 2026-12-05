@@ -1780,30 +1780,100 @@ pub fn grid_budget_error(deck: &NecDeck) -> Option<String> {
     None
 }
 
-/// The observation points one frequency point of this deck builds, summed over
-/// every `RP`, `NE` and `NH` card, and the number of those cards (FND-332).
-///
-/// `u64`, saturating: each card's product is already bounded by the per-card cap
-/// in [`grid_budget_error`], but this is also called by callers that run before
-/// or without it.
-pub fn deck_grid_points(deck: &NecDeck) -> (u64, usize) {
-    let mut total = 0u64;
-    let mut cards = 0usize;
+/// The grid cards of a deck by kind: how many of each and how many observation
+/// points they hold per frequency (FND-332, FND-359).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GridCards {
+    /// `RP` cards, and their points.
+    pub rp: (usize, u64),
+    /// `NE` cards, and their points.
+    pub ne: (usize, u64),
+    /// `NH` cards, and their points.
+    pub nh: (usize, u64),
+}
+
+/// The deck's grid cards by kind. `u64`, saturating: each card's product is
+/// already bounded by the per-card cap in [`grid_budget_error`], but this is also
+/// called by callers that run before or without it.
+pub fn grid_cards(deck: &NecDeck) -> GridCards {
+    let mut g = GridCards::default();
     for card in &deck.cards {
-        let points = match card {
-            Card::Rp(rp) => u64::from(rp.n_theta.max(1)).saturating_mul(u64::from(rp.n_phi.max(1))),
-            Card::Ne(ne) => u64::from(ne.nx.max(1))
-                .saturating_mul(u64::from(ne.ny.max(1)))
-                .saturating_mul(u64::from(ne.nz.max(1))),
-            Card::Nh(nh) => u64::from(nh.nx.max(1))
-                .saturating_mul(u64::from(nh.ny.max(1)))
-                .saturating_mul(u64::from(nh.nz.max(1))),
+        let (slot, points) = match card {
+            Card::Rp(rp) => (
+                &mut g.rp,
+                u64::from(rp.n_theta.max(1)).saturating_mul(u64::from(rp.n_phi.max(1))),
+            ),
+            Card::Ne(ne) => (
+                &mut g.ne,
+                u64::from(ne.nx.max(1))
+                    .saturating_mul(u64::from(ne.ny.max(1)))
+                    .saturating_mul(u64::from(ne.nz.max(1))),
+            ),
+            Card::Nh(nh) => (
+                &mut g.nh,
+                u64::from(nh.nx.max(1))
+                    .saturating_mul(u64::from(nh.ny.max(1)))
+                    .saturating_mul(u64::from(nh.nz.max(1))),
+            ),
             _ => continue,
         };
-        total = total.saturating_add(points);
-        cards += 1;
+        slot.0 += 1;
+        slot.1 = slot.1.saturating_add(points);
     }
-    (total, cards)
+    g
+}
+
+/// The observation points one frequency point of this deck builds, summed over
+/// every `RP`, `NE` and `NH` card, and the number of those cards (FND-332).
+pub fn deck_grid_points(deck: &NecDeck) -> (u64, usize) {
+    let g = grid_cards(deck);
+    (
+        g.rp.1.saturating_add(g.ne.1).saturating_add(g.nh.1),
+        g.rp.0 + g.ne.0 + g.nh.0,
+    )
+}
+
+impl GridCards {
+    /// What a run that computes none of these cards says it did not compute, over
+    /// `frequencies` frequency points: `the deck's RP card (2701 points × 3
+    /// frequencies)`, one clause per kind present, or `None` for a deck with no
+    /// grid card.
+    ///
+    /// One producer for every run that prints feedpoint impedances only — a JSON
+    /// run (FND-359) and a distributed one (FND-360) — so the two cannot describe
+    /// the same omission differently. It names the cards and the work, not a flag
+    /// of the run's, since `fnec match` reports a JSON child's line to a user who
+    /// never typed `--output-format json`.
+    pub fn describe_unprinted(&self, frequencies: usize) -> Option<String> {
+        let f = if frequencies == 1 {
+            "1 frequency".to_string()
+        } else {
+            format!("{frequencies} frequencies")
+        };
+        let clauses: Vec<String> = [("RP", self.rp), ("NE", self.ne), ("NH", self.nh)]
+            .into_iter()
+            .filter(|(_, (cards, _))| *cards > 0)
+            .map(|(name, (cards, points))| {
+                if cards == 1 {
+                    format!("{name} card ({points} points × {f})")
+                } else {
+                    format!("{cards} {name} cards ({points} points × {f})")
+                }
+            })
+            .collect();
+        match clauses.as_slice() {
+            [] => None,
+            [one] => Some(format!("the deck's {one}")),
+            [init @ .., last] => Some(format!("the deck's {} and {last}", init.join(", "))),
+        }
+    }
+}
+
+/// The grid cards a feedpoints-only run leaves uncomputed, or `None` for a deck
+/// with none ([`GridCards::describe_unprinted`] words them).
+pub fn unprinted_grid_cards(deck: &NecDeck) -> Option<GridCards> {
+    let g = grid_cards(deck);
+    (g.rp.0 + g.ne.0 + g.nh.0 > 0).then_some(g)
 }
 
 /// Two current sources in one deck: fnec drives the first and silently ignores
@@ -4254,6 +4324,52 @@ mod tests {
             diags.iter().any(|d| d.message.contains("FND-274")),
             "{diags:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod grid_cards_tests {
+    use super::*;
+
+    fn deck(cards: &str) -> NecDeck {
+        nec_parser::parse(&format!(
+            "CE\nGW 1 11 0 0 -5 0 0 5 0.001\nGE 0\nEX 0 1 6 0 1 0\nFR 0 1 0 0 14.2 0\n{cards}EN\n"
+        ))
+        .expect("parses")
+        .deck
+    }
+
+    /// FND-359 / FND-360: one producer words what a feedpoints-only run did not
+    /// compute, by kind, with the points and the frequencies.
+    #[test]
+    fn the_uncomputed_grids_are_worded_by_kind_with_points_and_frequencies() {
+        let rp = deck("RP 0 37 73 1000 0 0 5 5\n");
+        assert_eq!(
+            unprinted_grid_cards(&rp)
+                .unwrap()
+                .describe_unprinted(3)
+                .unwrap(),
+            "the deck's RP card (2701 points × 3 frequencies)"
+        );
+        let both = deck("NE 0 10 10 10 0 0 0 1 1 1\nNH 0 2 3 4 0 0 0 1 1 1\n");
+        assert_eq!(
+            unprinted_grid_cards(&both)
+                .unwrap()
+                .describe_unprinted(1)
+                .unwrap(),
+            "the deck's NE card (1000 points × 1 frequency) and NH card (24 points × 1 frequency)"
+        );
+        let two = deck("RP 0 3 4 1000 0 0 5 5\nRP 0 2 2 1000 0 0 5 5\n");
+        assert_eq!(
+            unprinted_grid_cards(&two)
+                .unwrap()
+                .describe_unprinted(2)
+                .unwrap(),
+            "the deck's 2 RP cards (16 points × 2 frequencies)"
+        );
+        assert_eq!(unprinted_grid_cards(&deck("")), None);
+        // The old summed count is the same arithmetic.
+        assert_eq!(deck_grid_points(&both), (1024, 2));
     }
 }
 

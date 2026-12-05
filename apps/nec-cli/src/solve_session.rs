@@ -1351,6 +1351,8 @@ pub(crate) fn probe_feedpoints(
             cfg.ground_solver,
             &[], // Laplace loads apply to the main command's solve path only.
             GeometryCaveats::ShownByCaller,
+            // A probe prints an impedance, so it builds no table (FND-359).
+            PointTables::FeedpointsOnly,
         )?;
         // A probe is not a sweep point: each one still says so itself, as
         // before the sweep caveat was aggregated (FND-069).
@@ -1508,7 +1510,13 @@ pub(super) fn solve_frequency_point(
     ground_solver: GroundSolver,
     laplace_loads: &[nec_solver::LaplaceLoad],
     geometry_caveats: GeometryCaveats,
+    tables: PointTables,
 ) -> Result<FrequencySolveResult, String> {
+    // A feedpoints-only point builds no pattern, whatever the caller holds.
+    let pattern_points: &[FarFieldPoint] = match tables {
+        PointTables::All => pattern_points,
+        PointTables::FeedpointsOnly => &[],
+    };
     // Incident plane waves and current sources are solved on the Hallén path
     // only (crate::planewave / solve_hallen_current_source).
     if deck_has_plane_wave(deck) && !matches!(solver_mode, SolverMode::Hallen) {
@@ -2169,8 +2177,14 @@ pub(super) fn solve_frequency_point(
     };
 
     // PH9-CHK-004: near electric field on the NE-card grid(s), magnetic on NH.
-    let near_field_table = build_near_field_rows(deck, segs, &i_vec, freq_hz, ground);
-    let near_h_field_table = build_near_h_field_rows(deck, segs, &i_vec, freq_hz, ground);
+    // (A feedpoints-only point builds neither: FND-359.)
+    let (near_field_table, near_h_field_table) = match tables {
+        PointTables::All => (
+            build_near_field_rows(deck, segs, &i_vec, freq_hz, ground),
+            build_near_h_field_rows(deck, segs, &i_vec, freq_hz, ground),
+        ),
+        PointTables::FeedpointsOnly => (Vec::new(), Vec::new()),
+    };
 
     // PH9-CHK-004: average power gain (RP XNDA A-digit), by NEC-2's rule
     // (FND-262): each RP card's grid is averaged on its own rows (the table holds
@@ -2269,6 +2283,7 @@ pub(super) fn solve_frequency_point(
             pattern_rows,
             pattern_on_device: rp_on_device,
             near_field_points,
+            tables,
         }),
     );
 
@@ -2323,6 +2338,9 @@ pub(super) struct DecisionInputs<'a> {
     pub(super) pattern_rows: usize,
     pub(super) pattern_on_device: bool,
     pub(super) near_field_points: usize,
+    /// Which tables the point built; a table the deck asked for and the point
+    /// skipped reads `skipped`, not `none` (FND-359).
+    pub(super) tables: PointTables,
 }
 
 /// `key=value` fields appended to the `diag:` line; see [`DecisionInputs`].
@@ -2389,13 +2407,20 @@ pub(super) fn decision_record(d: &DecisionInputs<'_>) -> String {
     // stays, as the parity sweep and the FND-293 record read it.
     let fill = "cpu";
     let solve = if d.solved_on_device { "gpu" } else { "cpu" };
+    let grids = nec_solver::validate::grid_cards(d.deck);
+    let skipped = d.tables == PointTables::FeedpointsOnly;
     let rp = match (d.pattern_rows, d.pattern_on_device) {
+        (0, _) if skipped && grids.rp.0 > 0 => "skipped",
         (0, _) => "none",
         (_, true) => "gpu",
         (_, false) => "cpu",
     };
     let nf = if d.near_field_points == 0 {
-        "none"
+        if skipped && grids.ne.0 + grids.nh.0 > 0 {
+            "skipped"
+        } else {
+            "none"
+        }
     } else {
         "cpu"
     };
@@ -2448,6 +2473,39 @@ const EMIT_BYTES_PER_POINT: u64 = 64;
 /// How many bytes of finished tables a sweep may keep waiting when no budget is
 /// known (`sweep_memory_budget` is `None` off Linux): a chunk is always finite.
 const DEFAULT_HELD_BUDGET: u64 = 1_000_000_000;
+
+/// Which of the deck's grid tables a point builds (FND-359).
+///
+/// A JSON run prints the feedpoint impedances and nothing of a pattern or a near
+/// field, and a probe (`match`, `converge`, `sweep --resonance`) prints an
+/// impedance, so building the tables for them was memory and time spent on rows
+/// nobody reads: a 4-frequency, 1e6-point `RP` sweep held 744 MB for 1 130 bytes of
+/// output, and a probe of a deck with a `NE 100 100 100` card rebuilt a million
+/// near-field rows at every bisection step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PointTables {
+    /// The deck's `RP`, `NE` and `NH` tables, as the text and NEC-2D reports print them.
+    All,
+    /// The feedpoints only: no pattern, no near field.
+    FeedpointsOnly,
+}
+
+/// The observation points one frequency point builds under `tables`: the budget
+/// reads this, so it counts what is built and nothing else. Derived from the same
+/// value that decides what `solve_frequency_point` builds, so the two cannot
+/// disagree.
+pub(super) fn grid_points_for(deck: &nec_model::deck::NecDeck, tables: PointTables) -> GridPoints {
+    match tables {
+        PointTables::FeedpointsOnly => GridPoints::default(),
+        PointTables::All => {
+            let g = nec_solver::validate::grid_cards(deck);
+            GridPoints {
+                far: g.rp.1,
+                near: g.ne.1.saturating_add(g.nh.1),
+            }
+        }
+    }
+}
 
 /// The observation points one frequency point builds: the deck's `RP` points
 /// (the far-field table) and its `NE`/`NH` points (the near-field tables).

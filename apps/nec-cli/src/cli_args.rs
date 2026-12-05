@@ -14,6 +14,17 @@ pub enum OutputFormat {
     Nec2d,
 }
 
+impl OutputFormat {
+    /// The grid tables a run in this format prints, so the solve builds those and
+    /// no others (FND-359): JSON carries feedpoint impedances only.
+    pub(crate) fn point_tables(self) -> super::solve_session::PointTables {
+        match self {
+            OutputFormat::Json => super::solve_session::PointTables::FeedpointsOnly,
+            OutputFormat::Text | OutputFormat::Nec2d => super::solve_session::PointTables::All,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ParsedArgs {
     pub solver_mode: SolverMode,

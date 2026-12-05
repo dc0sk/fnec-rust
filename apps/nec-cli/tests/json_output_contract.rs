@@ -307,3 +307,101 @@ fn json_feedpoints_controls() {
     assert_eq!(feeds.len(), 1, "{rec}");
     assert!(feeds[0].get("caveat").is_none(), "{rec}");
 }
+
+// --- FND-359: JSON builds only what it prints ---------------------------------
+
+/// A 21-segment dipole at four frequencies, with `extra` grid cards before `EN`.
+fn grid_deck(extra: &str) -> String {
+    format!(
+        "CE\nGW 1 21 0 0 -5.282 0 0 5.282 0.001\nGE 0\nEX 0 1 11 0 1 0\nFR 0 4 0 0 14 0.1\n{extra}EN\n"
+    )
+}
+
+/// `fnec --exec cpu <extra args> <deck>`: (stdout, stderr), which must exit 0.
+fn run_grid_deck(name: &str, args: &[&str], deck: &str) -> (String, String) {
+    let path = common::TempDeck::new(name, deck);
+    let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+        .args(["--exec", "cpu"])
+        .args(args)
+        .arg(&path)
+        .output()
+        .expect("run fnec");
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(out.status.success(), "{name}: {stderr}");
+    (String::from_utf8_lossy(&out.stdout).into_owned(), stderr)
+}
+
+/// FND-359: a JSON run builds no pattern and no near field, and says once that it
+/// did not. `rp_exec=cpu` and `nf_exec=cpu` on every point, and 744 MB held for
+/// 1 130 bytes of output on a four-frequency, 1e6-point `RP` sweep, were the
+/// symptom; the report is the bytes of the deck without the card. The text run of
+/// the same deck still prints the sections (the control), and the sentence names
+/// no flag of the run's, since `fnec match` shows it to a user who typed none.
+#[test]
+fn json_computes_no_grid_table_and_says_so_once() {
+    let plain = run_grid_deck("fnd359-plain", &["--output-format", "json"], &grid_deck("")).0;
+    for (card, field, other, what) in [
+        (
+            "RP 0 37 73 1000 0 0 5 5\n",
+            "rp_exec",
+            "nf_exec",
+            "RP card (2701 points × 4 frequencies)",
+        ),
+        (
+            "NE 0 10 10 10 0 0 0 1 1 1\n",
+            "nf_exec",
+            "rp_exec",
+            "NE card (1000 points × 4 frequencies)",
+        ),
+        (
+            "NH 0 5 5 5 0 0 0 1 1 1\n",
+            "nf_exec",
+            "rp_exec",
+            "NH card (125 points × 4 frequencies)",
+        ),
+    ] {
+        let (stdout, stderr) = run_grid_deck(
+            "fnd359-json",
+            &["--output-format", "json"],
+            &grid_deck(card),
+        );
+        assert_eq!(
+            stdout, plain,
+            "{card}: the report is the deck without the card's"
+        );
+        let diags: Vec<&str> = stderr.lines().filter(|l| l.starts_with("diag: ")).collect();
+        assert_eq!(diags.len(), 4, "{stderr}");
+        for d in &diags {
+            assert!(d.contains(&format!("{field}=skipped")), "{card}: {d}");
+            assert!(d.contains(&format!("{other}=none")), "{card}: {d}");
+        }
+        let infos: Vec<&str> = stderr
+            .lines()
+            .filter(|l| l.contains("prints feedpoint impedances only"))
+            .collect();
+        assert_eq!(infos.len(), 1, "once per run, not per point:\n{stderr}");
+        assert!(
+            infos[0].starts_with("info: ") && infos[0].contains(what),
+            "{}",
+            infos[0]
+        );
+        assert!(!infos[0].contains("json"), "names no flag: {}", infos[0]);
+    }
+    // A deck with no grid card says nothing and records `none`.
+    let (_, stderr) = run_grid_deck("fnd359-none", &["--output-format", "json"], &grid_deck(""));
+    assert!(!stderr.contains("feedpoint impedances only"), "{stderr}");
+    assert!(stderr.contains("rp_exec=none nf_exec=none"), "{stderr}");
+}
+
+/// FND-359, the control: the text report of the same decks still computes and
+/// prints the tables, so `rp_exec` and `nf_exec` read `cpu` there and there is no
+/// notice.
+#[test]
+fn the_text_report_still_builds_every_table() {
+    let deck = grid_deck("RP 0 37 73 1000 0 0 5 5\nNE 0 3 3 3 0 0 0 1 1 1\n");
+    let (stdout, stderr) = run_grid_deck("fnd359-text", &[], &deck);
+    assert_eq!(stdout.matches("RADIATION_PATTERN\n").count(), 4, "{stdout}");
+    assert_eq!(stdout.matches("NEAR_FIELD\n").count(), 4);
+    assert!(stderr.contains("rp_exec=cpu nf_exec=cpu"), "{stderr}");
+    assert!(!stderr.contains("feedpoint impedances only"), "{stderr}");
+}
