@@ -587,28 +587,187 @@ fn tag_numbering_is_a_label() {
     }
 }
 
-/// The member of the class that is still open, named and held where it is: FND-343
-/// (`segment_intersection_error` skips equal-tag pairs, so two crossing wires on
-/// one tag are solved, silently). It asserts the tag-dependence TODAY, so the day it
-/// is fixed this fails and the entry must be deleted into `tag_numbering_is_a_label`
-/// — the allowlist shrinks by itself, it is never forgotten. The slant caveat's
-/// grounded-tag set (FND-361) is the other open member; it needs a grounded-sloper
-/// family here first.
+/// Two wires that cross at their middles on a conductor each are one unsupported
+/// geometry whatever the cards' tags are, however the second wire came to be
+/// (FND-343). `segment_intersection_error` skipped equal-tag pairs, so a second
+/// card on the first's tag, a `GM` with tag increment 0 (a turnstile) and a `GR 0`
+/// rotation were solved and silent, where the same crossing on two tags was refused.
+///
+/// There is no nec2c reference for the crossing itself: nec2c does not refuse it,
+/// and its 116.43 + j32.590 for the asymmetric deck is 41 % in R from its own
+/// answer (82.340 + j39.808) for the same conductors JOINED at the crossing —
+/// two wire axes through one point with no junction are not a structure either
+/// code models. The refusal is the behaviour; the anchor for the remedy it
+/// implies is `a_crossing_made_a_junction_solves_against_nec2c`.
 #[test]
-fn the_open_members_of_the_tag_class_are_still_open() {
-    // FND-343: two wires that cross at their middles. Two tags: refused. One tag:
-    // exit 0.
+fn crossing_wires_are_refused_whatever_their_tags() {
     let cross = |b: u32| {
         format!(
             "CE\nGW 1 21 0 0 -2.5 0 0 2.5 0.001\nGW {b} 21 -2.5 0 0.3 2.5 0 0.3 0.001\nGE 0\n\
              EX 0 1 11 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n"
         )
     };
-    let distinct = fnec(&cross(2), HALLEN);
-    let one = fnec(&cross(1), HALLEN);
+    let asym = |b: u32| {
+        format!(
+            "CE\nGW 1 21 0 0 -2.5 0 0 2.5 0.001\nGW {b} 21 -1.0 0 0.3 4.0 0 0.3 0.001\nGE 0\n\
+             EX 0 1 11 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n"
+        )
+    };
+    let gm = |itgi: u32| {
+        format!(
+            "CE\nGW 1 21 0 0 -2.5 0 0 2.5 0.001\nGM {itgi} 1 0 90 0 0 0 0 1\nGE 0\n\
+             EX 0 1 11 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n"
+        )
+    };
+    // A wire through the axis, copied by 120 degrees about z twice: three lines
+    // crossing at the origin, none lying on another (a 90 degree step would put a
+    // copy on the original, which is refused as an overlap instead).
+    let gr = |itg: u32| {
+        format!(
+            "CE\nGW 1 21 -2.5 0 0.3 2.5 0 0.3 0.001\nGR {itg} 3\nGE 0\n\
+             EX 0 1 11 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n"
+        )
+    };
+    let decks = [
+        ("tags 1,2", cross(2)),
+        ("tags 1,1", cross(1)),
+        (
+            "tags 0,0 (EX 0 11 absolute)",
+            cross(0)
+                .replace("EX 0 1 11", "EX 0 0 11")
+                .replace("GW 1 21 0 0", "GW 0 21 0 0"),
+        ),
+        ("asymmetric, tags 1,2", asym(2)),
+        ("asymmetric, tags 1,1", asym(1)),
+        ("GM turnstile, ITGI 0 (tag kept)", gm(0)),
+        ("GM turnstile, ITGI 1 (new tag)", gm(1)),
+        ("GR 0 3 (tag kept)", gr(0)),
+        ("GR 1 3 (new tags)", gr(1)),
+    ];
+    for solver in [HALLEN, MPIE] {
+        for (name, deck) in &decks {
+            let e = fnec(deck, solver).expect_err(&format!(
+                "{name} {solver:?}: crossing wires must be refused\n{deck}"
+            ));
+            // The pair a refusal names may differ (a one-tag deck's segment
+            // numbers are the card's, absolute); the refusal may not.
+            assert!(
+                e.contains("unsupported intersecting-wire geometry"),
+                "{name} {solver:?}: refused, but not for the crossing: {e}"
+            );
+        }
+    }
+}
+
+/// The remedy the refusal implies must work, so the fix does not refuse too much:
+/// the asymmetric crossing joined at the crossing point (four cards, every wire
+/// ending where it meets another) solves, on one tag or four, against nec2c 1.3.1's
+/// 82.340 + j39.808 (29.9 MHz, 1 mm). Hallén is 0.7 % in R and 5.8 % of X off at
+/// this 21-segment mesh (81.778 + j37.489), the MPIE 0.6 % and 1.7 %
+/// (81.810 + j39.134).
+#[test]
+fn a_crossing_made_a_junction_solves_against_nec2c() {
+    let nec2c = (82.340, 39.808);
+    let joined = |tags: [u32; 4]| {
+        format!(
+            "CE\nGW {} 12 0 0 -2.5 0 0 0.3 0.001\nGW {} 9 0 0 0.3 0 0 2.5 0.001\n\
+             GW {} 4 -1.0 0 0.3 0 0 0.3 0.001\nGW {} 17 0 0 0.3 4.0 0 0.3 0.001\nGE 0\n\
+             EX 0 {} 11 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n",
+            tags[0], tags[1], tags[2], tags[3], tags[0]
+        )
+    };
+    let four = joined([1, 2, 3, 4]);
+    let h = solve(&four, HALLEN);
     assert!(
-        distinct.is_err() && one.is_ok(),
-        "FND-343 is fixed: delete this entry and put crossing wires into \
-         `tag_numbering_is_a_label`"
+        (h.z.0 - nec2c.0).abs() < 0.01 * nec2c.0 && (h.z.1 - nec2c.1).abs() < 0.075 * nec2c.1,
+        "Hallén {:?} vs nec2c {nec2c:?}",
+        h.z
     );
+    let m = solve(&four, MPIE);
+    assert!(
+        (m.z.0 - nec2c.0).abs() < 0.01 * nec2c.0 && (m.z.1 - nec2c.1).abs() < 0.025 * nec2c.1,
+        "MPIE {:?} vs nec2c {nec2c:?}",
+        m.z
+    );
+    // On one tag the segment numbers are absolute (segment 11 of the first wire).
+    let one = solve(&joined([1; 4]), HALLEN);
+    assert!(
+        dist(one.z, h.z) < 1e-6,
+        "one tag {:?} vs four {:?}",
+        one.z,
+        h.z
+    );
+}
+
+/// What must not become a refusal (FND-343's negative controls). Each of these is
+/// solved today and must stay solved: a full circle on one tag and in two cards
+/// meeting at their ends, a helix whose turns do not divide into whole segments
+/// (segments of one generated wire, apart except at their shared ends), a `GM`
+/// copy beside the wire, a `GR` copy off the axis, and a `GX` reflection in the
+/// plane containing the wire (a coincident copy, which is the overlap refusal's
+/// business and not the crossing's). A zero-pitch helix, the other overlapping
+/// same-wire shape, never reaches the check: the parser refuses `GH` with HL = 0.
+///
+/// The Hallén solve refuses arcs and helices for their bends (a different, older
+/// refusal), so the arc decks are solved on the MPIE and the straight ones on both.
+#[test]
+fn what_is_not_a_crossing_is_not_refused() {
+    let tail = |seg: u32| format!("GE 0\nEX 0 1 {seg} 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n");
+    // (name, deck, solved on Hallén too)
+    let decks = [
+        (
+            "GA full circle, one tag",
+            format!("CE\nGA 1 36 1.0 0 360 0.001\n{}", tail(18)),
+            false,
+        ),
+        (
+            "GA full circle, two cards on one tag, ends meeting",
+            format!(
+                "CE\nGA 1 18 1.0 0 180 0.001\nGA 1 18 1.0 180 360 0.001\n{}",
+                tail(9)
+            ),
+            false,
+        ),
+        (
+            "GH helix, 37 segments over 2 turns",
+            format!("CE\nGH 1 37 0.5 1.0 0.3 0.3 0.3 0.3 0.001\n{}", tail(18)),
+            false,
+        ),
+        (
+            "GM copy beside the wire, one tag",
+            format!(
+                "CE\nGW 1 11 0 0 0.5 2.5 0 0.5 0.001\nGM 0 1 0 0 0 0 0.5 0 0\n{}",
+                tail(6)
+            ),
+            true,
+        ),
+        (
+            "GR copies of a wire off the axis, tag kept",
+            format!("CE\nGW 1 11 1.0 0 0.5 2.5 0 0.5 0.001\nGR 0 4\n{}", tail(6)),
+            true,
+        ),
+    ];
+    for (name, deck, hallen_too) in &decks {
+        let m = fnec(deck, MPIE);
+        assert!(m.is_ok(), "{name} MPIE: {m:?}\n{deck}");
+        let h = fnec(deck, HALLEN);
+        if let Err(e) = &h {
+            assert!(
+                !e.contains("unsupported intersecting-wire geometry"),
+                "{name} Hallén: refused as a crossing — the check is over-eager: {e}"
+            );
+        }
+        if *hallen_too {
+            assert!(h.is_ok(), "{name} Hallén: {h:?}\n{deck}");
+        }
+    }
+    // A reflection in the plane containing the wire is a coincident copy: refused
+    // as an overlap, as it is on two tags, and not as a crossing.
+    let gx = format!("CE\nGW 1 11 0 0 0.5 2.5 0 0.5 0.001\nGX 0 010\n{}", tail(6));
+    if let Err(e) = fnec(&gx, HALLEN) {
+        assert!(
+            !e.contains("intersecting-wire"),
+            "GX in the wire's plane: {e}"
+        );
+    }
 }
