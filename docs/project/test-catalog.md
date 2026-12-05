@@ -54,7 +54,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `apps/nec-cli/tests/ground_diagnostics.rs` | 12 | `GN` handling: GE 1 + GN 1 over PEC, GN0/GN2 active; the finite-ground contact refusal names two models, each run at two meshes against nec2c's converged value (FND-240) | PRT-001, PH2-CHK-001/002 |
 | `apps/nec-cli/tests/ground_flags_nec2c.rs` | 7 | FND-241/242/243 — `GE`/`GN` as nec2c reads them: the ground from the last `GN` alone (a raised wire's answer independent of `GE`), undefined values and `GE 1` without `GN` refused by name, a wire on the ground without `GE 1` refused with its remedy converging to nec2c at 21 and 63 segments, and nec2c's 10⁻³-of-a-segment contact band; FND-283 — a GN radial screen over a finite ground refused, the GN fields nec2c ignores (I2–F6 over GN 1/−1, I3/I4, a second medium) ignored with a warning and the answer unchanged | FND-241, FND-242, FND-243, FND-283 |
 | `apps/nec-cli/tests/ga_gh_card_nec2c.rs` | 5 | PH10-CHK-002 — `GA` and `GH` on the MPIE: a half circle, a full circle and a helix each equal their `GW` polygon and converge to nec2c (90 / 180 / 360 segments; the helix against nec2c at 1080, FND-296); a quarter arc + `GM` + `GR` is the full circle, `GS` scales an arc; the Hallén refusal and nec2c's hang/garbage inputs refused by name beside the decks that solve | PH10-CHK-002 |
-| `apps/nec-cli/tests/gc_card_nec2c.rs` | 4 | PH10-CHK-002 — the `GC` tapered wire as nec2c's `wire` builds it: a radius taper, a length taper and both each equal their written-out `GW` twin (Hallén and MPIE) and approach nec2c's 189-segment value step by step; `GS` scales a taper; a radius taper warns on Hallén (FND-252) and not on the MPIE; the pairing, non-positive ratio/radius, a one-segment taper and a taper under 2 radii refused by name beside the spellings that solve | PH10-CHK-002 |
+| `apps/nec-cli/tests/gc_card_nec2c.rs` | 6 | PH10-CHK-002 — the `GC` tapered wire as nec2c's `wire` builds it: a radius taper, a length taper and both each equal their written-out `GW` twin (Hallén and MPIE) and sit within a stated band of nec2c at each mesh and approach its 189-segment value step by step (the band helper's own known-fail test; a reversed taper fed off centre is not the taper); `GS` scales a taper; a radius taper warns on Hallén (FND-252) and not on the MPIE; the pairing, non-positive ratio/radius, a one-segment taper and a taper under 2 radii refused by name beside the spellings that solve | PH10-CHK-002 |
 | `apps/nec-cli/tests/gr_card_nec2c.rs` | 4 | FND-247 — the `GR` card as NEC-2 reads it (`I2` occurrences in all, 360°/`I2` apart): four radials from one, tags up by `I1` per occurrence (asymmetric with a parasite so the tag order shows), the corpus deck equal to the explicit pair; what nec2c stops on and fnec's old reading refused by name, with the NEC-2 spelling | FND-247 |
 | `apps/nec-cli/tests/gs_card_nec2c.rs` | 5 | PH10-CHK-002 — the `GS` card as nec2c reads it: a deck in feet equals the metres deck, a wire after the card is not scaled, two cards compound and `I1`/`I2` are ignored, `GM` copies before it are scaled; each against its hand-scaled equivalent, with refining approaching nec2c's converged value; a factor that is not positive and a geometry card after `GE` refused (FND-245) | PH10-CHK-002, FND-245 |
 | `apps/nec-cli/tests/gx_card_nec2c.rs` | 5 | PH10-CHK-002 — the `GX` card as nec2c reads it: half a dipole reflected in z is the dipole, two planes copy and tag as nec2c does, tag 0 stays 0, `GX` composes with `GS` and later wires, each against its written-out equivalent; a segment in or across its plane, bad fields, `GX` after `GE` and a buried z-copy refused | PH10-CHK-002, FND-245 |
@@ -187,7 +187,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/interior_joins.rs` | 4 | FND-192: a T drawn with its stem on a bar joint is the T (equal to the T drawn as halves, against nec2c), an X crossing at a shared joint is four arms, the merged wire list sees the junction, a plane wave on it is received exactly as on the T drawn as halves | FND-192 |
 | `crates/nec_worker/tests/gpu_exec.rs` | 2 | Worker-level GPU execution vs CPU parity | PH7-CHK-004 |
 
-Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1030 --> **1030** test
+Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1032 --> **1032** test
 functions across the `tests/` binaries listed above.
 
 ## Unit tests (in `src/`)
@@ -212,7 +212,7 @@ Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=793 --> **793** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1830 --> **1830** = 793 unit + 1030 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1832 --> **1832** = 793 unit + 1032 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 

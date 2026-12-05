@@ -17,6 +17,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The `GC` taper gates bound fnec against nec2c at every mesh, and see the taper's direction** (FND-333, #679). Test-only. The two nec2c checks in `gc_card_nec2c.rs` asked only that each finer mesh sit nearer nec2c's 189-segment value, so a series shifted by −5, −10 or −50 Ω in X, a wrong `RDEL` (1.05 for 1.1, 35 % off) or wrong radii (0.5 → 1 mm) passed, and every centre-fed fixture reads the same whichever way the taper runs. Each series is now banded against nec2c at the same mesh (Hallén radius 4 / 1.5 / 0.3 %, length 5.5 / 2.6 / 1.3 %; MPIE length 3 / 1.2 / 0.9 %), `a_reversed_taper_is_not_the_taper` feeds segment 6 on both solvers against nec2c and the twin, and the band helper has a known-fail test of its own. No product change.
+
 - **A sweep is solved and printed a batch at a time, so its memory stops growing
   with its frequency count** (FND-332, part 2, #678). The CLI held every
   frequency's pattern and near-field tables until the last was solved: a
