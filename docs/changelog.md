@@ -816,12 +816,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 - **A ledger row that turns `fixed` must name the PR that fixed it** (FND-323).
   Any `#N` in a `fixed` row's evidence satisfied the checker, so FND-320's row,
   citing `#656` (the PR that added the ban) beside a placeholder `FIXED in
-  #692`, passed `check-all.sh` locally on an uncommitted tree. It was never
+  #PRNUM`, passed `check-all.sh` locally on an uncommitted tree. It was never
   committed, and no CI run exists for #659. A row whose state turns `fixed`
   against `merge-base HEAD origin/main` (or `--base REF`; with neither the
   checker exits 2) now needs `FIXED in #N` in its evidence; the 114 older rows
   without that phrase are grandfathered by their state at the base. A
-  placeholder (`#692`, `#TBD`, `#?`) outside backticks is refused on every
+  placeholder (`#PRNUM`, `#TBD`, `#?`) outside backticks is refused on every
   row, and in PR CI the cited number must be the PR's own or a merged one's,
   so a predicted number that another PR took fails. The same class as FND-134
   and FND-317, a third time.
