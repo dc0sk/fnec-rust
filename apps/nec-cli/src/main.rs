@@ -33,8 +33,8 @@ use nec_worker::{
     encode_deck, HostsConfig, TaskMessage, TaskResult, WorkerPool, WorkerSolverConfig,
 };
 use solve_session::{
-    execute_frequency_sweep, frequencies_from_fr, solve_frequency_point, BenchRecord,
-    FrequencySolveResult, GroundSolver, PointOutput, SolverMode, SweepFeedpoint, SweepPointSummary,
+    frequencies_from_fr, solve_frequency_point, BenchRecord, FrequencySolveResult, GroundSolver,
+    PointOutput, SolverMode, SweepFeedpoint, SweepPointSummary,
     SINUSOIDAL_REL_RESIDUAL_MAX_DEFAULT,
 };
 use std::process::ExitCode;
@@ -79,7 +79,7 @@ fn feedpoint_json_fields(tag: usize, seg: usize, z_re: f64, z_im: f64) -> String
 /// unaffected, while a human gets the 499 points that worked.
 #[allow(clippy::too_many_arguments)]
 fn emit_sweep_points(
-    solved: Vec<(usize, Result<FrequencySolveResult, String>, u128)>,
+    solved: &mut [(usize, Result<FrequencySolveResult, String>, u128)],
     output_format: OutputFormat,
     sweep_rows: &mut Vec<SweepPointSummary>,
     nec2d_points: &mut Vec<(nec_report::PointReport, f64)>,
@@ -90,7 +90,8 @@ fn emit_sweep_points(
     bench_solver: &str,
 ) -> Vec<usize> {
     let mut failed = Vec::new();
-    for (fidx, result, elapsed_ms) in solved {
+    for (fidx, result, elapsed_ms) in solved.iter_mut() {
+        let (fidx, elapsed_ms) = (*fidx, *elapsed_ms);
         let solved_point = match result {
             Ok(v) => v,
             Err(e) => {
@@ -109,9 +110,11 @@ fn emit_sweep_points(
             print!("{}", solved_point.report.text());
         }
         if output_format == OutputFormat::Nec2d {
-            match &solved_point.report {
+            // Moved, not cloned: the report is held by `nec2d_points` from here
+            // on, and a clone beside the original doubled it (FND-332).
+            match std::mem::replace(&mut solved_point.report, PointOutput::Text(String::new())) {
                 PointOutput::Tables(point) => {
-                    nec2d_points.push(((**point).clone(), elapsed_ms as f64 / 1000.0));
+                    nec2d_points.push((*point, elapsed_ms as f64 / 1000.0));
                 }
                 PointOutput::Text(_) => {
                     eprintln!("error: --output-format nec2d: a remote point carries no tables");
@@ -122,7 +125,7 @@ fn emit_sweep_points(
         // A record per solved point, rendered after the sweep from these rows
         // (`json_document`), so a record and the input-impedance table it carries
         // come from one list (FND-314).
-        if let Some(summary) = solved_point.sweep_summary {
+        if let Some(summary) = solved_point.sweep_summary.take() {
             sweep_rows.push(summary);
         }
         eprintln!("{}", solved_point.diag_line);
@@ -149,6 +152,9 @@ fn emit_sweep_points(
                 ),
             }
         }
+        // What the run-level lines read stays; the tables go now, so a sweep
+        // holds one batch of them and not every frequency's (FND-332).
+        solved_point.report = PointOutput::Text(String::new());
     }
     failed
 }
@@ -959,71 +965,55 @@ fn main() -> ExitCode {
 
     // FND-187: every CPU point holds its own matrices, so the points in flight are
     // bounded by memory, not only by cores. One point, or the device alone, needs
-    // no budget.
-    let max_parallel = if freqs_hz.len() > 1 && execution_mode != ExecutionMode::Gpu {
+    // no points-in-flight budget. FND-332: a sweep also keeps its finished points'
+    // tables only a batch at a time, so the budget is read for the device too.
+    let sweeping = freqs_hz.len() > 1;
+    let grid = {
+        let far = pattern_points.len() as u64;
+        let (all, _) = nec_solver::validate::deck_grid_points(deck);
+        solve_session::GridPoints {
+            far,
+            near: all.saturating_sub(far),
+        }
+    };
+    let mut max_parallel = usize::MAX;
+    let mut chunk = usize::MAX;
+    if sweeping {
         let budget = solve_session::sweep_memory_budget().unwrap_or_else(|e| {
             eprintln!("warning: {e}; the sweep's memory is not budgeted");
             None
         });
-        let pool = rayon::current_num_threads();
-        let b = solve_session::sweep_parallelism(segs.len(), budget, pool);
-        if let Some(budget) = budget {
-            let mb = |bytes: u64| bytes / 1_000_000;
-            if b.per_point > budget {
-                eprintln!(
-                    "warning: one sweep point needs about {} MB and the sweep's memory budget \
-                     is {} MB; the points are solved one at a time, and may still not fit \
-                     (FNEC_SWEEP_MEMORY_BUDGET_MB sets the budget; FND-187)",
-                    mb(b.per_point),
-                    mb(budget)
-                );
-            } else if b.threads < pool {
-                eprintln!(
-                    "info: the sweep solves {} of its points at a time, not {pool}: each holds \
-                     about {} MB and the memory budget is {} MB (half the available memory; \
-                     FNEC_SWEEP_MEMORY_BUDGET_MB sets it; FND-187)",
-                    b.threads,
-                    mb(b.per_point),
-                    mb(budget)
-                );
+        let pool = if execution_mode == ExecutionMode::Gpu {
+            1
+        } else {
+            rayon::current_num_threads()
+        };
+        let b = solve_session::sweep_parallelism(segs.len(), grid, budget, pool);
+        chunk = b.chunk;
+        if execution_mode != ExecutionMode::Gpu {
+            if let Some(budget) = budget {
+                let mb = |bytes: u64| bytes / 1_000_000;
+                if b.per_point > budget {
+                    eprintln!(
+                        "warning: one sweep point needs about {} MB and the sweep's memory budget \
+                         is {} MB; the points are solved one at a time, and may still not fit \
+                         (FNEC_SWEEP_MEMORY_BUDGET_MB sets the budget; FND-187)",
+                        mb(b.per_point),
+                        mb(budget)
+                    );
+                } else if b.threads < pool {
+                    eprintln!(
+                        "info: the sweep solves {} of its points at a time, not {pool}: each holds \
+                         about {} MB and the memory budget is {} MB (half the available memory; \
+                         FNEC_SWEEP_MEMORY_BUDGET_MB sets it; FND-187)",
+                        b.threads,
+                        mb(b.per_point),
+                        mb(budget)
+                    );
+                }
             }
+            max_parallel = b.threads;
         }
-        b.threads
-    } else {
-        usize::MAX
-    };
-    let mut solved =
-        execute_frequency_sweep(&freqs_hz, execution_mode, gpu_lane, max_parallel, solve_one);
-    solved.sort_by_key(|(idx, _, _)| *idx);
-
-    // A GPU or hybrid sweep says how many points the device actually solved:
-    // each one can decline on its own (a stamp at that frequency, a rejected f32
-    // answer, a lost device).
-    if (execution_mode == ExecutionMode::Gpu || gpu_lane) && solved.len() > 1 {
-        let on_device = solved
-            .iter()
-            .filter(|(_, r, _)| r.as_ref().is_ok_and(|p| p.ran_on_gpu))
-            .count();
-        eprintln!(
-            "info: {on_device} of {} sweep points solved on the GPU",
-            solved.len()
-        );
-    }
-
-    // D1 of FND-286: the corrected impedance is a one-port ΔZ on the solve's V/I,
-    // so the row's I is not V/Z and the currents and pattern are the rcm solve's.
-    // Said once per run, not per point, with the FND-325 caveat where it ran below
-    // its measured band.
-    if let Some(info) = solve_session::surface_wave_info_for_run(
-        solved
-            .iter()
-            .filter_map(|(_, r, _)| r.as_ref().ok().map(|p| p.sommerfeld_outcome)),
-    ) {
-        eprintln!("{info}");
-    }
-
-    if enable_benchmarking && bench_format == BenchFormat::Csv {
-        emit_bench_csv_header();
     }
 
     let bench_target = std::env::var("HOSTNAME")
@@ -1033,24 +1023,81 @@ fn main() -> ExitCode {
     let bench_solver = solver_mode.as_str().to_string();
     let mut sweep_rows: Vec<SweepPointSummary> = Vec::new();
     let mut nec2d_points: Vec<(nec_report::PointReport, f64)> = Vec::new();
+    let mut failed: Vec<usize> = Vec::new();
+    // What the run-level lines read, kept after each batch's tables are dropped.
+    let mut kept: Vec<(usize, Result<FrequencySolveResult, String>, u128)> = Vec::new();
 
-    // ONE copy of this loop, not two. It was 57 lines duplicated byte for byte
-    // between the local and distributed sweep paths (verified: identical md5),
-    // which is how a policy decision comes to be made twice and, eventually,
-    // differently.
-    warn_residual_for_run(&solved, hallen_residual_caveat);
-    warn_negative_resistance_for_run(&solved, deck, &segs, solver_mode);
-    let failed = emit_sweep_points(
-        solved,
-        output_format,
-        &mut sweep_rows,
-        &mut nec2d_points,
-        enable_benchmarking,
-        bench_format,
-        &bench_target,
-        &bench_deck,
-        &bench_solver,
+    // The run-level lines, said once per run: how many points the device solved
+    // (each can decline on its own — a stamp at that frequency, a rejected f32
+    // answer, a lost device), D1 of FND-286 (the corrected impedance is a one-port
+    // ΔZ on the solve's V/I, so the row's I is not V/Z and the currents and
+    // pattern are the rcm solve's, with the FND-325 caveat where it ran below its
+    // measured band) and the two caveats that need every point.
+    let run_level_lines = |solved: &[(usize, Result<FrequencySolveResult, String>, u128)]| {
+        if (execution_mode == ExecutionMode::Gpu || gpu_lane) && solved.len() > 1 {
+            let on_device = solved
+                .iter()
+                .filter(|(_, r, _)| r.as_ref().is_ok_and(|p| p.ran_on_gpu))
+                .count();
+            eprintln!(
+                "info: {on_device} of {} sweep points solved on the GPU",
+                solved.len()
+            );
+        }
+        if let Some(info) = solve_session::surface_wave_info_for_run(
+            solved
+                .iter()
+                .filter_map(|(_, r, _)| r.as_ref().ok().map(|p| p.sommerfeld_outcome)),
+        ) {
+            eprintln!("{info}");
+        }
+        warn_residual_for_run(solved, hallen_residual_caveat);
+        warn_negative_resistance_for_run(solved, deck, &segs, solver_mode);
+    };
+
+    // A sweep's header goes out before its first batch; a single point's after
+    // its lines, as it always did.
+    if sweeping && enable_benchmarking && bench_format == BenchFormat::Csv {
+        emit_bench_csv_header();
+    }
+
+    // FND-332: the sweep is solved and printed a batch at a time, so what it
+    // holds is one batch of tables, not every frequency's. A single point has
+    // nothing to stream and keeps today's order exactly.
+    solve_session::sweep_in_chunks(
+        &freqs_hz,
+        execution_mode,
+        gpu_lane,
+        max_parallel,
+        chunk,
+        solve_one,
+        |mut batch| {
+            if !sweeping {
+                run_level_lines(&batch);
+                if enable_benchmarking && bench_format == BenchFormat::Csv {
+                    emit_bench_csv_header();
+                }
+            }
+            // ONE copy of this loop, not two (the distributed sweep shares it): it
+            // was 57 lines duplicated byte for byte, which is how a policy
+            // decision comes to be made twice and, eventually, differently.
+            failed.extend(emit_sweep_points(
+                &mut batch,
+                output_format,
+                &mut sweep_rows,
+                &mut nec2d_points,
+                enable_benchmarking,
+                bench_format,
+                &bench_target,
+                &bench_deck,
+                &bench_solver,
+            ));
+            kept.extend(batch);
+        },
     );
+    if sweeping {
+        run_level_lines(&kept);
+    }
 
     let any_failed = !failed.is_empty();
 
@@ -1666,7 +1713,7 @@ fn run_distributed_solve(
     // differently.
     warn_negative_resistance_for_run(&solved, deck, segs, solver_mode);
     let failed = emit_sweep_points(
-        solved,
+        &mut solved,
         output_format,
         &mut sweep_rows,
         &mut nec2d_points,
