@@ -33,7 +33,7 @@ a degenerate segment, a wire reaching an active ground) and collects the caveats
 |:--|:-----|:------------|:--------|:---------|
 | 1 | CLI, local solve | `nec-cli/src/main.rs` `main()` | yes | `apps/nec-cli/tests/geometry_diagnostics.rs` |
 | 2 | GUI, impedance | `nec-gui` `solve_deck_str` | yes | `gui_refuses_the_geometry_the_cli_refuses` |
-| 3 | GUI, sweep | `nec-gui` `SweepJob::prepare` | yes | `every_gui_solve_path_applies_the_same_rejection` |
+| 3 | GUI, sweep | `nec-gui` `SweepJob::prepare`; its strip is `validate::diagnose_at` over the swept list, sent as `DeckWarnings` by `sweep_stream` (FND-344) | yes | `every_gui_solve_path_applies_the_same_rejection`; `a_sweep_of_a_deck_whose_own_fr_is_unusable_shows_the_deck_caveats`; `the_strip_for_a_run_is_empty_when_the_run_is_refused`; `the_deck_strip_arrives_before_the_first_point` |
 | 4 | GUI, currents + pattern | `nec-gui` `solve_for_currents` | yes | `every_gui_solve_path_applies_the_same_rejection` |
 | 5 | Python bindings | `fnec_py.solve_deck_str` / `sweep_deck_str` | yes | `bindings/fnec_py/tests/test_smoke.py` |
 | 6 | CLI, distributed | `nec-cli/src/main.rs`, above the `--hosts` branch | yes | `distributed_run_refuses_geometry_before_contacting_any_host`; `the_distributed_caveats_come_from_the_shared_producer`; `a_non_hallen_distributed_run_gets_no_hallen_caveats` |
