@@ -17,6 +17,17 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A point on the device names the request that put it there, and `--exec hybrid` no
+  longer prints a sentence about `--exec gpu`** (FND-358, #PRNUM). The small-deck
+  warning keyed on the point's mode, and a hybrid lane point is solved in `Gpu` mode,
+  so a user who typed `--exec hybrid` read "`--exec gpu` on a 55-segment deck: … slower
+  than the CPU below 550 segments" (5 of 5 runs of a 12-point sweep; a 2-point sweep is
+  a race the CPU workers usually win). Hybrid's lane is additive, so the warning is
+  silent there, and silent under the automatic pick, which judges a sweep against its own
+  crossover. The pattern-fallback line and the device-residual decline (also the
+  worker's) had the same defect and now read `--exec hybrid (GPU lane)` or `exec auto`
+  where that is the request; an explicit `--exec gpu` reads as before. Stderr only; no
+  result changes. Files FND-400, FND-401, FND-402.
 - **`--ground-solver sommerfeld` reads its surface-wave correction off the kernel, not
   off a grid coarser than the kernel** (FND-354, FND-365, #681). The correction
   tabulated the difference kernel on a uniform 256-point ρ grid (a horizontal wire)
