@@ -17,6 +17,20 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A deck's observation grids are capped in total, and a NEC-2D report has a row
+  cap** (FND-332, part 1, #677). `MAX_GRID_POINTS` capped each `RP`, `NE` or `NH`
+  card on its own, but a frequency point builds every card's table at once: four
+  maximal `RP` cards at one frequency held 833 MB with nothing bounding their
+  number, and a 1000 x 1000 grid held about 180 MB per frequency of a sweep (112 MB
+  of it after the point was done; nec2c holds 3.0 MB flat). The cards' points are
+  now summed against the same 1 000 000 at the shared gate, so a deck of two such
+  cards is refused in every frontend before solving, as one that large already was
+  when it sat on one card. A NEC-2D report, which is built whole, is refused before
+  the solve above 1 000 000 rows (grid points x frequencies). Part 2 (a sweep that
+  prints each frequency as it completes) follows; until then a text or JSON sweep
+  still holds every frequency's tables. Tests: `grid_run_budget.rs` and
+  `the_grid_cards_of_one_deck_are_capped_in_total`.
+
 - **The negative-resistance caveat is decided on net input power when several
   sources drive the deck, so a phased array's absorbing port is no longer called
   "physically impossible"** (FND-330, #676). A passive N-port accepts non-negative
