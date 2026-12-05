@@ -120,7 +120,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Changed
 
 - **One pricing for every feedpoint: the CLI, `fnec_py`, the GUI, the worker and the
-  gain correction price through `nec_solver::price_feedpoints`** (FND-380, #PRNUM).
+  gain correction price through `nec_solver::price_feedpoints`** (FND-380, #695).
   Five frontends each walked the driven segments, resolved the drive voltage and
   divided it by the current, and three more copies of `Σ ½Re(V·I*)` sat beside
   them. Two differences between the copies were pinned and decided: a zero current
