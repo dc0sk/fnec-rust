@@ -18,7 +18,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Fixed
 
 - **An ignored card, and `EN`, with a field NEC could not read now refuse the deck, by
-  card, field and line** (FND-345). `KH 0.5`, `PQ 0.5`, `WG 1.5`, `CP 1.5 1 2 1`,
+  card, field and line** (FND-345, #691). `KH 0.5`, `PQ 0.5`, `WG 1.5`, `CP 1.5 1 2 1`,
   `PL 1.5`, `EK 0.5`, `GD 0.5`, `XQ 0.5`, `EN 0.5` and `CP 99999999999 1 2 1` solved
   with only an "ignored" warning (and `EN 0.5` with no message at all), where nec2c
   stops (exit 255, "NON-NUMERICAL CHARACTER '.' IN INTEGER FIELD"; for `EN 0.5` after
