@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/4nec2-drop-in.md
 status: living
-last_updated: 2026-10-16
+last_updated: 2026-12-05
 ---
 
 # fnec as 4nec2's kernel
