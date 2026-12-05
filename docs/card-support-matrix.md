@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/card-support-matrix.md
 status: living
-last_updated: 2026-12-02
+last_updated: 2026-12-05
 ---
 
 # NEC Card Support Matrix
