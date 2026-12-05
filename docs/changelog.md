@@ -17,6 +17,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`diag: route=` names a section-graph solve `graph`** (FND-363, #689). The record printed `route=paths` for every deck the section graph solved (a radius step, a T, a loop, the doubled image problem of a grounded junction) as for one the conductor-path basis solved, so no output said which of the two a run took and the parity sweep compared a field that could not tell them apart. `route=` is now `plain`, `paths`, `graph`, `unsupported`, `mpie` or `pulse`; `fnec converge`'s `ROUTE` column and JSON `route` carry the same value, and `json-output-schema.md` and `cli-guide.md` list it. **Output change:** a deck that printed `route=paths` and takes the graph now prints `route=graph`; anything that matches the string `route=paths` for those decks must follow. The parity manifest moves 90 cells `route=paths` → `route=graph` (and gains one `reached route=graph` line) and nothing else. `HallenRoute` keeps `paths` true for a graph solve, so the GPU gate, the sinusoidal fallback and every other consumer are unchanged; the label lives in `HallenRoute::basis_label()` and the CLI holds no copy.
+
 - **`--ground-solver sommerfeld` reads its surface-wave correction off the kernel, not
   off a grid coarser than the kernel** (FND-354, FND-365, #681). The correction
   tabulated the difference kernel on a uniform 256-point ρ grid (a horizontal wire)
