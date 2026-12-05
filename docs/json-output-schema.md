@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/json-output-schema.md
 status: living
-last_updated: 2026-11-15
+last_updated: 2026-12-05
 ---
 
 # fnec JSON Output Schema (v1)
