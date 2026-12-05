@@ -812,7 +812,15 @@ all-or-nothing — a missing file, an empty worker list, or no reachable worker
 exits **1** rather than quietly solving locally. A deck with more than one
 feedpoint is refused before any host is contacted: the worker returns one
 feedpoint impedance per frequency, and the others used to be dropped with no
-word (FND-304). Field reference and deployment steps: `docs/worker-deployment.md`.
+word (FND-304). **A distributed run prints feedpoint impedances only.** The worker returns
+one impedance per frequency and no currents, so the controller has nothing to compute a
+pattern or a near field from: the deck's `RP`, `NE` and `NH` cards are not computed, and the
+run says so once before it dials any host (`warning: --hosts returns feedpoint impedances
+only; not computed: the deck's RP card (2701 points × 3 frequencies). Run without --hosts
+for them`; FND-360). The report is correspondingly shorter than a local run's for the same
+deck: a `FEEDPOINTS` block per frequency and the `SWEEP_POINTS` summary, with no `SOURCES`
+or `CURRENTS` section (a 3-frequency, 21-segment dipole: 24 lines against 129, FND-403). Field
+reference and deployment steps: `docs/worker-deployment.md`.
 
 ### Frequency sweep via external config file
 
