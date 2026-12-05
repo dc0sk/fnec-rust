@@ -17,6 +17,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A test run can no longer truncate the binary under test** (FND-410, #683). Two
+  CLI test files kept their own copy of the drop-in alias helper; one never got
+  FND-001's counter, so two parallel tests could pick one alias path, and the
+  loser's `fs::copy` fallback opened that path, a symlink to `target/debug/fnec`,
+  for writing: every spawn of the binary then failed `Text file busy`, and the
+  binary was left at 0 bytes, which cargo does not rebuild (CI run 46921680362).
+  One owner, `common::TempAlias`, now makes every alias in a directory of its
+  own, and no creation primitive it uses can write through an existing path. No
+  change to the product.
+
 - **`--ground-solver sommerfeld` reads its surface-wave correction off the kernel, not
   off a grid coarser than the kernel** (FND-354, FND-365, #681). The correction
   tabulated the difference kernel on a uniform 256-point ρ grid (a horizontal wire)
