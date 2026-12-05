@@ -18,7 +18,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Fixed
 
 - **The device far-field pattern is recentred, checked against f64 and says why it
-  fell back** (FND-346, #PRNUM). The device's pattern kernel formed `k * (mid . r)` in
+  fell back** (FND-346, #692). The device's pattern kernel formed `k * (mid . r)` in
   f32 from midpoints cast as they were, so a deck far from the origin lost its metres
   to the cast: an end-fire pair 1e5 m out read up to 0.0074 dB off the CPU's pattern
   and one 1e6 m out 0.0869 dB (nec2c 1.3.1 and the CPU identical at every offset). The
@@ -816,12 +816,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 - **A ledger row that turns `fixed` must name the PR that fixed it** (FND-323).
   Any `#N` in a `fixed` row's evidence satisfied the checker, so FND-320's row,
   citing `#656` (the PR that added the ban) beside a placeholder `FIXED in
-  #PRNUM`, passed `check-all.sh` locally on an uncommitted tree. It was never
+  #692`, passed `check-all.sh` locally on an uncommitted tree. It was never
   committed, and no CI run exists for #659. A row whose state turns `fixed`
   against `merge-base HEAD origin/main` (or `--base REF`; with neither the
   checker exits 2) now needs `FIXED in #N` in its evidence; the 114 older rows
   without that phrase are grandfathered by their state at the base. A
-  placeholder (`#PRNUM`, `#TBD`, `#?`) outside backticks is refused on every
+  placeholder (`#692`, `#TBD`, `#?`) outside backticks is refused on every
   row, and in PR CI the cited number must be the PR's own or a merged one's,
   so a predicted number that another PR took fails. The same class as FND-134
   and FND-317, a third time.
