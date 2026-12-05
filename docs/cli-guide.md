@@ -940,7 +940,12 @@ fnec --exec gpu dipole.nec
 kernels through real wgpu compute shaders when a wgpu adapter is available,
 falling back to CPU otherwise. The Z-matrix fill runs on the device only for a
 point the GPU-resident solve below takes; any other point is filled in f64 on the
-CPU, so its answer is `--exec cpu`'s to the byte (FND-293). The far-field kernel is free-space only, so over
+CPU, so its answer is `--exec cpu`'s to the byte (FND-293). The device's far-field kernel is f32, so its pattern is checked before it is printed (FND-346): the deck's
+midpoints are recentred on their bounding box before the f32 cast (a deck 1e6 m from the origin read up to 0.087 dB off), and the peak row plus up to seven rows spread over the grid
+are recomputed in f64 on the CPU and compared in linear power; a row more than **0.01 dB** off (`FNEC_DEVICE_PATTERN_MAX_DB` sets the bound; measured error 0.00002 to 0.0006 dB on the decks tried) sends the whole pattern to the CPU with a
+`warning: …: the device pattern misses the f64 pattern (…); falling back to CPU RP`. The check does not see an error confined to
+directions the sample does not name, or one below the bound. A pattern the device could not compute says which way it failed (no adapter, the device request, the readback), not always "no adapter".
+The far-field kernel is free-space only, so over
 a ground (`GN 1`, `GN 0/2`) the pattern runs on the CPU, which includes the
 image or the reflected field, and an `info:` line says so (FND-205). For Hallén decks in the supported class
 (free-space ground, nothing stamped by LD/TL/NT, and one straight wire or an end-to-start

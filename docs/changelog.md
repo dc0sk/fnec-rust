@@ -17,6 +17,25 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The device far-field pattern is recentred, checked against f64 and says why it
+  fell back** (FND-346, #PRNUM). The device's pattern kernel formed `k * (mid . r)` in
+  f32 from midpoints cast as they were, so a deck far from the origin lost its metres
+  to the cast: an end-fire pair 1e5 m out read up to 0.0074 dB off the CPU's pattern
+  and one 1e6 m out 0.0869 dB (nec2c 1.3.1 and the CPU identical at every offset). The
+  midpoints are now subtracted from their bounding-box centre in f64 before the cast,
+  in the pattern kernel and in every Z-fill packer (the same cast made the device
+  solve decline at 1e5 and 1e6 on its residual, with advice that did not apply); a
+  gain, the theta/phi relative phase and the axial ratio are unchanged by the common
+  phase this removes. The pattern is also spot-checked: the peak row plus up to seven
+  spread rows are recomputed in f64 and compared in linear power, and a row more than
+  0.01 dB off (`FNEC_DEVICE_PATTERN_MAX_DB`; measured 0.00002 to 0.0006 dB across
+  four decks, 1201 segments among them) sends the whole pattern to the CPU. A device
+  pattern that was not computed names its cause instead of "no wgpu adapter
+  available" for a lost device or a failed map. **Results change** only on a deck
+  whose centre is far from the origin, in the fourth decimal at 1e5 m; a deck near
+  the origin may move in the fourth decimal of a gain too. The check does not see
+  an error confined to unsampled directions or below the bound. Rides on #682's
+  `DeviceOrigin` for the sentence's label.
 - **`--ground-solver sommerfeld` reads its surface-wave correction off the kernel, not
   off a grid coarser than the kernel** (FND-354, FND-365, #681). The correction
   tabulated the difference kernel on a uniform 256-point ρ grid (a horizontal wire)
