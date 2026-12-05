@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/ph9-chk-006-sommerfeld-ground.md
 status: living
-last_updated: 2026-11-14
+last_updated: 2026-12-05
 ---
 
 # PH9-CHK-006: accurate near-ground impedance
@@ -285,10 +285,13 @@ The 1-D azimuthal reduction was derived and validated: the α-integral of the 2-
 dyadic reduces to a single radial `J0/J1/J2` Sommerfeld integral —
 `sommerfeld::reflected_e_projected_fast` — ~100× faster than the oracle, matching it
 to ~1e-5 for all orientations and reducing exactly to `reflected_ex_horizontal` for
-the x/x slice (`sommerfeld.rs::fast_dyadic_*` tests). `ground_z_correction` uses it
-over a `(Δs, Σs)` grid to correct **horizontal, vertical, or tilted straight wires**
-(the CLI dispatches horizontal to the fast ρ-grid path; bent/mixed geometry is still
-declined and keeps the scalar-Γ result). The reflected dyadic is also kept as a
+the x/x slice (`sommerfeld.rs::fast_dyadic_*` tests). `ground_z_correction` corrects
+**horizontal, vertical, or tilted straight wires**; bent/mixed geometry is still
+declined and keeps the scalar-Γ result. *(FND-354: it first read the kernel off a
+`(Δs, Σs)` grid, and a horizontal wire off a 256-point ρ grid; both were coarser than
+the kernel's peak at the image distance and are gone. Both entry points now sum
+`(K − Γ)·E_image + remainder` — the perfect image's field in closed form plus the
+MPIE's `ReflectedRemainder` table — one function, `sommerfeld::reaction_correction`.)* The reflected dyadic is also kept as a
 validated 2-D oracle (`reflected_e_projected` + `pec_general_dyadic_*`).
 
 **Accuracy caveat (honest).** The correction adds the *surface-wave gap*

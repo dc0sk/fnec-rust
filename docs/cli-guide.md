@@ -762,13 +762,16 @@ wire (PH9-CHK-006) — the regime below ~0.1 λ where the reflection-coefficient
 model misses the surface wave, including the low-height sign flip.
 
 A horizontal λ/2 dipole (21 segments) over `GN 2` average ground, against nec2c GN 2
-on the same mesh (measured 2026-10-06; held by the parity sweep's `R-lowground`):
+on the same mesh (re-measured 2026-12-05 with the FND-354 correction, 14.2 MHz,
+`GW 1 21 -5.278 0 h 5.278 0 h 0.001` fed at segment 11 — the previous table, from
+2026-10-06, had drifted by about 5 Ω in X in three of its four columns, FND-368; held
+by the parity sweep's `R-lowground`):
 
 | height | default (`rcm`) | `--ground-solver sommerfeld` | `--solver mpie` | nec2c |
 |---|---|---|---|---|
-| 0.025 λ | 30.33 + j29.69 | 86.12 + j63.11 | 87.48 + j68.54 | 87.87 + j69.16 |
-| 0.05 λ | 34.75 + j39.66 | 66.46 + j45.79 | 66.99 + j52.29 | 67.32 + j53.17 |
-| 0.1 λ | 47.65 + j54.88 | 58.81 + j50.45 | 59.33 + j57.70 | 59.70 + j58.73 |
+| 0.025 λ | 30.70 + j34.15 | 86.90 + j67.58 | 87.41 + j68.00 | 87.80 + j68.63 |
+| 0.05 λ | 35.27 + j44.73 | 67.26 + j50.82 | 66.95 + j51.74 | 67.28 + j52.62 |
+| 0.1 λ | 48.43 + j60.44 | 59.69 + j55.93 | 59.27 + j57.09 | 59.63 + j58.13 |
 
 The correction recovers the resistance; its residual is mostly reactance. The MPIE,
 which puts the surface wave into the solve itself, is within ~1 % (and ~0.5 % at 41

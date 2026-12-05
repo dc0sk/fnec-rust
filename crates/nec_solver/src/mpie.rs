@@ -654,6 +654,10 @@ pub fn assemble_with_ground(
 /// which read four radials 0.1 m over `GN 2` as 496 − j848 Ω (nec2c 38.47 +
 /// j22.35) and a vertical dipole 0.05 m up 115 + j81 at 21 segments and 133 +
 /// j112 at 63, moving away from nec2c's 107.70 + j56.75.
+///
+/// The surface-wave *correction* of `--ground-solver sommerfeld` read the same two
+/// constructs (a 256-point ρ-grid, a 40 × 40 `(Δs, Σs)` grid) until FND-354, and now
+/// reads this table too (`sommerfeld::reaction_correction`).
 fn add_ground_remainder(
     z: &mut [Vec<Complex64>],
     segs: &[SegGeom],

@@ -212,27 +212,12 @@ pub fn near_e_field(
                     p.y - seg.midpoint[1],
                     p.z - seg.midpoint[2],
                 ];
-                let r = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-                if r < 1e-9 {
-                    continue; // singular on the segment itself
-                }
-                let r_hat = [d[0] / r, d[1] / r, d[2] / r];
-                let u = seg.direction;
-                let c = dot3(u, r_hat); // cosθ
                 let il = i_vec[n] * (seg.length * coeff);
-                let phase = Complex64::new((k * r).cos(), -(k * r).sin()); // e^{-jkr}
-                let pref = il * phase;
-                let jkr = Complex64::new(0.0, k * r);
-                let inv_jkr = Complex64::new(1.0, 0.0) / jkr;
-                let inv_kr2 = 1.0 / (k * r * k * r);
-                // radial term coefficient
-                let rad = (2.0 * c / (r * r)) * (Complex64::new(1.0, 0.0) + inv_jkr);
-                // theta term coefficient (multiplies (c·r̂ − û)): jk/r = jkr/r²
-                let theta = (jkr / (r * r))
-                    * (Complex64::new(1.0, 0.0) + inv_jkr - Complex64::new(inv_kr2, 0.0));
+                let Some(f) = hertzian_element_field(seg.direction, d, k, il) else {
+                    continue; // singular on the segment itself
+                };
                 for a in 0..3 {
-                    let tan = c * r_hat[a] - u[a];
-                    e[a] += pref * (rad * r_hat[a] + theta * tan);
+                    e[a] += f[a];
                 }
             }
             NearFieldE {
@@ -243,6 +228,47 @@ pub fn near_e_field(
             }
         })
         .collect()
+}
+
+/// The electric field of one Hertzian current element, at displacement
+/// `d = P − midpoint` from it: the element's axis is `u`, `il` is its current
+/// moment already multiplied by `η0/4π` (so `il = I·L·η0/4π`), `k` the free-space
+/// wavenumber. `None` within a nanometre of the element, where the field is
+/// singular.
+///
+/// The one place the point-element field is written down: [`near_e_field`] sums it
+/// over the segments, and the ground correction takes the perfect ground's image
+/// from it ([`crate::sommerfeld`], FND-354) — as the closed form it is, instead of
+/// a second copy. The unit moment's value is pinned against the independent
+/// free-space dyadic in the `sommerfeld` tests.
+pub(crate) fn hertzian_element_field(
+    u: [f64; 3],
+    d: [f64; 3],
+    k: f64,
+    il: Complex64,
+) -> Option<[Complex64; 3]> {
+    let r = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    if r < 1e-9 {
+        return None;
+    }
+    let r_hat = [d[0] / r, d[1] / r, d[2] / r];
+    let c = dot3(u, r_hat); // cosθ
+    let phase = Complex64::new((k * r).cos(), -(k * r).sin()); // e^{-jkr}
+    let pref = il * phase;
+    let jkr = Complex64::new(0.0, k * r);
+    let inv_jkr = Complex64::new(1.0, 0.0) / jkr;
+    let inv_kr2 = 1.0 / (k * r * k * r);
+    // radial term coefficient
+    let rad = (2.0 * c / (r * r)) * (Complex64::new(1.0, 0.0) + inv_jkr);
+    // theta term coefficient (multiplies (c·r̂ − û)): jk/r = jkr/r²
+    let theta =
+        (jkr / (r * r)) * (Complex64::new(1.0, 0.0) + inv_jkr - Complex64::new(inv_kr2, 0.0));
+    let mut e = [Complex64::new(0.0, 0.0); 3];
+    for a in 0..3 {
+        let tan = c * r_hat[a] - u[a];
+        e[a] = pref * (rad * r_hat[a] + theta * tan);
+    }
+    Some(e)
 }
 
 /// Near magnetic field at each observation point, as the sum of the radiated
@@ -307,6 +333,14 @@ pub fn near_h_field(
         .collect()
 }
 
+/// The direction of a current element's image in the perfectly conducting plane
+/// `z = 0`: the horizontal components reverse, the vertical one is kept. The one
+/// statement of the rule, read by [`with_pec_images`] and by the ground correction's
+/// image term ([`crate::sommerfeld`], FND-354).
+pub(crate) fn pec_image_direction(u: [f64; 3]) -> [f64; 3] {
+    [-u[0], -u[1], u[2]]
+}
+
 /// The segments plus, over PEC ground, their images: each mirrored in `z = 0`,
 /// carrying the same current with its horizontal components reversed (the
 /// image direction is `(−u_x, −u_y, u_z)`). Over any other ground, the segments
@@ -332,7 +366,7 @@ fn with_pec_images<'a>(
         img.start = mirror(s.start);
         img.end = mirror(s.end);
         img.midpoint = mirror(s.midpoint);
-        img.direction = [-s.direction[0], -s.direction[1], s.direction[2]];
+        img.direction = pec_image_direction(s.direction);
         img
     }));
     let mut currents = i_vec.to_vec();

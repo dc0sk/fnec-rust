@@ -370,3 +370,115 @@ fn the_mpie_the_decline_names_is_accurate_on_the_finding_deck() {
         100.0 * gaps[1]
     );
 }
+
+/// A straight wire `len` long, its centre `h` up, tilted `tilt` degrees in the xz
+/// plane, `n` segments fed at `feed`, over `GN 2` 13 / 0.005 at 29.9 MHz.
+fn tilted(len: f64, h: f64, tilt: f64, n: u32, feed: u32) -> String {
+    let a = tilt.to_radians();
+    let (dx, dz) = (len / 2.0 * a.cos(), len / 2.0 * a.sin());
+    format!(
+        "CE\nGW 1 {n} {:.5} 0 {:.5} {:.5} 0 {:.5} 0.001\nGE 0\nEX 0 1 {feed} 0 1 0\n\
+         GN 2 0 0 0 13 0.005\nFR 0 1 0 0 29.9 0\nXQ\nEN\n",
+        -dx,
+        h - dz,
+        dx,
+        h + dz
+    )
+}
+
+/// G5a (FND-354): the correction read its kernel off a uniform 256-point ρ grid, a
+/// step of `L/255` against a peak `2H` wide, so the same 15 m wire 0.10 m up gave a
+/// different answer on every mesh: X 399.55 on 157 segments and 352.69 on 315
+/// (9.7 % apart; the kernel read directly is stable at 296.0 / 294.7). It now reads
+/// 316.26 and 315.60 — 0.17 % apart. Needs no reference: the mesh is the control.
+/// The deck is at 0.00997 λ, so the below-the-band caveat must still be there: the
+/// fix does not touch the verdict.
+#[test]
+fn the_correction_does_not_depend_on_the_mesh_it_is_read_on() {
+    let z: Vec<(f64, f64)> = [(157u32, 79u32), (315, 158)]
+        .iter()
+        .map(|&(n, feed)| {
+            let o = fnec(
+                &["--ground-solver", "sommerfeld"],
+                &tilted(15.0, 0.10, 0.0, n, feed),
+            );
+            let err = stderr(&o);
+            assert!(o.status.success(), "{n} segments:\n{err}");
+            common::assert_diag_field(&err, "gsolver", "sommerfeld-applied");
+            assert!(err.contains(BAND_CAVEAT), "{n} segments: caveat:\n{err}");
+            feed_z(&o)
+        })
+        .collect();
+    assert!(
+        rel(z[0], z[1]) < 0.01,
+        "157 segments {:?}, 315 segments {:?}: {:.2} % apart",
+        z[0],
+        z[1],
+        100.0 * rel(z[0], z[1])
+    );
+}
+
+/// G5b (FND-354): the horizontal and the general branch read two different grids,
+/// so tilting a wire by a hundredth of a degree — its ends 1.3 mm apart in height —
+/// moved the corrected Z by 2.06 + j1.47 Ω (15 m wire, centre 0.6 m, 189 segments).
+/// Both branches now read one table: 0.001 Ω. Needs no reference.
+#[test]
+fn a_hundredth_of_a_degree_of_tilt_moves_the_corrected_impedance_by_nothing() {
+    let z = |tilt: f64| {
+        let o = fnec(
+            &["--ground-solver", "sommerfeld"],
+            &tilted(15.0, 0.6, tilt, 189, 95),
+        );
+        assert!(o.status.success(), "{}", stderr(&o));
+        common::assert_diag_field(&stderr(&o), "gsolver", "sommerfeld-applied");
+        feed_z(&o)
+    };
+    let (flat, nudged) = (z(0.0), z(0.01));
+    assert!(
+        (flat.0 - nudged.0).hypot(flat.1 - nudged.1) < 0.1,
+        "flat {flat:?}, 0.01° {nudged:?}"
+    );
+}
+
+/// G5c (FND-354): the 3° wire against the MPIE, which reads the same table through a
+/// separate integration. The 40 × 40 `(Δs, Σs)` grid left X 29 Ω low (174.74 + j41.70
+/// against 176.37 + j71.09, 15.5 %); now 177.40 + j74.65, 1.9 % from the MPIE.
+/// Tier: cross-solver agreement between two fnec formulations that share the
+/// remainder table — not a validation. nec2c is not a reference on this 1.5 λ wire
+/// at this height (FND-367). Pinned too, so a drift of the value itself is seen.
+#[test]
+fn the_tilted_wire_agrees_with_the_mpie_it_shares_its_table_with() {
+    let deck = tilted(15.0, 0.6, 3.0, 189, 95);
+    let somm = fnec(&["--ground-solver", "sommerfeld"], &deck);
+    let mpie = fnec(&["--solver", "mpie"], &deck);
+    assert!(somm.status.success() && mpie.status.success());
+    let (z, m) = (feed_z(&somm), feed_z(&mpie));
+    assert!(
+        rel(z, m) < 0.03,
+        "sommerfeld {z:?} against the MPIE {m:?}: {:.2} %",
+        100.0 * rel(z, m)
+    );
+    assert!(
+        (z.0 - 177.40).hypot(z.1 - 74.65) < 0.5,
+        "pinned value 177.40 + j74.65: {z:?}"
+    );
+}
+
+/// G7 (FND-354), validation tier: the tilted branch against nec2c where nec2c is
+/// credible — a 5 m wire, centre 0.3 m, 3°, 63 segments (nec2c 1.3.1, this deck
+/// text, ANTENNA INPUT PARAMETERS: 88.742 + j62.100). The grid read X 61.198 (0.90 Ω
+/// low); the table reads 62.011 (0.09 Ω). The only nec2c evidence for the tilted fix.
+#[test]
+fn the_tilted_branch_reads_the_reactance_nec2c_does_on_a_short_wire() {
+    let o = fnec(
+        &["--ground-solver", "sommerfeld"],
+        &tilted(5.0, 0.3, 3.0, 63, 32),
+    );
+    assert!(o.status.success(), "{}", stderr(&o));
+    common::assert_diag_field(&stderr(&o), "gsolver", "sommerfeld-applied");
+    let z = feed_z(&o);
+    assert!(
+        (z.1 - 62.100).abs() < 0.4 && (z.0 - 88.742).abs() < 3.0,
+        "{z:?} against nec2c 88.742 + j62.100"
+    );
+}
