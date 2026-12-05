@@ -2328,24 +2328,15 @@ pub(super) struct DecisionInputs<'a> {
 /// `key=value` fields appended to the `diag:` line; see [`DecisionInputs`].
 pub(super) fn decision_record(d: &DecisionInputs<'_>) -> String {
     let route = match d.solver_mode {
-        SolverMode::Hallen => route_label(nec_solver::hallen_route(d.deck, d.segs)),
+        SolverMode::Hallen => nec_solver::hallen_route(d.deck, d.segs).basis_label(),
         // The order the sinusoidal arm solves in (FND-233).
         SolverMode::Sinusoidal => {
             let order = nec_solver::SegmentOrder::chains(d.segs);
-            route_label(nec_solver::hallen_route(d.deck, &order.segments(d.segs)))
+            nec_solver::hallen_route(d.deck, &order.segments(d.segs)).basis_label()
         }
         SolverMode::Mpie => "mpie",
         SolverMode::Pulse | SolverMode::Continuity => "pulse",
     };
-    fn route_label(r: nec_solver::HallenRoute) -> &'static str {
-        if r.unsupported_topology {
-            "unsupported"
-        } else if r.paths {
-            "paths"
-        } else {
-            "plain"
-        }
-    }
     let drive = if deck_has_plane_wave(d.deck) {
         "planewave"
     } else if nec_solver::feedpoints(d.deck)
