@@ -17,6 +17,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The slant caveat exempts no wire for touching the ground** (FND-361, #687). `slanted_over_ground_warning` skipped every segment of a tag that has a segment on z = 0, so it read the tag: a tilted wire sharing a grounded wire's tag lost the caveat, and the same grounded sloper was cautioned or not by how its cards were numbered (two cards on tags 1,2: cautioned; tags 1,1 or one card: not). The exemption's reason was false where the caveat can fire: the caveat is reachable only in the Hallén section fallback (a straight run one segment long elsewhere in the deck), which drops the bend rows and the corner term that would couple a grounded wire to its image. A 45° sloper (0,0,0)→(4,0,4) on `GN 1`, 99 segments, fed mid-segment, reads 49.936 + j114.689 with its layout and 66.306 + j167.968 in the fallback (nec2c 49.831 + j114.98: 33 % in R and 46 % in X, growing with the mesh), where a grounded vertical moves 0.01 %. The exemption is deleted, so a grounded sloper in the fallback now gets the slant line **in addition to** the bend caveat it already got (a one-segment run always sits between bends; the slant line is the one that names the tilt, and it was withheld). The text gives the grounded figures beside the clear-wire 7.5 % / 13.5 %, and does not offer `--solver mpie` for a grounded sloper, which the MPIE refuses. None of the 75 tracked decks prints the slant caveat before or after.
+
 - **`--ground-solver sommerfeld` reads its surface-wave correction off the kernel, not
   off a grid coarser than the kernel** (FND-354, FND-365, #681). The correction
   tabulated the difference kernel on a uniform 256-point ρ grid (a horizontal wire)
@@ -73,7 +75,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   distinct-tag deck always got. Two decks that settled differently under
   `fnec converge` — a feed at a collinear join — now settle on the one-card
   deck's value. `FND-343` (equal-tag crossing wires) and the slant caveat's
-  grounded-tag set (FND-361) read the tag the same way and stay open; the new
+  grounded-tag set (FND-361, fixed in #687) read the tag the same way; the new
   `tag_numbering_is_a_label` check holds the rest of the class.
 
 - **The `GC` taper gates bound fnec against nec2c at every mesh, and see the taper's direction** (FND-333, #679). Test-only. The two nec2c checks in `gc_card_nec2c.rs` asked only that each finer mesh sit nearer nec2c's 189-segment value, so a series shifted by −5, −10 or −50 Ω in X, a wrong `RDEL` (1.05 for 1.1, 35 % off) or wrong radii (0.5 → 1 mm) passed, and every centre-fed fixture reads the same whichever way the taper runs. Each series is now banded against nec2c at the same mesh (Hallén radius 4 / 1.5 / 0.3 %, length 5.5 / 2.6 / 1.3 %; MPIE length 3 / 1.2 / 0.9 %), `a_reversed_taper_is_not_the_taper` feeds segment 6 on both solvers against nec2c and the twin, and the band helper has a known-fail test of its own. No product change.
