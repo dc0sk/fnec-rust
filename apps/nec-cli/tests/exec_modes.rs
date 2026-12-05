@@ -1,105 +1,10 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
-
-#[cfg(unix)]
-use std::os::unix::fs::symlink;
 
 mod common;
 
-use common::assert_diag_field;
-
-fn test_tmp_dir() -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join(".tmp/nec-cli-tests");
-    fs::create_dir_all(&dir).expect("failed to create repo-local test tmp dir");
-    dir
-}
-
-/// Distinguishes two aliases created in the same nanosecond by this process.
-///
-/// The timestamp alone is not a unique key: several matrix tests loop over the
-/// *same* alias-name list and run in parallel, so two threads can land on one path.
-/// The loser's `symlink`/`hard_link` then fail with `EEXIST`, and the `fs::copy`
-/// fallback fails with `ETXTBSY` because the winner is already executing that exact
-/// file — an intermittent failure that took down a release-branch coverage run.
-static ALIAS_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-fn make_dropin_alias_path(alias_name: &str) -> PathBuf {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system clock before UNIX_EPOCH")
-        .as_nanos();
-    // Timestamp for uniqueness across processes, counter for uniqueness within one.
-    let seq = ALIAS_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    test_tmp_dir().join(format!("fnec-dropin-alias-{alias_name}-{now}-{seq}"))
-}
-
-fn create_dropin_alias(alias_name: &str) -> PathBuf {
-    let source = PathBuf::from(env!("CARGO_BIN_EXE_fnec"));
-    let alias = make_dropin_alias_path(alias_name);
-
-    #[cfg(unix)]
-    {
-        if symlink(&source, &alias).is_ok() {
-            return alias;
-        }
-    }
-
-    if fs::hard_link(&source, &alias).is_ok() {
-        return alias;
-    }
-
-    fs::copy(&source, &alias).unwrap_or_else(|e| {
-        panic!(
-            "failed to create drop-in alias by copy from '{}' to '{}': {e}",
-            source.display(),
-            alias.display()
-        )
-    });
-
-    alias
-}
-
-fn create_sandbox_dir(prefix: &str) -> PathBuf {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system clock before UNIX_EPOCH")
-        .as_nanos();
-    let dir = test_tmp_dir().join(format!("{prefix}-{now}"));
-    fs::create_dir_all(&dir).expect("failed to create test sandbox dir");
-    dir
-}
-
-struct TempPathCleanup {
-    path: PathBuf,
-    is_dir: bool,
-}
-
-impl TempPathCleanup {
-    fn file(path: PathBuf) -> Self {
-        Self {
-            path,
-            is_dir: false,
-        }
-    }
-
-    fn dir(path: PathBuf) -> Self {
-        Self { path, is_dir: true }
-    }
-}
-
-impl Drop for TempPathCleanup {
-    fn drop(&mut self) {
-        let _ = if self.is_dir {
-            fs::remove_dir_all(&self.path)
-        } else {
-            fs::remove_file(&self.path)
-        };
-    }
-}
+use common::{assert_diag_field, TempAlias, TempDir};
 
 fn nec2mp_alias_names() -> [&'static str; 6] {
     [
@@ -264,7 +169,7 @@ fn gpu_exec_mode_emits_no_stub_emulation_warning() {
 fn a_dropin_alias_with_a_deck_runs_as_plain_fnec() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
-    let alias = create_dropin_alias("nec2dxs500");
+    let alias = TempAlias::new("nec2dxs500");
 
     let output = Command::new(&alias)
         .arg("--solver")
@@ -277,8 +182,6 @@ fn a_dropin_alias_with_a_deck_runs_as_plain_fnec() {
                 alias.display()
             )
         });
-
-    let _ = fs::remove_file(&alias);
 
     assert!(
         output.status.success(),
@@ -298,7 +201,7 @@ fn a_dropin_alias_with_a_deck_runs_as_plain_fnec() {
 fn a_dropin_alias_with_a_deck_keeps_an_explicit_exec() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
-    let alias = create_dropin_alias("nec2dxs3k0");
+    let alias = TempAlias::new("nec2dxs3k0");
 
     let output = Command::new(&alias)
         .arg("--solver")
@@ -313,8 +216,6 @@ fn a_dropin_alias_with_a_deck_keeps_an_explicit_exec() {
                 alias.display()
             )
         });
-
-    let _ = fs::remove_file(&alias);
 
     assert!(
         output.status.success(),
@@ -334,7 +235,7 @@ fn a_dropin_alias_with_a_deck_keeps_an_explicit_exec() {
 fn a_4nec2_alias_with_a_deck_runs_as_plain_fnec() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
-    let alias = create_dropin_alias("4nec2-kernel");
+    let alias = TempAlias::new("4nec2-kernel");
 
     let output = Command::new(&alias)
         .arg("--solver")
@@ -347,8 +248,6 @@ fn a_4nec2_alias_with_a_deck_runs_as_plain_fnec() {
                 alias.display()
             )
         });
-
-    let _ = fs::remove_file(&alias);
 
     assert!(
         output.status.success(),
@@ -368,7 +267,7 @@ fn a_4nec2_alias_with_a_deck_runs_as_plain_fnec() {
 fn dropin_alias_keeps_report_on_stdout_and_warning_on_stderr() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
-    let alias = create_dropin_alias("nec2dxs500");
+    let alias = TempAlias::new("nec2dxs500");
 
     let output = Command::new(&alias)
         .arg("--solver")
@@ -381,8 +280,6 @@ fn dropin_alias_keeps_report_on_stdout_and_warning_on_stderr() {
                 alias.display()
             )
         });
-
-    let _ = fs::remove_file(&alias);
 
     assert!(
         output.status.success(),
@@ -415,9 +312,9 @@ fn dropin_alias_keeps_report_on_stdout_and_warning_on_stderr() {
 #[test]
 fn dropin_alias_missing_deck_keeps_exit_code_and_error_stream_contract() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let alias = create_dropin_alias("nec2dxs500");
-    let bogus_path = test_tmp_dir().join("fnec-dropin-missing.nec");
-    let _ = fs::remove_file(&bogus_path);
+    let alias = TempAlias::new("nec2dxs500");
+    let _bogus_dir = TempDir::new("missing");
+    let bogus_path = _bogus_dir.join("fnec-dropin-missing.nec");
 
     let output = Command::new(&alias)
         .arg(&bogus_path)
@@ -429,8 +326,6 @@ fn dropin_alias_missing_deck_keeps_exit_code_and_error_stream_contract() {
                 alias.display()
             )
         });
-
-    let _ = fs::remove_file(&alias);
 
     assert_eq!(
         output.status.code(),
@@ -460,10 +355,8 @@ fn dropin_alias_missing_deck_keeps_exit_code_and_error_stream_contract() {
 fn dropin_alias_run_does_not_create_files_in_working_directory() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
-    let alias = create_dropin_alias("nec2dxs500");
-    let sandbox = create_sandbox_dir("dropin-cwd-sandbox");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
-    let _sandbox_cleanup = TempPathCleanup::dir(sandbox.clone());
+    let alias = TempAlias::new("nec2dxs500");
+    let sandbox = TempDir::new("dropin-cwd-sandbox");
 
     let before_entries: Vec<PathBuf> = fs::read_dir(&sandbox)
         .expect("failed to read sandbox before run")
@@ -514,13 +407,11 @@ fn dropin_alias_run_does_not_create_files_in_working_directory() {
 
 #[test]
 fn dropin_alias_missing_deck_does_not_create_files_in_working_directory() {
-    let alias = create_dropin_alias("nec2dxs500");
-    let sandbox = create_sandbox_dir("dropin-cwd-missing-deck-sandbox");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
-    let _sandbox_cleanup = TempPathCleanup::dir(sandbox.clone());
+    let alias = TempAlias::new("nec2dxs500");
+    let sandbox = TempDir::new("dropin-cwd-missing-deck-sandbox");
 
-    let bogus_path = test_tmp_dir().join("fnec-dropin-missing-cwd.nec");
-    let _ = fs::remove_file(&bogus_path);
+    let _bogus_dir = TempDir::new("missing");
+    let bogus_path = _bogus_dir.join("fnec-dropin-missing-cwd.nec");
 
     let before_entries: Vec<PathBuf> = fs::read_dir(&sandbox)
         .expect("failed to read sandbox before missing-deck run")
@@ -572,10 +463,8 @@ fn dropin_alias_missing_deck_does_not_create_files_in_working_directory() {
 fn fournec2_alias_run_does_not_create_files_in_working_directory() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
-    let alias = create_dropin_alias("4nec2-kernel");
-    let sandbox = create_sandbox_dir("dropin-cwd-4nec2-sandbox");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
-    let _sandbox_cleanup = TempPathCleanup::dir(sandbox.clone());
+    let alias = TempAlias::new("4nec2-kernel");
+    let sandbox = TempDir::new("dropin-cwd-4nec2-sandbox");
 
     let before_entries: Vec<PathBuf> = fs::read_dir(&sandbox)
         .expect("failed to read 4nec2 sandbox before run")
@@ -628,10 +517,8 @@ fn fournec2_alias_run_does_not_create_files_in_working_directory() {
 fn dropin_alias_explicit_exec_cpu_run_does_not_create_files_in_working_directory() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
-    let alias = create_dropin_alias("nec2dxs3k0");
-    let sandbox = create_sandbox_dir("dropin-cwd-explicit-cpu-sandbox");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
-    let _sandbox_cleanup = TempPathCleanup::dir(sandbox.clone());
+    let alias = TempAlias::new("nec2dxs3k0");
+    let sandbox = TempDir::new("dropin-cwd-explicit-cpu-sandbox");
 
     let before_entries: Vec<PathBuf> = fs::read_dir(&sandbox)
         .expect("failed to read explicit-exec sandbox before run")
@@ -684,13 +571,11 @@ fn dropin_alias_explicit_exec_cpu_run_does_not_create_files_in_working_directory
 
 #[test]
 fn dropin_alias_explicit_exec_cpu_missing_deck_does_not_create_files_in_working_directory() {
-    let alias = create_dropin_alias("nec2dxs3k0");
-    let sandbox = create_sandbox_dir("dropin-cwd-explicit-cpu-missing-sandbox");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
-    let _sandbox_cleanup = TempPathCleanup::dir(sandbox.clone());
+    let alias = TempAlias::new("nec2dxs3k0");
+    let sandbox = TempDir::new("dropin-cwd-explicit-cpu-missing-sandbox");
 
-    let bogus_path = test_tmp_dir().join("fnec-dropin-explicit-missing-cwd.nec");
-    let _ = fs::remove_file(&bogus_path);
+    let _bogus_dir = TempDir::new("missing");
+    let bogus_path = _bogus_dir.join("fnec-dropin-explicit-missing-cwd.nec");
 
     let before_entries: Vec<PathBuf> = fs::read_dir(&sandbox)
         .expect("failed to read explicit-exec missing-deck sandbox before run")
@@ -744,8 +629,7 @@ fn dropin_alias_explicit_exec_cpu_missing_deck_does_not_create_files_in_working_
 fn fournec2_alias_keeps_report_on_stdout_and_warning_on_stderr() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
-    let alias = create_dropin_alias("4nec2-kernel");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
+    let alias = TempAlias::new("4nec2-kernel");
 
     let output = Command::new(&alias)
         .arg("--solver")
@@ -791,8 +675,7 @@ fn fournec2_alias_keeps_report_on_stdout_and_warning_on_stderr() {
 fn dropin_alias_explicit_exec_cpu_keeps_report_on_stdout_and_warning_on_stderr() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
-    let alias = create_dropin_alias("nec2dxs3k0");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
+    let alias = TempAlias::new("nec2dxs3k0");
 
     let output = Command::new(&alias)
         .arg("--solver")
@@ -838,10 +721,9 @@ fn dropin_alias_explicit_exec_cpu_keeps_report_on_stdout_and_warning_on_stderr()
 
 #[test]
 fn dropin_alias_explicit_exec_cpu_missing_deck_keeps_exit_code_and_error_stream_contract() {
-    let alias = create_dropin_alias("nec2dxs3k0");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
-    let bogus_path = test_tmp_dir().join("fnec-dropin-explicit-missing-stream.nec");
-    let _ = fs::remove_file(&bogus_path);
+    let alias = TempAlias::new("nec2dxs3k0");
+    let _bogus_dir = TempDir::new("missing");
+    let bogus_path = _bogus_dir.join("fnec-dropin-explicit-missing-stream.nec");
 
     let output = Command::new(&alias)
         .arg("--exec")
@@ -889,8 +771,7 @@ fn nec2mp_alias_matrix_with_a_deck_runs_as_plain_fnec() {
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
 
     for alias_name in nec2mp_alias_names() {
-        let alias = create_dropin_alias(alias_name);
-        let _alias_cleanup = TempPathCleanup::file(alias.clone());
+        let alias = TempAlias::new(alias_name);
 
         let output = Command::new(&alias)
             .arg("--solver")
@@ -922,8 +803,7 @@ fn nec2mp_alias_matrix_with_a_deck_keeps_an_explicit_exec() {
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
 
     for alias_name in nec2mp_alias_names() {
-        let alias = create_dropin_alias(alias_name);
-        let _alias_cleanup = TempPathCleanup::file(alias.clone());
+        let alias = TempAlias::new(alias_name);
 
         let output = Command::new(&alias)
             .arg("--solver")
@@ -957,8 +837,7 @@ fn nec2mp_alias_matrix_keeps_report_on_stdout_and_warning_on_stderr() {
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
 
     for alias_name in nec2mp_alias_names() {
-        let alias = create_dropin_alias(alias_name);
-        let _alias_cleanup = TempPathCleanup::file(alias.clone());
+        let alias = TempAlias::new(alias_name);
 
         let output = Command::new(&alias)
             .arg("--solver")
@@ -1003,10 +882,9 @@ fn nec2mp_alias_matrix_missing_deck_keeps_exit_code_and_error_stream_contract() 
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
 
     for alias_name in nec2mp_alias_names() {
-        let alias = create_dropin_alias(alias_name);
-        let _alias_cleanup = TempPathCleanup::file(alias.clone());
-        let bogus_path = test_tmp_dir().join(format!("fnec-{alias_name}-missing.nec"));
-        let _ = fs::remove_file(&bogus_path);
+        let alias = TempAlias::new(alias_name);
+        let _bogus_dir = TempDir::new("missing");
+        let bogus_path = _bogus_dir.join(format!("fnec-{alias_name}-missing.nec"));
 
         let output = Command::new(&alias)
             .arg(&bogus_path)
@@ -1047,10 +925,8 @@ fn nec2mp_alias_matrix_run_does_not_create_files_in_working_directory() {
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
 
     for alias_name in nec2mp_alias_names() {
-        let alias = create_dropin_alias(alias_name);
-        let sandbox = create_sandbox_dir(&format!("dropin-cwd-{alias_name}-sandbox"));
-        let _alias_cleanup = TempPathCleanup::file(alias.clone());
-        let _sandbox_cleanup = TempPathCleanup::dir(sandbox.clone());
+        let alias = TempAlias::new(alias_name);
+        let sandbox = TempDir::new(&format!("dropin-cwd-{alias_name}-sandbox"));
 
         let before_entries: Vec<PathBuf> = fs::read_dir(&sandbox)
             .expect("failed to read sandbox before run")
@@ -1100,13 +976,11 @@ fn nec2mp_alias_matrix_run_does_not_create_files_in_working_directory() {
 #[test]
 fn nec2mp_alias_matrix_missing_deck_does_not_create_files_in_working_directory() {
     for alias_name in nec2mp_alias_names() {
-        let alias = create_dropin_alias(alias_name);
-        let sandbox = create_sandbox_dir(&format!("dropin-cwd-{alias_name}-missing-sandbox"));
-        let _alias_cleanup = TempPathCleanup::file(alias.clone());
-        let _sandbox_cleanup = TempPathCleanup::dir(sandbox.clone());
+        let alias = TempAlias::new(alias_name);
+        let sandbox = TempDir::new(&format!("dropin-cwd-{alias_name}-missing-sandbox"));
 
-        let bogus_path = test_tmp_dir().join(format!("fnec-{alias_name}-missing-cwd.nec"));
-        let _ = fs::remove_file(&bogus_path);
+        let _bogus_dir = TempDir::new("missing");
+        let bogus_path = _bogus_dir.join(format!("fnec-{alias_name}-missing-cwd.nec"));
 
         let before_entries: Vec<PathBuf> = fs::read_dir(&sandbox)
             .expect("failed to read sandbox before missing-deck run")
@@ -1158,8 +1032,7 @@ fn nec2mp_alias_matrix_explicit_exec_cpu_keeps_report_on_stdout_and_warning_on_s
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
 
     for alias_name in nec2mp_alias_names() {
-        let alias = create_dropin_alias(alias_name);
-        let _alias_cleanup = TempPathCleanup::file(alias.clone());
+        let alias = TempAlias::new(alias_name);
 
         let output = Command::new(&alias)
             .arg("--solver")
@@ -1204,11 +1077,9 @@ fn nec2mp_alias_matrix_explicit_exec_cpu_keeps_report_on_stdout_and_warning_on_s
 #[test]
 fn nec2mp_alias_matrix_explicit_exec_cpu_missing_deck_keeps_exit_code_and_error_stream_contract() {
     for alias_name in nec2mp_alias_names() {
-        let alias = create_dropin_alias(alias_name);
-        let _alias_cleanup = TempPathCleanup::file(alias.clone());
-        let bogus_path =
-            test_tmp_dir().join(format!("fnec-{alias_name}-explicit-missing-stream.nec"));
-        let _ = fs::remove_file(&bogus_path);
+        let alias = TempAlias::new(alias_name);
+        let _bogus_dir = TempDir::new("missing");
+        let bogus_path = _bogus_dir.join(format!("fnec-{alias_name}-explicit-missing-stream.nec"));
 
         let output = Command::new(&alias)
             .arg("--exec")
@@ -1246,46 +1117,6 @@ fn nec2mp_alias_matrix_explicit_exec_cpu_missing_deck_keeps_exit_code_and_error_
             "stderr must not contain report output on explicit-exec missing-deck errors for alias '{alias_name}', got:\n{stderr}"
         );
     }
-}
-
-/// Two aliases with the same name must never share a path.
-///
-/// Regression for the `ETXTBSY` race above: the alias path used to be keyed on
-/// `(name, nanoseconds)` only, so parallel matrix tests looping over one shared
-/// alias-name list could collide. A tight loop reproduces the same-nanosecond case
-/// far more reliably than the tests that hit it in the wild.
-#[test]
-fn dropin_alias_paths_are_unique_within_a_process() {
-    let mut seen = std::collections::HashSet::new();
-    for _ in 0..10_000 {
-        let p = make_dropin_alias_path("nec2dxs1K5");
-        assert!(
-            seen.insert(p.clone()),
-            "duplicate alias path: {}",
-            p.display()
-        );
-    }
-}
-
-/// The same name used concurrently from several threads must also stay distinct —
-/// that is the shape the matrix tests actually take.
-#[test]
-fn dropin_alias_paths_are_unique_across_threads() {
-    let seen = std::sync::Mutex::new(std::collections::HashSet::new());
-    std::thread::scope(|s| {
-        for _ in 0..8 {
-            s.spawn(|| {
-                for _ in 0..500 {
-                    let p = make_dropin_alias_path("nec2dxs1K5");
-                    assert!(
-                        seen.lock().expect("seen lock").insert(p.clone()),
-                        "duplicate alias path across threads: {}",
-                        p.display()
-                    );
-                }
-            });
-        }
-    });
 }
 
 /// A CPU sweep solves its points in parallel, so the reports must still walk the
