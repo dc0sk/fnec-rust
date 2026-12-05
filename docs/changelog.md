@@ -18,7 +18,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Fixed
 
 - **A finite `GN 0` or `GN 2` that names no medium now says so, and the NEC-2D report
-  prints the medium the solve used** (FND-338, FND-371). With ε_r and σ both zero or
+  prints the medium the solve used** (FND-338, FND-371, #694). With ε_r and σ both zero or
   blank nec2c prints NAN in every column; fnec solved on average ground (ε_r 13,
   σ 0.005 S/m) without a word, and `--output-format nec2d` printed `RELATIVE
   DIELECTRIC CONST.= 0.000`, `CONDUCTIVITY= 0.000E+00` and a complex constant of
