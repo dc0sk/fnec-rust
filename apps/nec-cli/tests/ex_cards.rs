@@ -243,6 +243,27 @@ fn ex_type5_matches_ex_type0_feedpoint_impedance() {
         (zr5 - zr0).abs() < 1e-3 && (zi5 - zi0).abs() < 1e-3,
         "EX type 5 Z ({zr5:.4}+j{zi5:.4}) != type 0 Z ({zr0:.4}+j{zi0:.4})"
     );
+    // The equality is the whole of what the warning says (FND-339): the deck says
+    // it is solved as EX 0 once, naming its line, and the EX 0 deck says nothing.
+    // nec2c's own EX 5 is 85.060 + j43.919 against its EX 0 79.004 + j41.448 at 21
+    // segments (7.7 % in R) and 95.108 + j50.447 against 79.737 + j42.407 at 401
+    // (19 %): not converging, so the warning carries no percentage and there is no
+    // band here to gate it on.
+    let stderr5 = String::from_utf8_lossy(&out5.stderr);
+    assert_eq!(
+        stderr5.matches("EX 5 is solved as an EX 0").count(),
+        1,
+        "{stderr5}"
+    );
+    assert!(
+        stderr5.contains("line 2: EX 5 is solved as an EX 0"),
+        "{stderr5}"
+    );
+    let stderr0 = String::from_utf8_lossy(
+        &run_fnec_output(&p0, &workspace_root, &["--solver", "hallen"]).stderr,
+    )
+    .into_owned();
+    assert!(!stderr0.contains("EX 5 is solved"), "{stderr0}");
 }
 
 #[test]

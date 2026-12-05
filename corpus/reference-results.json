@@ -269,14 +269,16 @@
     },
     "dipole-ex5-freesp-51seg": {
       "deck_file": "dipole-ex5-freesp-51seg.nec",
-      "description": "Half-wave dipole, free space, 51 seg, 14.2 MHz, EX type 5 (voltage source, current-slope discontinuity). PH8-CHK-003: fnec models type 5 as a voltage source via the applied-field method, giving the same result as type 0 (NEC's separate current-slope numerics, ~6% different, are not modelled).",
+      "description": "Half-wave dipole, free space, 51 seg, 14.2 MHz, EX type 5 (voltage source, current-slope discontinuity). PH8-CHK-003: fnec solves type 5 as a voltage source via the applied-field method, giving the same result as type 0, and says so with a warning (FND-339). NEC's separate current-slope source is not modelled, and nec2c's own EX 5 differs from its EX 0 by an amount that depends on the mesh (+7.7 % in R at 21 segments, +19 % at 401): see docs/ph8-chk-003-ex-type5.md.",
       "frequency_mhz": 14.2,
       "segments": 51,
       "wires": 1,
       "sources": 1,
       "ground": "none",
-      "reference_source": "fnec Hallen voltage-source solve (EX type 5 = applied-field voltage source == type 0)",
-      "expected_warning_substrings": [],
+      "reference_source": "fnec regression pin, not a reference: fnec Hallen voltage-source solve (EX type 5 = applied-field voltage source == type 0). nec2c's EX 5 differs from it, by an amount that depends on the mesh (docs/ph8-chk-003-ex-type5.md)",
+      "expected_warning_substrings": [
+        "EX 5 is solved as an EX 0"
+      ],
       "forbidden_warning_substrings": [],
       "feedpoint_impedance": {
         "real_ohm": 79.331456,
@@ -295,7 +297,7 @@
     },
     "dipole-ex5-pulse-current-freesp-51seg": {
       "deck_file": "dipole-ex5-pulse-current-freesp-51seg.nec",
-      "description": "Half-wave dipole, 51 seg, 14.2 MHz, EX type 5 voltage source on the pulse solver path. PH8-CHK-003: type 5 is a voltage source and solves under --solver pulse (same value as type 0).",
+      "description": "Half-wave dipole, 51 seg, 14.2 MHz, EX type 5 voltage source on the pulse solver path. PH8-CHK-003: type 5 is a voltage source and solves under --solver pulse (same value as type 0), with the FND-339 warning that it is solved as EX 0.",
       "cli_args": [
         "--solver",
         "pulse",
@@ -307,10 +309,10 @@
       "sources": 1,
       "ground": "none",
       "reference_source": "fnec pulse solver EX5 current-source implementation (regression)",
-      "expected_warning_substrings": [],
-      "forbidden_warning_substrings": [
-        "EX type 5 is currently treated like EX type 0"
+      "expected_warning_substrings": [
+        "EX 5 is solved as an EX 0"
       ],
+      "forbidden_warning_substrings": [],
       "feedpoint_impedance": {
         "real_ohm": -345.626023,
         "imag_ohm": -988.019173

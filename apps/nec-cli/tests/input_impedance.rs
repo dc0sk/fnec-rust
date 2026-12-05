@@ -349,7 +349,7 @@ fn a_tag_0_source_is_found_by_its_card() {
 
 /// An EX 5 is the source even when an EX 0 comes later and carries the digit.
 /// nec2c: SOURCE SEGMENT 41. Compared with fnec's own FEEDPOINTS row, not with
-/// nec2c: EX 5 is a documented ~6 % non-goal (card-support-matrix.md).
+/// nec2c's EX 5 is a different source model (docs/ph8-chk-003-ex-type5.md).
 #[test]
 fn an_ex_5_is_preferred_to_a_later_ex_0() {
     let o = fnec(

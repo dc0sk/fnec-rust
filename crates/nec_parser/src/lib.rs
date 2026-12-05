@@ -99,6 +99,11 @@ pub enum ParseError {
     /// NEC-2 drives it at 1 + j0 V (nec2c `main.c:561-563`, `586-588`, any
     /// |V| < 1e-20), and so does fnec. A warning (FND-328).
     DefaultVoltage { line: usize, excitation_type: u32 },
+    /// An `EX 5` card, once per deck, naming its line: fnec solves it as an `EX 0`
+    /// applied-field source. NEC-2's current-slope-discontinuity source is not
+    /// modelled, and nec2c's impedance for it differs from its own `EX 0`, by an
+    /// amount that depends on the mesh. A warning (FND-339).
+    Ex5AsEx0 { line: usize },
     /// An `LD`, `EX` or `TL`/`NT` card that restarts its group: a card of another
     /// family sat between it and the earlier cards of its own, and NEC-2 then
     /// discards those earlier cards (nec2c's `iflow`, `main.c`). fnec does too, so
@@ -196,6 +201,13 @@ impl std::fmt::Display for ParseError {
                 "line {line}: EX {excitation_type} names no voltage (F1 = F2 = 0); NEC-2 \
                  drives such a source at 1 + j0 V and fnec does too; write the voltage to \
                  silence this"
+            ),
+            ParseError::Ex5AsEx0 { line } => write!(
+                f,
+                "line {line}: EX 5 is solved as an EX 0 applied-field voltage source; NEC-2's \
+                 current-slope-discontinuity source is not modelled, and nec2c's impedance \
+                 for it differs from its EX 0 by an amount that depends on the mesh and \
+                 grows with it (docs/ph8-chk-003-ex-type5.md)"
             ),
             ParseError::GroupRestart {
                 line,
@@ -521,6 +533,8 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
     // not a `'` comment; only a blank line or a `#`/space comment line, which
     // nec2c's `load_line` discards before the GC is read (FND-329).
     let mut taper_pending: Option<(usize, u32, u32)> = None;
+    // FND-339: the deck's first `EX 5` says it is solved as `EX 0`, once.
+    let mut ex5_warned = false;
     // FND-327: nec2c's `iflow`. An LD, EX or NT/TL card that arrives when the last
     // card was of another family (PT and PQ aside) discards the earlier cards of
     // its own family before it is stored. `groups` follows those cards.
@@ -1177,6 +1191,10 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
                         }
                         _ => {}
                     }
+                }
+                if excitation_type == 5 && !ex5_warned {
+                    ex5_warned = true;
+                    warnings.push(ParseError::Ex5AsEx0 { line: lineno });
                 }
                 deck.cards.push(Card::Ex(ExCard {
                     excitation_type,
@@ -2519,7 +2537,15 @@ EN
         // refused, FND-309).
         let input = "EX 5 2 7 10 1.5 -0.25\nEN\n";
         let result = parse(input).expect("parse must succeed");
-        assert!(result.warnings.is_empty());
+        // The one warning is the EX 5 caveat (FND-339), none about I4.
+        assert!(
+            matches!(
+                result.warnings.as_slice(),
+                [ParseError::Ex5AsEx0 { line: 1 }]
+            ),
+            "{:?}",
+            result.warnings
+        );
         assert_eq!(result.deck.cards.len(), 2);
         assert_eq!(
             result.deck.cards[0],
@@ -3187,6 +3213,11 @@ EN
         ] {
             let (e, w) = ex_of(ex).unwrap_or_else(|e| panic!("{ex}: {e}"));
             assert_eq!((e.voltage_real, e.voltage_imag), (1.0, 0.0), "{ex}");
+            // An EX 5 carries its own warning besides (FND-339); two on that card.
+            let w: Vec<&ParseError> = w
+                .iter()
+                .filter(|w| !matches!(w, ParseError::Ex5AsEx0 { .. }))
+                .collect();
             let [ParseError::DefaultVoltage { line: 4, .. }] = w.as_slice() else {
                 panic!("{ex}: {w:?}");
             };
@@ -3206,8 +3237,50 @@ EN
         ] {
             let (e, w) = ex_of(ex).unwrap_or_else(|e| panic!("{ex}: {e}"));
             assert_eq!((e.voltage_real, e.voltage_imag), v, "{ex}");
+            let w: Vec<&ParseError> = w
+                .iter()
+                .filter(|w| !matches!(w, ParseError::Ex5AsEx0 { .. }))
+                .collect();
             assert!(w.is_empty(), "{ex}: {w:?}");
         }
+    }
+
+    /// FND-339: fnec solves `EX 5` as `EX 0`, and says so once per deck, naming the
+    /// line of the first one, in words that claim no percentage (nec2c's EX 5
+    /// differs from its own EX 0 by 7.7 % at 21 segments and 19 % at 401 on a
+    /// half-wave dipole: a mesh-dependent amount, so no bound is quoted). An EX 0
+    /// deck says nothing, and an EX 5 with no voltage carries both warnings.
+    #[test]
+    fn an_ex5_card_warns_once_per_deck_that_it_is_solved_as_ex0() {
+        let warns = |decks: &str| -> Vec<ParseError> {
+            parse(&format!(
+                "GW 1 21 0 0 -2.5 0 0 2.5 .001\nGE\n{decks}FR 0 1 0 0 30 0\nEN\n"
+            ))
+            .unwrap()
+            .warnings
+            .into_iter()
+            .filter(|w| matches!(w, ParseError::Ex5AsEx0 { .. }))
+            .collect()
+        };
+        let one = warns("EX 5 1 11 0 1 0\n");
+        let [ParseError::Ex5AsEx0 { line: 3 }] = one.as_slice() else {
+            panic!("{one:?}");
+        };
+        let msg = one[0].to_string();
+        assert!(
+            msg.contains("line 3") && msg.contains("EX 0") && !msg.contains('%'),
+            "{msg}"
+        );
+        // Two EX 5 cards, one warning, at the first.
+        let two = warns("EX 5 1 11 0 1 0\nEX 5 1 5 0 1 0\n");
+        assert!(
+            matches!(two.as_slice(), [ParseError::Ex5AsEx0 { line: 3 }]),
+            "{two:?}"
+        );
+        assert!(warns("EX 0 1 11 0 1 0\n").is_empty());
+        assert!(warns("EX 4 1 11 0 1 0\n").is_empty());
+        // No voltage: this warning and FND-328's both.
+        assert_eq!(warns("EX 5 1 11 0\n").len(), 1);
     }
 
     /// fnec's EX 4 current source has no NEC-2 default: 0 A is refused by name,
