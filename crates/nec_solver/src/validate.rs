@@ -108,10 +108,11 @@ pub fn segment_intersection_error(segs: &[Segment]) -> Option<String> {
             let a = &segs[i];
             let b = &segs[j];
 
-            // Ignore same-wire neighboring segments and endpoint junctions.
-            if a.tag == b.tag {
-                continue;
-            }
+            // Endpoint junctions are legal, and so are same-wire neighbours (they
+            // share an endpoint). No pair is skipped for its TAG (FND-343): two
+            // wires crossing on one tag are the same unsupported geometry as on
+            // two, and a pair inside one straight wire cannot qualify (collinear
+            // pairs take the parallel branch, whose closest point is an end).
             if segments_share_endpoint(a, b, TOUCH_EPS) {
                 continue;
             }
@@ -2776,6 +2777,55 @@ mod tests {
             SolverContext::cli_hallen(),
         );
         assert!(has_error(&diags), "diagnose must surface it as an Error");
+    }
+
+    #[test]
+    fn wires_crossing_mid_span_are_a_hard_error_on_one_tag_too() {
+        // FND-343: the one-tag twin of the test above. The pair loop skipped equal
+        // tags, so a second `GW 1` crossing the first was solved and silent.
+        for (a, b) in [(1, 1), (0, 0), (1, 2)] {
+            let (deck, segs) = deck_and_segs(&format!(
+                "GW {a} 11 -5 0 0 5 0 0 0.001\nGW {b} 11 0 -5 0 0 5 0 0.001\nGE\nEX 0 {a} 6 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n"
+            ));
+            let err = segment_intersection_error(&segs)
+                .unwrap_or_else(|| panic!("tags {a},{b}: crossing wires must be rejected"));
+            assert!(err.contains("intersecting-wire"), "{err}");
+            let diags = diagnose(
+                &deck,
+                &segs,
+                &GroundModel::FreeSpace,
+                14.2e6,
+                SolverContext::cli_hallen(),
+            );
+            assert!(has_error(&diags), "tags {a},{b}: diagnose must surface it");
+        }
+    }
+
+    #[test]
+    fn an_endpoint_junction_on_one_tag_is_not_an_intersection() {
+        // The one-tag twin of the negative control below: a bend, a split, a T
+        // joined at a mid-wire end, and a straight run cut into two cards.
+        for src in [
+            "GW 1 11 -5 0 0 0 0 0 0.001\nGW 1 11 0 0 0 0 5 0 0.001\nGE\nEX 0 1 6 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
+            "GW 1 11 -5 0 0 0 0 0 0.001\nGW 1 11 0 0 0 5 0 0 0.001\nGE\nEX 0 1 6 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
+            "GW 1 12 -5 0 0 5 0 0 0.001\nGW 1 5 0 0 0 0 5 0 0.001\nGE\nEX 0 1 6 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
+        ] {
+            let (_deck, segs) = deck_and_segs(src);
+            // The T's stem ends on a segment boundary of the bar only when the bar's
+            // segment count puts one at the origin: 12 segments over 10 m does.
+            assert_eq!(segment_intersection_error(&segs), None, "{src}");
+        }
+    }
+
+    #[test]
+    fn a_long_straight_wire_has_no_intersection_with_itself() {
+        // Collinear pairs inside one wire take the parallel branch, whose closest
+        // point is an end, never an interior one: deleting the same-tag skip must
+        // not make a straight wire cross itself.
+        let (_deck, segs) = deck_and_segs(
+            "GW 1 201 -5 0 0 5 0 0 0.001\nGE\nEX 0 1 101 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
+        );
+        assert_eq!(segment_intersection_error(&segs), None);
     }
 
     #[test]

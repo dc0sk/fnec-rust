@@ -1,8 +1,10 @@
-# FND-320: test files in apps/nec-cli/tests that may call temp_dir() outside common/mod.rs.
-# scripts/check-scratch-paths.py fails on any other file that calls it, and on an entry
-# here whose file no longer does, so this list can only shrink. A scratch path in a
-# test belongs on common::TempDeck (a file) or common::TempDir (a directory); the 41
-# files that built theirs by hand moved onto them (FND-320).
+# FND-320, FND-352: test files in apps/nec-cli/tests that may build a scratch path or an
+# alias by hand (temp_dir(), CARGO_TARGET_TMPDIR, a .tmp/ path, symlink(), fs::copy(), ...)
+# outside common/mod.rs. scripts/check-scratch-paths.py fails on any other file that does,
+# and on an entry here whose file no longer matches, so this list can only shrink. A
+# scratch path in a test belongs on common::TempDeck (a file), common::TempDir (a
+# directory) or common::TempAlias (an alias of the binary); the files that built theirs
+# by hand moved onto them (FND-320, FND-352, FND-410).
 #
 # <path>  # <reason>
 apps/nec-cli/tests/temp_deck_contract.rs  # permanent: plants a file on a known path to test TempDeck::try_at itself
