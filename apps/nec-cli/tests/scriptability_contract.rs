@@ -1,77 +1,12 @@
-use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
 
-#[cfg(unix)]
-use std::os::unix::fs::symlink;
+mod common;
 
-fn test_tmp_dir() -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join(".tmp/nec-cli-tests");
-    fs::create_dir_all(&dir).expect("failed to create repo-local test tmp dir");
-    dir
-}
+use common::{TempAlias, TempDeck, TempDir};
 
-fn write_temp_deck(prefix: &str, body: &str) -> PathBuf {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system clock before UNIX_EPOCH")
-        .as_nanos();
-    let path = test_tmp_dir().join(format!("fnec-{prefix}-{now}.nec"));
-    fs::write(&path, body).expect("failed to write temporary deck");
-    path
-}
-
-fn make_dropin_alias_path(alias_name: &str) -> PathBuf {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system clock before UNIX_EPOCH")
-        .as_nanos();
-    test_tmp_dir().join(format!("fnec-dropin-alias-{alias_name}-{now}"))
-}
-
-fn create_dropin_alias(alias_name: &str) -> PathBuf {
-    let source = PathBuf::from(env!("CARGO_BIN_EXE_fnec"));
-    let alias = make_dropin_alias_path(alias_name);
-
-    #[cfg(unix)]
-    {
-        if symlink(&source, &alias).is_ok() {
-            return alias;
-        }
-    }
-
-    if fs::hard_link(&source, &alias).is_ok() {
-        return alias;
-    }
-
-    fs::copy(&source, &alias).unwrap_or_else(|e| {
-        panic!(
-            "failed to create drop-in alias by copy from '{}' to '{}': {e}",
-            source.display(),
-            alias.display()
-        )
-    });
-
-    alias
-}
-
-struct TempPathCleanup {
-    path: PathBuf,
-}
-
-impl TempPathCleanup {
-    fn file(path: PathBuf) -> Self {
-        Self { path }
-    }
-}
-
-impl Drop for TempPathCleanup {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
-    }
+fn write_temp_deck(prefix: &str, body: &str) -> TempDeck {
+    TempDeck::new(&format!("fnec-{prefix}.nec"), body)
 }
 
 fn nec2mp_alias_names() -> [&'static str; 6] {
@@ -99,8 +34,6 @@ fn report_headers_are_machine_parseable_on_stdout() {
         .current_dir(&workspace_root)
         .output()
         .unwrap_or_else(|e| panic!("Failed to run fnec for scriptability test: {e}"));
-
-    let _ = fs::remove_file(&deck_path);
 
     assert!(
         output.status.success(),
@@ -146,8 +79,6 @@ fn warnings_stay_on_stderr_not_stdout() {
         .output()
         .unwrap_or_else(|e| panic!("Failed to run fnec for stream test: {e}"));
 
-    let _ = fs::remove_file(&deck_path);
-
     assert!(
         output.status.success(),
         "fnec failed: {}",
@@ -187,8 +118,6 @@ fn benchmark_json_stays_on_stderr_not_stdout() {
         .current_dir(&workspace_root)
         .output()
         .unwrap_or_else(|e| panic!("Failed to run fnec for bench stream test: {e}"));
-
-    let _ = fs::remove_file(&deck_path);
 
     assert!(
         output.status.success(),
@@ -230,8 +159,6 @@ fn bench_csv_stays_on_stderr_not_stdout() {
         .output()
         .unwrap_or_else(|e| panic!("Failed to run fnec for bench csv stream test: {e}"));
 
-    let _ = fs::remove_file(&deck_path);
-
     assert!(
         output.status.success(),
         "fnec failed: {}",
@@ -271,8 +198,6 @@ fn load_table_stays_on_stdout_while_warnings_stay_on_stderr() {
         .output()
         .unwrap_or_else(|e| panic!("Failed to run fnec for load-table stream test: {e}"));
 
-    let _ = fs::remove_file(&deck_path);
-
     assert!(
         output.status.success(),
         "fnec failed: {}",
@@ -308,8 +233,8 @@ fn load_table_stays_on_stdout_while_warnings_stay_on_stderr() {
 #[test]
 fn nonexistent_deck_exits_with_code_1_and_error_on_stderr() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let bogus_path = test_tmp_dir().join("fnec-definitely-does-not-exist.nec");
-    let _ = fs::remove_file(&bogus_path);
+    let _bogus_dir = TempDir::new("missing");
+    let bogus_path = _bogus_dir.join("fnec-definitely-does-not-exist.nec");
 
     let output = Command::new(env!("CARGO_BIN_EXE_fnec"))
         .arg("--solver")
@@ -370,8 +295,7 @@ fn no_arg_invocation_exits_with_code_2_and_usage_on_stderr() {
 fn dropin_alias_bench_json_stays_on_stderr_not_stdout() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
-    let alias = create_dropin_alias("nec2dxs500");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
+    let alias = TempAlias::new("nec2dxs500");
 
     let output = Command::new(&alias)
         .arg("--solver")
@@ -414,8 +338,7 @@ fn dropin_alias_bench_json_stays_on_stderr_not_stdout() {
 fn fournec2_alias_bench_json_stays_on_stderr_not_stdout() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
-    let alias = create_dropin_alias("4nec2-kernel");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
+    let alias = TempAlias::new("4nec2-kernel");
 
     let output = Command::new(&alias)
         .arg("--solver")
@@ -458,8 +381,7 @@ fn fournec2_alias_bench_json_stays_on_stderr_not_stdout() {
 fn dropin_alias_explicit_exec_cpu_bench_json_stays_on_stderr_not_stdout() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
-    let alias = create_dropin_alias("nec2dxs3k0");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
+    let alias = TempAlias::new("nec2dxs3k0");
 
     let output = Command::new(&alias)
         .arg("--solver")
@@ -506,8 +428,7 @@ fn dropin_alias_explicit_exec_cpu_bench_json_stays_on_stderr_not_stdout() {
 fn dropin_alias_bench_csv_stays_on_stderr_not_stdout() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
-    let alias = create_dropin_alias("nec2dxs500");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
+    let alias = TempAlias::new("nec2dxs500");
 
     let output = Command::new(&alias)
         .arg("--solver")
@@ -549,10 +470,9 @@ fn dropin_alias_bench_csv_stays_on_stderr_not_stdout() {
 #[test]
 fn fournec2_alias_missing_deck_keeps_exit_code_and_error_on_stderr() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let alias = create_dropin_alias("4nec2-kernel");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
-    let bogus_path = test_tmp_dir().join("fnec-4nec2-missing-stream.nec");
-    let _ = fs::remove_file(&bogus_path);
+    let alias = TempAlias::new("4nec2-kernel");
+    let _bogus_dir = TempDir::new("missing");
+    let bogus_path = _bogus_dir.join("fnec-4nec2-missing-stream.nec");
 
     let output = Command::new(&alias)
         .arg(&bogus_path)
@@ -595,8 +515,7 @@ fn fournec2_alias_missing_deck_keeps_exit_code_and_error_on_stderr() {
 fn fournec2_alias_bench_csv_stays_on_stderr_not_stdout() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
-    let alias = create_dropin_alias("4nec2-kernel");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
+    let alias = TempAlias::new("4nec2-kernel");
 
     let output = Command::new(&alias)
         .arg("--solver")
@@ -639,8 +558,7 @@ fn fournec2_alias_bench_csv_stays_on_stderr_not_stdout() {
 fn dropin_alias_explicit_exec_cpu_bench_csv_stays_on_stderr_not_stdout() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
-    let alias = create_dropin_alias("nec2dxs3k0");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
+    let alias = TempAlias::new("nec2dxs3k0");
 
     let output = Command::new(&alias)
         .arg("--solver")
@@ -686,10 +604,9 @@ fn dropin_alias_explicit_exec_cpu_bench_csv_stays_on_stderr_not_stdout() {
 #[test]
 fn dropin_alias_missing_deck_keeps_exit_code_and_error_on_stderr() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let alias = create_dropin_alias("nec2dxs500");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
-    let bogus_path = test_tmp_dir().join("fnec-nec2dxs-missing-stream.nec");
-    let _ = fs::remove_file(&bogus_path);
+    let alias = TempAlias::new("nec2dxs500");
+    let _bogus_dir = TempDir::new("missing");
+    let bogus_path = _bogus_dir.join("fnec-nec2dxs-missing-stream.nec");
 
     let output = Command::new(&alias)
         .arg(&bogus_path)
@@ -733,10 +650,9 @@ fn dropin_alias_missing_deck_keeps_exit_code_and_error_on_stderr() {
 #[test]
 fn dropin_alias_explicit_exec_cpu_missing_deck_keeps_exit_code_and_error_on_stderr() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let alias = create_dropin_alias("nec2dxs3k0");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
-    let bogus_path = test_tmp_dir().join("fnec-explicit-nec2dxs-missing-stream.nec");
-    let _ = fs::remove_file(&bogus_path);
+    let alias = TempAlias::new("nec2dxs3k0");
+    let _bogus_dir = TempDir::new("missing");
+    let bogus_path = _bogus_dir.join("fnec-explicit-nec2dxs-missing-stream.nec");
 
     let output = Command::new(&alias)
         .arg("--exec")
@@ -782,8 +698,7 @@ fn dropin_alias_explicit_exec_cpu_missing_deck_keeps_exit_code_and_error_on_stde
 fn fournec2_alias_explicit_exec_cpu_bench_json_stays_on_stderr_not_stdout() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
-    let alias = create_dropin_alias("4nec2-kernel");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
+    let alias = TempAlias::new("4nec2-kernel");
 
     let output = Command::new(&alias)
         .arg("--solver")
@@ -830,8 +745,7 @@ fn fournec2_alias_explicit_exec_cpu_bench_json_stays_on_stderr_not_stdout() {
 fn fournec2_alias_explicit_exec_cpu_bench_csv_stays_on_stderr_not_stdout() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
-    let alias = create_dropin_alias("4nec2-kernel");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
+    let alias = TempAlias::new("4nec2-kernel");
 
     let output = Command::new(&alias)
         .arg("--solver")
@@ -877,10 +791,9 @@ fn fournec2_alias_explicit_exec_cpu_bench_csv_stays_on_stderr_not_stdout() {
 #[test]
 fn fournec2_alias_explicit_exec_cpu_missing_deck_keeps_exit_code_and_error_on_stderr() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let alias = create_dropin_alias("4nec2-kernel");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
-    let bogus_path = test_tmp_dir().join("fnec-explicit-4nec2-missing-stream.nec");
-    let _ = fs::remove_file(&bogus_path);
+    let alias = TempAlias::new("4nec2-kernel");
+    let _bogus_dir = TempDir::new("missing");
+    let bogus_path = _bogus_dir.join("fnec-explicit-4nec2-missing-stream.nec");
 
     let output = Command::new(&alias)
         .arg("--exec")
@@ -926,8 +839,7 @@ fn fournec2_alias_explicit_exec_cpu_missing_deck_keeps_exit_code_and_error_on_st
 #[test]
 fn dropin_alias_no_arg_invocation_is_the_kernel_and_needs_two_files_on_stdin() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let alias = create_dropin_alias("nec2dxs500");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
+    let alias = TempAlias::new("nec2dxs500");
 
     let output = Command::new(&alias)
         .current_dir(&workspace_root)
@@ -956,8 +868,7 @@ fn dropin_alias_no_arg_invocation_is_the_kernel_and_needs_two_files_on_stdin() {
 #[test]
 fn fournec2_alias_no_arg_invocation_is_the_kernel_and_needs_two_files_on_stdin() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let alias = create_dropin_alias("4nec2-kernel");
-    let _alias_cleanup = TempPathCleanup::file(alias.clone());
+    let alias = TempAlias::new("4nec2-kernel");
 
     let output = Command::new(&alias)
         .current_dir(&workspace_root)
@@ -989,8 +900,7 @@ fn nec2mp_alias_matrix_bench_json_stays_on_stderr_not_stdout() {
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
 
     for alias_name in nec2mp_alias_names() {
-        let alias = create_dropin_alias(alias_name);
-        let _alias_cleanup = TempPathCleanup::file(alias.clone());
+        let alias = TempAlias::new(alias_name);
 
         let output = Command::new(&alias)
             .arg("--solver")
@@ -1038,8 +948,7 @@ fn nec2mp_alias_matrix_bench_csv_stays_on_stderr_not_stdout() {
     let deck_path = workspace_root.join("corpus/dipole-freesp-51seg.nec");
 
     for alias_name in nec2mp_alias_names() {
-        let alias = create_dropin_alias(alias_name);
-        let _alias_cleanup = TempPathCleanup::file(alias.clone());
+        let alias = TempAlias::new(alias_name);
 
         let output = Command::new(&alias)
             .arg("--solver")
@@ -1086,10 +995,9 @@ fn nec2mp_alias_matrix_missing_deck_keeps_exit_code_and_error_on_stderr() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
 
     for alias_name in nec2mp_alias_names() {
-        let alias = create_dropin_alias(alias_name);
-        let _alias_cleanup = TempPathCleanup::file(alias.clone());
-        let bogus_path = test_tmp_dir().join(format!("fnec-{alias_name}-missing-stream.nec"));
-        let _ = fs::remove_file(&bogus_path);
+        let alias = TempAlias::new(alias_name);
+        let _bogus_dir = TempDir::new("missing");
+        let bogus_path = _bogus_dir.join(format!("fnec-{alias_name}-missing-stream.nec"));
 
         let output = Command::new(&alias)
             .arg(&bogus_path)
@@ -1138,8 +1046,7 @@ fn nec2mp_alias_matrix_no_arg_invocation_is_the_kernel_and_needs_two_files_on_st
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
 
     for alias_name in nec2mp_alias_names() {
-        let alias = create_dropin_alias(alias_name);
-        let _alias_cleanup = TempPathCleanup::file(alias.clone());
+        let alias = TempAlias::new(alias_name);
 
         let output = Command::new(&alias)
             .current_dir(&workspace_root)
