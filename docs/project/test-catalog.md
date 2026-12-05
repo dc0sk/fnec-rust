@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/project/test-catalog.md
 status: living
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 ---
 
 # Test catalog
@@ -87,6 +87,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `apps/nec-cli/tests/normalized_pattern.rs` | 3 | PH9-CHK-004: RP XNDA-driven normalized gain output (NORMALIZED_PATTERN); FND-298: the request is the N (hundreds) digit, and 4nec2's `1000` (X) does not normalize. | PH9-CHK-004, FND-298 |
 | `apps/nec-cli/tests/par011_card_echo.rs` | 1 | PAR-011: for each of the 15 fixtures 4nec2 wrote, the parser's program-card records equal the `DATA CARD` echo its own kernel printed, card for card (XQ and the XNDA and F5/F6 fields included); the echo's two `EN` rules (the end of the file read as `EN`; an `EN` echoed with the previous card's fields) and the failure prefix of `err_seg` are pinned; `sp_patch` is refused. | PAR-011 |
 | `apps/nec-cli/tests/par011_kernel.rs` | 6 | PAR-011 P2b: fnec as 4nec2's kernel, run in a 4nec2-like tree (`exe/`, `out/`) with `nec2d.tmp`'s two CRLF backslash paths on stdin, by `fnec nec2d-kernel` and under the kernel's own name with no arguments. The `.out` is the `--output-format nec2d` report in CRLF. A refused deck and a missing input are the kernel's failure (the reason, no `RUN TIME`, exit 0), and no output path exits 1; an output path with no input still gets a fresh failure file, so a stale `.out` is never read as the result. Five sabotages caught: backslashes kept, LF, a failure with `RUN TIME`, the name not dispatching, a refusal exiting 1. | PAR-011 |
+| `apps/nec-cli/tests/grid_run_budget.rs` | 3 | FND-332: two grid cards over the deck cap are refused in total; a NEC-2D report over 1e6 rows is refused before solving; the row cap is NEC-2D only and exact (990 000 prints, 1 010 000 refused) | FND-332 |
 | `apps/nec-cli/tests/par011_nec2d_layout.rs` | 3 | PAR-011: `--output-format nec2d` against the 15 fixtures 4nec2 and its kernel wrote. For each of the 9 decks it prints: the same line count, every line's text with numbers blanked byte-identical, each number ending in the kernel's column with its format's shape (decimals, exponent width), and every integer (segment and tag numbers, connection data, card-echo fields) the kernel's. The other 6 are refused before solving with a non-zero exit and no output (the set is pinned). The numbers are fnec's own text report's (feedpoint Z, every current, every gain) to print precision. A tokenizer self-test covers fields that run together and overflow. Six sabotages caught: a FORMAT width, `RUN TIME` dropped, a conjugated current, flipped connection signs, tag-local feed numbering, swapped gains. | PAR-011 |
 | `apps/nec-cli/tests/parity_sweep.rs` | 3 | The parity sweep (stages 1–3, plus the near-ground gate): <!-- COUNT:PARITY-CELLS=627 --> **627** cells (plus the ignored `capture_nec2c_goldens`, which refreshes `parity_nec2c.txt` on a host with nec2c) over solver × exec × ground × load source × drive × geometry (incl. tilted and contact decks), each comparing two runs that must agree — `S-load`, `S-exec`, `S-fr`, `S-drive`, `S-worker`, `S-load-invalid`, `S-point`, `R-image`, `R-loss`, `R-network`, `R-remedy`, `R-reference` (nec2c), `R-solver`, `R-converge`, `R-lowground` (nec2c GN 2 at 0.025–0.1 λ, two meshes) — with outcomes, counts and reached decisions pinned in `parity_manifest.txt`. | FND-197..216 |
 | `apps/nec-cli/tests/parser_warnings.rs` | 23 | A card that cannot change the antenna warns and solves, one that would (`GX`) or an unknown one is refused by name (FND-236); `TL` segments, each deck shown to solve, and the retired TL layout refused with its rewrite (FND-296); well-formed NT solved and shown to move Z, malformed NT refused | COMP-001, PRT-002 |
@@ -185,7 +186,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/interior_joins.rs` | 4 | FND-192: a T drawn with its stem on a bar joint is the T (equal to the T drawn as halves, against nec2c), an X crossing at a shared joint is four arms, the merged wire list sees the junction, a plane wave on it is received exactly as on the T drawn as halves | FND-192 |
 | `crates/nec_worker/tests/gpu_exec.rs` | 2 | Worker-level GPU execution vs CPU parity | PH7-CHK-004 |
 
-Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1024 --> **1024** test
+Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1027 --> **1027** test
 functions across the `tests/` binaries listed above.
 
 ## Unit tests (in `src/`)
@@ -196,7 +197,7 @@ functions across the `tests/` binaries listed above.
 
 | Crate | # `#[test]` | Concentration |
 |:------|:------------|:--------------|
-| `nec_solver` | 334 | residual caveat threshold, the `ResidualKind` predicate's every arm and the shared NaN-is-worst reduction (FND-302), convergence (the settle rule), refine (the finer mesh's map), lnetwork (L-network matching, with a proptest that every network presents its target), loads, corner term, geometry, excitation, linear, matrix, farfield, basis, tl, planewave, sommerfeld permittivity, finite-ground remainder (split, table, graded panels) |
+| `nec_solver` | 335 | residual caveat threshold, the `ResidualKind` predicate's every arm and the shared NaN-is-worst reduction (FND-302), convergence (the settle rule), refine (the finer mesh's map), lnetwork (L-network matching, with a proptest that every network presents its target), loads, corner term, geometry, excitation, linear, matrix, farfield, basis, tl, planewave, sommerfeld permittivity, finite-ground remainder (split, table, graded panels) |
 | `nec_worker` | 112 | worker, solve, capability, protocol, hosts, pool, controller, ssh_worker, pipe (incl. FND-326's answer pairing: banner, stale id, frequency, `"unknown"`, the stray cap, the reader's bounded queue, strays not extending the deadline) |
 | `nec-gui` | 104 | the FND-302 caveat firing through the single solve and the sweep stream, app_state, model_doc, mesh, camera, solve |
 | `apps/nec-cli` | 61 | main (incl. FND-326's frequency tripwire), match_cmd (impedance spellings, text and JSON blocks), exec_profile, kernel (the PAR-011 kernel path, CRLF and warnings, its failure), sweep_config, warnings, solve_session (CPU points concurrently, GPU points in turn, hybrid's GPU lane and CPU pool at once — every point once — and the lane stops after a fallback) |; the sweep's memory budget (FND-187: one slot never overlaps two points, two slots do, hybrid keeps a CPU worker; the budget arithmetic)
@@ -206,11 +207,11 @@ functions across the `tests/` binaries listed above.
 | `nec_project` | 21 | lib 21 |
 | `nec_model` | 8 | lib 7, constants 1 (μ0 ε0 c² = 1, FND-297 b) |
 
-Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=788 --> **788** `#[test]` functions.
+Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=789 --> **789** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1819 --> **1819** = 788 unit + 1024 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1823 --> **1823** = 789 unit + 1027 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 
