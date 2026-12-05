@@ -354,15 +354,18 @@ fn an_end_reference_keeps_its_end_by_default() {
 }
 
 // ---------------------------------------------------------------------------
-// C3: a series that does not settle is a result, exit 0 — the FND-270 dipole
-// fed beside its join, whose gap moves toward the node as the mesh refines.
+// C3: a series that does not settle is a result, exit 0 — a wire fed beside its
+// BEND, whose gap moves toward the node as the mesh refines. (It was the FND-270
+// dipole fed beside the join of two collinear cards; a collinear join is no node —
+// the solve merges the cards into one wire — and that deck now settles, on the
+// one-card deck's value: FND-335.)
 // ---------------------------------------------------------------------------
 
 #[test]
 fn a_series_that_does_not_settle_is_a_result() {
     let deck = temp_deck(
         "c3-node",
-        "CE\nGW 1 10 0 0 -2.64 0 0 0 .001\nGW 2 10 0 0 0 0 0 2.64 .001\nGE 0\nEX 0 1 10 0 1 0\n\
+        "CE\nGW 1 10 0 0 -2.64 0 0 0 .001\nGW 2 10 0 0 0 1.5 0 2.2 .001\nGE 0\nEX 0 1 10 0 1 0\n\
          FR 0 1 0 0 28.4 0\nEN\n",
     );
     let out = converge(&deck, &[]);
@@ -376,7 +379,7 @@ fn a_series_that_does_not_settle_is_a_result() {
         Some("EX 1 10 -> 1x 10, 3x 30, 9x 90"),
         "{stdout}"
     );
-    // The premise, measured 2026-10-22 (Hallén R 80.057, 80.140, 80.335): the
+    // The premise, measured 2026-12-05 (Hallén R 75.152, 75.232, 75.423): the
     // steps grow.
     let v = study(&deck, &[]);
     let r: Vec<f64> = [1, 3, 9].iter().map(|&f| z_at(&v, 0, f).0).collect();
@@ -469,14 +472,14 @@ fn the_study_refuses_what_it_cannot_do_and_says_why() {
     // A one-segment wire's reference touches both ends under `keep`.
     let one = temp_deck(
         "c5-one",
-        "CE\nGW 1 1 0 0 0 0 0 1 .001\nGW 2 11 0 0 1 0 0 2 .001\nGE\nEX 0 1 1 0 1 0\n\
+        "CE\nGW 1 1 0 0 0 0 0 1 .001\nGW 2 11 0 0 1 1 0 1 .001\nGE\nEX 0 1 1 0 1 0\n\
          FR 0 1 0 0 100 0\nEN\n",
     );
     refused(
         &one,
         &[],
-        "tag 1 has one segment; its `EX` reference touches both ends — give the wire two \
-         segments or use `--ends centre`",
+        "the wire through tag 1 segment 1 is one segment long; its `EX` reference touches \
+         both ends — give the wire two segments or use `--ends centre`",
     );
 
     // The factor list: odd, increasing, geometric, two or more — a usage error.
@@ -830,5 +833,68 @@ fn caveats_are_each_meshs_own() {
         let prefix = format!("mesh {mesh}: warning: antenna is 0.050 λ");
         let n = stderr.lines().filter(|l| l.starts_with(&prefix)).count();
         assert_eq!(n, 1, "mesh {mesh}:\n{stderr}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// FND-335: a wire is a generated wire, not a tag run. A collinear same-radius
+// card boundary is not a wire end — the refinement must not keep it as one.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_collinear_split_on_one_tag_converges_as_the_one_card_deck() {
+    // A uniform 5 m dipole as one card, and as 10 + 11 segments on ONE tag, fed at
+    // the first segment of the second card, which is the centre either way (the join
+    // sits at -2.5 + 10 * 5/21, so every segment is the one card's). Measured at
+    // 9x before the fix: 81.679140 + j43.179256 for both. After a wire boundary
+    // that follows the card (and not the tag) and a refinement that reads the raw
+    // wire list, the split deck read 82.064332 + j43.322836 with a "touches a wire
+    // end" note on two TAGS — the fix must keep the one-tag answer, not move it.
+    let one = temp_deck(
+        "f335-one",
+        "CE\nGW 1 21 0 0 -2.5 0 0 2.5 0.003\nGE 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n",
+    );
+    let split = |tags: (u32, u32), ex: &str| {
+        temp_deck(
+            "f335-split",
+            &format!(
+                "CE\nGW {} 10 0 0 -2.5 0 0 -0.119047619047619 0.003\n\
+                 GW {} 11 0 0 -0.119047619047619 0 0 2.5 0.003\nGE 0\n\
+                 EX 0 {ex} 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n",
+                tags.0, tags.1
+            ),
+        )
+    };
+    let same_tag = split((1, 1), "1 11");
+    let two_tags = split((1, 2), "2 1");
+    let base = study(&one, &["--factors", "1,3,9"]);
+    for (deck, what) in [(&same_tag, "one tag"), (&two_tags, "two tags")] {
+        let v = study(deck, &["--factors", "1,3,9"]);
+        same(z_at(&v, 0, 9), z_at(&base, 0, 9), 1e-4, what);
+    }
+    // The join is no wire end, so no end note is printed for it.
+    let out = converge(&same_tag, &["--factors", "1,3"]);
+    let (stdout, stderr) = text(&out);
+    assert!(out.status.success(), "{stderr}");
+    assert!(!stdout.contains("touches a wire end"), "{stdout}");
+}
+
+#[test]
+fn a_one_segment_card_inside_a_straight_wire_is_not_a_one_segment_wire() {
+    // 10 / 1 / 10 on one tag, a uniform wire: today it converges; written on three
+    // tags it was refused ("tag 2 has one segment"), though the segment is no wire.
+    for tags in [(1, 1, 1), (1, 2, 3)] {
+        let (a, b, c) = tags;
+        let ex = if a == b { "1 11" } else { "2 1" };
+        let deck = temp_deck(
+            "f335-tiny",
+            &format!(
+                "CE\nGW {a} 10 0 0 -2.55 0 0 -0.05 0.003\nGW {b} 1 0 0 -0.05 0 0 0.05 0.003\n\
+                 GW {c} 10 0 0 0.05 0 0 2.55 0.003\nGE 0\nEX 0 {ex} 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n",
+            ),
+        );
+        let out = converge(&deck, &["--factors", "1,3"]);
+        let (_, stderr) = text(&out);
+        assert!(out.status.success(), "tags {tags:?}: {stderr}");
     }
 }

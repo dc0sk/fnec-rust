@@ -172,6 +172,10 @@ pub fn build_section_graph(segs: &[Segment]) -> Option<SectionGraph> {
 /// builder models: a straight run one segment long (its single row cannot fix
 /// two constants).
 pub fn section_graph(segs: &[Segment]) -> Result<SectionGraph, GraphRefusal> {
+    // One generated wire per entry (`Segment::wire`), straight by construction for a
+    // `GW`; a `GA` or `GH` is refused for Hallén upstream. The tag is not read: a
+    // loop written on one tag is four wires, not one run with three bends in it
+    // (FND-335).
     let wires = wire_endpoints_from_segs(segs);
     if wires.is_empty() {
         return Err(GraphRefusal::Empty);

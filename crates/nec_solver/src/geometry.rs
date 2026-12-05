@@ -144,6 +144,7 @@ fn segment_between(
     let mut s = Segment {
         tag,
         tag_index: i + 1,
+        wire: 0,
         abs_index: 0,
         global_index: at,
         start,
@@ -258,6 +259,18 @@ pub struct Segment {
     /// copy reached the original instead (FND-135). Numbered here, once, so the
     /// twenty sites that resolve `(tag, segment)` agree with nec2c unchanged.
     pub tag_index: u32,
+    /// The generated wire this segment belongs to: one ordinal per `GW`, `GC`
+    /// taper, `GA` or `GH` card, and a fresh one for every wire a `GM`, `GR` or `GX`
+    /// copy makes of it, and for every wire's image over a ground (FND-335).
+    ///
+    /// Where a wire starts and ends is a fact about how the deck was built, not
+    /// about its tags: a tag is a label for addressing a segment, and nec2c
+    /// connects wires by coincident ends whatever they are called. The wire list
+    /// ([`wire_endpoints_from_segs`]) used to break on a tag change, so a loop or a
+    /// stepped element written on one tag was solved as one straight uniform run.
+    /// Ordinals are non-decreasing along the list and each value is one contiguous
+    /// run (`wire_ordinals_are_contiguous_runs`).
+    pub wire: u32,
     /// NEC's absolute segment number: the 1-based position of this segment among
     /// the deck's segments in build order, as nec2c's SEGMENTATION DATA numbers
     /// them and as a reference with tag 0 names them (`isegno(0, m)` returns `m`;
@@ -745,33 +758,38 @@ impl GeometryError {
 
 /// Compute per-wire endpoint indices from a flat segment list.
 ///
-/// A wire is a run of segments sharing one tag, each starting where the one
-/// before it ended. Returns a `Vec` of `(first, last)` inclusive global-index
+/// A wire is a run of segments of one generated wire ([`Segment::wire`]: one
+/// `GW`, `GA` or `GH` card, or one copy of one), each starting where the one
+/// before it ended. The tag is not read: it is a label for addressing, and a
+/// wire boundary that followed it solved a loop or a stepped element written on
+/// one tag as one straight uniform run (FND-335). Returns a `Vec` of `(first, last)` inclusive global-index
 /// pairs, one per wire, in deck order. An empty segment list returns an empty
 /// `Vec`.
 ///
-/// The continuity condition is new (FND-135). A run of one tag used to be one
-/// wire however far apart its segments were, so a same-tag `GM` copy translated
-/// away from its original was solved as ONE conductor jumping the gap.
+/// The continuity condition is FND-135's: a run of one tag used to be one wire
+/// however far apart its segments were, so a same-tag `GM` copy translated away
+/// from its original was solved as ONE conductor jumping the gap. A generated wire
+/// is contiguous by construction, so the gap test is now a guard for segments
+/// built by hand.
 pub fn wire_endpoints_from_segs(segs: &[Segment]) -> Vec<(usize, usize)> {
     let gap = |a: &[f64; 3], b: &[f64; 3]| {
         ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
     };
     let mut out: Vec<(usize, usize)> = Vec::new();
-    let mut current_tag = u32::MAX;
+    let mut current_wire = u32::MAX;
     let mut first = 0usize;
     for (i, seg) in segs.iter().enumerate() {
-        let breaks = seg.tag != current_tag
+        let breaks = seg.wire != current_wire
             || (i > 0 && gap(&segs[i - 1].end, &seg.start) > crate::hallen_session::JUNCTION_TOL_M);
         if breaks {
-            if current_tag != u32::MAX {
+            if current_wire != u32::MAX {
                 out.push((first, i - 1));
             }
-            current_tag = seg.tag;
+            current_wire = seg.wire;
             first = i;
         }
     }
-    if current_tag != u32::MAX {
+    if current_wire != u32::MAX {
         out.push((first, segs.len() - 1));
     }
     split_at_touching_ends(segs, out)
@@ -1615,28 +1633,38 @@ fn build_unnumbered(deck: &NecDeck) -> Result<Vec<Segment>, GeometryError> {
     // The segments each GC made, by index: GM, GR and GX only append and GS keeps
     // the order, so the indices hold to the end, where the lengths are final.
     let mut tapered: Vec<std::ops::Range<usize>> = Vec::new();
+    // The next generated-wire ordinal (`Segment::wire`): one per wire-making card,
+    // stamped here, once; the copy cards take fresh ones for their copies.
+    let mut next_wire = 0u32;
 
     for (i, card) in deck.cards.iter().enumerate() {
+        let first = segments.len();
         match card {
             Card::Gw(gw) => match nec_model::card::taper_of(&deck.cards, i) {
                 Some(gc) => {
-                    let first = segments.len();
                     expand_tapered_wire(gw, gc, &mut segments)?;
                     tapered.push(first..segments.len());
                 }
                 None => expand_wire(gw, &mut segments)?,
             },
             Card::Gm(gm) => {
-                apply_gm(gm, &mut segments)?;
+                apply_gm(gm, &mut segments, &mut next_wire)?;
             }
             Card::Gr(gr) => {
-                apply_gr(gr, &mut segments)?;
+                apply_gr(gr, &mut segments, &mut next_wire)?;
             }
             Card::Gs(gs) => apply_gs(gs.scale, &mut segments),
-            Card::Gx(gx) => apply_gx(gx, &mut segments)?,
+            Card::Gx(gx) => apply_gx(gx, &mut segments, &mut next_wire)?,
             Card::Ga(ga) => expand_arc(ga, &mut segments)?,
             Card::Gh(gh) => expand_helix(gh, &mut segments)?,
             _ => {}
+        }
+        // A wire-making card made exactly one wire; the copy cards stamped theirs.
+        if matches!(card, Card::Gw(_) | Card::Ga(_) | Card::Gh(_)) {
+            for s in &mut segments[first..] {
+                s.wire = next_wire;
+            }
+            next_wire += 1;
         }
     }
 
@@ -1796,12 +1824,15 @@ pub const CLOSE_PARALLEL_RADII: f64 = 10.0;
 /// radius sums Hallén and the MPIE disagree by 4–21 %; with segments longer
 /// than the spacing nec2c disagrees with its own refinement by more than 5 %
 /// (17 % in reactance at a fifth of a segment), aligned or not. Pairs on one wire
-/// never qualify: a wire's segments do not run alongside each other.
+/// never qualify: a wire's segments do not run alongside each other. A wire is a
+/// generated wire ([`Segment::wire`]), whatever its tag (FND-342).
 pub fn close_parallel_segments(segs: &[Segment]) -> Option<CloseParallel> {
     let cos_1deg = 1.0_f64.to_radians().cos();
     for (i, a) in segs.iter().enumerate() {
         for b in segs.iter().skip(i + 1) {
-            if a.tag == b.tag {
+            // One generated wire, not one tag: wires written on one tag are still
+            // wires (FND-342, FND-335).
+            if a.wire == b.wire {
                 continue;
             }
             let d = a.direction;
@@ -2297,6 +2328,7 @@ fn expand_wire(gw: &GwCard, out: &mut Vec<Segment>) -> Result<(), GeometryError>
         out.push(Segment {
             tag: gw.tag,
             tag_index: i + 1,
+            wire: 0,
             abs_index: 0,
             global_index: out.len(),
             start,
@@ -2335,7 +2367,11 @@ fn expand_wire(gw: &GwCard, out: &mut Vec<Segment>) -> Result<(), GeometryError>
 /// `tag + k·ITGI`. That falls out of building each copy from the PREVIOUS one
 /// rather than from the original, which is also what nec2c does — so neither
 /// property needs special-casing.
-fn apply_gm(gm: &GmCard, segs: &mut Vec<Segment>) -> Result<(), GeometryError> {
+fn apply_gm(
+    gm: &GmCard,
+    segs: &mut Vec<Segment>,
+    next_wire: &mut u32,
+) -> Result<(), GeometryError> {
     // Resolve ITS to where the affected suffix begins.
     let start_idx = if gm.start_tag == 0 {
         0
@@ -2370,8 +2406,10 @@ fn apply_gm(gm: &GmCard, segs: &mut Vec<Segment>) -> Result<(), GeometryError> {
     let mut src = start_idx..segs.len();
     for _ in 0..gm.repeat_count {
         let next_start = segs.len();
+        let mut wires = CopyWires::new(next_wire);
         for i in src.clone() {
             let mut seg = segs[i].clone();
+            seg.wire = wires.of(seg.wire);
             seg.tag = retag(seg.tag)?;
             seg.start = transform_point(seg.start, gm);
             seg.end = transform_point(seg.end, gm);
@@ -2384,6 +2422,36 @@ fn apply_gm(gm: &GmCard, segs: &mut Vec<Segment>) -> Result<(), GeometryError> {
         src = next_start..segs.len();
     }
     Ok(())
+}
+
+/// The wire ordinals of ONE copy a `GM`, `GR` or `GX` card makes of the structure:
+/// each original wire gets a fresh ordinal, the same for all of its segments.
+///
+/// A copy of one wire that starts where the last copy ended (a `GR` of one side of
+/// a loop) is still its own wire, so the ordinal is taken per copy, not inferred
+/// from a gap (FND-335).
+struct CopyWires<'a> {
+    next: &'a mut u32,
+    made: std::collections::HashMap<u32, u32>,
+}
+
+impl<'a> CopyWires<'a> {
+    fn new(next: &'a mut u32) -> Self {
+        Self {
+            next,
+            made: std::collections::HashMap::new(),
+        }
+    }
+
+    /// The copy's ordinal for the original wire `orig`.
+    fn of(&mut self, orig: u32) -> u32 {
+        let next = &mut *self.next;
+        *self.made.entry(orig).or_insert_with(|| {
+            let w = *next;
+            *next += 1;
+            w
+        })
+    }
 }
 
 /// The tag of a copy that a `GM`, `GR` or `GX` card makes of a segment tagged
@@ -2408,7 +2476,11 @@ fn copy_tag(tag: u32, step: u32, card: &'static str) -> Result<u32, GeometryErro
 /// 1e-5` m), and fnec refuses any crossing at all: nec2c lets one under
 /// 1 mm × 1 mm through (`e1·e2 < -1e-6`) and then solves a structure with
 /// overlapping segments (Fable's review measured 4e-11 − j2.9e-4 Ω).
-fn apply_gx(gx: &GxCard, segs: &mut Vec<Segment>) -> Result<(), GeometryError> {
+fn apply_gx(
+    gx: &GxCard,
+    segs: &mut Vec<Segment>,
+    next_wire: &mut u32,
+) -> Result<(), GeometryError> {
     let mut step = Some(gx.tag_increment);
     for (on, axis) in [(gx.z, 2usize), (gx.y, 1), (gx.x, 0)] {
         if !on {
@@ -2430,8 +2502,10 @@ fn apply_gx(gx: &GxCard, segs: &mut Vec<Segment>) -> Result<(), GeometryError> {
         }
         check_segment_budget(segs.len(), segs.len() as u64, "GX")?;
         let originals = segs.clone();
+        let mut wires = CopyWires::new(next_wire);
         for orig in &originals {
             let mut seg = orig.clone();
+            seg.wire = wires.of(seg.wire);
             seg.tag = copy_tag(seg.tag, step_now, "GX")?;
             seg.start[axis] = -seg.start[axis];
             seg.end[axis] = -seg.end[axis];
@@ -2448,7 +2522,11 @@ fn apply_gx(gx: &GxCard, segs: &mut Vec<Segment>) -> Result<(), GeometryError> {
 /// tagged `+ k·I1` (tag 0 kept). nec2c builds each copy from the one before by one
 /// step; the direct `k·360/n` agrees with it far below printed digits (its own
 /// TP carries 2e-10 rad of error) and is exact at 90°, 180°, 270°.
-fn apply_gr(gr: &GrCard, segs: &mut Vec<Segment>) -> Result<(), GeometryError> {
+fn apply_gr(
+    gr: &GrCard,
+    segs: &mut Vec<Segment>,
+    next_wire: &mut u32,
+) -> Result<(), GeometryError> {
     if gr.occurrences <= 1 {
         return Ok(());
     }
@@ -2472,8 +2550,10 @@ fn apply_gr(gr: &GrCard, segs: &mut Vec<Segment>) -> Result<(), GeometryError> {
         let total_angle_deg = step_deg * copy_idx as f64;
         let cos_a = total_angle_deg.to_radians().cos();
         let sin_a = total_angle_deg.to_radians().sin();
+        let mut wires = CopyWires::new(next_wire);
         for orig in &originals {
             let mut seg = orig.clone();
+            seg.wire = wires.of(seg.wire);
             seg.tag = copy_tag(seg.tag, step, "GR")?;
             seg.start = rotate_z(seg.start, cos_a, sin_a);
             seg.end = rotate_z(seg.end, cos_a, sin_a);
@@ -3841,9 +3921,20 @@ mod tests {
     fn an_exactly_drawn_junction_is_not_moved() {
         let deck = parsed(&NEAR_MISS_TEE.replace("3.99995", "4"));
         let mut expanded = Vec::new();
-        for c in &deck.cards {
-            if let Card::Gw(gw) = c {
-                expand_wire(gw, &mut expanded).unwrap();
+        for (wire, gw) in deck
+            .cards
+            .iter()
+            .filter_map(|c| match c {
+                Card::Gw(gw) => Some(gw),
+                _ => None,
+            })
+            .enumerate()
+        {
+            let first = expanded.len();
+            expand_wire(gw, &mut expanded).unwrap();
+            // The ordinal is stamped by the build's card loop, one per card.
+            for s in &mut expanded[first..] {
+                s.wire = wire as u32;
             }
         }
         assert_eq!(build_unnumbered(&deck).unwrap(), expanded);
@@ -4082,5 +4173,175 @@ mod tests {
             missing_reference("EX", 3, 4, &segs),
             "EX: no segment with tag 3, index 4"
         );
+    }
+}
+
+/// FND-335: the wire ordinal is the unit of a wire, whatever the tags say.
+#[cfg(test)]
+mod wire_ordinal_tests {
+    use super::*;
+
+    /// The deck's own segments (not Hallén's refined free ends), so counts and
+    /// ranges are the cards'.
+    fn built(text: &str) -> Vec<Segment> {
+        let deck = nec_parser::parse(text).expect("parses").deck;
+        build_deck_geometry(&deck).expect("geometry")
+    }
+
+    /// The same deck as the Hallén solve builds it: free ends refined, a wire
+    /// ordinal inherited by every third.
+    /// `None` for a deck Hallén refuses by name (a `GA` arc is MPIE-only).
+    fn refined(text: &str) -> Option<Vec<Segment>> {
+        let deck = nec_parser::parse(text).expect("parses").deck;
+        build_geometry(&deck).ok()
+    }
+
+    /// The invariant every consumer of the wire list leans on, checked over built
+    /// and doubled geometry: ordinals never go down along the list, each value is
+    /// ONE contiguous run, and the segments of a run chain end to start. It reads
+    /// every site that makes a wire — `GW`, `GC`, `GA`, `GH`, and each copy a `GM`,
+    /// `GR` or `GX` makes — and the image offset, so a copy that kept its original's
+    /// ordinal, or an image that collided with its original, fails here.
+    fn assert_wire_runs(segs: &[Segment], what: &str) {
+        let mut seen: Vec<u32> = Vec::new();
+        for (i, s) in segs.iter().enumerate() {
+            if i > 0 && segs[i - 1].wire == s.wire {
+                let gap: f64 = (0..3)
+                    .map(|k| (segs[i - 1].end[k] - s.start[k]).powi(2))
+                    .sum::<f64>()
+                    .sqrt();
+                assert!(
+                    gap < 1e-9,
+                    "{what}: segments {} and {i} share wire {} but do not chain",
+                    i - 1,
+                    s.wire
+                );
+            } else {
+                assert!(
+                    !seen.contains(&s.wire),
+                    "{what}: wire {} is not one contiguous run (segment {i})",
+                    s.wire
+                );
+                if let Some(&last) = seen.last() {
+                    assert!(s.wire > last, "{what}: ordinals go down at segment {i}");
+                }
+                seen.push(s.wire);
+            }
+        }
+    }
+
+    const DECKS: [(&str, &str); 9] = [
+        (
+            "GW + GR 0 4 (one wire copied: copy k starts where copy k-1 ends)",
+            "GW 1 5 1 -1 0 1 1 0 0.001\nGR 0 4\nGE 0\nEX 0 1 3 0 1 0\nEN\n",
+        ),
+        (
+            "a multi-wire GR",
+            "GW 1 5 1 -1 0 1 1 0 0.001\nGW 2 5 1 1 0 -1 1 0 0.001\nGR 1 2\nGE 0\nEX 0 1 3 0 1 0\nEN\n",
+        ),
+        (
+            "GX on a multi-wire structure",
+            "GW 1 5 1 1 1 2 1 1 0.001\nGW 2 5 2 1 1 2 1 2 0.001\nGX 1 100\nGE 0\nEX 0 1 3 0 1 0\nEN\n",
+        ),
+        (
+            "GM copies of a suffix",
+            "GW 1 5 0 0 1 0 0 2 0.001\nGW 2 5 0 0 2 1 0 2 0.001\nGM 0 3 0 0 0 0 0 1 1 0\nGE 0\nEX 0 1 3 0 1 0\nEN\n",
+        ),
+        (
+            "an in-place GM moves, it does not copy",
+            "GW 1 5 0 0 1 0 0 2 0.001\nGW 2 5 0 0 2 1 0 2 0.001\nGM 0 0 0 0 90 0 0 0 0 0\nGE 0\nEX 0 1 3 0 1 0\nEN\n",
+        ),
+        (
+            "a GC taper is one wire",
+            "GW 1 21 0 0 -2.5 0 0 2.5 0\nGC 0 0 1 0.0005 0.002\nGE 0\nEX 0 1 11 0 1 0\nEN\n",
+        ),
+        (
+            "GA then GW on one tag",
+            "GA 1 8 1.0 0 90 0.001\nGW 1 5 0 0 1 0 0 2 0.001\nGE 0\nEX 0 1 3 0 1 0\nEN\n",
+        ),
+        (
+            "a deck on one tag",
+            "GW 1 5 0 0 0 0 0 1 0.001\nGW 1 5 0 0 1 0 0 2 0.001\nGE 0\nEX 0 1 3 0 1 0\nEN\n",
+        ),
+        (
+            "all tags 0",
+            "GW 0 5 0 0 0 0 0 1 0.001\nGW 0 5 0 0 1 1 0 1 0.001\nGE 0\nEX 0 0 3 0 1 0\nEN\n",
+        ),
+    ];
+
+    #[test]
+    fn wire_ordinals_are_contiguous_runs() {
+        for (what, text) in DECKS {
+            assert_wire_runs(&built(text), what);
+            if let Some(segs) = refined(text) {
+                assert_wire_runs(&segs, what);
+            }
+        }
+    }
+
+    #[test]
+    fn the_image_of_a_wire_is_its_own_wire() {
+        // A delta loop on its apex over a ground, every wire tag 0: the image tag
+        // `tag + max_tag` is 0 again, and only the ordinal tells the image from the
+        // original where they meet.
+        let text = "GW 0 11 0 0 0 -1.25 0 2.165 0.001\nGW 0 11 -1.25 0 2.165 1.25 0 2.165 0.001\n\
+                    GW 0 11 1.25 0 2.165 0 0 0 0.001\nGE 1\nGN 1\nEX 0 0 17 0 1 0\nEN\n";
+        let deck = nec_parser::parse(text).expect("parses").deck;
+        let segs = build_geometry(&deck).expect("geometry");
+        assert_eq!(wire_endpoints_from_segs(&segs).len(), 3);
+        let (doubled, n) =
+            crate::ground_contact::pec_ground_contact(&deck, &segs, &ground_model_from_deck(&deck))
+                .expect("contact")
+                .map(|img| (img.segs, img.n_orig))
+                .expect("a ground contact");
+        assert_eq!(n, segs.len());
+        assert_wire_runs(&doubled, "the doubled structure");
+        assert_eq!(wire_endpoints_from_segs(&doubled).len(), 6);
+    }
+
+    #[test]
+    fn one_tag_decks_get_the_wire_list_of_their_distinct_tag_renumbering() {
+        let steps = |tags: [u32; 3]| {
+            format!(
+                "GW {} 5 0 -2.5 0 0 -1.25 0 0.003\nGW {} 10 0 -1.25 0 0 1.25 0 0.006\n\
+                 GW {} 5 0 1.25 0 0 2.5 0 0.003\nGE 0\nEN\n",
+                tags[0], tags[1], tags[2]
+            )
+        };
+        let want = wire_endpoints_from_segs(&built(&steps([1, 2, 3])));
+        assert_eq!(want, vec![(0, 4), (5, 14), (15, 19)]);
+        for tags in [[1, 1, 1], [0, 0, 0], [1, 1, 2], [1, 2, 1]] {
+            assert_eq!(
+                wire_endpoints_from_segs(&built(&steps(tags))),
+                want,
+                "tags {tags:?}"
+            );
+        }
+        // `GW` + `GR 0 4`: four sides, however the copies are tagged.
+        for gr in ["GR 0 4", "GR 1 4"] {
+            let sq = format!("GW 1 11 1 -1 0 1 1 0 0.001\n{gr}\nGE 0\nEN\n");
+            assert_eq!(
+                wire_endpoints_from_segs(&built(&sq)),
+                vec![(0, 10), (11, 21), (22, 32), (33, 43)],
+                "{gr}"
+            );
+        }
+        // A `GC` taper stays one wire.
+        let taper = "GW 1 21 0 0 -2.5 0 0 2.5 0\nGC 0 0 1 0.0005 0.002\nGE 0\nEN\n";
+        assert_eq!(wire_endpoints_from_segs(&built(taper)), vec![(0, 20)]);
+    }
+
+    /// The gap test stays as a guard for segments built by hand: one ordinal does
+    /// not weld two runs that do not touch (FND-135).
+    #[test]
+    fn a_gap_still_breaks_a_hand_built_wire() {
+        let mut segs = built("GW 1 4 0 0 0 0 0 1 0.001\nGE 0\nEN\n");
+        for s in segs.iter_mut().skip(2) {
+            for k in 0..3 {
+                s.start[k] += 5.0;
+                s.end[k] += 5.0;
+            }
+        }
+        assert_eq!(wire_endpoints_from_segs(&segs), vec![(0, 1), (2, 3)]);
     }
 }

@@ -552,6 +552,7 @@ mod tests {
         Segment {
             tag,
             tag_index,
+            wire: tag,
             abs_index: tag_index,
             global_index: (tag_index - 1) as usize,
             start: [0.0, 0.0, -half],

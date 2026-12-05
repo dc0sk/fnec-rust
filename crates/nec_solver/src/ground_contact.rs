@@ -85,6 +85,10 @@ pub(crate) fn doubled_segments(
 
     let n = segs.len();
     let max_tag = segs.iter().map(|s| s.tag).max().unwrap_or(0);
+    // An image wire is its own wire, whatever its tag: the offset is past every
+    // original's ordinal, so it is unique even on a deck whose tags are all 0
+    // (FND-335).
+    let image_wires = segs.iter().map(|s| s.wire).max().map_or(0, |m| m + 1);
     // An image is numbered after every original, as a tag-0 reference names it
     // (`image_reference`, FND-282); a flank stays 0.
     let n_deck = deck_segment_count(segs);
@@ -93,6 +97,7 @@ pub(crate) fn doubled_segments(
     doubled.extend(segs.iter().enumerate().map(|(i, s)| Segment {
         tag: s.tag + max_tag,
         tag_index: s.tag_index,
+        wire: s.wire + image_wires,
         abs_index: if s.abs_index == 0 {
             0
         } else {

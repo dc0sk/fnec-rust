@@ -1,0 +1,614 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Simon Keimer (DC0SK)
+
+//! FND-335 — a wire is a generated wire, whatever it is tagged.
+//!
+//! The Hallén wire list broke on a tag change, so a stepped element, a loop or a
+//! folded dipole written on ONE tag was solved as one straight uniform run: the
+//! square loop read 48.369 + j103.821 where nec2c gives 109.65 − j152.24, exit 0
+//! and no word. nec2c connects wires by coincident ends and never reads a tag, so
+//! it gives one answer for every numbering; fnec now does too.
+//!
+//! nec2c 1.3.1 values (each deck with an `XQ` card added, which nec2c needs to
+//! print an impedance — without one it exits 0 and prints none), 29.9 MHz, 1 mm
+//! wire unless the deck says otherwise:
+//!
+//! | deck | nec2c |
+//! |---|---|
+//! | square loop, 2.5 m sides, 11 segments a side | 109.65 − j152.24 |
+//! | delta loop, 10/3 m sides, 11 segments a side | 103.73 − j176.44 |
+//! | octagon, R 0.16 m, 2 segments a side | 0.017828 + j192.68 |
+//! | delta loop, apex on `GN 1`, 2.5 m sides | 41.996 − j1099.2 |
+//! | 5/10/5 stepped element (3 / 6 / 3 mm), 20 segments | 77.001 + j19.828 |
+//!
+//! nec2c is no reference on the stepped element itself (its reactance drifts with
+//! the mesh, j19.8 → j38.2 over 20 → 541 segments); the Leeson-equivalent uniform
+//! element, `fnec taper --sections "0.012,1.25 0.006,1.25"`, is: 72.469 + j2.186
+//! at 189 segments. The invariance assertions need no reference at all.
+
+use std::process::Command;
+
+mod common;
+
+const MPIE: &[&str] = &["--solver", "mpie"];
+const HALLEN: &[&str] = &["--solver", "hallen"];
+
+#[derive(Debug)]
+struct Run {
+    z: (f64, f64),
+    stderr: String,
+}
+
+/// `fnec` on `deck`: the first feedpoint's impedance and stderr, or the refusal.
+fn fnec(deck: &str, args: &[&str]) -> Result<Run, String> {
+    let dir = common::TempDir::new("same-tag-wires");
+    let path = dir.join("deck.nec");
+    std::fs::write(&path, deck).expect("write deck");
+    let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+        .args(args)
+        .arg(&path)
+        .output()
+        .expect("run fnec");
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    if !out.status.success() {
+        return Err(stderr);
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let row: Vec<f64> = stdout
+        .lines()
+        .skip_while(|l| *l != "FEEDPOINTS")
+        .nth(2)
+        .expect("feedpoint row")
+        .split_whitespace()
+        .filter_map(|t| t.parse().ok())
+        .collect();
+    Ok(Run {
+        z: (row[6], row[7]),
+        stderr,
+    })
+}
+
+fn solve(deck: &str, args: &[&str]) -> Run {
+    fnec(deck, args).unwrap_or_else(|e| panic!("{deck}\nwas refused: {e}"))
+}
+
+fn dist(a: (f64, f64), b: (f64, f64)) -> f64 {
+    (a.0 - b.0).hypot(a.1 - b.1)
+}
+
+/// The deck's own warnings, with the numbers that name a tag or a segment made
+/// the same, so two numberings of one deck can be compared.
+fn warnings(stderr: &str) -> Vec<String> {
+    stderr
+        .lines()
+        .filter(|l| l.starts_with("warning:"))
+        .map(|l| {
+            let mut out = String::new();
+            let mut words = l.split_whitespace().peekable();
+            while let Some(w) = words.next() {
+                out.push_str(w);
+                if matches!(w, "tag" | "tags" | "segment" | "segments") {
+                    if let Some(n) = words.peek() {
+                        if n.trim_end_matches(&[',', ';', ')'][..])
+                            .parse::<u32>()
+                            .is_ok()
+                        {
+                            words.next();
+                            out.push_str(" N");
+                        }
+                    }
+                }
+                out.push(' ');
+            }
+            out
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// The decks.
+// ---------------------------------------------------------------------------
+
+/// 15/31/15 segments, 3 / 6 / 3 mm: the ledger's stepped element at three times
+/// the mesh. `tags` per wire; `ex` is the feed reference `tag seg` for the centre.
+fn stepped(tags: [u32; 3], ex: &str) -> String {
+    format!(
+        "CE\nGW {} 15 0 -2.5 0 0 -1.25 0 0.003\nGW {} 31 0 -1.25 0 0 1.25 0 0.006\n\
+         GW {} 15 0 1.25 0 0 2.5 0 0.003\nGE 0\nEX 0 {ex} 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n",
+        tags[0], tags[1], tags[2]
+    )
+}
+
+/// The five numberings of the stepped element, with the feed on its centre
+/// segment (absolute segment 31 of 61 on a one-tag deck).
+fn stepped_numberings() -> Vec<(String, String)> {
+    vec![
+        ("tags 1,2,3".into(), stepped([1, 2, 3], "2 16")),
+        ("tags 1,2,1".into(), stepped([1, 2, 1], "2 16")),
+        ("tags 1,1,1".into(), stepped([1, 1, 1], "1 31")),
+        ("tags 0,0,0".into(), stepped([0, 0, 0], "0 31")),
+        ("tags 1,1,2".into(), stepped([1, 1, 2], "1 31")),
+    ]
+}
+
+const SIDE: f64 = 1.25;
+
+/// A square loop, 2.5 m sides, 11 segments a side, fed at the middle of the first.
+/// `how`: four `GW`s on `tags`, or one `GW` and `GR itg 4`.
+fn square(tags: [u32; 4], gr: Option<u32>) -> String {
+    let p = [
+        (SIDE, -SIDE),
+        (SIDE, SIDE),
+        (-SIDE, SIDE),
+        (-SIDE, -SIDE),
+        (SIDE, -SIDE),
+    ];
+    let geometry = match gr {
+        Some(itg) => format!(
+            "GW {} 11 {SIDE} {} 0 {SIDE} {SIDE} 0 0.001\nGR {itg} 4\n",
+            tags[0], -SIDE
+        ),
+        None => (0..4)
+            .map(|i| {
+                format!(
+                    "GW {} 11 {} {} 0 {} {} 0 0.001\n",
+                    tags[i],
+                    p[i].0,
+                    p[i].1,
+                    p[i + 1].0,
+                    p[i + 1].1
+                )
+            })
+            .collect(),
+    };
+    format!(
+        "CE\n{geometry}GE 0\nEX 0 {} 6 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n",
+        tags[0]
+    )
+}
+
+/// A delta loop of 10/3 m sides in the x-y plane, 11 segments a side, fed at the
+/// middle of the first.
+fn delta(tags: [u32; 3]) -> String {
+    let b = 10.0 / 3.0;
+    let c = (5.0 / 3.0, b * 3f64.sqrt() / 2.0);
+    let v = [(0.0, 0.0), (b, 0.0), c, (0.0, 0.0)];
+    let wires: String = (0..3)
+        .map(|i| {
+            format!(
+                "GW {} 11 {} {} 0 {} {} 0 0.001\n",
+                tags[i],
+                v[i].0,
+                v[i].1,
+                v[i + 1].0,
+                v[i + 1].1
+            )
+        })
+        .collect();
+    format!(
+        "CE\n{wires}GE 0\nEX 0 {} 6 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n",
+        tags[0]
+    )
+}
+
+/// A folded dipole: two 5 m wires 0.1 m apart, 21 segments each, joined by two
+/// 2-segment ends; fed at the middle of the first.
+fn folded(tags: [u32; 4]) -> String {
+    format!(
+        "CE\nGW {} 21 -2.5 0 0 2.5 0 0 0.001\nGW {} 2 2.5 0 0 2.5 0 -0.1 0.001\n\
+         GW {} 21 2.5 0 -0.1 -2.5 0 -0.1 0.001\nGW {} 2 -2.5 0 -0.1 -2.5 0 0 0.001\n\
+         GE 0\nEX 0 {} 11 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n",
+        tags[0], tags[1], tags[2], tags[3], tags[0]
+    )
+}
+
+/// A regular octagon of circumradius `r` m, `n` segments a side, as one `GW` and
+/// `GR itg 8`.
+fn octagon(r: f64, n: u32, itg: u32, tag: u32) -> String {
+    let a = 22.5f64.to_radians();
+    format!(
+        "CE\nGW {tag} {n} {:.9} {:.9} 0 {:.9} {:.9} 0 0.001\nGR {itg} 8\nGE 0\n\
+         EX 0 {tag} 1 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n",
+        r * a.cos(),
+        -r * a.sin(),
+        r * a.cos(),
+        r * a.sin()
+    )
+}
+
+/// A delta loop standing on its apex over a perfect ground (`GN 1`), the apex ON
+/// the ground, 11 segments a side, fed at the middle of the top side. `tags` per
+/// wire; the feed is the top wire's middle segment.
+fn delta_on_ground(tags: [u32; 3]) -> String {
+    let h = 2.5 * 3f64.sqrt() / 2.0;
+    let v = [(0.0, 0.0), (-1.25, h), (1.25, h), (0.0, 0.0)];
+    let wires: String = (0..3)
+        .map(|i| {
+            format!(
+                "GW {} 11 {} 0 {} {} 0 {} 0.001\n",
+                tags[i],
+                v[i].0,
+                v[i].1,
+                v[i + 1].0,
+                v[i + 1].1
+            )
+        })
+        .collect();
+    // The top wire is the second: its middle is segment 6 of its tag, or absolute
+    // 17 when all three share a tag.
+    let ex = if tags[0] == tags[1] {
+        format!("{} 17", tags[1])
+    } else {
+        format!("{} 6", tags[1])
+    };
+    format!("CE\n{wires}GE 1\nGN 1\nEX 0 {ex} 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n")
+}
+
+// ---------------------------------------------------------------------------
+// Red without the fix.
+// ---------------------------------------------------------------------------
+
+/// The ledger's stepped element on one tag is the element the graph route solves:
+/// within 3.5 Ω in R and 6 Ω in X of nec2c's Leeson-equivalent value, within 1.5 Ω
+/// of the MPIE, and silent. Before: 78.697 + j36.840 and the taper caveat.
+#[test]
+fn a_stepped_element_on_one_tag_is_its_leeson_equivalent() {
+    let deck = stepped([1, 1, 1], "1 31");
+    let leeson = (72.469, 2.186);
+    let h = solve(&deck, HALLEN);
+    assert!(
+        (h.z.0 - leeson.0).abs() < 3.5 && (h.z.1 - leeson.1).abs() < 6.0,
+        "Hallén {:?} vs nec2c's Leeson-equivalent {leeson:?}",
+        h.z
+    );
+    let m = solve(&deck, MPIE);
+    assert!(dist(h.z, m.z) < 1.5, "Hallén {:?} vs MPIE {:?}", h.z, m.z);
+    assert!(
+        !h.stderr.contains("radius"),
+        "a step solved on the graph needs no radius caveat: {}",
+        h.stderr
+    );
+}
+
+/// One geometry, one answer: five numberings of the stepped element. Before: three
+/// Hallén values (74.614 − j2.097, 78.697 + j36.840, 75.2 + j15) and a caveat on the
+/// one-tag ones. nec2c prints 77.001 + j19.828 for all five at 20 segments.
+#[test]
+fn tag_numbering_does_not_change_a_stepped_element() {
+    let all = stepped_numberings();
+    let first = solve(&all[0].1, HALLEN);
+    for (name, deck) in &all {
+        let r = solve(deck, HALLEN);
+        assert!(
+            dist(r.z, first.z) < 1e-6,
+            "{name}: {:?} vs {:?}",
+            r.z,
+            first.z
+        );
+        assert_eq!(
+            warnings(&r.stderr),
+            warnings(&first.stderr),
+            "{name}: the warnings differ"
+        );
+    }
+}
+
+/// A loop on one tag is the loop. Before: 48.369 + j103.821 (the four-`GW` deck)
+/// and the same for `GW` + `GR 0 4`, against nec2c's 109.65 − j152.24; the
+/// distinct-tag deck is 107.529 − j149.210, 2.2 % off.
+#[test]
+fn a_square_loop_on_one_tag_is_the_loop() {
+    let nec2c = (109.65, -152.24);
+    let reference = solve(&square([1, 2, 3, 4], None), HALLEN);
+    for (name, deck) in [
+        ("four GW, one tag", square([1; 4], None)),
+        ("four GW, tag 0", square([0; 4], None)),
+        ("GW + GR 0 4", square([1; 4], Some(0))),
+        ("GW + GR 1 4", square([1; 4], Some(1))),
+    ] {
+        let r = solve(&deck, HALLEN);
+        assert!(
+            dist(r.z, reference.z) < 1e-6,
+            "{name}: {:?} vs the four-tag deck {:?}",
+            r.z,
+            reference.z
+        );
+        assert!(
+            dist(r.z, nec2c) < 0.03 * nec2c.0.hypot(nec2c.1),
+            "{name}: {:?} vs nec2c {nec2c:?}",
+            r.z
+        );
+    }
+    // The MPIE was right on every numbering; it must still be.
+    let m1 = solve(&square([1; 4], None), MPIE);
+    let m4 = solve(&square([1, 2, 3, 4], None), MPIE);
+    assert!(dist(m1.z, m4.z) < 1e-6, "{:?} vs {:?}", m1.z, m4.z);
+}
+
+/// The same for a delta loop (nec2c 103.73 − j176.44; the four-tag deck is 3.2 %
+/// off, the one-tag deck read 141.167 + j184.739).
+#[test]
+fn a_delta_loop_on_one_tag_is_the_loop() {
+    let nec2c = (103.73, -176.44);
+    let reference = solve(&delta([1, 2, 3]), HALLEN);
+    let one = solve(&delta([1, 1, 1]), HALLEN);
+    assert!(
+        dist(one.z, reference.z) < 1e-6,
+        "{:?} vs {:?}",
+        one.z,
+        reference.z
+    );
+    assert!(
+        dist(one.z, nec2c) < 0.04 * nec2c.0.hypot(nec2c.1),
+        "{:?} vs nec2c {nec2c:?}",
+        one.z
+    );
+}
+
+/// A folded dipole on one tag is the one on four, and now says what the four-tag
+/// deck says: the two long wires run 0.1 m apart (FND-342). Before: 79.857 +
+/// j151.704 and one warning fewer, against 345.808 + j195.248 (nec2c 345.28 +
+/// j221.1; the close-parallel caveat says why 26 Ω of X is not closer).
+#[test]
+fn a_folded_dipole_on_one_tag_is_solved_and_cautioned_as_on_four() {
+    let four = solve(&folded([1, 2, 3, 4]), HALLEN);
+    let one = solve(&folded([1; 4]), HALLEN);
+    let zero = solve(&folded([0; 4]), HALLEN);
+    assert!(dist(one.z, four.z) < 1e-6, "{:?} vs {:?}", one.z, four.z);
+    assert!(dist(zero.z, four.z) < 1e-6, "{:?} vs {:?}", zero.z, four.z);
+    assert!(
+        four.stderr.contains("run parallel") || four.stderr.contains("close"),
+        "the four-tag deck's caveat has moved: {}",
+        four.stderr
+    );
+    assert_eq!(warnings(&one.stderr), warnings(&four.stderr));
+    assert_eq!(warnings(&zero.stderr), warnings(&four.stderr));
+    let nec2c = (345.28, 221.1);
+    assert!(
+        (one.z.0 - nec2c.0).abs() < 3.0 && (one.z.1 - nec2c.1).abs() < 30.0,
+        "{:?} vs nec2c {nec2c:?}",
+        one.z
+    );
+}
+
+/// An octagon of two segments a side: one tag is the loop (before: 0.351 + j150.2,
+/// a tenth of nec2c's R and silent), and one segment a side is REFUSED on every
+/// numbering, as the distinct-tag deck always was (before: one tag answered
+/// 0.1845 + j147.3 with no warning — some decks that returned a number are refused).
+#[test]
+fn an_octagon_on_one_tag_is_the_loop_or_is_refused() {
+    let nec2c = (0.017828, 192.68);
+    for deck in [
+        octagon(0.16, 2, 0, 1),
+        octagon(0.16, 2, 1, 1),
+        octagon(0.16, 2, 0, 0),
+    ] {
+        let r = solve(&deck, HALLEN);
+        assert!(r.z.0 < 0.1 && r.z.0 > 0.0, "R {:?}", r.z);
+        assert!(
+            (r.z.1 - nec2c.1).abs() < 5.0,
+            "{:?} vs nec2c {nec2c:?}",
+            r.z
+        );
+    }
+    for deck in [
+        octagon(0.16, 1, 0, 1),
+        octagon(0.16, 1, 1, 1),
+        octagon(0.16, 1, 0, 0),
+    ] {
+        let e = fnec(&deck, HALLEN).expect_err("a loop with a one-segment side is refused");
+        assert!(
+            e.contains("closed loop with a straight run one segment long"),
+            "{e}"
+        );
+    }
+}
+
+/// A loop with a vertex on the ground: all-zero tags gave a FOURTH answer, because
+/// the image's tag `tag + max_tag` is 0 again and the original and its image chain
+/// into one wire. nec2c 41.996 − j1099.2 on every numbering; fnec is 6.8 % off in
+/// X on all of them (before: −43.788 + j1672.573, −49.930 − j977.277,
+/// 36.870 − j1024.294).
+#[test]
+fn a_loop_on_the_ground_is_one_answer_on_every_numbering() {
+    let nec2c = (41.996, -1099.2);
+    let reference = solve(&delta_on_ground([1, 2, 3]), HALLEN);
+    for (name, tags) in [
+        ("tags 0,0,0", [0; 3]),
+        ("tags 1,1,1", [1; 3]),
+        ("tags 1,1,2", [1, 1, 2]),
+    ] {
+        let r = solve(&delta_on_ground(tags), HALLEN);
+        assert!(
+            dist(r.z, reference.z) < 1e-6,
+            "{name}: {:?} vs {:?}",
+            r.z,
+            reference.z
+        );
+    }
+    assert!(
+        dist(reference.z, nec2c) < 0.08 * nec2c.0.hypot(nec2c.1),
+        "{:?} vs nec2c {nec2c:?}",
+        reference.z
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Controls: green before and after.
+// ---------------------------------------------------------------------------
+
+/// A straight uniform conductor split across two cards does not move with the tag:
+/// 80.902 + j39.846 before and after, one tag or two.
+#[test]
+fn a_straight_uniform_split_does_not_move() {
+    let split = |a: u32, b: u32, ex: &str| {
+        format!(
+            "CE\nGW {a} 10 0 0 -2.5 0 0 0 0.003\nGW {b} 11 0 0 0 0 0 2.5 0.003\nGE 0\n\
+             EX 0 {ex} 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n"
+        )
+    };
+    let one = solve(&split(1, 1, "1 11"), HALLEN);
+    let two = solve(&split(1, 2, "2 1"), HALLEN);
+    assert!(dist(one.z, two.z) < 1e-6, "{:?} vs {:?}", one.z, two.z);
+    assert!(
+        (one.z.0 - 80.902).abs() < 1e-3 && (one.z.1 - 39.846).abs() < 1e-3,
+        "{:?}",
+        one.z
+    );
+}
+
+/// An L bend on one tag keeps the path route and its value: 95.073175 + j10.092910
+/// on one tag and on two (nec2c 95.940 + j17.489).
+#[test]
+fn a_bend_on_one_tag_keeps_its_value() {
+    let bend = |a: u32, b: u32, ex: &str| {
+        format!(
+            "CE\nGW {a} 11 0 0 0 0 0 2.5 0.001\nGW {b} 11 0 0 2.5 2.5 0 2.5 0.001\nGE 0\n\
+             EX 0 {ex} 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n"
+        )
+    };
+    let one = solve(&bend(1, 1, "1 1"), HALLEN);
+    let two = solve(&bend(1, 2, "1 1"), HALLEN);
+    assert!(dist(one.z, two.z) < 1e-6, "{:?} vs {:?}", one.z, two.z);
+}
+
+/// A step with a one-segment side is still named on one tag (the graph builder's
+/// refusal, not the taper caveat), as on three tags.
+#[test]
+fn a_run_one_segment_long_on_one_tag_is_named_as_on_three() {
+    let deck = |a: u32, b: u32, c: u32, ex: &str| {
+        format!(
+            "CE\nGW {a} 1 0 -2.5 0 0 -2.2 0 0.003\nGW {b} 10 0 -2.2 0 0 2.2 0 0.006\n\
+             GW {c} 1 0 2.2 0 0 2.5 0 0.003\nGE 0\nEX 0 {ex} 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n"
+        )
+    };
+    let three = fnec(&deck(1, 2, 3, "2 5"), HALLEN);
+    let one = fnec(&deck(1, 1, 1, "1 6"), HALLEN);
+    match (&three, &one) {
+        (Ok(a), Ok(b)) => assert_eq!(warnings(&a.stderr), warnings(&b.stderr)),
+        (Err(a), Err(b)) => assert_eq!(a, b),
+        _ => panic!("one numbering is refused and the other is not"),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The standing check for the class: a tag is a label for addressing, and a
+// decision about geometry must not read it. Three rows were open on one tag-reading
+// decision (FND-335, FND-342, FND-343); this holds the whole family.
+// ---------------------------------------------------------------------------
+
+/// A deck as the same geometry under several numberings (distinct tags, one tag,
+/// tag 0 with absolute segment references); every numbering must give one
+/// impedance and one set of warnings.
+#[test]
+fn tag_numbering_is_a_label() {
+    let bend = |a: u32, b: u32, ex: &str| {
+        format!(
+            "CE\nGW {a} 11 0 0 0 0 0 2.5 0.001\nGW {b} 11 0 0 2.5 2.5 0 2.5 0.001\nGE 0\n\
+             EX 0 {ex} 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n"
+        )
+    };
+    let split = |a: u32, b: u32, ex: &str| {
+        format!(
+            "CE\nGW {a} 10 0 0 -2.5 0 0 0 0.003\nGW {b} 11 0 0 0 0 0 2.5 0.003\nGE 0\n\
+             EX 0 {ex} 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n"
+        )
+    };
+    let families: Vec<(&str, Vec<String>)> = vec![
+        (
+            "stepped element",
+            stepped_numberings().into_iter().map(|(_, d)| d).collect(),
+        ),
+        (
+            "square loop, four GW",
+            vec![
+                square([1, 2, 3, 4], None),
+                square([1; 4], None),
+                square([0; 4], None),
+            ],
+        ),
+        (
+            "square loop, GW + GR",
+            vec![
+                square([1; 4], Some(1)),
+                square([1; 4], Some(0)),
+                square([0; 4], Some(0)),
+            ],
+        ),
+        (
+            "delta loop",
+            vec![delta([1, 2, 3]), delta([1; 3]), delta([0; 3])],
+        ),
+        (
+            "folded dipole",
+            vec![folded([1, 2, 3, 4]), folded([1; 4]), folded([0; 4])],
+        ),
+        (
+            "octagon",
+            vec![
+                octagon(0.16, 2, 1, 1),
+                octagon(0.16, 2, 0, 1),
+                octagon(0.16, 2, 0, 0),
+            ],
+        ),
+        (
+            "delta loop on a ground",
+            vec![
+                delta_on_ground([1, 2, 3]),
+                delta_on_ground([1; 3]),
+                delta_on_ground([0; 3]),
+            ],
+        ),
+        (
+            "L bend",
+            vec![bend(1, 2, "1 1"), bend(1, 1, "1 1"), bend(0, 0, "0 1")],
+        ),
+        (
+            "straight split",
+            vec![split(1, 2, "2 1"), split(1, 1, "1 11"), split(0, 0, "0 11")],
+        ),
+    ];
+    for (name, decks) in families {
+        let first = solve(&decks[0], HALLEN);
+        for (i, deck) in decks.iter().enumerate().skip(1) {
+            let r = solve(deck, HALLEN);
+            assert!(
+                dist(r.z, first.z) < 1e-6,
+                "{name}, numbering {i}: {:?} vs {:?}\n{deck}",
+                r.z,
+                first.z
+            );
+            assert_eq!(
+                warnings(&r.stderr),
+                warnings(&first.stderr),
+                "{name}, numbering {i}: the warnings differ\n{deck}"
+            );
+        }
+    }
+}
+
+/// The member of the class that is still open, named and held where it is: FND-343
+/// (`segment_intersection_error` skips equal-tag pairs, so two crossing wires on
+/// one tag are solved, silently). It asserts the tag-dependence TODAY, so the day it
+/// is fixed this fails and the entry must be deleted into `tag_numbering_is_a_label`
+/// — the allowlist shrinks by itself, it is never forgotten. The slant caveat's
+/// grounded-tag set (FND-361) is the other open member; it needs a grounded-sloper
+/// family here first.
+#[test]
+fn the_open_members_of_the_tag_class_are_still_open() {
+    // FND-343: two wires that cross at their middles. Two tags: refused. One tag:
+    // exit 0.
+    let cross = |b: u32| {
+        format!(
+            "CE\nGW 1 21 0 0 -2.5 0 0 2.5 0.001\nGW {b} 21 -2.5 0 0.3 2.5 0 0.3 0.001\nGE 0\n\
+             EX 0 1 11 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n"
+        )
+    };
+    let distinct = fnec(&cross(2), HALLEN);
+    let one = fnec(&cross(1), HALLEN);
+    assert!(
+        distinct.is_err() && one.is_ok(),
+        "FND-343 is fixed: delete this entry and put crossing wires into \
+         `tag_numbering_is_a_label`"
+    );
+}

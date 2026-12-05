@@ -41,6 +41,85 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   filed: FND-366 (a perfect-conductor floor in the remainder integrals) and FND-367
   (nec2c's `GN 2` on wires over a wavelength, and the caveat's "1.5 λ wire" clause).
 
+- **A wire is one generated wire, not a run of one tag: a loop, a folded dipole or
+  a stepped element written on one tag is solved as the wires it is** (FND-335,
+  FND-342, #680). The Hallén wire list started a wire only where the tag changed,
+  so the cards of a one-tag deck were one "straight, uniform run" with the bends
+  and steps inside it. A 2.5 m square loop, four `GW` cards or `GW` + `GR 0 4`,
+  read 48.369 + j103.821 Ω with exit 0 and no warning where nec2c 1.3.1 gives
+  109.65 − j152.24 and fnec on four tags 107.529 − j149.210; a delta loop
+  141.167 + j184.739 against nec2c 103.73 − j176.44 (now 100.551 − j170.709); a
+  folded dipole 79.857 + j151.704 against 345.808 + j195.248 on four tags (nec2c
+  345.28 + j221.1), and the close-parallel caveat the four-tag deck prints was
+  missing on one tag (FND-342). A stepped element on one tag (the ledger's
+  3 / 6 / 3 mm deck) took the plain route and printed a caveat that calls three
+  `GW` cards "the wire" that "tapers along its length" — the answer depended on the
+  numbering, three Hallén values for one geometry (74.386 − j4.742, 78.344 +
+  j35.004, 75.964 + j15.009 at 20 segments); it is now 74.386 − j4.742 on every
+  numbering (74.614 − j2.097 at 61 segments, within 2.2 Ω and 4.3 Ω of nec2c's
+  Leeson-equivalent uniform element 72.469 + j2.186).
+  A loop with a vertex on a `GN 1` ground on all-zero tags was a fourth answer
+  (−43.788 + j1672.573; now 36.870 − j1024.294 on every numbering, nec2c 41.996 −
+  j1099.2) because the image's tag `tag + max_tag` is 0 again. Each segment now
+  carries the ordinal of the card — or of the copy a `GM`, `GR` or `GX` card
+  made — that generated it, and the wire list breaks on that, never on the tag;
+  `fnec converge` reads the same wires, so a feed at the join of two collinear
+  cards keeps its centre sub-segment (a collinear join is no wire end) and its
+  one-segment refusal names the wire. **Results change for existing one-tag
+  decks — the MPIE was right on every numbering — and some decks that returned a
+  number are now refused:** a loop whose sides are one segment long
+  (`GW 1 1` + `GR 0 8`, an octagon of 0.16 m) answered 0.1845 + j147.313 where
+  nec2c gives 0.01768 + j193.67, and is now refused with the sentence the
+  distinct-tag deck always got. Two decks that settled differently under
+  `fnec converge` — a feed at a collinear join — now settle on the one-card
+  deck's value. `FND-343` (equal-tag crossing wires) and the slant caveat's
+  grounded-tag set (FND-361) read the tag the same way and stay open; the new
+  `tag_numbering_is_a_label` check holds the rest of the class.
+
+- **The `GC` taper gates bound fnec against nec2c at every mesh, and see the taper's direction** (FND-333, #679). Test-only. The two nec2c checks in `gc_card_nec2c.rs` asked only that each finer mesh sit nearer nec2c's 189-segment value, so a series shifted by −5, −10 or −50 Ω in X, a wrong `RDEL` (1.05 for 1.1, 35 % off) or wrong radii (0.5 → 1 mm) passed, and every centre-fed fixture reads the same whichever way the taper runs. Each series is now banded against nec2c at the same mesh (Hallén radius 4 / 1.5 / 0.3 %, length 5.5 / 2.6 / 1.3 %; MPIE length 3 / 1.2 / 0.9 %), `a_reversed_taper_is_not_the_taper` feeds segment 6 on both solvers against nec2c and the twin, and the band helper has a known-fail test of its own. No product change.
+
+- **A sweep is solved and printed a batch at a time, so its memory stops growing
+  with its frequency count** (FND-332, part 2, #678). The CLI held every
+  frequency's pattern and near-field tables until the last was solved: a
+  1000 x 1000 grid cost about 180 MB per frequency, N = 8 reached 1.47 GB, and
+  N = 32 under a 4 GB address-space limit aborted with exit 134 and no output
+  (nec2c holds 3.0 MB flat). The sweep now solves as many frequencies as the
+  memory budget leaves room for (the points in flight plus the finished tables
+  waiting), prints and drops them, and goes on; the budget counts the tables and
+  the report being rendered, and the batch is finite even without a budget and for
+  `--exec gpu`. On the branch, 24 frequencies of a 500 000-point grid under
+  `ulimit -v` 1 GB abort unbatched and finish at 566 MB. The report on stdout is
+  byte-identical whatever the batch size or thread count. A NEC-2D run moves its
+  point reports instead of cloning each one beside the original.
+
+### Changed
+
+- **A sweep's run-level stderr lines come after its points, and a sweep killed
+  half way leaves a prefix on stdout** (FND-332, part 2). The lines that need every
+  point (`N of M sweep points solved on the GPU`, the surface-wave note, the
+  residual caveat and the negative-resistance aggregate) now follow the last
+  point and precede the closing `SWEEP_POINTS` section or JSON document; before,
+  they preceded the first. A single-frequency run keeps its order byte for byte,
+  and `--hosts`, which holds no tables, keeps its own. A text sweep that dies
+  (an allocation abort, a panic, a closed pipe, Ctrl-C) used to leave stdout
+  empty and now leaves the complete blocks printed so far, with no closing
+  `SWEEP_POINTS` section and a non-zero status; a script that reads stdout
+  should check the status.
+
+- **A deck's observation grids are capped in total, and a NEC-2D report has a row
+  cap** (FND-332, part 1, #677). `MAX_GRID_POINTS` capped each `RP`, `NE` or `NH`
+  card on its own, but a frequency point builds every card's table at once: four
+  maximal `RP` cards at one frequency held 833 MB with nothing bounding their
+  number, and a 1000 x 1000 grid held about 180 MB per frequency of a sweep (112 MB
+  of it after the point was done; nec2c holds 3.0 MB flat). The cards' points are
+  now summed against the same 1 000 000 at the shared gate, so a deck of two such
+  cards is refused in every frontend before solving, as one that large already was
+  when it sat on one card. A NEC-2D report, which is built whole, is refused before
+  the solve above 1 000 000 rows (grid points x frequencies). Part 2 (a sweep that
+  prints each frequency as it completes) follows; until then a text or JSON sweep
+  still holds every frequency's tables. Tests: `grid_run_budget.rs` and
+  `the_grid_cards_of_one_deck_are_capped_in_total`.
+
 - **The negative-resistance caveat is decided on net input power when several
   sources drive the deck, so a phased array's absorbing port is no longer called
   "physically impossible"** (FND-330, #676). A passive N-port accepts non-negative
