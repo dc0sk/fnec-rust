@@ -18,7 +18,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Fixed
 
 - **A `GM` or `GR` with a huge count before any wire no longer spins an empty loop**
-  (FND-340). `GM 0 2147483647 …` ahead of the first `GW` took 4.9 s (`GM 0
+  (FND-340, #698). `GM 0 2147483647 …` ahead of the first `GW` took 4.9 s (`GM 0
   4294967295` 9.7 s, three such cards 14 s) and `GR 0 2147483647` 32.5 s on this
   host, once per run and not per frequency, because the segment budget multiplies the
   count by the zero segments there are and passes; the count's passes were the whole
