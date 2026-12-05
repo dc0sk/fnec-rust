@@ -454,7 +454,7 @@ fn reaction_correction(
     }
     // The table's constructor asserts a positive height sum; a midpoint on or
     // below the plane has no reflected field to tabulate.
-    if !(z_lo > 0.0) || !z_hi.is_finite() {
+    if z_lo.is_nan() || z_lo <= 0.0 || !z_hi.is_finite() {
         return None;
     }
     let table = ReflectedRemainder::new(freq_hz, eps_r, sigma, 2.0 * z_lo, 2.0 * z_hi, rho_max);
