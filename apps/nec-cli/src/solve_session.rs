@@ -1324,6 +1324,12 @@ pub(crate) fn probe_feedpoints(
         for w in shown {
             eprintln!("{}warning: {w}", cfg.stderr_prefix);
         }
+    }
+    // What holds whatever the solver is printed on every solver (FND-341): the
+    // list sat inside the Hallén-only arm above, so `converge --solver mpie` dropped
+    // the close-parallel and overridden-source warnings the main command prints
+    // unconditionally (`main.rs`, beside `solver_neutral_warnings`).
+    if print_caveats {
         for w in nec_solver::validate::solver_neutral_warnings(deck, &segs) {
             eprintln!("{}warning: {w}", cfg.stderr_prefix);
         }
