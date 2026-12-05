@@ -1699,7 +1699,7 @@ pub const MAX_INCIDENCE_ANGLES: u64 = 10_000;
 
 /// Refuse a deck whose observation grids are larger than fnec will build.
 ///
-/// The fifth appearance of one defect class: a deck-supplied dimension multiplied
+/// The fifth (and, with the card sum, sixth) appearance of one defect class: a deck-supplied dimension multiplied
 /// into an allocation with nothing checking the product (FND-093, FND-094, and
 /// before them FND-109 and FND-125). The others were fixed at their own call
 /// sites; this one is a deck-level refusal because the products are visible in
@@ -1759,7 +1759,48 @@ pub fn grid_budget_error(deck: &NecDeck) -> Option<String> {
             ));
         }
     }
+    // The cap above is per card, but a point builds the tables of every card at
+    // once: `main.rs` flattens all RP cards into one pattern table, and the NE
+    // and NH cards each add one. Four maximal RP cards at ONE frequency held
+    // 833 MB and nothing bounded their number (FND-332). The sum is what one
+    // frequency point allocates, so it takes the same constant.
+    let (total, cards) = deck_grid_points(deck);
+    if total > MAX_GRID_POINTS {
+        return Some(format!(
+            "RP/NE/NH: the {cards} observation-grid cards of this deck ask for {total} \
+             points in all, and the limit is {MAX_GRID_POINTS} for one frequency. fnec \
+             builds every card's table at once, so a deck this large aborts the process \
+             rather than answering slowly. Reduce the grids, or split the deck into \
+             several runs"
+        ));
+    }
     None
+}
+
+/// The observation points one frequency point of this deck builds, summed over
+/// every `RP`, `NE` and `NH` card, and the number of those cards (FND-332).
+///
+/// `u64`, saturating: each card's product is already bounded by the per-card cap
+/// in [`grid_budget_error`], but this is also called by callers that run before
+/// or without it.
+pub fn deck_grid_points(deck: &NecDeck) -> (u64, usize) {
+    let mut total = 0u64;
+    let mut cards = 0usize;
+    for card in &deck.cards {
+        let points = match card {
+            Card::Rp(rp) => u64::from(rp.n_theta.max(1)).saturating_mul(u64::from(rp.n_phi.max(1))),
+            Card::Ne(ne) => u64::from(ne.nx.max(1))
+                .saturating_mul(u64::from(ne.ny.max(1)))
+                .saturating_mul(u64::from(ne.nz.max(1))),
+            Card::Nh(nh) => u64::from(nh.nx.max(1))
+                .saturating_mul(u64::from(nh.ny.max(1)))
+                .saturating_mul(u64::from(nh.nz.max(1))),
+            _ => continue,
+        };
+        total = total.saturating_add(points);
+        cards += 1;
+    }
+    (total, cards)
 }
 
 /// Two current sources in one deck: fnec drives the first and silently ignores
@@ -2981,6 +3022,40 @@ mod tests {
         ] {
             let (deck, _segs) = deck_and_segs(src);
             assert_eq!(grid_budget_error(&deck), None, "{src}");
+        }
+    }
+
+    /// FND-332: the cap is on what one frequency point builds, summed over cards.
+    /// Each card here is inside the per-card cap; only the sum is not.
+    #[test]
+    fn the_grid_cards_of_one_deck_are_capped_in_total() {
+        let head = "GW 1 21 0 0 -5 0 0 5 0.001\nGE 0\nEX 0 1 11 0 1.0 0.0\nFR 0 1 0 0 14.2 0\n";
+        for (cards, refused, total) in [
+            (
+                "RP 0 1000 1000 1000 0 0 0.18 0.36\nRP 0 1000 1000 1000 0 0 0.18 0.36\n",
+                true,
+                "2000000",
+            ),
+            (
+                "RP 0 600 1000 1000 0 0 0.3 0.36\nNE 0 100 100 50 0 0 0 1 1 1\n",
+                true,
+                "1100000",
+            ),
+            (
+                "RP 0 700 700 1000 0 0 0.3 0.5\nRP 0 100 100 1000 0 0 1 3.6\n",
+                false,
+                "",
+            ),
+            ("RP 0 700 700 1000 0 0 0.3 0.5\n", false, ""),
+        ] {
+            let (deck, _segs) = deck_and_segs(&format!("{head}{cards}EN\n"));
+            let got = grid_budget_error(&deck);
+            if refused {
+                let msg = got.unwrap_or_else(|| panic!("{cards} must be refused"));
+                assert!(msg.contains(total) && msg.contains("the limit is"), "{msg}");
+            } else {
+                assert_eq!(got, None, "{cards}");
+            }
         }
     }
 
