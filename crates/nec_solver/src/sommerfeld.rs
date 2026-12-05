@@ -1720,7 +1720,7 @@ mod tests {
     #[test]
     fn the_corrections_image_field_is_the_free_space_dyadic_of_the_mirrored_element() {
         let unit = Complex64::new(-ETA0 / (4.0 * std::f64::consts::PI), 0.0); // impedance sign
-        let cases: &[([f64; 3], [f64; 3], f64, f64, f64)] = &[
+        let cases = [
             ([1.0, 0.0, 0.0], [1.0, 0.0, 0.0], 0.3 * LAM, 0.0, 0.2 * LAM),
             ([0.0, 0.0, 1.0], [0.0, 0.0, 1.0], 0.2 * LAM, 0.0, 0.1 * LAM),
             (
@@ -1745,7 +1745,7 @@ mod tests {
                 0.05 * LAM,
             ),
         ];
-        for &(src, obs, dx, dy, d) in cases {
+        for (src, obs, dx, dy, d) in cases {
             let image_dir = crate::farfield::pec_image_direction(src);
             let e = crate::farfield::hertzian_element_field(image_dir, [dx, dy, d], k0(), unit)
                 .expect("away from the element");
