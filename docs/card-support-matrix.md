@@ -71,7 +71,7 @@ Pinned against nec2c 1.3.1 in `apps/nec-cli/tests/line_comments_nec2c.rs`.
 | I1 | ground type | as above |
 | I2 | NRADL, radial wires of a ground screen | over `GN 0`: **refused** — nec2c's currents change with the screen (a dipole 5 m up at 29.9 MHz over 13/0.005: 75.13 + j30.98 → 71.56 + j24.85 Ω with 16 radials of 20 m) and fnec does not model one; over `GN 2`: **refused**, as nec2c stops on it (RADIAL WIRE G.S. APPROXIMATION MAY NOT BE USED WITH SOMMERFELD GROUND OPTION); over `GN 1`/`GN -1`: ignored with a warning, as nec2c ignores it |
 | I3, I4 | not read by NEC-2 | ignored with a warning when nonzero |
-| F1, F2 | ε_r, σ (S/m) | the ground's medium; both zero (or omitted) takes fnec's average ground 13 / 0.005 |
+| F1, F2 | ε_r, σ (S/m) | the ground's medium; both zero (or omitted) names no medium: nec2c computes NAN there, and fnec takes average ground 13 / 0.005 **with a warning**, writes it onto the card (so the NEC-2D report and the GUI's fields show the medium the solve uses) and does nothing for `ε_r` or `σ` written out, `σ = 0` (a lossless ground) included (FND-338) |
 | F3, F4 | with I2 ≠ 0: screen radius, wire radius | refused with I2 (above) |
 | F3–F6 | with I2 = 0: a second medium or cliff (ε, σ, distance, height) | ignored with a warning: only nec2c's `RP` modes 2, 3, 5 and 6 read it, which fnec refuses; nec2c's `RP 0` pattern and currents are those of the first medium alone (measured) |
 | all of I2–F6 | over `GN 1` / `GN -1` | ignored with a warning, as nec2c ignores them |
@@ -205,6 +205,10 @@ Every field position of every card fnec parses has a disposition in one table, `
 | GN | I1 = 0, I2 = 0 | F3, F4, F5, F6 | ignored, with a warning | GN F3–F6 (a second medium or a cliff, NEC-2's GD parameters) only enter RP modes 2, 3, 5 and 6, which fnec refuses |
 | GN | I1 = 2, I2 = 0 | I3, I4 | ignored, with a warning | NEC-2 never reads GN I3/I4 |
 | GN | I1 = 2, I2 = 0 | F3, F4, F5, F6 | ignored, with a warning | GN F3–F6 (a second medium or a cliff, NEC-2's GD parameters) only enter RP modes 2, 3, 5 and 6, which fnec refuses |
+| GN | I1 = 0, F1 = F2 = 0 | I3, I4 | ignored, with a warning | NEC-2 never reads GN I3/I4 |
+| GN | I1 = 0, F1 = F2 = 0 | F3, F4, F5, F6 | ignored, with a warning | GN F3–F6 (a second medium or a cliff, NEC-2's GD parameters) only enter RP modes 2, 3, 5 and 6, which fnec refuses |
+| GN | I1 = 2, F1 = F2 = 0 | I3, I4 | ignored, with a warning | NEC-2 never reads GN I3/I4 |
+| GN | I1 = 2, F1 = F2 = 0 | F3, F4, F5, F6 | ignored, with a warning | GN F3–F6 (a second medium or a cliff, NEC-2's GD parameters) only enter RP modes 2, 3, 5 and 6, which fnec refuses |
 | GN | I1 = 1 | I2, I3, I4, F1, F2, F3, F4, F5, F6 | ignored, with a warning | I2–F6 are ignored, as nec2c ignores them |
 | GN | I1 = 1, I2 ≠ 0 | I2, I3, I4, F1, F2, F3, F4, F5, F6 | ignored, with a warning | I2–F6 are ignored, as nec2c ignores them |
 | GN | I1 = -1 | I2, I3, I4, F1, F2, F3, F4, F5, F6 | ignored, with a warning | I2–F6 are ignored, as nec2c ignores them |
