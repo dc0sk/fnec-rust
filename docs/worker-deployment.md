@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/worker-deployment.md
 status: living
-last_updated: 2026-11-14
+last_updated: 2026-12-05
 ---
 
 # Worker Node Deployment Guide
