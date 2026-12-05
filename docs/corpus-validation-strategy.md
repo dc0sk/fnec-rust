@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/corpus-validation-strategy.md
 status: living
-last_updated: 2026-10-10
+last_updated: 2026-12-05
 ---
 
 # Corpus Validation Strategy
