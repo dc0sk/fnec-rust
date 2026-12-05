@@ -291,9 +291,9 @@
         "X_absolute_ohm": 0.05
       },
       "status": "PH8-CHK-003: EX type 5 = voltage source (applied-field model); solves == type 0. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22).",
-      "last_produced_on": "2026-10-10",
-      "last_produced_in": "0.21.6",
-      "last_produced_fingerprint": "b446f1a56e0fef09927816fb304f2e192e9116076f141ff8aee0420591842819"
+      "last_produced_on": "2026-12-05",
+      "last_produced_in": "0.26.0",
+      "last_produced_fingerprint": "60bbb184dbb6690842c5f7c25de89ea1632aaf93f62aad3c90c2383bdc9c4e4d"
     },
     "dipole-ex5-pulse-current-freesp-51seg": {
       "deck_file": "dipole-ex5-pulse-current-freesp-51seg.nec",
@@ -324,9 +324,9 @@
         "X_absolute_ohm": 0.05
       },
       "status": "PH8-CHK-003: EX type 5 = voltage source; solves under --solver pulse.",
-      "last_produced_on": "2026-09-26",
-      "last_produced_in": "0.18.0",
-      "last_produced_fingerprint": "8238be059aaa7912df00ed15cb3481805cbbe8232daf9c6e39290aedacf680d0"
+      "last_produced_on": "2026-12-05",
+      "last_produced_in": "0.26.0",
+      "last_produced_fingerprint": "6b5f9dcdaf100a234f8adbbf517fe5932e783684e83d0c912ed6733c99c2dc92"
     },
     "dipole-pt-freesp-51seg": {
       "deck_file": "dipole-pt-freesp-51seg.nec",
