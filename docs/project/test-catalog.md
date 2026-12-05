@@ -127,7 +127,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `apps/nec-cli/tests/worker_integration.rs` | 13 | Hosts config, capability cache, subprocess round-trip; a worker's feed row priced from the drive the solve applied, equal to the CLI's to 1e-9 and on two `EX` cards on one segment, whose current is half the one-card (1 V) deck's to 1e-9 and within 3 % of nec2c's 5.4722e-3 A — the last card drives the segment (FND-305; the impedance 78.955 + j43.484 Ω is kept as a non-discriminating check), with a one-card control. Sabotage: the worker reading V from the card gives 52.64 + j28.99; FND-290: a task is validated at its wire frequency, not the deck's `FR` (a negative `FR` solves, against nec2c and equal to `--sweep-config`; a `TL` unbuildable at the task's frequency is refused naming `frequency_hz`) | PH6-CHK-006/007, FND-290, FND-297, FND-305 |
 | `apps/nec-cli/tests/worker_mesh.rs` | 2 | FND-227 — a worker on another mesh is refused, not blended into a sweep: a stand-in for a pre-refinement fnec (no `mesh` in its result) fails its task with the reason and stays in the pool; this build's own worker answers. | FND-227 |
 | `apps/nec-cli/tests/worker_poison_budget.rs` | 3 | FND-102 — one task that kills workers must not kill the pool; FND-244 — a task whose write stalls on workers that stopped reading is not blamed for them, and reaches a live one. | FND-102, FND-244 |
-| `apps/nec-cli/tests/worker_stray_line.rs` | 5 | FND-326 — a worker's answer is paired with the task it names: a banner line and a valid stale result before the real worker leave every point at its own frequency and the bare worker's impedance; `"unknown"` reaches its task at once; the right id at another frequency fails the task and keeps the worker; a worker that only babbles is evicted by the stray cap | FND-326 |
+| `apps/nec-cli/tests/worker_stray_line.rs` | 6 | FND-326 — a worker's answer is paired with the task it names: a banner line and a valid stale result before the real worker leave every point at its own frequency and the bare worker's impedance; `"unknown"` (an over-long task line the worker discards unread) reaches its task at once, while a task it cannot decode but can name is answered by its own id (FND-355); the right id at another frequency fails the task and keeps the worker; a worker that only babbles is evicted by the stray cap | FND-326 |
 | `apps/nec-cli/tests/worker_task_fault.rs` | 1 | FND-117 — a task fault must not evict the worker that reported it. | FND-117 |
 | `apps/nec-gui/tests/gui_smoke.rs` | 146 | Headless GUI state machine + solve pipeline; run-identity guards; editor save binding (FND-103); the sweep validates its own frequencies, not the deck's `FR` (FND-290, against nec2c), expands its range through the shared expander (FND-297 c), allows one point (D5) and refuses a step below the range's resolution (FND-316); two `EX` cards on one segment drive it with the last on both GUI paths (override warning, the one-card deck's gain), and a TL port on such a segment is refused on both (FND-305); the driven-port free-end caveat (FND-311) | PRT-004, PH3-CHK-009/010/011, FND-290, FND-297, FND-305, FND-311, FND-316 |
 | `crates/nec_accel/tests/gpu_hallen_solve.rs` | 1 | Gate G7: GPU Z-fill + CPU Hallén solve end-to-end | PH5-CHK-007 |
@@ -188,7 +188,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/interior_joins.rs` | 4 | FND-192: a T drawn with its stem on a bar joint is the T (equal to the T drawn as halves, against nec2c), an X crossing at a shared joint is four arms, the merged wire list sees the junction, a plane wave on it is received exactly as on the T drawn as halves | FND-192 |
 | `crates/nec_worker/tests/gpu_exec.rs` | 2 | Worker-level GPU execution vs CPU parity | PH7-CHK-004 |
 
-Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1050 --> **1050** test
+Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1051 --> **1051** test
 functions across the `tests/` binaries listed above.
 
 ## Unit tests (in `src/`)
@@ -200,7 +200,7 @@ functions across the `tests/` binaries listed above.
 | Crate | # `#[test]` | Concentration |
 |:------|:------------|:--------------|
 | `nec_solver` | 347 | residual caveat threshold, the `ResidualKind` predicate's every arm and the shared NaN-is-worst reduction (FND-302), convergence (the settle rule), refine (the finer mesh's map), lnetwork (L-network matching, with a proptest that every network presents its target), loads, corner term, geometry, excitation, linear, matrix, farfield, basis, tl, planewave, sommerfeld permittivity, finite-ground remainder (split, table, graded panels) |
-| `nec_worker` | 112 | worker, solve, capability, protocol, hosts, pool, controller, ssh_worker, pipe (incl. FND-326's answer pairing: banner, stale id, frequency, `"unknown"`, the stray cap, the reader's bounded queue, strays not extending the deadline) |
+| `nec_worker` | 114 | worker, solve, capability, protocol, hosts, pool, controller, ssh_worker, pipe (incl. FND-326's answer pairing: banner, stale id, frequency, `"unknown"`, the stray cap, the reader's bounded queue, strays not extending the deadline; FND-355's lenient task id: named lines answered by their id, unnamed and duplicate-id lines by `"unknown"`, a panic naming its task) |
 | `nec-gui` | 104 | the FND-302 caveat firing through the single solve and the sweep stream, app_state, model_doc, mesh, camera, solve |
 | `apps/nec-cli` | 65 | main (incl. FND-326's frequency tripwire), match_cmd (impedance spellings, text and JSON blocks), exec_profile, kernel (the PAR-011 kernel path, CRLF and warnings, its failure), sweep_config, warnings, solve_session (CPU points concurrently, GPU points in turn, hybrid's GPU lane and CPU pool at once — every point once — and the lane stops after a fallback) |; the sweep's memory budget (FND-187: one slot never overlaps two points, two slots do, hybrid keeps a CPU worker; the budget arithmetic)
 | `nec_parser` | 73 | lib (incl. the FND-327 card groups, the FND-236 card treatments, FND-237 comma fields, the FND-329 line conventions, the FND-328 default voltage, the PAR-011 program-card records, and the positional reading of FR/RP/GN/TL/NT/PT with its refusals, FND-283/284/285/287/298/300), template |
@@ -209,11 +209,11 @@ functions across the `tests/` binaries listed above.
 | `nec_project` | 21 | lib 21 |
 | `nec_model` | 8 | lib 7, constants 1 (μ0 ε0 c² = 1, FND-297 b) |
 
-Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=805 --> **805** `#[test]` functions.
+Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=807 --> **807** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1862 --> **1862** = 805 unit + 1050 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1865 --> **1865** = 807 unit + 1051 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 
