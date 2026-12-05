@@ -17,6 +17,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`fnec converge --solver mpie` prints the solver-neutral warnings** (FND-341, #686). `probe_feedpoints` printed the list that holds whatever the solver (the close-parallel caveat, FND-274, and the overridden-source warning, FND-305) only inside the Hallén-caveat arm, so `converge --solver mpie` dropped what the main command prints on every solver: a deck with two `EX` cards on one segment, or two wires 4 mm apart, printed the warning once under `fnec --solver mpie`, once per mesh under `converge` on Hallén and sinusoidal, and not at all under `converge --solver mpie`. It is now printed once per mesh on every solver; the Hallén geometry caveats stay off the MPIE. `sweep --resonance` is unaffected (it runs Hallén only). `converge` still prints no superseded-`FR` warning on any solver (FND-390, open).
+
 - **`--ground-solver sommerfeld` reads its surface-wave correction off the kernel, not
   off a grid coarser than the kernel** (FND-354, FND-365, #681). The correction
   tabulated the difference kernel on a uniform 256-point ρ grid (a horizontal wire)
