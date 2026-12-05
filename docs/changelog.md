@@ -19,7 +19,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 - **The GUI shows every feedpoint of a multi-source deck, names each by tag and
   segment, and its sweep decides the negative-resistance caveat on net power**
-  (FND-336, FND-381, #PRNUM). `feedpoint_impedance` priced the first `EX` card and
+  (FND-336, FND-381, #703). `feedpoint_impedance` priced the first `EX` card and
   carried one `z`; the Solve panel showed it unnamed and a sweep point held
   `freq`, `Re Z` and `Im Z` and nothing else. Two 10 m dipoles 2.5 m apart at
   14.2 MHz driven in quadrature (nec2c 1.3.1: 30.707 − j24.471 and −24.104 − j56.066 Ω,
