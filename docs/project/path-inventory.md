@@ -93,7 +93,7 @@ When the net power is negative the result is unphysical and the user must be tol
 | 3b | CLI, several sources, any basis | yes | one line per violating point, silence for a passive array — `negative_resistance_array.rs` (nec2c-anchored phased pair, order-swapped, swept, and the 1 µV-second-source control) |
 | 4 | GUI, single solve, Hallén | yes | `a_negative_resistance_solve_carries_a_caveat` |
 | 4b | GUI, single solve, MPIE | yes | the cause is routed by `SolverContext` since #415, so the GUI's MPIE arm is the CLI's — `the_mpie_arm_blames_the_solver_rather_than_the_geometry` covers the shared producer |
-| 5 | GUI, sweep | yes | `the_sweep_caveat_is_one_line_for_the_whole_sweep`; the swept cause takes the same context; a several-source deck gets no aggregate, the point carries one feed (FND-336) — `a_phased_arrays_absorbing_first_feed_carries_no_caveat` |
+| 5 | GUI, sweep | yes | `the_sweep_caveat_is_one_line_for_the_whole_sweep`; the swept cause takes the same context; a several-source point carries every feed and the net power, and the aggregate is decided on `passivity_witness_re` as the CLI's and the bindings' are (FND-336, FND-381) — `a_phased_arrays_absorbing_first_feed_carries_no_caveat` (silent) and `a_several_source_sweep_that_delivers_negative_power_earns_the_aggregate` (fires) |
 | 6 | Python bindings | yes | `test_a_negative_resistance_deck_raises_a_warning`; several sources: `test_a_phased_arrays_absorbing_port_raises_no_negative_resistance_warning` |
 | 7 | Remote worker (`--hosts`) | yes | `a_negative_distributed_result_earns_a_caveat_naming_the_real_feedpoint` |
 

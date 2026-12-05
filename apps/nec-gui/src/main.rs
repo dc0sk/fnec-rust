@@ -1119,17 +1119,12 @@ fn control_del_button(slot: usize) -> Element<'static, Message> {
 
 /// Small impedance result widget for the single-frequency tab.
 fn impedance_view(r: &SolveResult) -> Element<'_, Message> {
-    let mut col = column![
-        text("─── Result ───"),
-        text(format!("Frequency  : {:.3} MHz", r.freq_mhz)),
-        text(format!("Z_re       : {:.3} Ω", r.z_re)),
-        text(format!("Z_im       : {:+.3} Ω", r.z_im)),
-        text(format!(
-            "|Z|        : {:.3} Ω",
-            (r.z_re * r.z_re + r.z_im * r.z_im).sqrt()
-        )),
-    ]
-    .spacing(4);
+    let mut col = column![text("─── Result ───")].spacing(4);
+    // One line per fact, from the pure producer the tests read: a deck with
+    // several sources names each feed by its tag and segment (FND-336).
+    for line in nec_gui::solve::impedance_lines(r) {
+        col = col.push(text(line));
+    }
     // Surface solver caveats (unreliable topology, deferred ground, unsupported
     // loads) so the GUI never presents a wrong number as trustworthy. Plain word,
     // not "⚠": the default font has no U+26A0 glyph and drew a tofu box here.
