@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/project/findings-ledger.md
 status: living
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 ---
 
 # Findings ledger
