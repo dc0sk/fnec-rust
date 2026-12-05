@@ -8,8 +8,13 @@
 //! `GW` radius of 0 with it). Each taper is held two ways: the `GC` deck equals
 //! its written-out twin — one `GW` per segment, coordinates and radii in Rust's
 //! shortest round-trip form — in fnec, on both solvers, and nec2c 1.3.1 prints the
-//! same digits for the two (captured 2026-10-15); and refining approaches nec2c's
-//! value at the finest mesh, each step nearer than the last.
+//! same digits for the two (captured 2026-10-15); and at each mesh fnec is within
+//! a stated band of nec2c's value at that same mesh, and refining approaches
+//! nec2c's finest value, each step nearer than the last (FND-333: the step check
+//! alone passed a series shifted by -5, -10 or -50 ohm, a wrong `RDEL` and wrong
+//! radii). Every centre-fed fixture is blind to the direction of the taper (the
+//! reversed taper is the mirror antenna), so `a_reversed_taper_is_not_the_taper`
+//! feeds off centre, where nec2c's two directions are 11 % and 760 % apart.
 use std::process::Command;
 
 mod common;
@@ -100,13 +105,76 @@ fn twin(ns: u32, rdel: f64, r1: f64, r2: f64) -> String {
     lines.join("\n")
 }
 
-/// Each step nearer nec2c's value at the finest mesh than the step before.
-fn approaches(zs: &[(f64, f64)], reference: (f64, f64), what: &str) {
-    let e: Vec<f64> = zs.iter().map(|z| dist(*z, reference)).collect();
-    assert!(
-        e.windows(2).all(|w| w[1] < w[0]),
-        "{what}: refining does not approach nec2c: {zs:?} vs {reference:?}"
-    );
+/// Each step nearer nec2c's value at the finest mesh than the step before, and
+/// at every mesh within `caps` (a fraction of |Z|, in percent) of nec2c's value
+/// at that same mesh (`nec2c`). Err names the first failure. A band at one mesh
+/// would leave the coarse meshes users run unchecked; the monotone check alone
+/// let a series shifted by -5 ohm through (FND-333).
+fn approaches(
+    zs: &[(f64, f64)],
+    nec2c: &[(f64, f64); 3],
+    caps: [f64; 3],
+    what: &str,
+) -> Result<(), String> {
+    for ((z, n), cap) in zs.iter().zip(nec2c).zip(caps) {
+        let pct = 100.0 * dist(*z, *n) / n.0.hypot(n.1);
+        if pct > cap {
+            return Err(format!(
+                "{what}: {z:?} is {pct:.2} % from nec2c's {n:?} at the same mesh, cap {cap} %"
+            ));
+        }
+    }
+    let e: Vec<f64> = zs.iter().map(|z| dist(*z, nec2c[2])).collect();
+    if !e.windows(2).all(|w| w[1] < w[0]) {
+        return Err(format!(
+            "{what}: refining does not approach nec2c: {zs:?} vs {:?}",
+            nec2c[2]
+        ));
+    }
+    Ok(())
+}
+
+/// nec2c 1.3.1 at 21 / 63 / 189 segments (captured 2026-12-05): the radius taper
+/// 0.5 -> 2 mm, and the length taper RDEL 1.1 at 2 mm.
+const NEC2C_RADIUS: [(f64, f64); 3] = [(79.247, 41.920), (79.655, 42.156), (79.859, 42.174)];
+const NEC2C_LENGTH: [(f64, f64); 3] = [(146.99, 63.828), (149.15, 64.761), (150.10, 65.227)];
+/// The caps, percent of |Z|: the distance measured on 2026-12-05 (main d7be18b)
+/// times about 1.3, rounded up, floor 0.3 %. Hallen radius 3.01 / 1.08 / 0.06;
+/// Hallen length 4.09 / 1.94 / 0.98; MPIE length 2.22 / 0.83 / 0.61.
+const CAPS_RADIUS_HALLEN: [f64; 3] = [4.0, 1.5, 0.3];
+const CAPS_LENGTH_HALLEN: [f64; 3] = [5.5, 2.6, 1.3];
+const CAPS_LENGTH_MPIE: [f64; 3] = [3.0, 1.2, 0.9];
+
+/// The checker's own known-pass and known-fail inputs, no solve: the measured
+/// Hallen radius series passes; the ledger's counter-examples, that series with X
+/// shifted by -5, -10 or -50 ohm or scaled by 0.9 or 0.5, are refused (each of
+/// them passed the monotone check alone).
+#[test]
+fn the_band_check_passes_the_measured_series_and_refuses_the_shifted_ones() {
+    let ok = [
+        (79.117975, 39.222977),
+        (79.634665, 41.185513),
+        (79.881098, 42.12336),
+    ];
+    approaches(&ok, &NEC2C_RADIUS, CAPS_RADIUS_HALLEN, "measured").expect("measured series");
+    for dx in [-5.0, -10.0, -50.0] {
+        let shifted = ok.map(|(r, x)| (r, x + dx));
+        assert!(
+            approaches(&shifted, &NEC2C_RADIUS, CAPS_RADIUS_HALLEN, "shift").is_err(),
+            "X shifted by {dx} passed"
+        );
+    }
+    for k in [0.9, 0.5] {
+        let scaled = ok.map(|(r, x)| (r * k, x * k));
+        assert!(
+            approaches(&scaled, &NEC2C_RADIUS, CAPS_RADIUS_HALLEN, "scale").is_err(),
+            "Z scaled by {k} passed"
+        );
+    }
+    // And the one-sided direction: the monotone check alone refuses a series that
+    // turns away from nec2c even inside the bands.
+    let turns = [ok[0], ok[2], ok[1]];
+    assert!(approaches(&turns, &NEC2C_RADIUS, [9.0; 3], "turns").is_err());
 }
 
 /// The three meshes: 21, 63 and 189 segments, `RDEL^(1/m)` so the profile is the
@@ -124,6 +192,9 @@ const MESHES: [(u32, f64, u32); 3] = [(21, 1.0, 11), (63, 3.0, 32), (189, 9.0, 9
 /// about tapers: this one is thin below the feed and thick above, and the two
 /// arms' errors cancel — a taper symmetric about the feed separates them, and
 /// there nec2c is no reference (`mpie_mixed_radii.rs`, FND-252). Hallén warns.
+/// Hallén is banded against nec2c at each mesh (3.01, 1.08, 0.06 % measured); the
+/// MPIE is NOT: its distance to nec2c is 0.50, 0.67, 1.05 % and grows with the
+/// mesh, which is FND-252's radius-change territory, not a defect here.
 #[test]
 fn a_radius_taper_is_its_twin_and_approaches_nec2c() {
     for args in [HALLEN, MPIE] {
@@ -137,7 +208,7 @@ fn a_radius_taper_is_its_twin_and_approaches_nec2c() {
         .iter()
         .map(|&(ns, _, feed)| solve(&deck(&gc(ns, 1.0, 0.0005, 0.002), feed), HALLEN))
         .collect();
-    approaches(&zs, (79.859, 42.174), "radius taper");
+    approaches(&zs, &NEC2C_RADIUS, CAPS_RADIUS_HALLEN, "radius taper").unwrap();
     let (_, stderr) = fnec(&deck(&gc(21, 1.0, 0.0005, 0.002), 11), MPIE).expect("solves");
     assert!(!stderr.contains("radius"), "{stderr}");
     let (_, stderr) = fnec(&deck(&gc(21, 1.0, 0.0005, 0.002), 11), HALLEN).expect("solves");
@@ -152,7 +223,7 @@ fn a_radius_taper_is_its_twin_and_approaches_nec2c() {
 /// at 189. Hallén 145.77 + j57.388, 148.56 + j61.671, 149.78 + j63.650; the
 /// MPIE 144.54 + j61.262, 148.22 + j63.782, 149.52 +
 /// j64.416. (At 5 mm the 189-segment mesh is refused: its shortest segment is
-/// 1.7 radii.)
+/// 1.7 radii.) Banded against nec2c at each mesh, both solvers.
 #[test]
 fn a_length_taper_is_its_twin_and_approaches_nec2c() {
     for args in [HALLEN, MPIE] {
@@ -170,7 +241,12 @@ fn a_length_taper_is_its_twin_and_approaches_nec2c() {
                 )
             })
             .collect();
-        approaches(&zs, (150.10, 65.227), &format!("length taper, {args:?}"));
+        let caps = if args == HALLEN {
+            CAPS_LENGTH_HALLEN
+        } else {
+            CAPS_LENGTH_MPIE
+        };
+        approaches(&zs, &NEC2C_LENGTH, caps, &format!("length taper, {args:?}")).unwrap();
     }
     // One radius throughout: neither solver warns about a radius change.
     for args in [HALLEN, MPIE] {
@@ -181,13 +257,29 @@ fn a_length_taper_is_its_twin_and_approaches_nec2c() {
 
 /// Both at once (RDEL 1.05, 0.5 → 2 mm; nec2c 95.595 + j44.110 for the GC deck
 /// and its twin alike), and the cards compose as nec2c composes them: GS scales a
-/// taper, its radii included.
+/// taper, its radii included. Hallén at 21 segments is 0.11 % from nec2c's figure
+/// (cap 1.5 %; the radii reversed would be 4.5 % away, so this is a second
+/// direction check). The MPIE is held to its twin only: with RDEL 1.05 the centre
+/// index is 37 % along the wire, the radius profile is not symmetric about the
+/// feed, and the MPIE sits 5.1 % from nec2c (94.498 + j38.817 against 95.595 +
+/// j44.110) with the sign following the radius direction — nec2c is no
+/// reference for it here (FND-252).
 #[test]
 fn both_tapers_at_once_and_a_scaled_taper() {
     same(
         solve(&deck(&gc(21, 1.05, 0.0005, 0.002), 11), HALLEN),
         solve(&deck(&twin(21, 1.05, 0.0005, 0.002), 11), HALLEN),
         "length and radius taper vs its twin",
+    );
+    same(
+        solve(&deck(&gc(21, 1.05, 0.0005, 0.002), 11), MPIE),
+        solve(&deck(&twin(21, 1.05, 0.0005, 0.002), 11), MPIE),
+        "length and radius taper vs its twin, MPIE",
+    );
+    let z = solve(&deck(&gc(21, 1.05, 0.0005, 0.002), 11), HALLEN);
+    assert!(
+        100.0 * dist(z, (95.595, 44.110)) / 95.595f64.hypot(44.110) <= 1.5,
+        "both tapers, Hallén {z:?} vs nec2c 95.595 + j44.110"
     );
     same(
         solve(
@@ -200,6 +292,62 @@ fn both_tapers_at_once_and_a_scaled_taper() {
         solve(&deck(&gc(21, 1.05, 0.0005, 0.002), 11), HALLEN),
         "GS 2 on a taper",
     );
+}
+
+/// The direction of a taper, which a centre-fed deck cannot see (its reverse is
+/// its mirror image: RDEL 1.1 and 1/1.1, radii 0.5 -> 2 and 2 -> 0.5 give the
+/// same digits on Hallén and in nec2c). Fed on segment 6 of 21 the two directions
+/// are different antennas, and nec2c 1.3.1 (captured 2026-12-05) prints for the
+/// GC deck and its twin alike: RDEL 1/1.1, 2 mm 80.491 + j42.637, reversed
+/// (RDEL 1.1) 772.00 - j13.10; radii 0.5 -> 2 mm 161.25 + j70.230, reversed
+/// 143.14 + j63.571. fnec, both solvers, is within 5 % of its own direction's
+/// value and farther than 5 % from the other's, and equals its twin.
+#[test]
+fn a_reversed_taper_is_not_the_taper() {
+    let near = |z: (f64, f64), n: (f64, f64)| 100.0 * dist(z, n) / n.0.hypot(n.1);
+    // (name, GC deck, twin deck, nec2c for this deck, nec2c for the reverse)
+    let cases = [
+        (
+            "RDEL 1/1.1",
+            gc(21, 1.0 / 1.1, 0.002, 0.002),
+            twin(21, 1.0 / 1.1, 0.002, 0.002),
+            (80.491, 42.637),
+            (772.00, -13.10),
+        ),
+        (
+            "radii 0.5 -> 2 mm",
+            gc(21, 1.0, 0.0005, 0.002),
+            twin(21, 1.0, 0.0005, 0.002),
+            (161.25, 70.230),
+            (143.14, 63.571),
+        ),
+        (
+            "radii 2 -> 0.5 mm",
+            gc(21, 1.0, 0.002, 0.0005),
+            twin(21, 1.0, 0.002, 0.0005),
+            (143.14, 63.571),
+            (161.25, 70.230),
+        ),
+    ];
+    for (name, g, t, own, other) in cases {
+        for args in [HALLEN, MPIE] {
+            let z = solve(&deck(&g, 6), args);
+            same(
+                z,
+                solve(&deck(&t, 6), args),
+                &format!("{name} vs its twin, {args:?}"),
+            );
+            assert!(
+                near(z, own) <= 5.0,
+                "{name} {args:?}: {z:?} is {:.1} % from nec2c {own:?}",
+                near(z, own)
+            );
+            assert!(
+                near(z, other) > 5.0,
+                "{name} {args:?}: {z:?} is within 5 % of the REVERSED taper's {other:?}"
+            );
+        }
+    }
 }
 
 /// Refused by name, each beside a spelling that solves: what nec2c stops on (a
