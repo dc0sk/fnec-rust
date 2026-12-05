@@ -3610,6 +3610,7 @@ fn a_failed_sweep_still_lists_the_points_it_computed() {
                 freq_mhz,
                 z_re,
                 z_im,
+                ..Default::default()
             },
         );
     }

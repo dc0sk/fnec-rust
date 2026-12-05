@@ -39,7 +39,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   phased array's absorbing port still earns nothing. The single-solve warning is
   handed every port, so it names the negative one when it is not the first.
   **Behaviour change:** a deck whose second source carries no current
-  (`EX 0 2 11 0 1e-300 0`) is now refused by name, as the CLI refuses it; the GUI
+  (a feed with no current) is now refused by name, as the CLI refuses it; the GUI
   solved it and showed feed 1.
 
 - **`--ground-solver sommerfeld` reads its surface-wave correction off the kernel, not

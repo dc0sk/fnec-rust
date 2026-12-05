@@ -201,7 +201,7 @@ functions across the `tests/` binaries listed above.
 |:------|:------------|:--------------|
 | `nec_solver` | 353 | feedpoint pricing (`price_feedpoints`: delta gaps in deck order, one feed per segment, a current source's port voltage, tag-0 naming, plane waves, a dead second feed; FND-380), residual caveat threshold, the `ResidualKind` predicate's every arm and the shared NaN-is-worst reduction (FND-302), convergence (the settle rule), refine (the finer mesh's map), lnetwork (L-network matching, with a proptest that every network presents its target), loads, corner term, geometry, excitation, linear, matrix, farfield, basis, tl, planewave, sommerfeld permittivity, finite-ground remainder (split, table, graded panels) |
 | `nec_worker` | 112 | worker, solve, capability, protocol, hosts, pool, controller, ssh_worker, pipe (incl. FND-326's answer pairing: banner, stale id, frequency, `"unknown"`, the stray cap, the reader's bounded queue, strays not extending the deadline) |
-| `nec-gui` | 104 | the FND-302 caveat firing through the single solve and the sweep stream, app_state, model_doc, mesh, camera, solve |
+| `nec-gui` | 110 | the FND-302 caveat firing through the single solve and the sweep stream, app_state, model_doc, mesh, camera, solve |
 | `apps/nec-cli` | 67 | main (incl. FND-326's frequency tripwire), feed pricing pins (FND-380: a tag-0 zero current names the resolved segment; the pulse path's port-voltage fallback), match_cmd (impedance spellings, text and JSON blocks), exec_profile, kernel (the PAR-011 kernel path, CRLF and warnings, its failure), sweep_config, warnings, solve_session (CPU points concurrently, GPU points in turn, hybrid's GPU lane and CPU pool at once — every point once — and the lane stops after a fallback) |; the sweep's memory budget (FND-187: one slot never overlaps two points, two slots do, hybrid keeps a CPU worker; the budget arithmetic)
 | `nec_parser` | 73 | lib (incl. the FND-327 card groups, the FND-236 card treatments, FND-237 comma fields, the FND-329 line conventions, the FND-328 default voltage, the PAR-011 program-card records, and the positional reading of FR/RP/GN/TL/NT/PT with its refusals, FND-283/284/285/287/298/300), template |
 | `nec_accel` | 42 | kernel_reference 20, lib 4, `wgpu_device` RUST_LOG filter 3 (FND-190), GPU wait 7 (timeout FND-196, lost-device panic FND-321), failure backoff 3 (FND-234), `gpu_test` re-run policy 4 (FND-215) |
@@ -209,11 +209,11 @@ functions across the `tests/` binaries listed above.
 | `nec_project` | 21 | lib 21 |
 | `nec_model` | 8 | lib 7, constants 1 (μ0 ε0 c² = 1, FND-297 b) |
 
-Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=813 --> **813** `#[test]` functions.
+Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=819 --> **819** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1870 --> **1870** = 813 unit + 1050 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1876 --> **1876** = 819 unit + 1050 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 

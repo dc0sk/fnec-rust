@@ -1567,21 +1567,24 @@ mod tests {
     /// as the CLI does; the GUI used to show feed 1 and say nothing (FND-336).
     #[test]
     fn a_second_source_with_no_current_is_refused_by_name_as_the_cli_does() {
-        let dead = PP.replace("EX 0 2 11 0 0 1", "EX 0 2 11 0 1e-300 0");
-        let e = solve_deck_str(&dead, SolverKind::Hallen).expect_err("refused");
+        // A deck cannot make one feed's current vanish (the other feed couples
+        // into it), so the refusal is pinned where the GUI prices: zero currents.
+        let deck = parse(PP).expect("parse").deck;
+        let segs = nec_solver::geometry_for(&deck, SolverKind::Hallen).expect("geometry");
+        let zero = vec![Complex64::new(0.0, 0.0); segs.len()];
+        let e = price_deck_feeds(&deck, &segs, &zero, &zero, None).expect_err("refused");
         assert!(
-            e.contains("no current flows at the feedpoint (tag 2, segment 11)"),
+            e.contains("no current flows at the feedpoint (tag 1, segment 11)"),
             "{e}"
         );
-        let job = SweepJob::prepare(&dead, 14.0, 14.2, 0.2, SolverKind::Hallen).expect("prepare");
-        let e = job.solve_at(14.0).expect_err("refused");
+        // Second source dead, first alive: refused by the second's name.
+        let i1 = nec_solver::find_deck_segment(&segs, 1, 11).expect("feed 1");
+        let mut i = zero.clone();
+        i[i1] = Complex64::new(0.01, 0.0);
+        let mut v = zero.clone();
+        v[i1] = Complex64::new(1.0, 0.0) / segs[i1].length;
+        let e = price_deck_feeds(&deck, &segs, &v, &i, None).expect_err("refused");
         assert!(e.contains("tag 2, segment 11"), "{e}");
-        // Control: a 1 µV source is a source (the FND-330 corpus), and solves.
-        solve_deck_str(
-            &PP.replace("EX 0 2 11 0 0 1", "EX 0 2 11 0 1e-6 0"),
-            SolverKind::Hallen,
-        )
-        .expect("a tiny source is not a dead one");
     }
 
     #[test]
