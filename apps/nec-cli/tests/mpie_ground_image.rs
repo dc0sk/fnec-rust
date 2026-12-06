@@ -167,6 +167,12 @@ fn near_finite_ground_bends_junctions_and_ends_converge_to_nec2c() {
 /// independent formulation: the potential-form (G_A, G_Φ) path this fill replaced
 /// for horizontal wires, resolved at 0.1 m, read 22.164 + j31.366 at 3× where this
 /// reads 22.157 + j31.364 (nec2c: 17.24 + j46.95).
+///
+/// To 0.05 Ω absolute (FND-366): a wire with a vertical part kept a floor of
+/// tenths of an ohm here — the L 0.13, the four radials 0.15 — from the remainder
+/// integrals' uniform end samples at grazing incidence, under the old tolerance of
+/// 1 % of `|Z|`. The horizontal dipole's 0.028 is the true `1/√σ` term 0.1 m up,
+/// so 0.05 is as tight as this ground allows.
 #[test]
 fn a_conductive_ground_tends_to_the_perfect_one() {
     fn dipole(s: u32, ground: &str) -> String {
@@ -178,21 +184,27 @@ fn a_conductive_ground_tends_to_the_perfect_one() {
     fn four(s: u32, ground: &str) -> String {
         radials_deck(0.1, s, &FOUR, ground)
     }
+    fn vertical(s: u32, ground: &str) -> String {
+        dipole_deck([0.0, 0.0, 0.05], [0.0, 0.0, 10.61], s, ground)
+    }
     let (sea, _) = mpie(&dipole(3, "GN 2 0 0 0 81 5"));
     assert!(dist(sea, (22.164, 31.366)) < 0.05, "sea water: {sea:?}");
-    let decks: [(&str, GroundedDeck); 3] = [
+    let decks: [(&str, GroundedDeck); 4] = [
         ("horizontal dipole 0.1 m", dipole),
         ("L 0.05 m", l),
         ("four radials 0.1 m", four),
+        ("vertical dipole 0.05 m", vertical),
     ];
     for (name, deck) in decks {
         let (pec, _) = mpie(&deck(1, "GN 1"));
         let (metal, _) = mpie(&deck(1, "GN 2 0 0 0 1 1e7"));
-        let scale = pec.0.hypot(pec.1);
+        eprintln!(
+            "{name}: GN 1 {pec:?}, σ = 10⁷ {metal:?}, {:.4} apart",
+            dist(pec, metal)
+        );
         assert!(
-            dist(pec, metal) < 0.01 * scale.max(5.0),
+            dist(pec, metal) < 0.05,
             "{name}: σ = 10⁷ {metal:?} vs GN 1 {pec:?}"
         );
-        eprintln!("{name}: GN 1 {pec:?}, σ = 10⁷ {metal:?}");
     }
 }

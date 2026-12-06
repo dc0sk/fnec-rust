@@ -17,6 +17,18 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A wire with a vertical part over a highly conductive `GN 2` reads the perfect
+  ground's impedance in the limit, on both the MPIE and `--ground-solver sommerfeld`**
+  (FND-366). The remainder integrals both paths share sampled the turn of the
+  TM reflection coefficient at grazing incidence, 1/√abs(εc) wide, with a uniform
+  step; once the step was wider, each branch's end sample stood for a whole half
+  step and left a floor that no σ removed: a 5 m vertical wire at 29.9 MHz read
+  −0.236 − j0.396 Ω from `GN 1` at σ = 1e7 S/m, and the transition at σ = 1e2 … 1e4
+  was off by up to 0.4 Ω. Both branches are now graded toward grazing incidence
+  (−0.0002 − j0.0003 Ω at σ = 1e7; within 0.001 Ω of a 16× reference through the
+  transition). Real grounds move by under 0.4 % of R (sea water at 137 kHz – 1.8
+  MHz) and soil by ≤ 0.0003 Ω. `reflected_e_projected_fast` takes the same rule, and
+  its doc no longer claims machine precision.
 - **An explicit `--exec gpu` sweep is warned by the sweep's crossover, as the
   automatic pick judges it, and the `--exec` sentences count the segments a deck
   solves** (FND-401, FND-402, #705). The small-deck warning always quoted the
