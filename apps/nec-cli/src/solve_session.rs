@@ -2494,14 +2494,6 @@ const EMIT_BYTES_PER_POINT: u64 = 64;
 /// known (`sweep_memory_budget` is `None` off Linux): a chunk is always finite.
 const DEFAULT_HELD_BUDGET: u64 = 1_000_000_000;
 
-/// Which of the deck's grid tables a point builds (FND-359).
-///
-/// A JSON run prints the feedpoint impedances and nothing of a pattern or a near
-/// field, and a probe (`match`, `converge`, `sweep --resonance`) prints an
-/// impedance, so building the tables for them was memory and time spent on rows
-/// nobody reads: a 4-frequency, 1e6-point `RP` sweep held 744 MB for 1 130 bytes of
-/// output, and a probe of a deck with a `NE 100 100 100` card rebuilt a million
-/// near-field rows at every bisection step.
 /// What a point's pattern rows must carry (FND-357).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PatternFields {
@@ -2512,6 +2504,14 @@ pub(super) enum PatternFields {
     Components,
 }
 
+/// Which of the deck's grid tables a point builds (FND-359).
+///
+/// A JSON run prints the feedpoint impedances and nothing of a pattern or a near
+/// field, and a probe (`match`, `converge`, `sweep --resonance`) prints an
+/// impedance, so building the tables for them was memory and time spent on rows
+/// nobody reads: a 4-frequency, 1e6-point `RP` sweep held 744 MB for 1 130 bytes of
+/// output, and a probe of a deck with a `NE 100 100 100` card rebuilt a million
+/// near-field rows at every bisection step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PointTables {
     /// The deck's `RP`, `NE` and `NH` tables, as the text and NEC-2D reports print them.
