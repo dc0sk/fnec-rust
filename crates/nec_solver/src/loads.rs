@@ -67,9 +67,15 @@ fn i0_over_i1(z: Complex64) -> Complex64 {
 ///
 /// This is the exact result for a homogeneous round conductor. It reduces to the
 /// DC resistance `dl/(σ π a²)` as `ω → 0` and to the surface impedance
-/// `dl·(1+j)/(2π a σ δ)` once the skin depth `δ` falls below the radius —
-/// matching NEC-2's wire-conductivity (`LD 5`) load. At `ω ≤ 0` the DC resistance
-/// is returned.
+/// `dl·(1+j)/(2π a σ δ)` once the skin depth `δ` falls below the radius.
+///
+/// Reference limit (FND-347): this is NEC-2D's load (it matches the exact form to
+/// four figures), and nec2c's only where `δ ≪ a` — nec2c uses the surface form at
+/// every σ, which at σ = 100 S/m, 1 mm, 29.9 MHz (δ/a = 9.2) is 41.19 + j41.18 Ω
+/// on a 0.238 m segment against this function's 757.88 + j2.24 and a DC
+/// resistance of 757.88 Ω. The surface form is 18 times below the DC bound there,
+/// so this is right and nec2c is not the reference; do not move it toward nec2c.
+/// At `ω ≤ 0` the DC resistance is returned.
 fn wire_internal_impedance(sigma: f64, a: f64, dl: f64, omega: f64) -> Complex64 {
     if omega <= 0.0 {
         return Complex64::new(dl / (sigma * std::f64::consts::PI * a * a), 0.0);
@@ -663,6 +669,81 @@ mod tests {
         );
         // Skin effect drives the resistance far above the DC value.
         assert!(hi[0].re > 100.0 * r_dc, "HF Re should ≫ DC");
+    }
+
+    /// FND-347: `LD 5` per metre of a 1 mm wire at 29.9 MHz, against the closed form
+    /// `γ/(2πaσ) · I0(γa)/I1(γa)` evaluated independently:
+    ///
+    /// ```text
+    /// python3 -c "import numpy as np; from scipy.special import iv; \
+    ///   mu=4e-7*np.pi; a=1e-3; w=2*np.pi*29.9e6; \
+    ///   [print(s, (lambda g: g/(2*np.pi*a*s)*iv(0,g*a)/iv(1,g*a))((1+1j)/np.sqrt(2/(w*mu*s)))) \
+    ///    for s in (1e2, 1e4)]"
+    /// ```
+    ///
+    /// This checks the Bessel EVALUATION (`i0_over_i1` at δ/a = 9.2 and 0.92, where
+    /// neither the DC nor the surface limit holds). It does not check the formula:
+    /// that is `ld5_is_bounded_below_by_the_dc_resistance`'s claim, which needs no
+    /// second implementation.
+    #[test]
+    fn ld5_per_metre_matches_the_independent_bessel_evaluation() {
+        let a = 0.001_f64;
+        let freq = 29.9e6_f64;
+        for (sigma, want) in [
+            (1.0e2, Complex64::new(3183.108101790255, 9.393348400632416)),
+            (1.0e4, Complex64::new(32.734065099908854, 9.260369345670997)),
+        ] {
+            let got = wire_internal_impedance(sigma, a, 1.0, TWO_PI * freq);
+            assert!(
+                (got - want).norm() < 1e-4 * want.norm(),
+                "sigma {sigma}: {got} vs {want} (independent evaluation)"
+            );
+        }
+    }
+
+    /// FND-347: the physical bound that carries the claim. A conductor's AC
+    /// resistance is at least its DC resistance, at every σ and frequency; the
+    /// result tends to the DC value as ω → 0 and to the surface form once δ ≪ a.
+    /// nec2c's load is the surface form at every σ (its 41.19 + j41.18 at σ = 100 is
+    /// 18 times BELOW the 757.9 Ω DC resistance of that segment, which no
+    /// conductor has), so a change that pulled this function "toward nec2c" fails
+    /// here while every copper-wire nec2c gate keeps passing — the gates could not
+    /// see it, because at 5.8e7 S/m the two forms agree (0.6 % of 0.054 Ω).
+    #[test]
+    fn ld5_is_bounded_below_by_the_dc_resistance() {
+        let a = 0.001_f64;
+        let dl = 0.238_f64;
+        for sigma in [1.0e2, 1.0e3, 1.0e4, 1.0e5, 1.0e6, 5.8e7] {
+            let r_dc = dl / (sigma * std::f64::consts::PI * a * a);
+            for freq in [1.0e3, 1.0e5, 1.0e6, 1.0e7, 29.9e6, 1.0e9] {
+                let omega = TWO_PI * freq;
+                let z = wire_internal_impedance(sigma, a, dl, omega);
+                assert!(
+                    z.re >= r_dc * (1.0 - 1e-9),
+                    "FND-347: R {} below the DC resistance {r_dc} (sigma {sigma}, {freq} Hz)",
+                    z.re
+                );
+                // The surface form, the limit nec2c uses at every σ.
+                let delta = (2.0 / (omega * MU0 * sigma)).sqrt();
+                let surface = dl / (TWO_PI * a * sigma * delta);
+                if delta < 0.02 * a {
+                    assert!(
+                        (z.re - surface).abs() < 0.01 * surface,
+                        "sigma {sigma}, {freq} Hz: R {} vs the surface form {surface}",
+                        z.re
+                    );
+                }
+            }
+        }
+        // The surface form at sigma = 100, 29.9 MHz is below the DC bound: the form
+        // nec2c prints (41.19 Ω) cannot be the resistance of this wire.
+        let (sigma, omega) = (1.0e2, TWO_PI * 29.9e6);
+        let delta = (2.0 / (omega * MU0 * sigma)).sqrt();
+        let surface = dl / (TWO_PI * a * sigma * delta);
+        assert!(surface < dl / (sigma * std::f64::consts::PI * a * a) / 10.0);
+        // And ω → 0 is the DC resistance.
+        let z0 = wire_internal_impedance(1.0e2, a, dl, 1.0e-6);
+        assert!((z0.re - dl / (1.0e2 * std::f64::consts::PI * a * a)).abs() < 1e-9);
     }
 
     /// LD 2 is series RLC per metre (FND-280): on a 0.1 m segment, R = 10 Ω/m,

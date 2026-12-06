@@ -14,22 +14,23 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+mod common;
+
+use common::TempDir;
+
 fn fixtures() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/par011")
 }
 
 /// A 4nec2-like tree for one test: `exe/` (the kernel's working directory) and
 /// `out/` holding the fixture's `.inp`.
-fn tree(test: &str, fixture: &str) -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("par011-kernel-{test}"));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(root.join("exe")).unwrap();
-    std::fs::create_dir_all(root.join("out")).unwrap();
-    std::fs::copy(
-        fixtures().join(format!("{fixture}.inp")),
-        root.join(format!("out/{fixture}.inp")),
-    )
-    .unwrap();
+fn tree(test: &str, fixture: &str) -> TempDir {
+    let root = TempDir::new(&format!("par011-kernel-{test}"));
+    std::fs::create_dir(root.join("exe")).unwrap();
+    std::fs::create_dir(root.join("out")).unwrap();
+    // Read and write, not `fs::copy`: a copy opens its destination with truncation.
+    let inp = std::fs::read(fixtures().join(format!("{fixture}.inp"))).unwrap();
+    std::fs::write(root.join(format!("out/{fixture}.inp")), inp).unwrap();
     root
 }
 
@@ -99,7 +100,6 @@ fn the_kernel_writes_the_nec2d_report_to_the_output_file() {
         stable(&report),
         stable(&String::from_utf8_lossy(&cli.stdout))
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// Under the kernel's own name, with no arguments, fnec is the kernel.
@@ -107,7 +107,8 @@ fn the_kernel_writes_the_nec2d_report_to_the_output_file() {
 fn under_the_kernels_name_fnec_is_the_kernel() {
     let root = tree("alias", "dip_ld");
     let kernel = root.join("exe/Nec2dXS1k5");
-    std::fs::copy(env!("CARGO_BIN_EXE_fnec"), &kernel).unwrap();
+    // An alias, not a copy of a whole debug binary per run.
+    common::alias_at(Path::new(env!("CARGO_BIN_EXE_fnec")), &kernel).unwrap();
     let out = run(&kernel, &[], &root.join("exe"), &tmp("dip_ld"));
     assert!(
         out.status.success(),
@@ -122,7 +123,6 @@ fn under_the_kernels_name_fnec_is_the_kernel() {
         .last()
         .unwrap()
         .starts_with(" RUN TIME ="));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A deck the NEC-2D output cannot print: the kernel's failure — the reason, no
@@ -143,7 +143,6 @@ fn a_refused_deck_is_the_kernels_failure_in_the_output_file() {
         "{report}"
     );
     assert!(!report.contains("RUN TIME"), "{report}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// An input that is not there: the failure is written, not a crash.
@@ -160,7 +159,6 @@ fn a_missing_input_is_the_kernels_failure_in_the_output_file() {
     let report = std::fs::read_to_string(root.join("out/nothere.out")).expect("the .out");
     assert!(report.contains("CANNOT READ THE INPUT FILE"), "{report}");
     assert!(!report.contains("RUN TIME"), "{report}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// With no output path there is nowhere to write a failure: that alone exits 1.
@@ -175,7 +173,6 @@ fn no_output_path_exits_non_zero() {
     );
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("did not name an input and an output"));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// Stdin names an output but no input: a failure is still written there, so an
@@ -198,5 +195,4 @@ fn an_output_path_always_gets_a_fresh_file() {
         !report.contains("RUN TIME"),
         "the stale result survived: {report}"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
