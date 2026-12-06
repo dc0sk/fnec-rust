@@ -68,6 +68,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `apps/nec-cli/tests/junction_band_nec2c.rs` | 4 | FND-246 — wire ends join where nec2c joins them: within 10⁻³ of the shorter segment's length by the L1 distance (a T's stem 50 µm short of the bar, a dipole in two halves axial / sideways, L1 against straight-line distance), each against nec2c 1.3.1 and fnec's own exact deck, both solvers; ends nec2c joins from one side only, and a chain of near-misses, refused | FND-246 |
 | `apps/nec-cli/tests/junction_feedpoint.rs` | 11 | Junction-fed feedpoint behavior across the PH9-CHK-002 / PH9-CHK-005 boundary: a T or loop the section graph takes solves without the guard; one it refuses (a one-segment run) is refused on Hallén, naming the run and the MPIE, which then solves it (FND-251). | PH9-CHK-002, PH9-CHK-005 |
 | `apps/nec-cli/tests/laplace_load.rs` | 4 | End-to-end tests for the fnec-specific Laplace-domain load (`--loads-config`, BL-IMPR-016).; a Laplace load equals its LD twin on Hallén and on the MPIE; a Laplace load on a receiving junction deck equals its LD twin, and a Laplace-loaded current source on it prices as the voltage source (FND-197/198) | — |
+| `apps/nec-cli/tests/ld5_reference_limit.rs` | 2 | FND-347 — `LD 5` away from copper is the exact internal impedance on Hallén, MPIE and sinusoidal (757.88 + j2.24 at 100 S/m on the fed segment) and is not within 50 % of nec2c's surface-form 41.19 + j41.18, which is 18 times below the segment's DC resistance; the next point (δ/a = 0.92) and copper | FND-347 |
 | `apps/nec-cli/tests/ld_loads.rs` | 6 | `LD` types 1/2/4 change impedance; an unsupported type and a negative one (`LD -1`, FND-292) are refused by name | PRT-002, PH2-CHK-003 |
 | `apps/nec-cli/tests/ld_loads_per_basis.rs` | 2 | `LD` on sinusoidal/pulse/continuity: feed load shifts Z by exactly Z_L on every basis and pulse-RHS mode; off-feed sinusoidal load vs nec2c (FND-124) | PRT-002 |
 | `apps/nec-cli/tests/line_comments_nec2c.rs` | 8 | FND-329 — a deck line's first byte decides whether it is a card, as nec2c 1.3.1's `load_line`: an indented `LD` loads nothing and an indented `GW` builds no wire (each within (2, 8) Ω of nec2c and far from the unfixed reading, with the indent warning naming the line); `#LD` and a `#` note between two loads or between a tapered `GW` and its `GC` are silent comments; a tab-led line is refused naming the tab, the line and both remedies, in either section; the NEC-2D COMMENTS block skips a `#` line and a space-led `CM` as nec2c's does; controls: the same cards at column 1 are cards | FND-329 |
@@ -191,7 +192,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/interior_joins.rs` | 4 | FND-192: a T drawn with its stem on a bar joint is the T (equal to the T drawn as halves, against nec2c), an X crossing at a shared joint is four arms, the merged wire list sees the junction, a plane wave on it is received exactly as on the T drawn as halves | FND-192 |
 | `crates/nec_worker/tests/gpu_exec.rs` | 2 | Worker-level GPU execution vs CPU parity | PH7-CHK-004 |
 
-Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1067 --> **1067** test
+Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1069 --> **1069** test
 functions across the `tests/` binaries listed above.
 
 ## Unit tests (in `src/`)
@@ -202,7 +203,7 @@ functions across the `tests/` binaries listed above.
 
 | Crate | # `#[test]` | Concentration |
 |:------|:------------|:--------------|
-| `nec_solver` | 353 | residual caveat threshold, the `ResidualKind` predicate's every arm and the shared NaN-is-worst reduction (FND-302), convergence (the settle rule), refine (the finer mesh's map), lnetwork (L-network matching, with a proptest that every network presents its target), loads, corner term, geometry, excitation, linear, matrix, farfield, basis, tl, planewave, sommerfeld permittivity, finite-ground remainder (split, table, graded panels); the Hallén mutual element reads the source segment only and, far apart, scales with the source's length (`mutual_element_reads_the_source_segment_only`, `far_apart_mutual_elements_scale_with_the_source_length`), while the three mirrored-pair tests say what holds by geometry, not reciprocity (FND-353) |
+| `nec_solver` | 355 | residual caveat threshold, the `ResidualKind` predicate's every arm and the shared NaN-is-worst reduction (FND-302), convergence (the settle rule), refine (the finer mesh's map), lnetwork (L-network matching, with a proptest that every network presents its target), loads, corner term, geometry, excitation, linear, matrix, farfield, basis, tl, planewave, sommerfeld permittivity, finite-ground remainder (split, table, graded panels); the Hallén mutual element reads the source segment only and, far apart, scales with the source's length (`mutual_element_reads_the_source_segment_only`, `far_apart_mutual_elements_scale_with_the_source_length`), while the three mirrored-pair tests say what holds by geometry, not reciprocity (FND-353) |
 | `nec_worker` | 114 | worker, solve, capability, protocol, hosts, pool, controller, ssh_worker, pipe (incl. FND-326's answer pairing: banner, stale id, frequency, `"unknown"`, the stray cap, the reader's bounded queue, strays not extending the deadline; FND-355's lenient task id: named lines answered by their id, unnamed and duplicate-id lines by `"unknown"`, a panic naming its task) |
 | `nec-gui` | 104 | the FND-302 caveat firing through the single solve and the sweep stream, app_state, model_doc, mesh, camera, solve |
 | `apps/nec-cli` | 65 | main (incl. FND-326's frequency tripwire), match_cmd (impedance spellings, text and JSON blocks), exec_profile, kernel (the PAR-011 kernel path, CRLF and warnings, its failure), sweep_config, warnings, solve_session (CPU points concurrently, GPU points in turn, hybrid's GPU lane and CPU pool at once — every point once — and the lane stops after a fallback) |; the sweep's memory budget (FND-187: one slot never overlaps two points, two slots do, hybrid keeps a CPU worker; the budget arithmetic)
@@ -212,11 +213,11 @@ functions across the `tests/` binaries listed above.
 | `nec_project` | 21 | lib 21 |
 | `nec_model` | 8 | lib 7, constants 1 (μ0 ε0 c² = 1, FND-297 b) |
 
-Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=813 --> **813** `#[test]` functions.
+Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=815 --> **815** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1887 --> **1887** = 812 unit + 1055 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1891 --> **1891** = 812 unit + 1055 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 
