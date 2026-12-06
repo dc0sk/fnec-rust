@@ -26,6 +26,8 @@
 //! The decks the NEC-2D output cannot print yet are refused before solving, with
 //! a non-zero exit, and that set is pinned too.
 
+mod common;
+
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -282,16 +284,20 @@ fn close(a: f64, b: f64, rel: f64, abs: f64) -> bool {
 /// feedpoint impedance, segment current and pattern gain in the NEC-2D output is
 /// fnec's own text report's, to the NEC-2D field's print precision. Both sides
 /// are fnec — this proves the copy, not the physics, which is gated against
-/// nec2c elsewhere.
+/// nec2c elsewhere. Run on the CPU and under `--exec gpu`, where a NEC-2D report
+/// transcribes the device's solve (FND-357; the device is repeatable run to run).
 #[test]
 fn the_nec2d_output_carries_fnecs_own_numbers() {
-    for name in [
-        "dip_free", "dip_ld", "dip_gn0", "two_src", "gm_gx", "dip_pec",
-    ] {
+    for (exec, name) in ["cpu", "gpu"].into_iter().flat_map(|e| {
+        [
+            "dip_free", "dip_ld", "dip_gn0", "two_src", "gm_gx", "dip_pec",
+        ]
+        .map(move |n| (e, n))
+    }) {
         let inp = fixtures().join(format!("{name}.inp"));
         let run = |format: &str| {
             let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
-                .args(["--exec", "cpu", "--output-format", format])
+                .args(["--exec", exec, "--output-format", format])
                 .arg(&inp)
                 .output()
                 .expect("runs fnec");
@@ -330,6 +336,12 @@ fn the_nec2d_output_carries_fnecs_own_numbers() {
         for (t, n) in pattern.iter().zip(&prows) {
             let g = |k: usize| t[k].parse::<f64>().unwrap();
             for (ours, theirs) in [(g(3), n[2]), (g(4), n[3]), (g(2), n[4])] {
+                // The text report's pattern is the device kernel's under `--exec
+                // gpu`, and its f32 null reads about -134 dB where the CPU pattern
+                // the NEC-2D report prints has the -999.99 sentinel.
+                if exec == "gpu" && theirs < -900.0 {
+                    continue;
+                }
                 assert!(
                     (ours - theirs).abs() <= 0.0051,
                     "{name}: gain {ours} vs {theirs} at {} {}",
@@ -339,4 +351,184 @@ fn the_nec2d_output_carries_fnecs_own_numbers() {
             }
         }
     }
+}
+
+/// Every data row of every block under `header` (a sweep prints one block per
+/// frequency), in report order.
+fn nec2d_sections(report: &str, header: &str) -> Vec<Vec<f64>> {
+    let mut rows = Vec::new();
+    let mut rest = report;
+    while let Some(at) = rest.find(header) {
+        rest = &rest[at..];
+        rows.extend(nec2d_section(rest, header));
+        rest = &rest[header.len()..];
+    }
+    rows
+}
+
+/// The fixtures the device solves (free space, nothing stamped); the other
+/// printable four (`dip_gn0`, `dip_pec`, `dip_ld`, `ld_range`) are declined to the
+/// CPU and must come back byte for byte.
+const DEVICE_SOLVED: [&str; 5] = ["dip_free", "dip_sweep", "gm_gx", "nf", "two_src"];
+
+/// FND-357, the GPU-host gate: a NEC-2D report under `--exec gpu` has the CPU
+/// report's layout line for line (the device's note excepted), a point the device
+/// declines is the CPU's to the byte, and where the device solved, its f32 answer
+/// is within these bounds of the CPU's, each about 3x or more over the largest
+/// deviation measured on 2026-12-06 (RX 9070 XT, Mesa 26.2.8):
+///
+/// | quantity | bound | measured max |
+/// |---|---|---|
+/// | feed impedance, relative | 1e-4 | 2.9e-5 (2401 segments), 1.3e-5 (1201) |
+/// | currents, of the largest current | 1e-3 | 8.1e-5 (2401) |
+/// | pattern E_θ/E_φ, of the largest field | 1e-3 | 1.4e-4 (1201) |
+/// | pattern gain, dB | 0.01 | 0 at the printed 0.01 dB |
+/// | near field, of the largest field | 1e-3 | 4.6e-7 (`nf`) |
+/// | a null field, of the largest field | 1e-5 | 4.6e-7 (`nf`, 2.1e-9 on the CPU) |
+///
+/// The fixtures are 21 to 100 segments and the f32 error grows with size, so a
+/// 1201-segment dipole with a pattern is gated too. Without an adapter (CI) every
+/// run falls back to the CPU and only the layout half runs; the numeric half is a
+/// GPU-host gate.
+#[test]
+fn a_device_nec2d_report_is_the_cpu_reports_within_f32_bounds() {
+    let gpu = nec_accel::gpu_test::gpu_expected();
+    let big = common::TempDeck::new(
+        "par011-device-1201.nec",
+        "CM 10.4 m dipole, 1201 segments\nCE\nGW 1 1201 0 0 -5.2 0 0 5.2 0.001\nGE 0\n\
+         EX 0 1 601 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nRP 0 37 1 1000 0 0 5 0\nEN\n",
+    );
+    let mut decks: Vec<(String, PathBuf)> = std::fs::read_dir(fixtures())
+        .expect("fixtures")
+        .filter_map(|e| {
+            let p = e.ok()?.path();
+            let name =
+                (p.extension()? == "inp").then(|| p.file_stem()?.to_str().map(String::from))??;
+            Some((name, p))
+        })
+        .collect();
+    decks.sort();
+    decks.push(("dipole-1201".to_string(), big.path().to_path_buf()));
+    assert_eq!(decks.len(), 16);
+    let run = |exec: &str, deck: &PathBuf| {
+        let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+            .args(["--exec", exec, "--output-format", "nec2d"])
+            .arg(deck)
+            .output()
+            .expect("runs fnec");
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let untimed = |t: &str| -> Vec<String> {
+        lines(t)
+            .into_iter()
+            .filter(|l| {
+                !l.contains("TIME") && !l.contains("SEC.") && !l.contains("SOLVED ON THE GPU")
+            })
+            .collect()
+    };
+    let mut printed = 0;
+    for (name, deck) in &decks {
+        let (cpu_ok, cpu, _) = run("cpu", deck);
+        let on_device = gpu && (DEVICE_SOLVED.contains(&name.as_str()) || name == "dipole-1201");
+        let attempt = nec_accel::gpu_test::gpu_attempt(name, || {
+            let (ok, out, err) = run("gpu", deck);
+            if !on_device || common::diag_field(&err, "solve_exec") == Some("gpu") {
+                Ok((ok, out, err))
+            } else {
+                Err(err)
+            }
+        });
+        let (dev_ok, dev, err) = attempt.unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(
+            cpu_ok, dev_ok,
+            "{name}: one backend refused the deck:\n{err}"
+        );
+        if !cpu_ok {
+            continue;
+        }
+        printed += 1;
+        let solved_on_device = common::diag_field(&err, "solve_exec") == Some("gpu");
+        assert_eq!(solved_on_device, on_device, "{name}: solve_exec\n{err}");
+        // The layout: line for line, numbers blanked, the note excepted.
+        let (c, d) = (untimed(&cpu), untimed(&dev));
+        assert_eq!(c.len(), d.len(), "{name}: line count");
+        for (n, (a, b)) in c.iter().zip(&d).enumerate() {
+            assert_eq!(skeleton(a), skeleton(b), "{name}, line {}", n + 1);
+        }
+        if !solved_on_device {
+            assert_eq!(c, d, "{name}: a declined point must be the CPU's report");
+            continue;
+        }
+        let max_abs = |rows: &[Vec<f64>], cols: &[usize]| {
+            rows.iter()
+                .flat_map(|r| cols.iter().map(move |&k| r[k].abs()))
+                .fold(0.0_f64, f64::max)
+        };
+        // Feed impedance, relative.
+        let (fc, fd) = (
+            nec2d_sections(&cpu, "NO.   NO.    REAL"),
+            nec2d_sections(&dev, "NO.   NO.    REAL"),
+        );
+        assert!(!fc.is_empty() && fc.len() == fd.len(), "{name}: feeds");
+        for (a, b) in fc.iter().zip(&fd) {
+            let (za, zb) = ((a[6], a[7]), (b[6], b[7]));
+            let rel = (za.0 - zb.0).hypot(za.1 - zb.1) / za.0.hypot(za.1);
+            assert!(rel <= 1e-4, "{name}: Z {za:?} vs {zb:?} ({rel:.1e})");
+        }
+        // Currents, of the largest.
+        let (ic, id) = (
+            nec2d_sections(&cpu, "NO.   NO.     X"),
+            nec2d_sections(&dev, "NO.   NO.     X"),
+        );
+        assert_eq!(ic.len(), id.len(), "{name}: currents");
+        let imax = ic.iter().map(|r| r[6].hypot(r[7])).fold(0.0_f64, f64::max);
+        for (a, b) in ic.iter().zip(&id) {
+            let d = (a[6] - b[6]).hypot(a[7] - b[7]);
+            assert!(d <= 1e-3 * imax, "{name}: I {a:?} vs {b:?}");
+        }
+        // Pattern: gains in dB, E_θ/E_φ of the largest field.
+        let (pc, pd) = (
+            nec2d_sections(&cpu, "DEGREES  DEGREES"),
+            nec2d_sections(&dev, "DEGREES  DEGREES"),
+        );
+        assert_eq!(pc.len(), pd.len(), "{name}: pattern");
+        let emax = max_abs(&pc, &[8, 10]);
+        for (a, b) in pc.iter().zip(&pd) {
+            if a[4] > -900.0 {
+                assert!((a[4] - b[4]).abs() <= 0.01, "{name}: gain {a:?} vs {b:?}");
+            }
+            for k in [8, 10] {
+                assert!(
+                    (a[k] - b[k]).abs() <= 1e-3 * emax,
+                    "{name}: E {a:?} vs {b:?}"
+                );
+            }
+        }
+        // Near field: of the largest; a null stays a null.
+        let (nc, nd) = (
+            nec2d_sections(&cpu, "METERS     METERS     METERS"),
+            nec2d_sections(&dev, "METERS     METERS     METERS"),
+        );
+        assert_eq!(nc.len(), nd.len(), "{name}: near field");
+        let nmax = max_abs(&nc, &[3, 5, 7]);
+        for (a, b) in nc.iter().zip(&nd) {
+            for k in [3, 5, 7] {
+                assert!(
+                    (a[k] - b[k]).abs() <= 1e-3 * nmax,
+                    "{name}: E {a:?} vs {b:?}"
+                );
+                if a[k] < 1e-6 * nmax {
+                    assert!(b[k] <= 1e-5 * nmax, "{name}: a null field {a:?} vs {b:?}");
+                }
+            }
+        }
+    }
+    assert_eq!(
+        printed, 10,
+        "nine fixtures and the 1201-segment dipole print"
+    );
 }

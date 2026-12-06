@@ -13,11 +13,11 @@
 //!
 //! What NEC-2's output would print and fnec cannot (yet) produce is refused before
 //! the solve, by [`check_admissible`], so a partial block never reaches a reader
-//! that takes it as the kernel's. The automatic exec pick and hybrid's GPU lane
-//! keep a NEC-2D run on the CPU for the same reason (FND-334), so the late
-//! field-component check in `render` is a tripwire, not a path.
+//! that takes it as the kernel's. A point the device solves still takes the CPU
+//! pattern, which keeps the field components the report prints (FND-357,
+//! `OutputFormat::pattern_fields`), so the late field-component check in `render`
+//! is a tripwire, not a path.
 
-use crate::exec_profile::ExecutionMode;
 use crate::solve_session::{sommerfeld_requested, GroundSolver, SolverMode};
 use nec_model::card::Card;
 use nec_model::deck::{NecDeck, ProgramCard};
@@ -33,7 +33,6 @@ pub(crate) struct RunOptions {
     pub(crate) sweep_config: bool,
     pub(crate) loads_config: bool,
     pub(crate) hosts: bool,
-    pub(crate) execution_mode: ExecutionMode,
     pub(crate) solver_mode: SolverMode,
     pub(crate) ground_solver: GroundSolver,
 }
@@ -44,15 +43,14 @@ pub(crate) struct RunOptions {
 /// cards'.
 pub(crate) fn check_admissible(deck: &NecDeck, options: &RunOptions) -> Result<(), String> {
     // The inputs the layout cannot echo: frequencies or loads from outside the
-    // deck, a remote solve, and the device pattern path, which keeps gains only.
+    // deck, and a remote solve. `--exec gpu` is not one: the device may solve the
+    // point and the pattern runs on the CPU (FND-357).
     let outside = if options.sweep_config {
         Some("--sweep-config")
     } else if options.loads_config {
         Some("--loads-config")
     } else if options.hosts {
         Some("--hosts")
-    } else if options.execution_mode == ExecutionMode::Gpu {
-        Some("--exec gpu")
     } else {
         None
     };
@@ -559,18 +557,24 @@ fn pattern_request(deck: &NecDeck, report: &PointReport) -> Option<PatternReques
     })
 }
 
-/// The whole report: one block per solved point (`elapsed` in seconds each).
+/// The line a report carries when the device solved any of its points: its
+/// currents are f32, and the last digits printed are not significant (FND-357).
+pub(crate) const DEVICE_SOLVE_NOTE: &str =
+    "SOLVED ON THE GPU IN SINGLE PRECISION: THE LAST DIGITS PRINTED ARE NOT SIGNIFICANT";
+
+/// The whole report: one block per solved point (`elapsed` in seconds each, and
+/// whether the device solved it).
 pub(crate) fn render(
     text: &str,
     deck: &NecDeck,
-    points: &[(PointReport, f64)],
+    points: &[(PointReport, f64, bool)],
     run_time_s: f64,
 ) -> Result<String, String> {
     let (structure, segs) = structure(text, deck)?;
     let (before, after, en_from_end_of_file) = echoes(deck);
     let loads = load_rows(deck, &segs);
     let mut blocks = Vec::new();
-    for (report, elapsed) in points {
+    for (report, elapsed, _) in points {
         let lambda = nec_solver::constants::C0 / report.frequency_hz;
         let feeds = report
             .rows
@@ -622,10 +626,13 @@ pub(crate) fn render(
             near_field: deck.cards.iter().any(|c| matches!(c, Card::Ne(_))),
         });
     }
-    let notes = vec![format!(
+    let mut notes = vec![format!(
         "SOLVED BY FNEC {} (NOT NEC-2): HALLEN/MPIE FORMULATION, NEC-2D OUTPUT LAYOUT",
         crate::VERSION
     )];
+    if points.iter().any(|(_, _, on_device)| *on_device) {
+        notes.push(DEVICE_SOLVE_NOTE.to_string());
+    }
     Ok(nec_report::nec2d::render(&Run {
         structure: &structure,
         before: &before,

@@ -83,7 +83,7 @@ fn emit_sweep_points(
     solved: &mut [(usize, Result<FrequencySolveResult, String>, u128)],
     output_format: OutputFormat,
     sweep_rows: &mut Vec<SweepPointSummary>,
-    nec2d_points: &mut Vec<(nec_report::PointReport, f64)>,
+    nec2d_points: &mut Vec<(nec_report::PointReport, f64, bool)>,
     enable_benchmarking: bool,
     bench_format: BenchFormat,
     bench_target: &str,
@@ -115,7 +115,11 @@ fn emit_sweep_points(
             // on, and a clone beside the original doubled it (FND-332).
             match std::mem::replace(&mut solved_point.report, PointOutput::Text(String::new())) {
                 PointOutput::Tables(point) => {
-                    nec2d_points.push((*point, elapsed_ms as f64 / 1000.0));
+                    nec2d_points.push((
+                        *point,
+                        elapsed_ms as f64 / 1000.0,
+                        solved_point.ran_on_gpu,
+                    ));
                 }
                 PointOutput::Text(_) => {
                     eprintln!("error: --output-format nec2d: a remote point carries no tables");
@@ -526,7 +530,6 @@ fn main() -> ExitCode {
             sweep_config: sweep_config_path.is_some(),
             loads_config: loads_config_path.is_some(),
             hosts: hosts_path.is_some(),
-            execution_mode,
             solver_mode,
             ground_solver,
         };
@@ -862,21 +865,12 @@ fn main() -> ExitCode {
             None
         }
     };
-    // The NEC-2D report prints the pattern's field components, which the device
-    // pattern does not keep, so a device solve of a NEC-2D run is refused only
-    // after it has been paid for (FND-334). Decided here, before the pick and
-    // before the device is probed, and read by the automatic pick and by hybrid's
-    // GPU lane alike; an explicit `--exec gpu` was already refused up front.
-    let nec2d_bar: Option<&str> = (output_format == OutputFormat::Nec2d).then_some(
-        "--output-format nec2d prints the pattern's field components, which the device \
-         pattern does not keep",
-    );
-    if let (Some(why), false, CompatibilityProfile::Native) =
-        (nec2d_bar, exec_flag_explicitly_set, profile)
-    {
-        eprintln!("info: exec auto: selected_exec=cpu ({why})");
-        execution_mode = ExecutionMode::Cpu;
-    } else if !exec_flag_explicitly_set && profile == CompatibilityProfile::Native {
+    // A NEC-2D run takes the pick and hybrid's lane like any other: its pattern
+    // runs on the CPU whatever solved the point, because the report prints the
+    // field components the device kernel does not keep (FND-357, `pattern_fields`
+    // in `solve_frequency_point`). Until then it was kept off the device here
+    // (FND-334).
+    if !exec_flag_explicitly_set && profile == CompatibilityProfile::Native {
         // On an interactive run of a deck the calibration could matter for, offer
         // to measure this host if it has no calibration, or one from another GPU,
         // driver or CPU. A fresh one is read from the offer, not from `loaded()`,
@@ -915,7 +909,6 @@ fn main() -> ExitCode {
     // pool, and says why.
     let gpu_lane = execution_mode == ExecutionMode::Hybrid && freqs_hz.len() > 1 && {
         let why = match gpu_deck_class {
-            _ if nec2d_bar.is_some() => nec2d_bar.map(str::to_string),
             Err(why) => Some(format!("not a deck the GPU solves: {why}")),
             Ok(()) => match device_capacity() {
                 None => Some("no hardware GPU".to_string()),
@@ -950,6 +943,7 @@ fn main() -> ExitCode {
     // not compute. Worded by the cards and the work, not by a flag, since
     // `fnec match` shows this run's stderr to a user who typed none.
     let tables = output_format.point_tables();
+    let pattern_fields = output_format.pattern_fields();
     if tables == solve_session::PointTables::FeedpointsOnly {
         if let Some(grids) = nec_solver::validate::unprinted_grid_cards(deck) {
             if let Some(what) = grids.describe_unprinted(freqs_hz.len()) {
@@ -1004,6 +998,7 @@ fn main() -> ExitCode {
             &laplace_loads,
             solve_session::GeometryCaveats::PerPoint,
             tables,
+            pattern_fields,
             device,
         )
     };
@@ -1059,7 +1054,7 @@ fn main() -> ExitCode {
     let bench_deck = path.display().to_string();
     let bench_solver = solver_mode.as_str().to_string();
     let mut sweep_rows: Vec<SweepPointSummary> = Vec::new();
-    let mut nec2d_points: Vec<(nec_report::PointReport, f64)> = Vec::new();
+    let mut nec2d_points: Vec<(nec_report::PointReport, f64, bool)> = Vec::new();
     let mut failed: Vec<usize> = Vec::new();
     // What the run-level lines read, kept after each batch's tables are dropped.
     let mut kept: Vec<(usize, Result<FrequencySolveResult, String>, u128)> = Vec::new();
@@ -1742,7 +1737,7 @@ fn run_distributed_solve(
     let bench_deck = path.display().to_string();
     let bench_solver = solver_mode.as_str().to_string();
     let mut sweep_rows: Vec<SweepPointSummary> = Vec::new();
-    let mut nec2d_points: Vec<(nec_report::PointReport, f64)> = Vec::new();
+    let mut nec2d_points: Vec<(nec_report::PointReport, f64, bool)> = Vec::new();
 
     // ONE copy of this loop, not two. It was 57 lines duplicated byte for byte
     // between the local and distributed sweep paths (verified: identical md5),
@@ -2111,6 +2106,7 @@ mod tests {
                 &[],
                 GeometryCaveats::PerPoint,
                 tables,
+                super::solve_session::PatternFields::GainsOnly,
                 crate::warnings::RunDevice {
                     origin: crate::warnings::DeviceOrigin::ExplicitGpu,
                     sweep: false,
@@ -2153,6 +2149,21 @@ mod tests {
         );
         assert_eq!(OutputFormat::Text.point_tables(), PointTables::All);
         assert_eq!(OutputFormat::Nec2d.point_tables(), PointTables::All);
+        // FND-357: only the NEC-2D report prints the pattern's field components,
+        // so only it keeps the device's far-field kernel off its pattern.
+        use super::solve_session::PatternFields;
+        assert_eq!(
+            OutputFormat::Nec2d.pattern_fields(),
+            PatternFields::Components
+        );
+        assert_eq!(
+            OutputFormat::Text.pattern_fields(),
+            PatternFields::GainsOnly
+        );
+        assert_eq!(
+            OutputFormat::Json.pattern_fields(),
+            PatternFields::GainsOnly
+        );
     }
 
     const BENT: &str = "GW 1 21 -5.0 0 0.0 0.0 0 3.0 0.001\nGW 2 21 0.0 0 3.0 5.0 0 0.0 0.001\nGE 0\nEX 0 1 5 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";

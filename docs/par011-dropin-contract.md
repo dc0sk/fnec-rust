@@ -333,6 +333,10 @@ in two (output format first, kernel mode second).
    - a transcription gate: every printed number equals fnec's own result to print
      precision.
 
+   The transcription gate is to the solving backend's result: a point the GPU
+   solved (`--exec gpu`, or the automatic pick on a calibrated host) is single
+   precision, and the report says so in a line before `RUN TIME` (FND-357).
+
    Fortran number printing (`1PE12.5`, `F10.5`, zero and overflow cases) gets its
    own unit tests.
 2. **P2b: kernel mode** (in place 2026-10-16; `apps/nec-cli/tests/par011_kernel.rs` runs it in a 4nec2-like tree, by its subcommand and under the kernel's name). `fnec nec2d-kernel` reads the two paths from stdin, and the
