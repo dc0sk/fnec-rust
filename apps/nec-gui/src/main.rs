@@ -236,19 +236,17 @@ impl FnecGui {
                         .expect("sweep was just armed");
                     match read_deck_text(&path, vars.as_deref()) {
                         Ok(deck_text) => {
-                            let warn = match warn_run {
-                                Some(w) => {
-                                    warnings_spawned = true;
-                                    deck_warnings_for_text(deck_text.clone(), solver, w)
-                                }
-                                None => Task::none(),
-                            };
-                            let stream = Task::run(
+                            // The strip for a sweep is the JOB's, asked of the swept
+                            // frequencies and sent by the stream (FND-344), not a
+                            // second read of the deck's `FR` spawned beside it.
+                            warnings_spawned = warn_run.is_some();
+                            Task::run(
                                 iced::stream::channel(64, move |mut output| async move {
                                     // The body lives in `sweep_stream` so its messages
                                     // can be asserted: inline here, deleting any of its
                                     // sends left the whole suite green (FND-034).
                                     nec_gui::sweep_stream::run_sweep_stream(
+                                        warn_run,
                                         run,
                                         deck_text,
                                         start,
@@ -260,8 +258,7 @@ impl FnecGui {
                                     .await;
                                 }),
                                 |m| m,
-                            );
-                            Task::batch([stream, warn])
+                            )
                         }
                         Err(e) => {
                             self.state.apply(&Message::SweepComplete(run, Err(e)));
@@ -638,7 +635,7 @@ impl FnecGui {
         // what the shipped font actually covers rather than trusting symbol support.
         let mut caveats = column![].spacing(2);
         if !self.state.deck_warnings.is_empty() {
-            caveats = caveats.push(text("─── Deck caveats ───"));
+            caveats = caveats.push(text(self.state.deck_warnings_heading()));
             for w in &self.state.deck_warnings {
                 caveats = caveats.push(text(format!("warning: {w}")).width(Length::Fill));
             }
@@ -1119,17 +1116,12 @@ fn control_del_button(slot: usize) -> Element<'static, Message> {
 
 /// Small impedance result widget for the single-frequency tab.
 fn impedance_view(r: &SolveResult) -> Element<'_, Message> {
-    let mut col = column![
-        text("─── Result ───"),
-        text(format!("Frequency  : {:.3} MHz", r.freq_mhz)),
-        text(format!("Z_re       : {:.3} Ω", r.z_re)),
-        text(format!("Z_im       : {:+.3} Ω", r.z_im)),
-        text(format!(
-            "|Z|        : {:.3} Ω",
-            (r.z_re * r.z_re + r.z_im * r.z_im).sqrt()
-        )),
-    ]
-    .spacing(4);
+    let mut col = column![text("─── Result ───")].spacing(4);
+    // One line per fact, from the pure producer the tests read: a deck with
+    // several sources names each feed by its tag and segment (FND-336).
+    for line in nec_gui::solve::impedance_lines(r) {
+        col = col.push(text(line));
+    }
     // Surface solver caveats (unreliable topology, deferred ground, unsupported
     // loads) so the GUI never presents a wrong number as trustworthy. Plain word,
     // not "⚠": the default font has no U+26A0 glyph and drew a tofu box here.

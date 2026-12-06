@@ -15,23 +15,26 @@
 //! (FND-080). The off-feed case then needs a real reference, and only the
 //! sinusoidal basis can meet one, so it is checked against nec2c.
 
-use std::path::PathBuf;
 use std::process::Command;
+
+mod common;
+
+use common::TempDeck;
 
 const BASE: &str = "CE\nGW 1 51 0 0 -5.282 0 0 5.282 0.001\nGE\n";
 const TAIL: &str = "EX 0 1 26 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nEN\n";
 
 /// Feedpoint Z and stderr for a deck body with `loads` spliced in.
 fn solve(loads: &str, args: &[&str], tag: &str) -> ((f64, f64), String) {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
-    let path = dir.join(format!("ld-per-basis-{tag}-{}.nec", std::process::id()));
-    std::fs::write(&path, format!("{BASE}{loads}{TAIL}")).expect("write deck");
+    let path = TempDeck::new(
+        &format!("ld-per-basis-{tag}.nec"),
+        &format!("{BASE}{loads}{TAIL}"),
+    );
     let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
         .args(args)
         .arg(&path)
         .output()
         .expect("run fnec");
-    let _ = std::fs::remove_file(&path);
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(out.status.success(), "fnec {args:?} failed: {stderr}");
     let stdout = String::from_utf8_lossy(&out.stdout);

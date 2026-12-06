@@ -147,9 +147,6 @@ pub(crate) fn check_admissible(deck: &NecDeck, options: &RunOptions) -> Result<(
     if cards[one + 1..].iter().any(|c| c.mnemonic != "EN") {
         return refuse("a card after the one that executes, other than EN".to_string());
     }
-    if cards.iter().any(|c| c.fields.is_none()) {
-        return refuse("a card field that is not a number".to_string());
-    }
     // A NEC-2D report is built whole, as one string, so unlike the text report it
     // cannot print a frequency and drop it: every frequency's tables are held
     // until the last is solved (measured 237 MB per frequency of a 1e6-point
@@ -176,7 +173,7 @@ pub(crate) fn check_admissible(deck: &NecDeck, options: &RunOptions) -> Result<(
         ));
     }
     if let Some(rp) = cards.iter().find(|c| c.mnemonic == "RP") {
-        let (ints, _) = rp.fields.expect("checked above");
+        let (ints, _) = rp.fields;
         let xnda = ints[3];
         let (x, n, d, a) = (xnda / 1000 % 10, xnda / 100 % 10, xnda / 10 % 10, xnda % 10);
         if ints[0] != 0 {
@@ -431,7 +428,7 @@ pub(crate) fn structure(text: &str, deck: &NecDeck) -> Result<(Structure, Vec<Se
 }
 
 fn echo_card(c: &ProgramCard) -> EchoCard {
-    let (ints, floats) = c.fields.expect("check_admissible refuses unreadable cards");
+    let (ints, floats) = c.fields;
     EchoCard {
         mnemonic: c.mnemonic.clone(),
         ints,
@@ -501,8 +498,15 @@ fn environment(deck: &NecDeck, freq_hz: f64) -> Environment {
         Some(g) if g.ground_type == -1 => Environment::FreeSpace,
         Some(g) if g.ground_type == 1 => Environment::PerfectGround,
         Some(g) => {
-            let eps_r = g.eps_r.unwrap_or(0.0);
-            let sigma = g.sigma.unwrap_or(0.0);
+            // The medium the solve uses, from the solver's one reading of the card:
+            // this was a second reader with its own default (0, 0) against the
+            // solver's (13, 0.005), so the report of a bare `GN 0` named a medium
+            // the solve did not use (FND-371).
+            let nec_solver::GroundModel::SimpleFiniteGround { eps_r, sigma } =
+                nec_solver::ground_model_from_deck(deck)
+            else {
+                return Environment::FreeSpace;
+            };
             // What the solve uses, from the solver's one copy of the rule: this was a
             // second copy that missed the negative-σ form (FND-194) and printed
             // −5 S/m and 13 + j6329 for `GN 0 0 0 0 13 -5`, where nec2c prints
@@ -526,7 +530,7 @@ fn global(segs: &[Segment], tag: usize, seg: usize) -> Option<usize> {
 /// The pattern request of the deck's `RP`, and its average gain when asked.
 fn pattern_request(deck: &NecDeck, report: &PointReport) -> Option<PatternRequest> {
     let rp = deck.program_cards.iter().find(|c| c.mnemonic == "RP")?;
-    let (ints, floats) = rp.fields?;
+    let (ints, floats) = rp.fields;
     let a = ints[3] % 10;
     let average = (a != 0).then(|| {
         // The solid angle averaged over, in units of π, as 4nec2's kernel prints
@@ -578,7 +582,7 @@ pub(crate) fn render(
                     segment: idx as u32 + 1,
                     voltage: r.v_source,
                     current: r.current,
-                    power_w: 0.5 * (r.v_source * r.current.conj()).re,
+                    power_w: nec_solver::accepted_power_w(r.v_source, r.current),
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -631,4 +635,44 @@ pub(crate) fn render(
         notes: &notes,
         run_time_s,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nec_model::card::{GnCard, AVERAGE_GROUND_EPS_R, AVERAGE_GROUND_SIGMA};
+
+    /// FND-338: the report's environment is the medium the solve uses, read from
+    /// the solver's one reading of the card. A hand-built finite `GnCard` with no
+    /// medium (the parser writes one onto every card it reads) used to print
+    /// ε_r 0 and σ 0 over a 13 / 0.005 solve.
+    #[test]
+    fn a_finite_ground_card_with_no_medium_reports_average_ground() {
+        for ground_type in [0, 2] {
+            let mut deck = NecDeck::new();
+            deck.cards.push(Card::Gn(GnCard {
+                ground_type,
+                eps_r: None,
+                sigma: None,
+                radials: 0,
+                screen: None,
+                medium2: None,
+            }));
+            let Environment::FiniteGround {
+                eps_r,
+                sigma,
+                sommerfeld,
+                ..
+            } = environment(&deck, 29.9e6)
+            else {
+                panic!("GN {ground_type} is a finite ground");
+            };
+            assert_eq!(eps_r, AVERAGE_GROUND_EPS_R);
+            assert_eq!(
+                sigma,
+                nec_solver::sommerfeld::conductivity_s_per_m(29.9e6, AVERAGE_GROUND_SIGMA)
+            );
+            assert_eq!(sommerfeld, ground_type == 2);
+        }
+    }
 }

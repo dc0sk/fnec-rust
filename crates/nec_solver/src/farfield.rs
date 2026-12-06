@@ -487,23 +487,16 @@ pub fn feedpoint_input_power(
     // Unreachable with an error: every caller has solved the deck, which resolved
     // these same cards first. A 0 W return makes `gain_correction_db` decline
     // (no correction), never divide by it.
-    let Ok(driven) = crate::excitation::driven_segments(deck, segs) else {
+    let Ok(drives) = crate::feed_drives(deck, segs, v_vec, i_vec, port_voltage) else {
         return 0.0;
     };
-    let mut total = 0.0;
-    for d in driven.iter() {
-        let idx = d.idx;
-        if idx >= v_vec.len() || idx >= i_vec.len() {
-            continue;
-        }
-        let Some(v_source) =
-            crate::feedpoint_drive_voltage(d.role, segs[idx].length, v_vec[idx], port_voltage)
-        else {
-            continue;
-        };
-        total += 0.5 * (v_source * i_vec[idx].conj()).re;
-    }
-    total
+    // The shared walk and the shared `½Re(V·I*)`: a feedpoint with no drive
+    // voltage (a current source the caller gave no port for) is skipped, never
+    // priced with the delta-gap expression.
+    drives
+        .iter()
+        .filter_map(|d| d.v.map(|v| crate::accepted_power_w(v, d.current)))
+        .sum()
 }
 
 /// Radiation efficiency `η = P_radiated / P_input` for an antenna over the given
