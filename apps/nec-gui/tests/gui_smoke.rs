@@ -1950,6 +1950,34 @@ fn viewport_toggles_without_geometry_are_safe() {
 // Deck-level caveats reach the state that every tab renders from
 // ---------------------------------------------------------------------------
 
+/// FND-344: the strip a sweep refreshes is the sweep's, and its heading says so;
+/// any other refresh puts it back to the deck's own `FR`. A sweep whose range the
+/// tab refuses has no range to name.
+#[test]
+fn the_strip_after_a_sweep_names_the_swept_range_and_after_a_solve_does_not() {
+    let mut state = AppState::default();
+    state.sweep_start = "10".into();
+    state.sweep_end = "12".into();
+    state.sweep_step = "1".into();
+    assert_eq!(state.deck_warnings_heading(), "─── Deck caveats ───");
+    state.apply(&Message::RunSweep);
+    assert_eq!(state.deck_warnings_range, Some((10.0, 12.0)));
+    assert!(
+        state
+            .deck_warnings_heading()
+            .contains("swept range 10–12 MHz"),
+        "{}",
+        state.deck_warnings_heading()
+    );
+    state.apply(&Message::Solve);
+    assert_eq!(state.deck_warnings_range, None);
+    assert_eq!(state.deck_warnings_heading(), "─── Deck caveats ───");
+    // A range the tab refuses (end below start): the refresh is the deck's.
+    state.sweep_end = "9".into();
+    state.apply(&Message::RunSweep);
+    assert_eq!(state.deck_warnings_range, None);
+}
+
 /// The caveats used to live only in `SolveResult`, so they appeared only on the
 /// Solve panel — a user who ran nothing but sweeps or patterns saw none of them.
 /// They now sit in `AppState`, above the tab content.

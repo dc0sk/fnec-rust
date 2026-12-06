@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/gui-guide.md
 status: living
-last_updated: 2026-10-19
+last_updated: 2026-12-05
 ---
 
 # fnec-gui user guide
@@ -109,7 +109,13 @@ the grid; Start = End is a single point; at most 100 000 points; a step below th
 range's resolution, about 1.8e-12 MHz at 1000 MHz, is refused). The deck is
 checked at the swept frequencies before the first one solves — a deck whose own
 `FR` is unusable still sweeps, and a transmission line that cannot be built at one
-swept frequency is refused up front, naming that frequency.
+swept frequency is refused up front, naming that frequency. The **Deck caveats**
+strip above the tabs is asked of the same frequencies: after a sweep it reads "for
+the swept range a-b MHz" and describes the sweep (the low-ground and joined-gap
+cautions are judged at the lowest swept frequency, load and transmission-line notes
+at the same one), so a deck whose own `FR` is unusable shows the same cautions
+here that the command line prints for it. A sweep that is refused leaves the strip
+empty. The strip describes the last action until the next one refreshes it.
 
 - **Chart** — SWR or |Z| against frequency, with a red **frequency cursor**.
 - **SWR / |Z|** picker — choose the plotted quantity.

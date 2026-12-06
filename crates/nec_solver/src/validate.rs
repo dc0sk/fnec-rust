@@ -1992,12 +1992,7 @@ pub fn hallen_geometry_caveats_swept(
     // The gaps are the run's loads at a frequency; a load's step is the same at
     // every swept point short of a load that vanishes at one, so the lowest
     // usable point stands for the sweep, as it does for the ground caveat.
-    if let Some(f) = freqs_hz
-        .iter()
-        .copied()
-        .filter(|f| *f > 0.0)
-        .fold(None, |m: Option<f64>, f| Some(m.map_or(f, |m| m.min(f))))
-    {
+    if let Some(f) = crate::frequency::lowest_usable_hz(freqs_hz) {
         out.extend(joined_gaps_at_a_bend_warning(
             deck,
             segs,
@@ -2684,8 +2679,57 @@ pub fn diagnose(
     freq_hz: f64,
     ctx: SolverContext<'_>,
 ) -> Vec<ValidationDiagnostic> {
+    diagnose_run(deck, segs, ground, RunFrequencies::Deck, freq_hz, ctx)
+}
+
+/// [`diagnose`] for a run whose frequencies may not come from the deck's `FR`
+/// cards: the GUI's sweep, whose range the user types into the tab (FND-344).
+///
+/// The refusal and the caveats are asked of the SAME frequencies. [`diagnose`]
+/// reads the deck's `FR`, so a sweep of a deck whose own `FR` is unusable was
+/// accepted by `SweepJob::prepare` (which asks [`pre_solve_error_at`] with the
+/// range) while the strip above the tab — which asked `diagnose` — was refused
+/// whole, and the sweep's three numbers carried none of the deck's caveats. The
+/// reverse held too: a `TL` an exact half-wave long at the deck's `FR` only
+/// refused the strip for a sweep that runs.
+///
+/// With [`RunFrequencies::Given`] the refusal is [`pre_solve_error_at`] with the
+/// list — the call `SweepJob::prepare` makes — and, on the MPIE, the solver's own
+/// refusals at the lowest frequency, as `prepare` asks them (FND-276). The Hallén
+/// caveats come from [`hallen_geometry_caveats_swept`]: the frequency-independent
+/// ones as ever, and the joined-gap and low-ground ones at the lowest usable
+/// swept frequency, the worst case for both. With [`RunFrequencies::Deck`] it IS
+/// [`diagnose`], at the deck's governing `FR` (`0.0` for a deck with none, which
+/// the producers guard).
+///
+/// So for Hallén "refused" and "has an `Error`" are the same question asked of the
+/// same list; a refused run's caveats are never rendered (there are no numbers to
+/// qualify). The reverse does not hold, and is not claimed: a clean deck has no
+/// diagnostics and is not refused.
+pub fn diagnose_at(
+    deck: &NecDeck,
+    segs: &[Segment],
+    ground: &GroundModel,
+    frequencies: RunFrequencies<'_>,
+    ctx: SolverContext<'_>,
+) -> Vec<ValidationDiagnostic> {
+    let deck_freq_hz = crate::frequency::frequencies_hz(deck)
+        .first()
+        .copied()
+        .unwrap_or(0.0);
+    diagnose_run(deck, segs, ground, frequencies, deck_freq_hz, ctx)
+}
+
+fn diagnose_run(
+    deck: &NecDeck,
+    segs: &[Segment],
+    ground: &GroundModel,
+    frequencies: RunFrequencies<'_>,
+    deck_freq_hz: f64,
+    ctx: SolverContext<'_>,
+) -> Vec<ValidationDiagnostic> {
     let mut out = Vec::new();
-    if let Some(e) = pre_solve_error(deck, segs, ground) {
+    if let Some(e) = pre_solve_error_at(deck, segs, ground, frequencies) {
         out.push(ValidationDiagnostic::error(e));
     }
     // What the *chosen* solver cannot represent is an error, not a caveat: the
@@ -2694,6 +2738,18 @@ pub fn diagnose(
     if ctx.kind == SolverKind::Mpie {
         if let Some(u) = crate::mpie_session::mpie_unsupported(deck) {
             out.push(ValidationDiagnostic::error(u.to_string()));
+        }
+        // A sweep is refused by the MPIE's own plan too, at its lowest frequency
+        // (an end-fed feed, a `TL`: FND-228, FND-276), which `mpie_unsupported`
+        // does not know. Only when nothing has refused it yet.
+        if let RunFrequencies::Given { hz, .. } = frequencies {
+            if !has_error(&out) {
+                if let Some(e) = crate::frequency::lowest_usable_hz(hz)
+                    .and_then(|f| crate::mpie_session::mpie_refusal(deck, segs, ground, f))
+                {
+                    out.push(ValidationDiagnostic::error(e.to_string()));
+                }
+            }
         }
     }
     // Solver-independent too: an `EX` type nothing recognises is a fact about the
@@ -2717,9 +2773,27 @@ pub fn diagnose(
             // conductor caveat added to the producer (FND-162) reached the CLI and
             // not the GUI or the bindings. No Laplace loads: no frontend that
             // diagnoses through here takes `--loads-config` (FND-288).
-            for w in
-                hallen_geometry_caveats(deck, segs, &[], ground, freq_hz, false, ctx.remedies())
-            {
+            let caveats = match frequencies {
+                RunFrequencies::Deck => hallen_geometry_caveats(
+                    deck,
+                    segs,
+                    &[],
+                    ground,
+                    deck_freq_hz,
+                    false,
+                    ctx.remedies(),
+                ),
+                RunFrequencies::Given { hz, .. } => hallen_geometry_caveats_swept(
+                    deck,
+                    segs,
+                    &[],
+                    ground,
+                    hz,
+                    false,
+                    ctx.remedies(),
+                ),
+            };
+            for w in caveats {
                 out.push(ValidationDiagnostic::warning(w));
             }
         }
@@ -2763,6 +2837,85 @@ mod tests {
         );
         assert!(diags.is_empty(), "unexpected diagnostics: {diags:?}");
         assert!(!has_error(&diags));
+    }
+
+    // --- diagnose_at: the run's frequencies, not the deck's (FND-344) -----------
+
+    const END_FED_BAD_FR: &str =
+        "GW 1 11 0 0 0 0 0 5 .001\nGE 0\nEX 0 1 1 0 1 0\nFR 0 1 0 0 -14.2 0\nEN\n";
+
+    /// The deck's own `FR` refuses the Deck form and not the run that replaces it,
+    /// and that run carries the deck's caveats.
+    #[test]
+    fn diagnose_at_asks_the_runs_frequencies_not_the_decks_fr() {
+        let (deck, segs) = deck_and_segs(END_FED_BAD_FR);
+        let ctx = || SolverContext::cli_hallen();
+        let deck_form = diagnose(&deck, &segs, &GroundModel::FreeSpace, 0.0, ctx());
+        assert!(
+            has_error(&deck_form),
+            "the Deck form is refused: {deck_form:?}"
+        );
+        let hz = [10e6, 11e6, 12e6];
+        let run = diagnose_at(
+            &deck,
+            &segs,
+            &GroundModel::FreeSpace,
+            RunFrequencies::Given {
+                hz: &hz,
+                source: "the sweep",
+            },
+            ctx(),
+        );
+        assert!(!has_error(&run), "{run:?}");
+        assert!(
+            run.iter().any(|d| d.message.contains("at a free wire end")),
+            "{run:?}"
+        );
+        // And the Given form refuses what the list refuses: a frequency that is not
+        // usable, by the same call the sweep's refusal makes.
+        let bad = [10e6, -1.0];
+        let refused = diagnose_at(
+            &deck,
+            &segs,
+            &GroundModel::FreeSpace,
+            RunFrequencies::Given {
+                hz: &bad,
+                source: "the sweep",
+            },
+            ctx(),
+        );
+        assert!(has_error(&refused), "{refused:?}");
+    }
+
+    /// The low-ground caveat is judged at the lowest swept frequency: a deck high
+    /// at its own `FR` is low at the bottom of the sweep.
+    #[test]
+    fn diagnose_at_judges_the_frequency_dependent_caveats_at_the_lowest_swept_frequency() {
+        let (deck, segs) = deck_and_segs(
+            "GW 1 21 -5.282 0 0.634 5.282 0 0.634 0.001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1.0 0.0\nFR 0 1 0 0 60.0 0\nEN\n",
+        );
+        let ground = crate::ground_model_from_deck(&deck);
+        let low = |d: &[ValidationDiagnostic]| {
+            d.iter().any(|d| d.message.contains("above finite ground"))
+        };
+        let at_deck = diagnose(&deck, &segs, &ground, 60e6, SolverContext::cli_hallen());
+        assert!(!low(&at_deck), "fixture is high at its FR: {at_deck:?}");
+        let hz = [14.2e6, 40e6, 60e6];
+        let run = |hz: &[f64]| {
+            diagnose_at(
+                &deck,
+                &segs,
+                &ground,
+                RunFrequencies::Given {
+                    hz,
+                    source: "the sweep",
+                },
+                SolverContext::cli_hallen(),
+            )
+        };
+        assert!(low(&run(&hz)), "{:?}", run(&hz));
+        // The mirror: a range that stays high earns none.
+        assert!(!low(&run(&[60e6, 80e6])));
     }
 
     #[test]

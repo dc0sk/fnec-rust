@@ -291,6 +291,21 @@ pub fn governing_fr_sweep(deck: &NecDeck) -> Option<FrSweep> {
     fr_sweeps(deck).pop()
 }
 
+/// The lowest usable frequency (finite, > 0) of a run's list, or `None`.
+///
+/// The frequency a sweep's frequency-dependent caveats are judged at: the low-ground
+/// and joined-gap caveats worsen as the frequency falls, so the lowest point is the
+/// worst case and if it does not trip there it trips nowhere. A load or network
+/// note (`build_deck_stamps`) is read at it too — a note about "the run" has to
+/// name a frequency of the run, and the deck's `FR` is not one.
+pub fn lowest_usable_hz(freqs_hz: &[f64]) -> Option<f64> {
+    freqs_hz
+        .iter()
+        .copied()
+        .filter(|f| f.is_finite() && *f > 0.0)
+        .fold(None, |m: Option<f64>, f| Some(m.map_or(f, |m| m.min(f))))
+}
+
 /// The frequencies (Hz) the deck will actually be solved at.
 pub fn frequencies_hz(deck: &NecDeck) -> Vec<f64> {
     governing_fr_sweep(deck)

@@ -17,6 +17,25 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The GUI's deck-caveat strip is asked of the frequencies the run solves: a sweep
+  of a deck whose own `FR` is unusable shows the deck's caveats** (FND-344, #701).
+  The strip asked `diagnose`, which reads the deck's `FR`, while `SweepJob::prepare`
+  asks the swept range: an end-fed wire with `FR 0 1 0 0 -14.2` swept 10-12 MHz
+  solved three points and showed an empty strip, where `fnec --sweep-config` prints
+  the free-end-feed caveat (FND-294) at each. The trigger was wider than the row
+  said: any refusal that reads the frequency (a `TL` exactly half a wave long at the
+  deck's `FR` only) refused the strip for a sweep that runs, and the
+  frequency-dependent notes (joined gaps at a bend, load and network notes) were
+  read at the deck's `FR`. New `validate::diagnose_at` takes the run's frequencies
+  (the sweep's range; the lowest usable one stands for the frequency-dependent
+  caveats and the load/network notes) and `SweepJob::deck_warnings` is its answer,
+  sent by the sweep stream before the first point; after a sweep the strip's heading
+  names the swept range. **Behaviour change:** the sweep panel no longer carries a
+  low-ground line of its own (`SweepJob::geometry_caveats` is gone); the strip
+  carries it, so the same line is never said twice. On the MPIE a sweep the solver
+  refuses (an end-fed feed, a `TL`) now leaves the strip empty, as `prepare`
+  refuses it.
+
 - **A deck with an `EX 5` card now says it is solved as `EX 0`, and the docs stop
   calling the difference from nec2c "about 6 %"** (FND-339, #699). fnec solves `EX 5`
   through the applied-field source and gives `EX 0`'s impedance; the unflagged number
