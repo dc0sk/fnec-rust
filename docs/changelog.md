@@ -340,6 +340,27 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Changed
 
+- **The dense CPU route uses every thread: a 1201-segment point solves in 0.21 s
+  where it took 3.0 s, with the same digits** (FND-404, #PR2). From 128 segments
+  the Z-matrix fill and the normal matrix's rows run across the rayon pool, and the
+  LU updates the rows below each pivot concurrently while 64 or more remain; below
+  those sizes each runs on one thread, so a sweep of small decks (its points
+  already on every core) is unchanged: a 200-point, 51-segment sweep reads 13 ms
+  before and after. Each kernel does the same operations in the same order per
+  element, so every result is bit-identical to one thread (unit tests per kernel,
+  and a CLI test pins the 1201-segment report to the pre-change digest at
+  `RAYON_NUM_THREADS=1` and at the default). Measured 2026-12-06 on a shared
+  32-thread Ryzen 9 9950X3D, median of 5, load average 5 to 9: 1201 segments, no
+  pattern, 2.98 s → 0.214 s (4 threads 0.281 s, 1 thread 0.879 s; nec2c 1.3.1
+  takes 0.59 s); with an `RP` card 4.11 s → 1.46 s, the rest being the far-field
+  power integral (FND-412); a 64-point, 301-segment sweep 0.229 s → 0.136 s.
+  `RAYON_NUM_THREADS` now bounds the threads inside a point as well, and a sweep
+  point's printed time is wall time that can include another point's work. **Run
+  `fnec calibrate` again:** the calibration epoch is now 2 and a file from epoch 1
+  is refused (the run stays on the CPU and says so), because the CPU now beats the
+  device on decks the old crossover sent to it. The per-point memory figure was
+  re-measured and stands at about 7 × 16·N².
+
 - **The CPU route forms its normal matrix about 6× faster, with the same bits**
   (FND-404, #PR1). The Hallén least-squares solve formed `MᴴM` with a triple loop
   that read two entries one heap row apart for every term and computed both
