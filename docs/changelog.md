@@ -19,7 +19,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 - **`fnec converge` and `fnec sweep --resonance` print the deck's `FR` warnings,
   and the GUI's sweep strip stops naming a card its range replaced** (FND-390,
-  FND-418). A deck with two `FR` cards was told its first card is superseded by
+  FND-418, #708). A deck with two `FR` cards was told its first card is superseded by
   the main command and by nothing else on the CLI: `converge` solved the last card
   in silence on every solver, and a 100 001-point `FR` was studied at 100 000
   frequencies without the main command's "only the first 100000 are solved".
