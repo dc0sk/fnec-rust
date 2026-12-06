@@ -178,6 +178,11 @@ means the remaining drift is within the tolerance, not that a limit was reached:
 a delta-gap feed's reactance drifts slowly with the mesh in every code, nec2c's
 included (FND-232).
 
+The deck's own warnings are printed once per mesh, under that mesh's prefix: a
+superseded `FR` card, an `FR` card asking for more than 100 000 points (only the
+first 100 000 are solved, as in the main command), a doubly fed segment (FND-390).
+`fnec sweep --resonance` prints them once, on its first probe.
+
 **Output** (stdout; each mesh's caveats, warnings and `diag:` line go to stderr
 prefixed `mesh 3x: `):
 

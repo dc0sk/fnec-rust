@@ -17,6 +17,19 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`fnec converge` and `fnec sweep --resonance` print the deck's `FR` warnings,
+  and the GUI's sweep strip stops naming a card its range replaced** (FND-390,
+  FND-418). A deck with two `FR` cards was told its first card is superseded by
+  the main command and by nothing else on the CLI: `converge` solved the last card
+  in silence on every solver, and a 100 001-point `FR` was studied at 100 000
+  frequencies without the main command's "only the first 100000 are solved".
+  The `FR` warnings are now part of the one list of what holds whatever the
+  solver, printed by every route; `converge` prints them once per mesh
+  (`mesh 3x: warning: …`), `sweep --resonance` once. The list leaves them out
+  for a run whose frequencies replace the deck's `FR`, the CLI's `--sweep-config`
+  as before and now the GUI's sweep too. The main command prints the warning
+  after the deck's refusals instead of before them, so a refused deck prints its
+  error alone, as the GUI and `fnec_py` do.
 - **An explicit `--exec gpu` sweep is warned by the sweep's crossover, as the
   automatic pick judges it, and the `--exec` sentences count the segments a deck
   solves** (FND-401, FND-402, #705). The small-deck warning always quoted the
