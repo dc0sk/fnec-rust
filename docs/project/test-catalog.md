@@ -100,6 +100,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `apps/nec-cli/tests/receive_pattern.rs` | 2 | PH9-CHK-001: incident-plane-wave receive-pattern sweep. | PH9-CHK-001 |
 | `apps/nec-cli/tests/report_contract.rs` | 7 | Report v1 headers/rows; RP/sweep/load tables; section ordering | FR-005, PH2-CHK-004 |
 | `apps/nec-cli/tests/resonance_contract.rs` | 5 | `--resonance` convergence, unbounded fail, missing-flag usage; refuses what every frontend refuses — unsupported load, negative frequency, crossing wires (FND-173) | FR-010, PH3-CHK-008 |
+| `apps/nec-cli/tests/route_label.rs` | 3 | FND-363 — `diag: route=` names the solve that ran: `plain` for a straight dipole and a straight split, `paths` for an L bend and an inverted-V, `graph` for a radius step, a T, a one-tag loop and the image problem of a grounded folded monopole (`contact=yes`); `mpie` unchanged; sinusoidal prints `plain` and refuses every other route; `converge` text and JSON name `graph` at every mesh | FND-363 |
 | `apps/nec-cli/tests/rp_avg_power_gain.rs` | 2 | PH9-CHK-004: RP XNDA `A` digit — average power gain. | PH9-CHK-004 |
 | `apps/nec-cli/tests/rp_cards_nec2c.rs` | 6 | FND-284 / FND-285 / FND-298 — the `RP` card as nec2c reads it: a 7-field integer card is the 8-field grid and nec2c's θ 0/30/60/90 gains; the D digit reports directive gain as nec2c (feed-loaded and off-centre-loaded dipole, power gains as the control), per card; N normalizes and X does not; modes 1–6 refused; a real XNDA refused with its rewrite | FND-284, FND-285, FND-298 |
 | `apps/nec-cli/tests/scriptability_contract.rs` | 25 | Scripting/drop-in alias contract (streams under kernel names; with no arguments a kernel name is 4nec2's kernel and asks stdin for two files, PAR-011); temp-file & path handling | NFR-005, GAP-011, PH2-CHK-008 |
@@ -177,6 +178,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/power_budget_nec2c.rs` | 1 | PAR-011: NEC-2's structure loss (½·Σ\|Iₙ\|²·Re Zₙ) and efficiency (input less losses) against nec2c converged at 9×, on a series RLC with copper, copper alone and a parallel RLC; each nec2c series asserted settled within a third of the bound; fnec within 0.003 / 0.002 in loss fraction and 0.3 / 0.25 points of efficiency at 1× / 3×, not moving away. | PAR-011 |
 | `crates/nec_solver/tests/pulse_rhs_scaling.rs` | 1 | Pulse RHS inverse-wavelength scaling | PRT-002 |
 | `crates/nec_solver/tests/regularisation_bias.rs` | 1 | FND-164 — the Hallén solve's Tikhonov term must not bias the answer. | FND-164 |
+| `crates/nec_solver/tests/route_graph_label.rs` | 1 | FND-363 — over every free-space corpus voltage deck, `HallenRoute::graph` equals "the routed solve computed no residual" (a check against what ran, not against `takes_graph`), `graph` implies `paths`, and the corpus holds decks of each kind | FND-363 |
 | `crates/nec_solver/tests/sommerfeld_ground.rs` | 2 | PH9-CHK-006: the Sommerfeld reflected-field kernel must reproduce nec2c's exact GN2 near-ground impedance for a horizontal dipole — in particular the surface-wave SIGN FLIP belo… | PH9-CHK-006 |
 | `crates/nec_solver/tests/straight_rule.rs` | 2 | One rule for "straight" (FND-172/175): a wire split into two cards with a rounded-coordinate kink equals the one-card wire and tracks nec2c; a stepped-radius element tracks the MPIE at two meshes, converging (at a radius step nec2c is no reference, FND-252) | FND-172, FND-175 |
 | `crates/nec_solver/tests/transverse_nec2c.rs` | 3 | The transverse-divergence term from sources sharing no node (FND-162 stage 4, FND-171, FND-174) vs nec2c at two meshes, converging: a 45° dipole over PEC, an inverted-V over PEC (== its explicit image in free space), a wire over a vertical dipole (antisymmetric at 0.7 m and 5 cm) | FND-162, FND-171, FND-174 |
@@ -189,7 +191,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/interior_joins.rs` | 4 | FND-192: a T drawn with its stem on a bar joint is the T (equal to the T drawn as halves, against nec2c), an X crossing at a shared joint is four arms, the merged wire list sees the junction, a plane wave on it is received exactly as on the T drawn as halves | FND-192 |
 | `crates/nec_worker/tests/gpu_exec.rs` | 2 | Worker-level GPU execution vs CPU parity | PH7-CHK-004 |
 
-Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1063 --> **1063** test
+Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1067 --> **1067** test
 functions across the `tests/` binaries listed above.
 
 ## Unit tests (in `src/`)
@@ -214,7 +216,7 @@ Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=813 --> **813** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1883 --> **1883** = 812 unit + 1055 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1887 --> **1887** = 812 unit + 1055 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 

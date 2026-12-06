@@ -632,7 +632,7 @@ diag: mode=hallen pulse_rhs=Nec2 exec=cpu freq_mhz=14.200000 abs_res=3.456789e-1
 | `diag_spread` | Conditioning proxy: max/min diagonal magnitude ratio of solved matrix |
 | `sin_rel_res` | Sinusoidal pre-fallback relative residual; `n/a` when the sinusoidal basis did not run. It was `0` there, which read as a perfect sinusoidal solve that never happened — the FND-306 class, so it follows the same rule (D8) |
 | `sin_fallback_rel_max` | Active sinusoidal residual fallback threshold after CLI/env/default precedence |
-| `route` | The solve route the run took: `plain`, `paths` (conductor paths or the section graph), `unsupported` (a topology the graph declines), `mpie`, `pulse` |
+| `route` | The solve route the run took: `plain` (the merged straight basis), `paths` (the conductor-path basis: a bend or a reversed split), `graph` (the section graph: a junction, a loop, a radius step, or the doubled image problem of such a deck over PEC ground; it printed `paths` before FND-363), `unsupported` (a topology the graph declines), `mpie`, `pulse` |
 | `contact` | `yes` when the deck touches PEC and solved as its image problem |
 | `drive` | `voltage`, `current` (an `EX 4` source) or `planewave` |
 | `ground` | `free`, `pec`, `finite` |

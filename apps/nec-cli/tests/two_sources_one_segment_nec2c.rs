@@ -426,8 +426,9 @@ fn every_route_applies_the_rule() {
                        GW 3 10 0 0 2.5 2.5 0 2.5 .001\nGE 0\nCARDSFR 0 1 0 0 28 0\nEN\n"
                     .to_string(),
                 args: &[],
-                // The section graph: the paths label, and no residual (FND-306).
-                route: &["route=paths", "rel_res=n/a"],
+                // The section graph: its own label (FND-363; it printed `paths`),
+                // and no residual (FND-306).
+                route: &["route=graph", "rel_res=n/a"],
             },
             Case {
                 name: "mpie",
