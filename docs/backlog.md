@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/backlog.md
 status: living
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 ---
 
 # Backlog
