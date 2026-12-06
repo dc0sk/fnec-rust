@@ -4,6 +4,7 @@
 mod bench;
 mod cli_args;
 mod converge_cmd;
+mod device_pattern;
 mod exec_calibration;
 mod exec_profile;
 mod kernel;

@@ -856,7 +856,7 @@ pub(super) fn negative_resistance_warnings(
 /// already priced through the shared drive seam.
 pub(super) fn rows_net_power_w(rows: &[FeedpointRow]) -> f64 {
     rows.iter()
-        .map(|r| 0.5 * (r.v_source * r.current.conj()).re)
+        .map(|r| nec_solver::accepted_power_w(r.v_source, r.current))
         .sum()
 }
 
@@ -1080,44 +1080,32 @@ pub(super) fn build_feedpoint_rows(
     // tag/segment fields carry NTHETA/NPHI, not a driven segment — while current
     // sources ARE feedpoints here: the CLI prices one from the solved port voltage,
     // corpus-pinned under PH8-CHK-001 (`dipole-ex4-freesp-51seg`).
-    let driven = nec_solver::driven_segments(deck, segs).map_err(|e| e.to_string())?;
-    for d in driven.iter() {
-        let (idx, role, seg) = (d.idx, d.role, &segs[d.idx]);
-
-        let current = i_vec[idx];
-        // Through the shared seam, so this column and the GUI's gain correction
-        // cannot disagree about what a feedpoint's voltage is — they did, and the
-        // GUI lost 5.78 dB on every current-source deck over lossy ground
-        // (FND-114). Sabotaging that one function now moves BOTH.
-        let v_source =
-            nec_solver::feedpoint_drive_voltage(role, seg.length, v_vec[idx], current_source_port)
-                .unwrap_or_else(|| {
-                    // Reached only for a current source with no solved port voltage. The
-                    // dormant pulse path is retained here rather than deleted: EX 4 with
-                    // any non-Hallén solver is refused at function entry and that refusal
-                    // is corpus-pinned, so this is unreachable today (FND-130).
-                    if matches!(solver_mode, SolverMode::Pulse) {
-                        pulse_current_sources
-                            .iter()
-                            .find(|constraint| constraint.seg_index == idx)
-                            .map(|constraint| {
-                                pulse_current_source_voltage(constraint, i_vec, seg.length, freq_hz)
-                            })
-                            .unwrap_or(v_vec[idx] * seg.length)
-                    } else {
-                        v_vec[idx] * seg.length
-                    }
-                });
-        // The shared seam: a zero current has no impedance, and printing the
-        // source voltage instead was reporting a different quantity in the units
-        // of the one asked for (FND-050/058).
-        let mut z_in = nec_solver::feedpoint_impedance(
-            v_source,
-            current,
-            d.cards[0].tag as usize,
-            d.cards[0].segment as usize,
-        )
-        .map_err(|e| e.to_string())?;
+    // One walk and one pricing for every frontend (`nec_solver::price_feedpoints`):
+    // the drive through the shared voltage seam (the GUI lost 5.78 dB on every
+    // current-source deck over lossy ground when a second copy of it skipped the
+    // port voltage, FND-114), and a zero current has no impedance — printing the
+    // source voltage instead reported a different quantity in the units of the one
+    // asked for (FND-050/058). The error names the RESOLVED segment (FND-282).
+    //
+    // The fallback is the dormant pulse path, kept rather than deleted: it is
+    // reached only for a current source with no solved port voltage, and EX 4 with
+    // any non-Hallén solver is refused at function entry, corpus-pinned (FND-130).
+    let priced =
+        nec_solver::price_feedpoints(deck, segs, v_vec, i_vec, current_source_port, |d| {
+            let len = segs[d.idx].length;
+            Some(if matches!(solver_mode, SolverMode::Pulse) {
+                pulse_current_sources
+                    .iter()
+                    .find(|constraint| constraint.seg_index == d.idx)
+                    .map(|constraint| pulse_current_source_voltage(constraint, i_vec, len, freq_hz))
+                    .unwrap_or(v_vec[d.idx] * len)
+            } else {
+                v_vec[d.idx] * len
+            })
+        })?;
+    for feed in priced.iter() {
+        let idx = feed.idx;
+        let (v_source, current, mut z_in) = (feed.v, feed.current, feed.z);
 
         // PH9-CHK-006: add the Sommerfeld surface-wave correction to the near-ground
         // feedpoint impedance for any straight wire — horizontal, vertical, or tilted
@@ -1144,8 +1132,8 @@ pub(super) fn build_feedpoint_rows(
         }
 
         rows.push(FeedpointRow {
-            tag: seg.tag as usize,
-            seg: seg.tag_index as usize,
+            tag: feed.tag,
+            seg: feed.seg,
             v_source,
             current,
             z_in,
@@ -1325,6 +1313,12 @@ pub(crate) fn probe_feedpoints(
         for w in shown {
             eprintln!("{}warning: {w}", cfg.stderr_prefix);
         }
+    }
+    // What holds whatever the solver is printed on every solver (FND-341): the
+    // list sat inside the Hallén-only arm above, so `converge --solver mpie` dropped
+    // the close-parallel and overridden-source warnings the main command prints
+    // unconditionally (`main.rs`, beside `solver_neutral_warnings`).
+    if print_caveats {
         for w in nec_solver::validate::solver_neutral_warnings(deck, &segs) {
             eprintln!("{}warning: {w}", cfg.stderr_prefix);
         }
@@ -2082,42 +2076,32 @@ pub(super) fn solve_frequency_point(
             .map(|p| (p.theta_deg, p.phi_deg))
             .collect();
 
-        let gpu_results = pollster::block_on(nec_accel::wgpu_device::run_rp_farfield_batch_wgpu(
-            &gpu_segments,
-            &i_vec,
-            k,
-            total_radiated,
-            &points_tuples,
-        ));
-
-        match gpu_results {
-            Some(rows) => {
-                rp_on_device = true;
-                rows.iter()
-                    .map(|r| PatternRow {
-                        theta_deg: r.theta_deg,
-                        phi_deg: r.phi_deg,
-                        gain_total_dbi: r.gain_total_dbi,
-                        gain_theta_dbi: r.gain_theta_dbi,
-                        gain_phi_dbi: r.gain_phi_dbi,
-                        axial_ratio: r.axial_ratio,
-                        // The device path computes gains only.
-                        e_field: None,
-                        ellipse: None,
-                    })
+        // The device's pattern is f32; a few of its directions are recomputed in
+        // f64 and compared before it is printed, and its absence says which way it
+        // failed (FND-346).
+        let bound_db = crate::device_pattern::device_pattern_max_db()?;
+        let (rows, on_device) = crate::device_pattern::device_pattern_or_cpu(
+            device_origin,
+            pattern_points,
+            bound_db,
+            || {
+                pollster::block_on(nec_accel::wgpu_device::run_rp_farfield_batch_wgpu(
+                    &gpu_segments,
+                    &i_vec,
+                    k,
+                    total_radiated,
+                    &points_tuples,
+                ))
+            },
+            |pts| {
+                compute_radiation_pattern(segs, &i_vec, freq_hz, pts, ground)
+                    .iter()
+                    .map(pattern_row)
                     .collect()
-            }
-            None => {
-                // No adapter available — fall back to CPU path silently.
-                eprintln!(
-                    "warning: {}: no wgpu adapter available, falling back to CPU RP",
-                    device_origin.label()
-                );
-                let results =
-                    compute_radiation_pattern(segs, &i_vec, freq_hz, pattern_points, ground);
-                results.iter().map(pattern_row).collect()
-            }
-        }
+            },
+        );
+        rp_on_device = on_device;
+        rows
     } else {
         // Standard CPU path
         let results = compute_radiation_pattern(segs, &i_vec, freq_hz, pattern_points, ground);
@@ -2344,24 +2328,15 @@ pub(super) struct DecisionInputs<'a> {
 /// `key=value` fields appended to the `diag:` line; see [`DecisionInputs`].
 pub(super) fn decision_record(d: &DecisionInputs<'_>) -> String {
     let route = match d.solver_mode {
-        SolverMode::Hallen => route_label(nec_solver::hallen_route(d.deck, d.segs)),
+        SolverMode::Hallen => nec_solver::hallen_route(d.deck, d.segs).basis_label(),
         // The order the sinusoidal arm solves in (FND-233).
         SolverMode::Sinusoidal => {
             let order = nec_solver::SegmentOrder::chains(d.segs);
-            route_label(nec_solver::hallen_route(d.deck, &order.segments(d.segs)))
+            nec_solver::hallen_route(d.deck, &order.segments(d.segs)).basis_label()
         }
         SolverMode::Mpie => "mpie",
         SolverMode::Pulse | SolverMode::Continuity => "pulse",
     };
-    fn route_label(r: nec_solver::HallenRoute) -> &'static str {
-        if r.unsupported_topology {
-            "unsupported"
-        } else if r.paths {
-            "paths"
-        } else {
-            "plain"
-        }
-    }
     let drive = if deck_has_plane_wave(d.deck) {
         "planewave"
     } else if nec_solver::feedpoints(d.deck)
@@ -3118,5 +3093,95 @@ mod budget_tests {
     fn a_deck_with_no_grid_is_one_batch() {
         assert_eq!(sweep_parallelism(51, NO_GRID, None, 8).chunk, usize::MAX);
         assert_eq!(sweep_parallelism(51, NO_GRID, None, 8).held_per_point, 0);
+    }
+}
+
+/// The two corners of feed pricing the shared `price_feedpoints` seam must
+/// decide (gui-caveats, PR 1), pinned BEFORE the loops moved so the change to
+/// each is a visible edit of one assertion, not a silent drift.
+#[cfg(test)]
+mod feed_pricing_pins {
+    use super::*;
+    use num_complex::Complex64;
+
+    fn deck_segs(text: &str) -> (nec_model::deck::NecDeck, Vec<Segment>) {
+        let deck = nec_parser::parse(text).expect("parses").deck;
+        let segs = nec_solver::build_geometry(&deck).expect("geometry");
+        (deck, segs)
+    }
+
+    /// A zero current at a tag-0 card's segment: the error names the segment the
+    /// card resolved to (tag 2, segment 11), as the row label and `fnec_py` do
+    /// (FND-282). The CLI used to name the card's own `tag 0, segment 32`
+    /// (measured on the pre-change binary), an absolute segment number under the
+    /// label of a tag.
+    #[test]
+    fn a_zero_current_error_names_the_resolved_segment_of_a_tag_0_feed() {
+        let (deck, segs) = deck_segs(
+            "GW 1 21 0 0 -5 0 0 5 0.001\nGW 2 21 2 0 -5 2 0 5 0.001\nGE\n\
+             EX 0 0 32 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
+        );
+        let n = segs.len();
+        let v = vec![Complex64::new(0.0, 0.0); n];
+        let i = vec![Complex64::new(0.0, 0.0); n];
+        let e = build_feedpoint_rows(
+            &deck,
+            &segs,
+            &v,
+            &i,
+            &[],
+            SolverMode::Hallen,
+            None,
+            14.2e6,
+            &GroundModel::FreeSpace,
+            GroundSolver::Rcm,
+        )
+        .expect_err("a zero current has no impedance");
+        assert!(e.contains("tag 2, segment 11"), "{e}");
+    }
+
+    /// A current source with no solved port voltage, on the retained pulse path
+    /// (unreachable from the CLI today: FND-130): priced from the constraint's
+    /// impressed field, not refused.
+    #[test]
+    fn a_pulse_current_source_without_a_port_voltage_is_priced_from_its_constraint() {
+        let (deck, segs) = deck_segs(
+            "GW 1 11 0 0 -2.5 0 0 2.5 0.001\nGE\nEX 4 1 6 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
+        );
+        let n = segs.len();
+        let v = vec![Complex64::new(0.0, 0.0); n];
+        let i: Vec<Complex64> = (0..n)
+            .map(|k| Complex64::new(0.01 + 0.001 * k as f64, 0.0))
+            .collect();
+        // The mesh splits a free end in thirds (FND-227), so the card's segment 6
+        // is not index 5.
+        let idx = nec_solver::find_deck_segment(&segs, 1, 6).expect("segment 6");
+        let constraint = PulseCurrentSourceConstraint {
+            seg_index: idx,
+            source_current: Complex64::new(1.0, 0.0),
+            original_row: (0..n)
+                .map(|c| Complex64::new(1.0 + c as f64, 0.5))
+                .collect(),
+        };
+        let expect = pulse_current_source_voltage(&constraint, &i, segs[idx].length, 14.2e6);
+        let (rows, _) = build_feedpoint_rows(
+            &deck,
+            &segs,
+            &v,
+            &i,
+            &[constraint],
+            SolverMode::Pulse,
+            None,
+            14.2e6,
+            &GroundModel::FreeSpace,
+            GroundSolver::Rcm,
+        )
+        .expect("priced from the constraint");
+        assert_eq!(rows.len(), 1);
+        assert!(
+            (rows[0].v_source - expect).norm() < 1e-12 * expect.norm(),
+            "{} vs {expect}",
+            rows[0].v_source
+        );
     }
 }
