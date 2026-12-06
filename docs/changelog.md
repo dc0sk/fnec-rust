@@ -17,6 +17,18 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **Every geometry card's nine fields are read and checked, as nec2c reads them**
+  (FND-370, #NNN). A position a card does not use was never read, so `GS 0.5 0 1`,
+  `GC 0 0.5 1 .001 .001`, `GE 0 0.5`, `GR 0 1 0 0.5x` or `GX 0 0 1x` solved to the
+  plain dipole where nec2c 1.3.1 stops on the `.` or the `x` (exit 255). Now `I1`
+  and `I2` must be whole numbers and `F1`–`F7` numbers on every geometry card, the
+  ones fnec ignores too, and a field that is not refuses the deck by card, field and
+  line, as FND-345 did for program cards; the tenth field on is still unread, as
+  nec2c leaves it. **Trailing text inside a geometry card's nine fields is now
+  refused** (`GE 0 end of geometry`, `GS 0 0 1 scale`), where nec2c and fnec both
+  accepted it: one rule for every card — move the text to a `CM` line. A non-zero
+  `GE` I2, which NEC-2 does not define and nec2c 1.3.1 crashes on, is ignored with a
+  warning.
 - **An explicit `--exec gpu` sweep is warned by the sweep's crossover, as the
   automatic pick judges it, and the `--exec` sentences count the segments a deck
   solves** (FND-401, FND-402, #705). The small-deck warning always quoted the
@@ -184,7 +196,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   tag exactly** (nec2c reads a C `int` and wraps it). Whole numbers written as reals
   (`GW 1. 21. …`, `GM 1.0 …`), tag 0, `GM 0 0` and a bare `GM` are unchanged. The
   geometry cards' own integer fields that fnec never reads (`GS`, `GC`, `GE`'s second
-  field) are still not checked: FND-370.
+  field) were left unchecked here; FND-370, above, now reads and checks them.
 
 - **A finite `GN 0` or `GN 2` that names no medium now says so, and the NEC-2D report
   prints the medium the solve used** (FND-338, FND-371, #694). With ε_r and σ both zero or
