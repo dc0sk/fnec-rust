@@ -801,6 +801,22 @@ fn main() -> ExitCode {
         for w in distributed_pre_solve_caveats(deck, &segs, &ground, &freqs_hz, solver_mode) {
             eprintln!("warning: {w}");
         }
+        // The worker returns one feedpoint impedance and no currents, so the
+        // controller has nothing to compute a pattern or a near field from: the
+        // deck's `RP`/`NE`/`NH` cards were dropped without a word (FND-360). Said
+        // once, before any host is dialled, in the words every feedpoints-only run
+        // uses (`GridCards::describe_unprinted`, shared with the JSON run's `info:`
+        // line, FND-359). A warning, not a refusal: the impedances returned are
+        // complete and correct, where FND-304's dropped feedpoints were an answer of
+        // the same kind lost.
+        if let Some(what) = nec_solver::validate::unprinted_grid_cards(deck)
+            .and_then(|g| g.describe_unprinted(freqs_hz.len()))
+        {
+            eprintln!(
+                "warning: --hosts returns feedpoint impedances only; not computed: {what}. \
+                 Run without --hosts for them"
+            );
+        }
         return run_distributed_solve(
             &input,
             deck,

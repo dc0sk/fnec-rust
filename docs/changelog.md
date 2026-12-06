@@ -17,6 +17,21 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`--hosts` says which of a deck's `RP`/`NE`/`NH` cards it does not compute**
+  (FND-360, FND-403, #700). A distributed run of a deck with an `RP` card returned
+  the feedpoint impedances, exit 0, and dropped the pattern without a word: a
+  3-frequency, 21-segment dipole with `RP 0 37 73 …` printed 24 lines and no
+  `RADIATION_PATTERN` section where the same deck run locally printed three, and
+  nothing on stderr mentioned the card. The run now warns once, before any host is
+  dialled, in the words every feedpoints-only run uses (`warning: --hosts returns
+  feedpoint impedances only; not computed: the deck's RP card (2701 points × 3
+  frequencies). Run without --hosts for them`; `NE` and `NH` named the same way, JSON
+  too). A warning, not a refusal: the impedances returned are complete and correct,
+  where FND-304's dropped feedpoints were an answer of the same kind lost.
+  `docs/cli-guide.md` and `docs/worker-deployment.md` now say what a distributed
+  report contains (a `FEEDPOINTS` block per frequency and `SWEEP_POINTS`; no `SOURCES`
+  or `CURRENTS`, 24 lines against 129 for the same plain deck, FND-403). Stderr only.
+
 - **`--output-format json` and the probes build only what they print** (FND-359,
   #697). A JSON run built the pattern and near-field tables of every frequency and
   printed none of them: a four-frequency sweep of a 1e6-point `RP` card held 744 MB
