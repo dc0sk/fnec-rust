@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/ph8-chk-003-ex-type5.md
 status: living
-last_updated: 2026-09-27
+last_updated: 2026-12-06
 ---
 
 # PH8-CHK-003: EX type 5 (voltage source, current-slope discontinuity)
