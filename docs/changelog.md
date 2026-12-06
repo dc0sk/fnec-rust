@@ -18,7 +18,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Fixed
 
 - **A `GM` whose ITS names a tag above every wire now says that no wire is defined
-  before it** (FND-374, rejected as a defect, #NNN). The deck is still refused, on
+  before it** (FND-374, rejected as a defect, #714). The deck is still refused, on
   purpose: nec2c 1.3.1 ignores such a card and solves the wires after it unmoved,
   even a wire carrying the named tag, which would be an answer for a different
   antenna. The message read "no segment has tag 5, so there is nothing to move from
