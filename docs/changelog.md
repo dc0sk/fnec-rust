@@ -17,6 +17,23 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A deck with an `EX 5` card now says it is solved as `EX 0`, and the docs stop
+  calling the difference from nec2c "about 6 %"** (FND-339, #699). fnec solves `EX 5`
+  through the applied-field source and gives `EX 0`'s impedance; the unflagged number
+  differs from nec2c's `EX 5`, and nec2c's own `EX 5` differs from its `EX 0` by an
+  amount that depends on the mesh and does not converge: half-wave dipole, 1 mm,
+  29.9 MHz, R +7.7 % and X +6.0 % at 21 segments, +8.7 / +7.8 at 51, +10.5 / +10.0
+  at 101, +13.8 / +13.4 at 201, +19.3 / +19.0 at 401 (nec2c 1.3.1). The parse now
+  warns once per deck, at the first `EX 5`, in every front-end, in words that carry no
+  percentage; the card-support matrix, the CLI guide, the roadmap, the traceability
+  matrix, the README and `docs/ph8-chk-003-ex-type5.md` quote the table instead of
+  the "~6 %" and drop the "within fnec's general accuracy envelope" justification,
+  which was FND-156's bug. **PH8-CHK-003's "no portability warning" decision is
+  withdrawn** (the tests and the two `dipole-ex5-*` corpus rows that forbade the old
+  warning now expect the new one). No number moves. The gap against nec2c is not
+  gated, deliberately: a gate pinned to the current difference would turn red on a
+  kernel improvement; `EX 5` equal to `EX 0` is.
+
 - **A `GM` or `GR` with a huge count before any wire no longer spins an empty loop**
   (FND-340, #698). `GM 0 2147483647 …` ahead of the first `GW` took 4.9 s (`GM 0
   4294967295` 9.7 s, three such cards 14 s) and `GR 0 2147483647` 32.5 s on this

@@ -146,6 +146,15 @@ mod tests {
             "X = {} Ω against {im}",
             r.impedance_im
         );
+        // FND-339: and the worker carries the deck's "solved as EX 0" caveat, as it
+        // carries every parse warning (FND-041), so a distributed run says it too.
+        assert!(
+            r.warnings
+                .iter()
+                .any(|w| w.contains("EX 5 is solved as an EX 0")),
+            "{:?}",
+            r.warnings
+        );
     }
 
     /// FND-051: the worker was the last frontend refusing a current-source deck,
