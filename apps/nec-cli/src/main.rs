@@ -980,7 +980,12 @@ fn main() -> ExitCode {
 
     // Who asked for the device, for every sentence about it a point prints
     // (FND-358): two run-level values, so a function of nothing the point knows.
-    let device_origin = warnings::device_origin(execution_mode, exec_flag_explicitly_set);
+    let sweeping = freqs_hz.len() > 1;
+    let device = warnings::RunDevice {
+        origin: warnings::device_origin(execution_mode, exec_flag_explicitly_set),
+        // The crossover a sweep is judged by is the sweep's (FND-402).
+        sweep: sweeping,
+    };
     let solve_one = |freq_hz: f64, point_mode: ExecutionMode| {
         solve_frequency_point(
             deck,
@@ -999,7 +1004,7 @@ fn main() -> ExitCode {
             &laplace_loads,
             solve_session::GeometryCaveats::PerPoint,
             tables,
-            device_origin,
+            device,
         )
     };
 
@@ -1007,7 +1012,6 @@ fn main() -> ExitCode {
     // bounded by memory, not only by cores. One point, or the device alone, needs
     // no points-in-flight budget. FND-332: a sweep also keeps its finished points'
     // tables only a batch at a time, so the budget is read for the device too.
-    let sweeping = freqs_hz.len() > 1;
     let grid = solve_session::grid_points_for(deck, tables);
     let mut max_parallel = usize::MAX;
     let mut chunk = usize::MAX;
@@ -2107,7 +2111,10 @@ mod tests {
                 &[],
                 GeometryCaveats::PerPoint,
                 tables,
-                crate::warnings::DeviceOrigin::ExplicitGpu,
+                crate::warnings::RunDevice {
+                    origin: crate::warnings::DeviceOrigin::ExplicitGpu,
+                    sweep: false,
+                },
             )
             .expect("solves")
             .diag_line

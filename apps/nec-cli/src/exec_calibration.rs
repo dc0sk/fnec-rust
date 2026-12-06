@@ -49,6 +49,9 @@ pub(crate) struct HostKey {
 pub(crate) struct Sample {
     /// `"one point"` or `"sweep"`.
     pub(crate) kind: String,
+    /// The segments the dipole solves ([`solved_segments`]), the unit the pick
+    /// compares a deck by (FND-401). A file written before then holds the `GW`
+    /// count, 4 fewer; the grid's step is 100, so both stay usable.
     pub(crate) segments: usize,
     pub(crate) cpu_ms: [f64; 3],
     pub(crate) gpu_ms: [f64; 3],
@@ -226,8 +229,8 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
 fn summary(cal: &Calibration) -> [String; 2] {
     let say = |t: Option<usize>| {
         t.map_or(
-            format!("never, up to {} segments", cal.measured_up_to),
-            |n| format!("from {n} segments"),
+            format!("never, up to {} solved segments", cal.measured_up_to),
+            |n| format!("from {n} solved segments"),
         )
     };
     [
@@ -398,7 +401,10 @@ pub(crate) fn maybe_offer(
     use std::io::{BufRead, IsTerminal, Write};
     // Below the smallest size calibrated no host measured so far picks the GPU, so
     // the answer could not change this run — and a "no" is final for the host.
-    if segments < GRID[0] || !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
+    if segments < solved_segments(GRID[0]).unwrap_or(GRID[0])
+        || !std::io::stdin().is_terminal()
+        || !std::io::stderr().is_terminal()
+    {
         return None;
     }
     // Nowhere to remember a "no" would mean asking on every run.
@@ -462,6 +468,7 @@ fn measure(
     let mut samples = Vec::new();
     let mut wins_in_row = 0;
     for &n in &GRID {
+        let solved = solved_segments(n)?;
         let deck = scratch.join(format!("dipole-{n}-{points}.nec"));
         std::fs::write(&deck, dipole(n, points)).map_err(|e| format!("{}: {e}", deck.display()))?;
         let (mut cpu, mut gpu) = (Vec::new(), Vec::new());
@@ -477,12 +484,13 @@ fn measure(
         }
         if gpu.is_empty() {
             return Err(format!(
-                "the device declined every {kind} run at {n} segments — not a host to calibrate"
+                "the device declined every {kind} run at {solved} solved segments — not a host \
+                 to calibrate"
             ));
         }
         let (c, g) = (quartiles(&mut cpu), quartiles(&mut gpu));
         eprintln!(
-            "  {kind:9} {n:5} segs: CPU {:7.0} ms   GPU {:7.0} ms{}",
+            "  {kind:9} {solved:5} solved segs: CPU {:7.0} ms   GPU {:7.0} ms{}",
             c[1],
             g[1],
             if declined > 0 {
@@ -493,7 +501,7 @@ fn measure(
         );
         samples.push(Sample {
             kind: kind.to_string(),
-            segments: n,
+            segments: solved,
             cpu_ms: c,
             gpu_ms: g,
         });
@@ -550,6 +558,17 @@ fn time_run(exe: &Path, deck: &Path, exec: &str) -> Result<(f64, bool), String> 
     }
     let on_device = String::from_utf8_lossy(&out.stderr).contains("solve_exec=gpu");
     Ok((ms, on_device))
+}
+
+/// The segments [`dipole`]`(n, …)` solves on the default solver, which every run
+/// of the calibration uses: the deck's `n` plus the refined free ends
+/// (`SolverMode::geometry`, FND-227). Asked of the mesher, not written as `n + 4`.
+pub(crate) fn solved_segments(n: usize) -> Result<usize, String> {
+    let parsed = nec_parser::parse(&dipole(n, 1)).map_err(|e| e.to_string())?;
+    crate::solve_session::SolverMode::Hallen
+        .geometry(&parsed.deck)
+        .map(|segs| segs.len())
+        .map_err(|e| e.to_string())
 }
 
 /// A λ/2 dipole at 14.2 MHz with `n` segments, fed at the centre, swept over
@@ -689,5 +708,20 @@ mod tests {
         assert!(!text.contains("sweep_min_segs"), "{text}");
         let back: Calibration = toml::from_str(&text).unwrap();
         assert_eq!(back, cal);
+    }
+
+    /// FND-401: a calibration records the segments its dipole solves, the count
+    /// the pick compares a deck by — not the `GW` card's.
+    #[test]
+    fn a_calibration_size_is_the_solved_count() {
+        for n in [100, 550, 2000] {
+            let deck = nec_parser::parse(&dipole(n, 1)).expect("parses").deck;
+            let mesh = crate::solve_session::SolverMode::Hallen
+                .geometry(&deck)
+                .expect("meshes")
+                .len();
+            assert_eq!(solved_segments(n), Ok(mesh));
+            assert_ne!(mesh, n, "the free ends are refined");
+        }
     }
 }

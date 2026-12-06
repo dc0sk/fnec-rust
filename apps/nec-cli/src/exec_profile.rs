@@ -109,28 +109,20 @@ pub(super) fn auto_select_execution_mode(
     };
     let sweep = freq_points > 1;
     let what = if sweep { "a sweep" } else { "one point" };
-    if sweep && cal.sweep_threads != threads {
-        return cpu(format!(
-            "this host's sweep calibration was measured with {} CPU threads, this run has \
-             {threads} — run `fnec calibrate` again",
-            cal.sweep_threads
-        ));
-    }
-    let threshold = if sweep {
-        cal.sweep_min_segs
-    } else {
-        cal.one_point_min_segs
-    };
-    let Some(threshold) = threshold else {
-        return cpu(format!(
-            "the GPU did not beat the CPU for {what} on this host up to {} segments \
-             (`fnec calibrate`)",
-            cal.measured_up_to
-        ));
+    let threshold = match crossover(cal, sweep, threads) {
+        Crossover::Stale(why) => return cpu(why),
+        Crossover::Never { up_to } => {
+            return cpu(format!(
+                "the GPU did not beat the CPU for {what} on this host up to {up_to} solved \
+                 segments (`fnec calibrate`)"
+            ))
+        }
+        Crossover::At(t) => t,
     };
     if segments < threshold {
         return cpu(format!(
-            "{segments} segments, below this host's GPU crossover for {what} ({threshold})"
+            "this deck solves {segments} segments, below this host's GPU crossover for \
+             {what} ({threshold})"
         ));
     }
     match device() {
@@ -146,12 +138,56 @@ pub(super) fn auto_select_execution_mode(
         Some(_) => AutoExecChoice {
             mode: ExecutionMode::Gpu,
             reason: format!(
-                "{segments} segments, at or above this host's GPU crossover for {what} \
-                 ({threshold}); the device solve is f32, residual-checked, and within 2 Ω of \
+                "this deck solves {segments} segments, at or above this host's GPU crossover \
+                 for {what} ({threshold}); the device solve is f32, residual-checked, and within 2 Ω of \
                  the CPU — pass --exec cpu for the CPU's digits"
             ),
         },
     }
+}
+
+/// Which of a calibration's crossovers applies to a run (FND-402): the sweep's for
+/// more than one frequency, measured on `sweep_threads` CPU threads and so said of
+/// no other count; the single point's otherwise. Counts are the segments the deck
+/// solves (`SolverMode::geometry`), as `fnec calibrate` records them (FND-401).
+///
+/// The one owner of the rule: the automatic pick and the explicit `--exec gpu`
+/// warning both read it, so the sentence cannot quote a crossover the pick would
+/// not apply. The host-key check is not here: the pick asks the device last, so
+/// that a small deck never touches it, and the warning runs with the device up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Crossover {
+    /// The device is faster from this many solved segments.
+    At(usize),
+    /// The device beat the CPU nowhere up to this many solved segments.
+    Never { up_to: usize },
+    /// The calibration says nothing about this run; why, as a sentence.
+    Stale(String),
+}
+
+pub(super) fn crossover(
+    cal: &super::exec_calibration::Calibration,
+    sweep: bool,
+    threads: usize,
+) -> Crossover {
+    if sweep && cal.sweep_threads != threads {
+        return Crossover::Stale(format!(
+            "this host's sweep calibration was measured with {} CPU threads, this run has \
+             {threads} — run `fnec calibrate` again",
+            cal.sweep_threads
+        ));
+    }
+    let threshold = if sweep {
+        cal.sweep_min_segs
+    } else {
+        cal.one_point_min_segs
+    };
+    threshold.map_or(
+        Crossover::Never {
+            up_to: cal.measured_up_to,
+        },
+        Crossover::At,
+    )
 }
 
 pub(super) fn detect_compatibility_profile(argv0: &str) -> CompatibilityProfile {

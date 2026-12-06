@@ -66,47 +66,74 @@ pub(super) fn device_origin(requested: super::ExecutionMode, explicit: bool) -> 
     }
 }
 
+/// The run-level facts a sentence about the device needs, passed to every point
+/// as one value: who asked for the device, and whether the run is a sweep — which
+/// decides the crossover it is judged by (FND-402). Built once per run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct RunDevice {
+    pub(super) origin: DeviceOrigin,
+    pub(super) sweep: bool,
+}
+
 /// The small-deck sentence of an explicit `--exec gpu`, or `None`.
 ///
-/// Where the crossover is is the host's (`fnec calibrate`), so this speaks only
-/// from a calibration: on an uncalibrated host it says nothing — there is no
-/// measurement to quote. Silent for `HybridLane`, whose lane is additive: a point
-/// it takes is one the CPU pool would have queued, so "slower than the CPU" is not
-/// a defect of the user's choice. Silent for `AutoPick` too: the pick judged a
-/// sweep against `sweep_min_segs`, this sentence against `one_point_min_segs`, so
-/// a deck the pick chose can sit below the latter and the sentence would
-/// contradict the choice fnec just announced.
+/// It speaks only from a calibration the automatic pick would have used: one of
+/// this host (`key`, the device the run is on; `None` is no device) and, for a
+/// sweep, measured on this run's thread count — the rule is
+/// [`crate::exec_profile::crossover`], the pick's own, so the sentence quotes the
+/// crossover the pick would apply (a sweep's, not the single point's). Otherwise
+/// it says nothing: there is no measurement to quote, as on an uncalibrated host.
+///
+/// Silent for `HybridLane`, whose lane is additive: a point it takes is one the
+/// CPU pool would have queued, so "slower than the CPU" is not a defect of the
+/// user's choice. Silent for `AutoPick` too: the pick may have judged by a fresh
+/// calibration measured at its offer, while this reads the file as loaded before
+/// it, so the sentence could contradict the choice fnec just announced.
 pub(super) fn small_deck_warning(
-    origin: DeviceOrigin,
+    run: RunDevice,
     segments: usize,
     cal: &super::exec_calibration::Calibration,
+    threads: usize,
+    key: Option<&super::exec_calibration::HostKey>,
 ) -> Option<String> {
-    if origin != DeviceOrigin::ExplicitGpu {
+    if run.origin != DeviceOrigin::ExplicitGpu || key != Some(&cal.key) {
         return None;
     }
-    match cal.one_point_min_segs {
-        Some(t) if segments < t => Some(format!(
-            "warning: --exec gpu on a {segments}-segment deck: on this host the GPU-resident \
-             dense solve is slower than the CPU below {t} segments (`fnec calibrate`). \
-             Without --exec, fnec picks the faster one"
+    let what = if run.sweep { "a sweep" } else { "one point" };
+    match super::exec_profile::crossover(cal, run.sweep, threads) {
+        super::exec_profile::Crossover::At(t) if segments < t => Some(format!(
+            "warning: --exec gpu on a deck that solves {segments} segments: on this host the \
+             GPU-resident dense solve is slower than the CPU for {what} below {t} segments \
+             (`fnec calibrate`). Without --exec, fnec picks the faster one"
         )),
-        None => Some(format!(
+        super::exec_profile::Crossover::Never { up_to } => Some(format!(
             "warning: --exec gpu: on this host the GPU-resident dense solve did not beat the \
-             CPU at any size measured (up to {} segments, `fnec calibrate`)",
-            cal.measured_up_to
+             CPU for {what} at any size measured (up to {up_to} solved segments, `fnec \
+             calibrate`)"
         )),
-        Some(_) => None,
+        super::exec_profile::Crossover::At(_) | super::exec_profile::Crossover::Stale(_) => None,
     }
 }
 
 /// Say so when an explicit `--exec gpu` sends a deck below the crossover to the
-/// GPU-resident dense solve. Once per process, not once per sweep point.
-pub(super) fn warn_gpu_resident_solve_is_slower(origin: DeviceOrigin, segments: usize) {
+/// GPU-resident dense solve. Once per process, not once per sweep point. Called
+/// where the device solve is taken, so the device is up and its key is free.
+pub(super) fn warn_gpu_resident_solve_is_slower(run: RunDevice, segments: usize) {
     static ONCE: std::sync::Once = std::sync::Once::new();
+    if run.origin != DeviceOrigin::ExplicitGpu {
+        return;
+    }
     let Ok(Some(cal)) = super::exec_calibration::loaded() else {
         return;
     };
-    if let Some(msg) = small_deck_warning(origin, segments, cal) {
+    let key = super::exec_calibration::current_key();
+    if let Some(msg) = small_deck_warning(
+        run,
+        segments,
+        cal,
+        rayon::current_num_threads(),
+        key.as_ref(),
+    ) {
         ONCE.call_once(|| eprintln!("{msg}"));
     }
 }
@@ -130,28 +157,77 @@ mod tests {
         c
     }
 
+    fn run(origin: DeviceOrigin, sweep: bool) -> RunDevice {
+        RunDevice { origin, sweep }
+    }
+
     /// FND-358: only a typed `--exec gpu` is told its deck is too small for the
     /// device. Hybrid's lane is additive and the pick judged by its own number.
     #[test]
     fn the_small_deck_warning_speaks_only_to_an_explicit_gpu_request() {
         let cal = calibration(Some(550));
-        let w = small_deck_warning(DeviceOrigin::ExplicitGpu, 55, &cal).expect("speaks");
-        assert!(w.contains("--exec gpu on a 55-segment deck"), "{w}");
-        assert!(w.contains("below 550 segments"), "{w}");
-        assert_eq!(small_deck_warning(DeviceOrigin::HybridLane, 55, &cal), None);
-        assert_eq!(small_deck_warning(DeviceOrigin::AutoPick, 55, &cal), None);
-        // Past the crossover nobody is told anything.
+        let key = Some(&cal.key);
+        let explicit = run(DeviceOrigin::ExplicitGpu, false);
+        let w = small_deck_warning(explicit, 55, &cal, 4, key).expect("speaks");
         assert_eq!(
-            small_deck_warning(DeviceOrigin::ExplicitGpu, 600, &cal),
-            None
+            w,
+            "warning: --exec gpu on a deck that solves 55 segments: on this host the \
+             GPU-resident dense solve is slower than the CPU for one point below 550 segments \
+             (`fnec calibrate`). Without --exec, fnec picks the faster one"
         );
+        let hybrid = run(DeviceOrigin::HybridLane, false);
+        assert_eq!(small_deck_warning(hybrid, 55, &cal, 4, key), None);
+        let auto = run(DeviceOrigin::AutoPick, false);
+        assert_eq!(small_deck_warning(auto, 55, &cal, 4, key), None);
+        // Past the crossover nobody is told anything.
+        assert_eq!(small_deck_warning(explicit, 600, &cal, 4, key), None);
         // "Never beat the CPU" is explicit-only for the same reasons.
         let never = calibration(None);
-        assert!(small_deck_warning(DeviceOrigin::ExplicitGpu, 5000, &never).is_some());
+        let w = small_deck_warning(explicit, 5000, &never, 4, key).expect("speaks");
+        assert!(w.contains("did not beat the CPU for one point"), "{w}");
+        assert_eq!(small_deck_warning(hybrid, 5000, &never, 4, key), None);
+    }
+
+    /// FND-402: a sweep is judged by the sweep's crossover, as the pick judges it —
+    /// in both directions, on a host whose two crossovers differ.
+    #[test]
+    fn a_sweep_is_warned_by_the_sweep_crossover() {
+        let explicit_sweep = run(DeviceOrigin::ExplicitGpu, true);
+        // One point from 500, a sweep from 1000 (this workstation's file).
+        let mut cal = calibration(Some(500));
+        cal.sweep_min_segs = Some(1000);
+        let key = Some(&cal.key);
+        let w = small_deck_warning(explicit_sweep, 700, &cal, 4, key).expect("700 < 1000");
+        assert!(w.contains("for a sweep below 1000 segments"), "{w}");
+        // The converse: a sweep crossover below the single point's.
+        cal.one_point_min_segs = Some(1000);
+        cal.sweep_min_segs = Some(500);
+        assert_eq!(small_deck_warning(explicit_sweep, 700, &cal, 4, key), None);
+        // And the single point keeps its own.
+        let one = run(DeviceOrigin::ExplicitGpu, false);
+        assert!(small_deck_warning(one, 700, &cal, 4, key).is_some());
+    }
+
+    /// The sentence speaks only from a calibration the pick would have used: not
+    /// from one measured on another thread count (for a sweep), on another
+    /// device, or with no device at all.
+    #[test]
+    fn a_calibration_the_pick_would_not_use_says_nothing() {
+        let cal = calibration(Some(550));
+        let explicit_sweep = run(DeviceOrigin::ExplicitGpu, true);
+        // calibration() records sweep_threads = 4.
+        assert!(small_deck_warning(explicit_sweep, 55, &cal, 4, Some(&cal.key)).is_some());
         assert_eq!(
-            small_deck_warning(DeviceOrigin::HybridLane, 5000, &never),
+            small_deck_warning(explicit_sweep, 55, &cal, 8, Some(&cal.key)),
             None
         );
+        // A single point does not depend on the thread count.
+        let one = run(DeviceOrigin::ExplicitGpu, false);
+        assert!(small_deck_warning(one, 55, &cal, 8, Some(&cal.key)).is_some());
+        let mut other = cal.key.clone();
+        other.adapter = "Another GPU".to_string();
+        assert_eq!(small_deck_warning(one, 55, &cal, 4, Some(&other)), None);
+        assert_eq!(small_deck_warning(one, 55, &cal, 4, None), None);
     }
 
     /// FND-358: the wiring `solve_one` uses. A pure function of the two run-level

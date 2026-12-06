@@ -254,16 +254,25 @@ fn a_sweep_past_its_crossover_runs_on_the_gpu_and_counts_its_points() {
 
 /// The slower-than-the-CPU warning for an explicit `--exec gpu` on a small deck
 /// quotes this host's calibration, once per run (it printed once per sweep point);
-/// an uncalibrated host has no measurement to quote and says nothing.
+/// an uncalibrated host has no measurement to quote and says nothing. On a host
+/// with no GPU the file is another host's, which the pick would not use, so the
+/// sentence says nothing either (FND-402): until then it quoted that crossover as
+/// "on this host" on a run that fell back to the CPU.
 #[test]
 fn the_small_deck_gpu_warning_quotes_the_calibration_once_per_run() {
-    let cal = calibration("small", host_key().as_deref());
+    let key = host_key();
+    let cal = calibration("small", key.as_deref());
     let (_, err) = run_with("small-sweep", &dipole(51, 5), &["--exec", "gpu"], &cal);
     let n = err
         .lines()
-        .filter(|l| l.contains("slower than the CPU below 550 segments"))
+        .filter(|l| l.contains("slower than the CPU for a sweep below 550 segments"))
         .count();
-    assert_eq!(n, 1, "expected one warning, got {n}:\n{err}");
+    let want = usize::from(key.is_some());
+    assert_eq!(n, want, "expected {want} warning(s), got {n}:\n{err}");
+    assert!(
+        !err.contains("slower than the CPU for one point"),
+        "a sweep is judged by the sweep's crossover:\n{err}"
+    );
     let (_, uncal) = run("small-uncal", &dipole(51, 5), &["--exec", "gpu"]);
     assert!(!uncal.contains("slower than the CPU"), "{uncal}");
 }
