@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Simon Keimer (DC0SK)
+
+//! FND-362 — a Hallén kernel evaluated for an observer on segment `i` takes
+//! segment `i`'s radius.
+//!
+//! The Hallén element (`matrix.rs::elem`) and the corner term (`corner::f_n`)
+//! read the SOURCE segment's radius. Row `i` is the vector potential on segment
+//! `i`'s surface; with the source's radius a thin section summed its own segments
+//! at the thin radius and a thick neighbour's at the thick one, the potential on
+//! no single line. The mismatch lives within a few radii of the step, so it was
+//! invisible until the segments were that short: across a 2:1 step the series
+//! diverged once segments were under about 10 radii of the thicker wire, silently
+//! (exit 0, no caveat), while the MPIE settled. nec2c is no reference on a step
+//! (its own X drifts with the mesh there, FND-252), so the MPIE stands in, and
+//! every test here is a series or a mesh fine enough for the drift to show.
+//!
+//! Every deck is run `--exec cpu`; the device copy of the element is held to the
+//! CPU one by `nec_accel`'s `gpu_zmatrix_parity.rs`.
+use std::process::Command;
+
+mod common;
+
+/// `fnec` with `args` on `deck`: (stdout, stderr); the run must succeed.
+fn run(deck: &str, args: &[&str]) -> (String, String) {
+    let dir = common::TempDir::new("obs-radius");
+    let path = dir.join("deck.nec");
+    std::fs::write(&path, deck).expect("write deck");
+    let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+        .args(args)
+        .arg(&path)
+        .output()
+        .expect("run fnec");
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(out.status.success(), "{deck}\n{args:?} failed: {stderr}");
+    (stdout, stderr)
+}
+
+/// The feedpoint impedance of `deck` on `solver`.
+fn z(deck: &str, solver: &str) -> (f64, f64) {
+    let (stdout, _) = run(deck, &["--solver", solver, "--exec", "cpu"]);
+    let row: Vec<f64> = stdout
+        .lines()
+        .skip_while(|l| *l != "FEEDPOINTS")
+        .nth(2)
+        .expect("feedpoint row")
+        .split_whitespace()
+        .filter_map(|t| t.parse().ok())
+        .collect();
+    (row[6], row[7])
+}
+
+fn dist(a: (f64, f64), b: (f64, f64)) -> f64 {
+    (a.0 - b.0).hypot(a.1 - b.1)
+}
+
+/// A 5 m element at 29.9 MHz on the y axis: a 2.5 m centre of radius `r_in` in
+/// `nc` segments, fed at its middle, between two 1.25 m arms of radius `r_out` in
+/// `no` segments each (segment lengths matched across the steps as nearly as
+/// whole counts allow).
+fn stepped(no: u32, nc: u32, r_out: f64, r_in: f64) -> String {
+    format!(
+        "CE\nGW 1 {no} 0 -2.5 0 0 -1.25 0 {r_out}\nGW 2 {nc} 0 -1.25 0 0 1.25 0 {r_in}\n\
+         GW 3 {no} 0 1.25 0 0 2.5 0 {r_out}\nGE 0\nEX 0 2 {} 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n",
+        (nc + 1) / 2
+    )
+}
+
+/// `fnec converge`'s text field `key`.
+fn field<'a>(stdout: &'a str, key: &str) -> Option<&'a str> {
+    let prefix = format!("{key} ");
+    stdout
+        .lines()
+        .find_map(|l| l.strip_prefix(prefix.as_str()))
+        .map(str::trim)
+}
+
+/// The 3 / 6 / 3 mm element at 10 / 21 / 10 segments, refined 1, 3, 9 times.
+/// Before: Hallén 74.430 - j2.840, 74.930 - j0.396, 76.135 + j8.598, `CLASS
+/// diverging`, no extrapolation, exit 0. With the observer's radius 74.415 -
+/// j2.992, 74.786 - j1.743, 75.005 - j1.148, settling on 75.321 - j0.607; the MPIE
+/// settles on 75.309 - j0.570. Two formulations, 0.04 ohm apart.
+#[test]
+fn a_stepped_element_settles_under_refinement_on_hallen() {
+    let deck = stepped(10, 21, 0.003, 0.006);
+    let study = |solver: &str| {
+        let (stdout, _) = run(
+            &deck,
+            &[
+                "converge",
+                "--factors",
+                "1,3,9",
+                "--solver",
+                solver,
+                "--exec",
+                "cpu",
+            ],
+        );
+        stdout
+    };
+    let hallen = study("hallen");
+    assert_eq!(field(&hallen, "CLASS"), Some("settling"), "{hallen}");
+    assert_eq!(field(&hallen, "SETTLED"), Some("true"), "{hallen}");
+    let extrapolated = |stdout: &str| -> (f64, f64) {
+        let v: Vec<f64> = field(stdout, "Z_EXTRAPOLATED")
+            .unwrap_or_else(|| panic!("no Z_EXTRAPOLATED in\n{stdout}"))
+            .split_whitespace()
+            .map(|t| t.parse().expect("number"))
+            .collect();
+        (v[0], v[1])
+    };
+    let mpie = study("mpie");
+    let (h, m) = (extrapolated(&hallen), extrapolated(&mpie));
+    assert!(
+        dist(h, m) < 0.2,
+        "Hallén extrapolates to {h:?}, the MPIE to {m:?}"
+    );
+}
+
+/// The 3 / 6 / 3 mm element at 21, 81 and 201 centre segments: Hallén's distance
+/// from the MPIE shrinks at every step and is under 0.5 % of the magnitude of Z at
+/// 201 (2.1 radii of the thick wire per segment). Before: 76.300 + j9.837 at 201
+/// against the MPIE's 74.991 - j0.929, 14 %, and growing with the mesh.
+///
+/// The reverse, 6 / 3 / 6 mm (thick ends), is held to its own control instead: the
+/// same three cards at a uniform 6 mm, on the plain route, are not monotone against
+/// the MPIE either (0.48, 0.53, 0.65 % at 81, 121, 201: the two formulations'
+/// ordinary mesh difference on the thick wire), and the stepped element reads 0.54,
+/// 0.58, 0.63 % (1.08 % at 21, the control 1.42 %). So it must stay under 1 % at 81
+/// and 201 and within 0.2 percentage
+/// points of the uniform control at 201, where it read 9 % before (90.078 + j84.508
+/// against 90.613 + j96.709). The design's "under 0.5 % at 201" for this direction
+/// was not what its own figures say (0.63 %).
+#[test]
+fn a_radius_step_tracks_the_mpie_down_to_two_radii() {
+    let meshes = [(10, 21), (40, 81), (100, 201)];
+    let gap = |r_out: f64, r_in: f64, no: u32, nc: u32| {
+        let deck = stepped(no, nc, r_out, r_in);
+        let (h, m) = (z(&deck, "hallen"), z(&deck, "mpie"));
+        (dist(h, m) / m.0.hypot(m.1), h, m)
+    };
+    let mut prev = f64::INFINITY;
+    for (no, nc) in meshes {
+        let (d, h, m) = gap(0.003, 0.006, no, nc);
+        assert!(
+            d < prev,
+            "3 / 6 / 3 mm at {nc}: {:.2} % from the MPIE, {:.2} % before \
+             (Hallén {h:?}, MPIE {m:?})",
+            100.0 * d,
+            100.0 * prev
+        );
+        prev = d;
+    }
+    assert!(
+        prev < 0.005,
+        "3 / 6 / 3 mm at 201: {:.2} % from the MPIE",
+        100.0 * prev
+    );
+    for &(no, nc) in &meshes[1..] {
+        let (d, h, m) = gap(0.006, 0.003, no, nc);
+        assert!(
+            d < 0.01,
+            "6 / 3 / 6 mm at {nc}: {:.2} % from the MPIE (Hallén {h:?}, MPIE {m:?})",
+            100.0 * d
+        );
+    }
+    let (stepped_gap, ..) = gap(0.006, 0.003, 100, 201);
+    let (control_gap, ..) = gap(0.006, 0.006, 100, 201);
+    assert!(
+        (stepped_gap - control_gap).abs() < 0.002,
+        "6 / 3 / 6 mm at 201: {:.2} % from the MPIE, the uniform 6 mm control {:.2} %",
+        100.0 * stepped_gap,
+        100.0 * control_gap
+    );
+}
+
+/// The same D/a at another radius: 0.5 / 1 / 0.5 mm, six times thinner, at 603
+/// centre segments (4.1 radii of the thicker wire per segment). Before: Hallén
+/// 74.376 + j1.397 against the MPIE's 74.134 - j2.024, 3.4 ohm; with the
+/// observer's radius 74.131 - j2.076.
+#[test]
+fn a_thin_radius_step_at_the_same_segment_to_radius_ratio() {
+    let deck = stepped(302, 603, 0.0005, 0.001);
+    let (h, m) = (z(&deck, "hallen"), z(&deck, "mpie"));
+    assert!(dist(h, m) < 0.2, "Hallén {h:?} vs the MPIE {m:?}");
+}
+
+/// The corner term's copy of the rule: an L of two 2.5 m arms at 29.9 MHz, 181
+/// segments each, one 3 mm and one 6 mm (2.3 radii of the thicker wire per
+/// segment), fed at the middle of the first arm. The arms are perpendicular, so
+/// the Hallén element between them is zero and only the corner term reads a
+/// radius. Before, R: 85.302 against the MPIE's 83.685 (3 / 6 mm), 81.947
+/// against 82.978 (6 / 3 mm); with the observer's radius 83.926 and 83.235.
+#[test]
+fn a_bend_between_unequal_radii_tracks_the_mpie_in_r() {
+    for (r1, r2) in [(0.003, 0.006), (0.006, 0.003)] {
+        let deck = format!(
+            "CE\nGW 1 181 0 0 0 2.5 0 0 {r1}\nGW 2 181 2.5 0 0 2.5 0 2.5 {r2}\nGE 0\n\
+             EX 0 1 91 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n"
+        );
+        let (h, m) = (z(&deck, "hallen"), z(&deck, "mpie"));
+        assert!(
+            (h.0 - m.0).abs() < 0.5,
+            "{r1} / {r2} m: Hallén {h:?} vs the MPIE {m:?}"
+        );
+    }
+}

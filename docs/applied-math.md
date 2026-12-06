@@ -122,6 +122,35 @@ Recover segment currents by I_seg = T*a after solve.
   G(R_eff) = [G(R_eff)-1/R_eff] + 1/R_eff
   $$G(R_{\mathrm{eff}})=\left[G(R_{\mathrm{eff}})-\frac{1}{R_{\mathrm{eff}}}\right]+\frac{1}{R_{\mathrm{eff}}}$$
   with analytic integral for 1/R_eff part.
+- **Which radius the Hallén reduced kernel takes (FND-362).** `R_eff = sqrt(|r − r′|² + a²)`
+  with `a` the **observer** segment's radius, in the mutual element
+  (`nec_solver::matrix::elem`, its GPU copy `zmatrix_fill.wgsl`) and in the corner term
+  (`nec_solver::corner::f_n`). Row `i` of the Hallén system is the vector potential on
+  segment `i`'s surface, `C cos ks + D sin ks` plus the forcing along ONE line; with the
+  source's radius a thin section summed its own segments at the thin radius and a thick
+  neighbour's at the thick one, the potential on no single line. The mismatch lives
+  within a few radii of a step, so it shows only on fine meshes. The MPIE is the reference
+  there (nec2c drifts on a step itself, FND-252); its pair radius is the geometric mean,
+  which its Galerkin symmetry needs, and is a different formulation. Measured on a 5 m
+  element at 29.9 MHz, 3 mm arms on a 6 mm centre, centre-fed (Hallén on the section
+  graph, ohms):
+
+  | centre segments | MPIE | source radius (before) | observer radius | geometric mean |
+  |---|---|---|---|---|
+  | 21 | 74.672 − j1.670 | 74.430 − j2.840 | 74.415 − j2.992 | 74.423 − j2.914 |
+  | 41 | 74.794 − j1.348 | 74.736 − j1.522 | 74.674 − j2.111 | 74.706 − j1.805 |
+  | 81 | 74.889 − j1.133 | 75.097 + j0.720 | 74.853 − j1.528 | 74.980 − j0.348 |
+  | 121 | 74.936 − j1.032 | 75.463 + j3.441 | 74.935 − j1.290 | 75.212 + j1.206 |
+  | 201 | 74.991 − j0.929 | 76.300 + j9.837 | 75.021 − j1.111 | 75.695 + j4.676 |
+
+  With the source's radius the series diverged once segments were under about 10 radii
+  of the thicker wire; with the observer's it settles, and `fnec converge --factors 1,3,9`
+  extrapolates to 75.321 − j0.607 against the MPIE's 75.309 − j0.570. Any symmetric mean
+  keeps about half the drift; the node rows' end extrapolation is not the cause (turning
+  it off leaves the drift). A deck of one radius is unchanged bit for bit (the operand
+  is the same number). The quadrature near a source's end is still graded on the
+  source's radius (`corner::graded_breaks`), since it resolves that end's peak. The
+  Pocklington element's mutual branch takes the bare distance and has no radius to choose.
 - Direct normal equations amplify conditioning issues; QR/SVD is typically more robust for overdetermined augmented systems.
 - Constraint enforcement (tip current, symmetry, feed normalization) should be explicit and unit-tested.
 

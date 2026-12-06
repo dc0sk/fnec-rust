@@ -120,7 +120,9 @@ fn feed_step(thin: f64) -> String {
 /// its own uniform wire is 2.11 Ω for a 5 % step and 9.61 for 25 %, against 1.97
 /// and 8.95; at 2:1, 30.08 against 27.79, the second order showing. Hallén's is
 /// 0.26, 1.18 and 3.64 on one homogeneous solution across the step (FND-252);
-/// on the section graph, which puts a node at each step, 2.06, 9.47 and 29.82.
+/// on the section graph, which puts a node at each step, 2.10, 9.63 and 30.15
+/// (2.06, 9.47 and 29.82 with the Hallén kernel on the source's radius, which
+/// fell away from the MPIE under refinement, FND-362).
 ///
 /// This does not tell one symmetric pair radius from another (geometric mean,
 /// RMS, max, min agree within 0.06 Ω at 5:1); it tells a per-segment radius from
@@ -170,8 +172,9 @@ fn stepped_element(m: u32) -> String {
 /// The MPIE converges, 76.26 + j13.21 at m = 7 and 76.37 + j13.40 at m = 21,
 /// within 1.3 Ω in R and 3.2 in X of it; Leeson's is an engineering equivalent,
 /// not an exact one, so the bound is 2 Ω and 4 Ω. Hallén, on the section graph,
-/// reads 76.26 + j12.84 and 76.40 + j14.16 — within the same bounds at m = 21 and
-/// 0.76 Ω of the MPIE there; it read 77.46 + j38.33 and 77.65 + j38.85 on one
+/// reads 76.25 + j12.73 and 76.40 + j13.23 — within the same bounds at m = 21 and
+/// 0.17 Ω of the MPIE there (76.26 + j12.84 and 76.40 + j14.16, 0.76 Ω, with its
+/// kernel on the source segment's radius, FND-362); it read 77.46 + j38.33 and 77.65 + j38.85 on one
 /// homogeneous solution across every step (FND-252), and nec2c on the stepped
 /// element itself drifts from j31.81 to j35.73 toward that. Uniform, the same
 /// element agrees on all three (nec2c 80.19 + j42.73, MPIE 80.00 + j42.27, Hallén
