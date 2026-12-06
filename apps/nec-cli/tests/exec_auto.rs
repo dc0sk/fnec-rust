@@ -261,7 +261,7 @@ fn the_small_deck_gpu_warning_quotes_the_calibration_once_per_run() {
     let (_, err) = run_with("small-sweep", &dipole(51, 5), &["--exec", "gpu"], &cal);
     let n = err
         .lines()
-        .filter(|l| l.contains("slower than the CPU below 550 segments"))
+        .filter(|l| l.contains("slower than the CPU for a sweep below 550 segments"))
         .count();
     assert_eq!(n, 1, "expected one warning, got {n}:\n{err}");
     let (_, uncal) = run("small-uncal", &dipole(51, 5), &["--exec", "gpu"]);

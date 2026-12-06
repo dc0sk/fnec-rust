@@ -17,6 +17,17 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **An explicit `--exec gpu` sweep is warned by the sweep's crossover, as the
+  automatic pick judges it, and the `--exec` sentences count the segments a deck
+  solves** (FND-401, FND-402, #705). The small-deck warning always quoted the
+  single-point crossover and skipped the pick's thread-count and host checks: on a
+  host calibrated at 500 segments for one point and 1000 for a sweep, a 700-segment
+  `--exec gpu` sweep was told nothing, and a calibration from another GPU was
+  quoted as this host's. One rule now serves both, and the warning speaks only from
+  a calibration the pick would use. The sentences say "a deck that solves 55
+  segments" where they said "a 55-segment deck" of a deck written with 51 (two
+  more segments per free wire end), and `fnec calibrate` records the solved count
+  its dipoles are compared by, not the `GW` card's (4 fewer).
 - **The sweep-calibration `info:` line no longer prints a run of spaces** (FND-400,
   #704): "this run has              32 — run `fnec calibrate` again" is now "this
   run has 32 — …". The message literal was broken over a line without its `\`

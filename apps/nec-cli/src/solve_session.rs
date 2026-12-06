@@ -1,5 +1,5 @@
 use super::exec_profile::ExecutionMode;
-use super::warnings::DeviceOrigin;
+use super::warnings::{DeviceOrigin, RunDevice};
 use nec_model::card::Card;
 
 use nec_solver::constants::C0;
@@ -1349,8 +1349,12 @@ pub(crate) fn probe_feedpoints(
             // A probe prints an impedance, so it builds no table (FND-359).
             PointTables::FeedpointsOnly,
             // A probe has no automatic pick and no lane: the device is asked for
-            // only by a typed `--exec gpu`.
-            DeviceOrigin::ExplicitGpu,
+            // only by a typed `--exec gpu`. Its frequencies solve one at a time,
+            // each its own point, so its crossover is the single point's.
+            RunDevice {
+                origin: DeviceOrigin::ExplicitGpu,
+                sweep: false,
+            },
         )?;
         // A probe is not a sweep point: each one still says so itself, as
         // before the sweep caveat was aggregated (FND-069).
@@ -1438,7 +1442,7 @@ fn maybe_gpu_resident_hallen(
     segs: &[Segment],
     plan: &GpuResidentPlan,
     freq_hz: f64,
-    origin: DeviceOrigin,
+    run: RunDevice,
 ) -> Option<nec_solver::HallenSolution> {
     let GpuResidentPlan {
         hallen_rhs,
@@ -1456,7 +1460,7 @@ fn maybe_gpu_resident_hallen(
         .collect();
 
     // Said here, where the path is actually taken, and only below the crossover.
-    crate::warnings::warn_gpu_resident_solve_is_slower(origin, segs.len());
+    crate::warnings::warn_gpu_resident_solve_is_slower(run, segs.len());
 
     let x = pollster::block_on(nec_accel::solve_hallen_gpu_resident(
         &z_inputs,
@@ -1510,8 +1514,9 @@ pub(super) fn solve_frequency_point(
     laplace_loads: &[nec_solver::LaplaceLoad],
     geometry_caveats: GeometryCaveats,
     tables: PointTables,
-    device_origin: DeviceOrigin,
+    device: RunDevice,
 ) -> Result<FrequencySolveResult, String> {
+    let device_origin = device.origin;
     // A feedpoints-only point builds no pattern, whatever the caller holds.
     let pattern_points: &[FarFieldPoint] = match tables {
         PointTables::All => pattern_points,
@@ -1715,7 +1720,7 @@ pub(super) fn solve_frequency_point(
             // decided once, in `resident_plan`, before the fill.
             let gpu_sol = resident_plan.as_ref().and_then(|plan| {
                 Some((
-                    maybe_gpu_resident_hallen(segs, plan, freq_hz, device_origin)?,
+                    maybe_gpu_resident_hallen(segs, plan, freq_hz, device)?,
                     plan,
                 ))
             });
