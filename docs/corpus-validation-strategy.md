@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/corpus-validation-strategy.md
 status: living
-last_updated: 2026-10-10
+last_updated: 2026-12-05
 ---
 
 # Corpus Validation Strategy
@@ -289,6 +289,23 @@ Acceptance checklist for PAR-002 closure:
 2. Finite-ground reference values and tolerance gates are present in `corpus/reference-results.json`.
 3. `cargo test -p nec-cli --test corpus_validation` passes with finite-ground gates enabled.
 4. `docs/nec4-support.md` accurately reflects the GN subset status after implementation.
+
+## Where nec2c is not the reference
+
+nec2c is the absolute gate for fnec's numbers, and a gate is only as good as its
+own agreement with the physics. Three places are recorded where nec2c itself is
+wrong or unconverged, so a difference there is nec2c's. Each entry names the ledger
+row that holds the measurement; none of them widens a tolerance anywhere else.
+
+| Case | What nec2c does | What the reference is instead | Row |
+|------|-----------------|-------------------------------|-----|
+| A sharp 90° apex fed at the bend (free-space inverted-V) | Its error grows with the mesh (1.8 → 2.6 → 3.3 % at 21 → 41 → 81 segments a leg) because its source sits on the segment touching the bend; a same-mesh comparison reads that as fnec's ~3 % | nec2c's own converged value (9× mesh, the feed on the sub-segment at the original segment's midpoint), which fnec's MPIE reaches within 0.6 % | FND-229 (rejected) |
+| A wire close to a highly conductive finite ground (`GN 2`, σ ≳ 10⁵ S/m, height ≪ segment length) | Its `GN 2` answer does not tend to its own `GN 1` as σ grows (a horizontal dipole 0.1 m up: 2.05 + j30.42 Ω at σ = 10⁵ S/m against 0.05 + j4.17) | The perfect-ground limit and an independent formulation; for a wire longer than about a wavelength also FND-367 | FND-239, FND-367 |
+| `LD 5` where the skin depth is not well under the wire radius | The surface-impedance limit `dl(1+j)/(2πaσδ)` at every σ: 41.19 + j41.18 Ω at σ = 100 S/m, 1 mm, 29.9 MHz (δ/a = 9.2), 18 times below the segment's 757.88 Ω DC resistance; 4.119 + j4.118 against 7.794 + j2.205 at σ = 10⁴ | The exact internal impedance `γ/(2πaσ)·I0(γa)/I1(γa)`, NEC-2D's value to four figures, bounded below by the DC resistance. *Why* nec2c gives the surface form was not investigated | FND-347 |
+
+`LD 5` with copper (σ = 5.8×10⁷ S/m) is not an exception: the two forms agree
+to 0.6 % of 0.054 Ω at 1 mm and 29.9 MHz, and every copper `LD 5` gate against
+nec2c keeps its tolerance.
 
 ## Adding new corpus cases
 

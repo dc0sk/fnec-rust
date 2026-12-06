@@ -119,7 +119,7 @@ column gives each partial type's limits. A type above 5 is refused by name
 | LD type 2 | Full | Series RLC per metre: type 0 with `R`, `L` and `C` each times the segment length Δ (Ω/m, H/m, F/m), as NEC-2 and nec2c define it. Until FND-280 fnec read it as a lumped series RL and ignored `C` |
 | LD type 3 | Full | Parallel RLC per metre: type 1 with `R`, `L` and `C` each times Δ. Until FND-280 fnec read it as a lumped series RC |
 | LD type 4 | Full | Series impedance (frequency-independent): `Z = R + jX` |
-| LD type 5 | Full | Wire conductivity: the exact internal impedance of a solid round wire, `Z = dl · γ/(2π a σ) · I0(γa)/I1(γa)` with `γ = (1+j)/δ`, `δ = √(2/(ωμ0σ))` (`loads.rs`, `wire_internal_impedance`). It reduces to the DC resistance `dl/(σπa²)` at low frequency and to the surface impedance `dl(1+j)/(2πaσδ)` once δ ≪ a, as NEC-2's `LD 5` does; the row used to give `dl/(2π·a·σ)`, which is neither |
+| LD type 5 | Full | Wire conductivity: the exact internal impedance of a solid round wire, `Z = dl · γ/(2π a σ) · I0(γa)/I1(γa)` with `γ = (1+j)/δ`, `δ = √(2/(ωμ0σ))` (`loads.rs`, `wire_internal_impedance`). It reduces to the DC resistance `dl/(σπa²)` at low frequency and to the surface impedance `dl(1+j)/(2πaσδ)` once δ ≪ a. **NEC-2D prints the same exact form; nec2c prints the surface form at every σ**, so the two agree only for δ ≪ a (copper, any HF wire): at σ = 100 S/m, 1 mm, 29.9 MHz (δ/a = 9.2) nec2c's 41.19 + j41.18 Ω on a 0.238 m segment is 18 times below the segment's 757.88 Ω DC resistance, and fnec's 757.88 + j2.24 Ω is the bound-respecting value — nec2c is not the reference there (FND-347; `corpus-validation-strategy.md`, "Where nec2c is not the reference"). The row used to give `dl/(2π·a·σ)`, which is neither |
 | LD other | Refused | Any other type — a negative one included (`LD -1` is NEC-2's "clear the loads of an earlier run", meaningless in fnec's single run and undefined after another LD, FND-292) — a type-5 load with σ ≤ 0, an LD naming no segment, or a range NEC-2 cannot read (see the field mapping) is an error naming the card (FND-161). It used to be skipped with a warning, which solved the antenna without the load |
 
 ### LD field mapping
@@ -236,7 +236,11 @@ Every field position of every card fnec parses has a disposition in one table, `
 
 Every NEC card fnec does not parse is listed here, with what it does (FND-236).
 **Ignored** cards cannot change the solved problem: each is skipped with one
-warning saying why. **Refused** cards would — skipping one solves a different
+warning saying why. An ignored card, and `EN`, are still **read** field by field as
+every program card is (I1–I4 whole numbers, F1–F6 numbers; the eleventh field on is
+unread), and a field that is not a number, or a fraction in an integer field, refuses
+the deck by card, field and line (FND-345): nec2c stops on a fraction in any card's
+integer field, and a card takes no trailing text, so a comment after it is refused. **Refused** cards would — skipping one solves a different
 antenna (before `GS` was modelled, the feet-unit dipole of `gs_card_nec2c.rs`
 with its `GS 0 0 .3048` skipped was a wire 3.28× too long: 227.14 + j451.81 Ω in
 nec2c, where nec2c scaling it gives 79.042 + j45.909) — so the deck is refused with an error naming the card. A mnemonic

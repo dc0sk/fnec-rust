@@ -36,6 +36,44 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   the origin may move in the fourth decimal of a gain too. The check does not see
   an error confined to unsampled directions or below the bound. Rides on #682's
   `DeviceOrigin` for the sentence's label.
+
+- **An ignored card, and `EN`, with a field NEC could not read now refuse the deck, by
+  card, field and line** (FND-345, #691). `KH 0.5`, `PQ 0.5`, `WG 1.5`, `CP 1.5 1 2 1`,
+  `PL 1.5`, `EK 0.5`, `GD 0.5`, `XQ 0.5`, `EN 0.5` and `CP 99999999999 1 2 1` solved
+  with only an "ignored" warning (and `EN 0.5` with no message at all), where nec2c
+  stops (exit 255, "NON-NUMERICAL CHARACTER '.' IN INTEGER FIELD"; for `EN 0.5` after
+  it has solved), and `--output-format nec2d` refused them with a generic sentence
+  naming no line. Every program card is now read by the one positional reader and
+  refused by its message; `ProgramCard.fields` is no longer an `Option`, and NEC-2D's
+  generic refusal is gone. **Breaking for a deck that ran:** this reverses the tested
+  decision that "a card fnec ignores is not checked", and is stricter than nec2c on a
+  field that starts with a non-digit (`PQ x`, `EN x`: nec2c reads 0), as typed cards
+  already are. The case that will actually meet it is **a trailing comment**: `XQ
+  'comment` and `EK ! x` solve in nec2c and are now refused, with a message that says a
+  card takes no trailing text (a typed card, short of ten fields, already refused the
+  same). None of the 75 tracked decks is affected. `FR 0 1 29.9 0` keeps its shorthand
+  message and `NX 0.5` its "not modelled" reason.
+
+- **`LD 5` away from copper: the reference limit is recorded and pinned** (FND-347, #690). Test and documentation only; no solver change. fnec's wire-conductivity load is the exact internal impedance of a round wire, which NEC-2D prints to four figures; nec2c prints the surface-impedance limit at every conductivity, which agrees only once the skin depth is well under the radius. On the fed segment of a 5 m, 21-segment, 1 mm wire at 29.9 MHz the series delta at 100 S/m is 757.883 + j2.237 Ω on the Hallén, MPIE and sinusoidal solvers (the closed form evaluated with scipy: 757.883 + j2.237; the segment's DC resistance 757.88 Ω) against nec2c's 41.19 + j41.18, 18 times below the DC resistance, which no conductor has; at 10⁴ S/m 7.794 + j2.205 against 4.119 + j4.118; at copper 0.0544 + j0.0541 against 0.054 + j0.054. Every nec2c-gated `LD 5` test uses copper, where the forms agree, so none of them could have seen a change that moved fnec toward nec2c. New: `ld5_per_metre_matches_the_independent_bessel_evaluation` and `ld5_is_bounded_below_by_the_dc_resistance` (the physical bound, red under a surface-form body, which the copper gates do not catch), and `ld5_reference_limit.rs` (the three solvers, and not within 50 % of nec2c's value, with the row named in the message). `corpus-validation-strategy.md` gains "Where nec2c is not the reference" (FND-229, FND-239/367 and this), and `card-support-matrix.md` and the `LD 5` doc comment say which program the load matches where.
+
+- **`diag: route=` names a section-graph solve `graph`** (FND-363, #689). The record printed `route=paths` for every deck the section graph solved (a radius step, a T, a loop, the doubled image problem of a grounded junction) as for one the conductor-path basis solved, so no output said which of the two a run took and the parity sweep compared a field that could not tell them apart. `route=` is now `plain`, `paths`, `graph`, `unsupported`, `mpie` or `pulse`; `fnec converge`'s `ROUTE` column and JSON `route` carry the same value, and `json-output-schema.md` and `cli-guide.md` list it. **Output change:** a deck that printed `route=paths` and takes the graph now prints `route=graph`; anything that matches the string `route=paths` for those decks must follow. The parity manifest moves 90 cells `route=paths` → `route=graph` (and gains one `reached route=graph` line) and nothing else. `HallenRoute` keeps `paths` true for a graph solve, so the GPU gate, the sinusoidal fallback and every other consumer are unchanged; the label lives in `HallenRoute::basis_label()` and the CLI holds no copy.
+
+- **The slant caveat exempts no wire for touching the ground** (FND-361, #687). `slanted_over_ground_warning` skipped every segment of a tag that has a segment on z = 0, so it read the tag: a tilted wire sharing a grounded wire's tag lost the caveat, and the same grounded sloper was cautioned or not by how its cards were numbered (two cards on tags 1,2: cautioned; tags 1,1 or one card: not). The exemption's reason was false where the caveat can fire: the caveat is reachable only in the Hallén section fallback (a straight run one segment long elsewhere in the deck), which drops the bend rows and the corner term that would couple a grounded wire to its image. A 45° sloper (0,0,0)→(4,0,4) on `GN 1`, 99 segments, fed mid-segment, reads 49.936 + j114.689 with its layout and 66.306 + j167.968 in the fallback (nec2c 49.831 + j114.98: 33 % in R and 46 % in X, growing with the mesh), where a grounded vertical moves 0.01 %. The exemption is deleted, so a grounded sloper in the fallback now gets the slant line **in addition to** the bend caveat it already got (a one-segment run always sits between bends; the slant line is the one that names the tilt, and it was withheld). The text gives the grounded figures beside the clear-wire 7.5 % / 13.5 %, and does not offer `--solver mpie` for a grounded sloper, which the MPIE refuses. None of the 75 tracked decks prints the slant caveat before or after.
+
+- **`fnec converge --solver mpie` prints the solver-neutral warnings** (FND-341, #686). `probe_feedpoints` printed the list that holds whatever the solver (the close-parallel caveat, FND-274, and the overridden-source warning, FND-305) only inside the Hallén-caveat arm, so `converge --solver mpie` dropped what the main command prints on every solver: a deck with two `EX` cards on one segment, or two wires 4 mm apart, printed the warning once under `fnec --solver mpie`, once per mesh under `converge` on Hallén and sinusoidal, and not at all under `converge --solver mpie`. It is now printed once per mesh on every solver; the Hallén geometry caveats stay off the MPIE. `sweep --resonance` is unaffected (it runs Hallén only). `converge` still prints no superseded-`FR` warning on any solver (FND-390, open).
+
+- **Two wires that cross mid-span are refused whatever their tags** (FND-343, #685). `segment_intersection_error` skipped every pair of segments on one tag before it looked at their geometry, so a second `GW 1` crossing the first, a `GM` turnstile with tag increment 0 (`GM 0 1 0 90 0 0 0 0 1`) and a `GR 0` copy were solved with exit 0 and no word, where the same crossing on two tags (and `GM 1`, `GR 1`) was refused with "unsupported intersecting-wire geometry". The skip is deleted; no pair is exempted by a label, and a pair inside one straight wire cannot qualify (its neighbours share an endpoint, and collinear segments meet at an end, never mid-span). **Some decks that returned a number are now refused:** an asymmetric cross on one tag read 81.425 + j37.640 (Hallén) with no caveat, and the symmetric turnstile read the plain dipole's 78.858 + j38.829 because the crossed wire carries no current by symmetry. The refusal names the pair by its tag and the segment's number within that tag, so on one tag the numbers are absolute (`tag 1 seg 12 and tag 1 seg 32`). nec2c is no reference for a crossing without a junction: it answers 116.43 + j32.590 for the asymmetric deck, 41 % in R from its own 82.340 + j39.808 for the same conductors joined at the crossing, which fnec solves (Hallén 81.778 + j37.489, MPIE 81.810 + j39.134) and which is the remedy the refusal implies. Measured across the 75 tracked `*.nec` decks: no exit status changes. Tests: `crossing_wires_are_refused_whatever_their_tags` (nine decks, Hallén and MPIE), `a_crossing_made_a_junction_solves_against_nec2c`, `what_is_not_a_crossing_is_not_refused`, and three `validate.rs` unit tests; the `the_open_members_of_the_tag_class_are_still_open` entry that pinned the bug is deleted.
+
+- **A test run can no longer truncate the binary under test** (FND-410, #683). Two
+  CLI test files kept their own copy of the drop-in alias helper; one never got
+  FND-001's counter, so two parallel tests could pick one alias path, and the
+  loser's `fs::copy` fallback opened that path, a symlink to `target/debug/fnec`,
+  for writing: every spawn of the binary then failed `Text file busy`, and the
+  binary was left at 0 bytes, which cargo does not rebuild (CI run 46921680362).
+  One owner, `common::TempAlias`, now makes every alias in a directory of its
+  own, and no creation primitive it uses can write through an existing path. No
+  change to the product.
+
 - **`--ground-solver sommerfeld` reads its surface-wave correction off the kernel, not
   off a grid coarser than the kernel** (FND-354, FND-365, #681). The correction
   tabulated the difference kernel on a uniform 256-point ρ grid (a horizontal wire)
@@ -92,7 +130,10 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   distinct-tag deck always got. Two decks that settled differently under
   `fnec converge` — a feed at a collinear join — now settle on the one-card
   deck's value. `FND-343` (equal-tag crossing wires) and the slant caveat's
-  grounded-tag set (FND-361) read the tag the same way and stay open; the new
+  grounded-tag set (FND-361, fixed in #687) read the tag the same way; the new
+
+  deck's value. `FND-343` (equal-tag crossing wires, fixed in #685) and the slant caveat's
+  grounded-tag set (FND-361) read the tag the same way; the new
   `tag_numbering_is_a_label` check holds the rest of the class.
 
 - **The `GC` taper gates bound fnec against nec2c at every mesh, and see the taper's direction** (FND-333, #679). Test-only. The two nec2c checks in `gc_card_nec2c.rs` asked only that each finer mesh sit nearer nec2c's 189-segment value, so a series shifted by −5, −10 or −50 Ω in X, a wrong `RDEL` (1.05 for 1.1, 35 % off) or wrong radii (0.5 → 1 mm) passed, and every centre-fed fixture reads the same whichever way the taper runs. Each series is now banded against nec2c at the same mesh (Hallén radius 4 / 1.5 / 0.3 %, length 5.5 / 2.6 / 1.3 %; MPIE length 3 / 1.2 / 0.9 %), `a_reversed_taper_is_not_the_taper` feeds segment 6 on both solvers against nec2c and the twin, and the band helper has a known-fail test of its own. No product change.
@@ -112,6 +153,33 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   point reports instead of cloning each one beside the original.
 
 ### Changed
+
+- **A worker names the task it could not decode when it can read the task's id**
+  (FND-355, #696). `fnec worker --stdio` answered a task line it could not fully
+  decode (a `null` or missing `frequency_hz`, a wrong-typed field) with
+  `task_id: "unknown"`, so the operator's message and any pipelined controller lost
+  which task failed. It now answers with the line's own `task_id` when that is a
+  string; a line with no readable id, a duplicated `task_id` and an over-long line
+  still answer `"unknown"`. Controllers are unchanged: they accept the task's id or
+  `"unknown"`, so every released controller reads the new answers.
+
+- **The Hallén "reciprocity" tests say what they test** (FND-353, #693). Three unit
+  tests in `nec_solver::matrix` named reciprocity used a mirrored pair of identical
+  segments, so they held by geometry and could not fail on a confused observer and
+  source (the point-matched pulse-basis Hallén matrix is not symmetric for unequal
+  segments). They are renamed for what holds, and two tests through
+  `assemble_z_matrix` pin what the element reads: the source segment's length, not
+  the observer's, and `abs(A01)/abs(A10) = l1/l0` far apart, which fails on a
+  transposed fill. Tests only; no change to the product. A port-level reciprocity
+  gate was not added: no sabotage it would fail was found (see the ledger).
+
+- **The scratch-path test gate sees more than one spelling** (FND-352, #688).
+  `scripts/check-scratch-paths.py` matched `temp_dir(` only, and seven CLI test files
+  that built their scratch paths another way passed it while printing OK. It now
+  also matches `CARGO_TARGET_TMPDIR`, `OUT_DIR`, a `.tmp/` path, a `"/tmp` literal
+  and the link and copy primitives `symlink(`, `hard_link(` and `fs::copy(`, and
+  says in its docstring what it still cannot see. The last four files move onto
+  `TempDeck` / `TempDir`. Tests and tooling only; no change to the product.
 
 - **A sweep's run-level stderr lines come after its points, and a sweep killed
   half way leaves a prefix on stdout** (FND-332, part 2). The lines that need every

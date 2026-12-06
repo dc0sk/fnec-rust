@@ -494,9 +494,16 @@ mod tests {
         assert!(z11.re > 0.0, "A11.re should be positive, got {}", z11.re);
     }
 
-    /// Reciprocity: A_ij = A_ji.
+    /// A mirrored pair of identical segments has equal mutual elements, by
+    /// geometry: the two segments have one length, one radius and one direction, so
+    /// `A01 = A10` whatever the element confuses about which segment is the
+    /// observer and which the source. This is NOT a reciprocity test: the
+    /// point-matched pulse-basis Hallén matrix is not symmetric for an unequal pair
+    /// (`A[i][j]` integrates over segment *j*), and a reciprocity claim belongs at
+    /// the port, where it holds to the mesh (FND-353). What the element reads is
+    /// pinned by `mutual_element_reads_the_source_segment_only`.
     #[test]
-    fn reciprocity_two_collinear_segments() {
+    fn mirror_image_pair_has_equal_mutual_elements() {
         let s0 = make_seg(1, 1, 0, [0.0, 0.0, -SEG_LEN * 0.5], DIR_Z, SEG_LEN, RADIUS);
         let s1 = make_seg(1, 2, 1, [0.0, 0.0, SEG_LEN * 0.5], DIR_Z, SEG_LEN, RADIUS);
         let z = assemble_z_matrix(&[s0, s1], FREQ);
@@ -518,7 +525,10 @@ mod tests {
 
     proptest! {
         #[test]
-        fn reciprocity_holds_for_random_collinear_hallen_pairs(
+        /// The same mirrored identical pair at random geometry: equal mutual
+        /// elements by symmetry, not reciprocity (see
+        /// `mirror_image_pair_has_equal_mutual_elements`, FND-353).
+        fn mirror_image_pairs_have_equal_mutual_elements_at_random(
             freq_mhz in 10.0f64..60.0,
             seg_len in 0.05f64..2.0,
             radius in 1.0e-4f64..5.0e-3,
@@ -546,6 +556,63 @@ mod tests {
                 z10.im
             );
         }
+    }
+
+    /// The Hallén element integrates over the SOURCE segment: `A[i][j]` reads the
+    /// source's length and the observer's midpoint and direction, so an unequal pair
+    /// is not symmetric and the observer's length is not an input (FND-353).
+    ///
+    /// Run through `assemble_z_matrix`, not `elem`, so the fill's indexing is under
+    /// test too. It pins this CPU copy only: `nec_accel::wgpu_device`'s
+    /// `fill_zmatrix_wgpu` is a second copy of the element and is not read here.
+    /// The source's RADIUS is deliberately not pinned: using it for a mutual term
+    /// is a modelling choice with no recorded decision (FND-252 is the open radius
+    /// question), so no test may call the observer-radius variant wrong.
+    #[test]
+    fn mutual_element_reads_the_source_segment_only() {
+        let pair = |obs_len: f64, src_len: f64| {
+            let obs = make_seg(1, 1, 0, [0.0, 0.0, 0.0], DIR_Z, obs_len, RADIUS);
+            let src = make_seg(2, 1, 1, [0.9, 0.0, 0.0], DIR_Z, src_len, RADIUS);
+            assemble_z_matrix(&[obs, src], FREQ)
+        };
+        let base = pair(0.5, 0.3).get(0, 1);
+        // Changing the observer's length leaves the element bit-identical.
+        let obs_moved = pair(0.2, 0.3).get(0, 1);
+        assert_eq!(
+            (base.re.to_bits(), base.im.to_bits()),
+            (obs_moved.re.to_bits(), obs_moved.im.to_bits()),
+            "A[0][1] changed with the observer's length: {base} vs {obs_moved}"
+        );
+        // Changing the source's length changes it.
+        let src_moved = pair(0.5, 0.45).get(0, 1);
+        assert!(
+            (src_moved - base).norm() > 1e-3 * base.norm(),
+            "A[0][1] did not change with the source's length: {base} vs {src_moved}"
+        );
+    }
+
+    /// Far apart, `A[i][j]` is the source's length times one Green's function, so
+    /// `abs(A01) / abs(A10) = l1 / l0` and the transposed pair reads the inverse:
+    /// a fill that writes `z.set(j, i, ..)` flips the ratio from 5/3 to 3/5.
+    ///
+    /// Broadside at 100 m (two z-directed segments side by side), where the phase
+    /// across a source is `k z^2 / 2R` ~ 2e-5, so 1e-3 is a tight bound on the right
+    /// reading while the transposed one is 2.8 times away. Collinear segments would carry about 0.2 %
+    /// from `sinc(k l / 2)` instead (FND-353).
+    #[test]
+    fn far_apart_mutual_elements_scale_with_the_source_length() {
+        let (l0, l1) = (0.5, 0.3);
+        let s0 = make_seg(1, 1, 0, [0.0, 0.0, 0.0], DIR_Z, l0, RADIUS);
+        let s1 = make_seg(2, 1, 1, [100.0, 0.0, 0.0], DIR_Z, l1, RADIUS);
+        let z = assemble_z_matrix(&[s0, s1], FREQ);
+        // A[0][1]: observer 0, source 1 -> proportional to l1.
+        let ratio = z.get(0, 1).norm() / z.get(1, 0).norm();
+        let want = l1 / l0;
+        assert!(
+            (ratio / want - 1.0).abs() < 1e-3,
+            "abs(A01)/abs(A10) = {ratio}, want l1/l0 = {want} (the transpose reads {})",
+            1.0 / want
+        );
     }
 
     /// Identical segments far apart should have the same self element.
@@ -606,8 +673,12 @@ mod tests {
         assert!(z11.im.is_finite(), "Z11.im not finite");
     }
 
+    /// The Pocklington twin of `mirror_image_pair_has_equal_mutual_elements`: a
+    /// mirrored identical pair, equal by geometry, not a reciprocity claim
+    /// (FND-353). It gets the rename only: its element is not pinned by a
+    /// source-only test here.
     #[test]
-    fn pocklington_reciprocity_two_collinear_segments() {
+    fn pocklington_mirror_image_pair_has_equal_mutual_elements() {
         let s0 = make_seg(1, 1, 0, [0.0, 0.0, -SEG_LEN * 0.5], DIR_Z, SEG_LEN, RADIUS);
         let s1 = make_seg(1, 2, 1, [0.0, 0.0, SEG_LEN * 0.5], DIR_Z, SEG_LEN, RADIUS);
         let z = assemble_pocklington_matrix(&[s0, s1], FREQ);
