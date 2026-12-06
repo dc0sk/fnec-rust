@@ -80,9 +80,7 @@ fn every_fixture_card_is_recorded_as_the_kernel_echoed_it() {
             .program_cards
             .iter()
             .map(|c| {
-                let (i, f) = c
-                    .fields
-                    .unwrap_or_else(|| panic!("{name}: {c:?} unreadable"));
+                let (i, f) = c.fields;
                 (c.mnemonic.clone(), i, f)
             })
             .collect();

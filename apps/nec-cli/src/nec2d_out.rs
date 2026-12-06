@@ -147,9 +147,6 @@ pub(crate) fn check_admissible(deck: &NecDeck, options: &RunOptions) -> Result<(
     if cards[one + 1..].iter().any(|c| c.mnemonic != "EN") {
         return refuse("a card after the one that executes, other than EN".to_string());
     }
-    if cards.iter().any(|c| c.fields.is_none()) {
-        return refuse("a card field that is not a number".to_string());
-    }
     // A NEC-2D report is built whole, as one string, so unlike the text report it
     // cannot print a frequency and drop it: every frequency's tables are held
     // until the last is solved (measured 237 MB per frequency of a 1e6-point
@@ -176,7 +173,7 @@ pub(crate) fn check_admissible(deck: &NecDeck, options: &RunOptions) -> Result<(
         ));
     }
     if let Some(rp) = cards.iter().find(|c| c.mnemonic == "RP") {
-        let (ints, _) = rp.fields.expect("checked above");
+        let (ints, _) = rp.fields;
         let xnda = ints[3];
         let (x, n, d, a) = (xnda / 1000 % 10, xnda / 100 % 10, xnda / 10 % 10, xnda % 10);
         if ints[0] != 0 {
@@ -431,7 +428,7 @@ pub(crate) fn structure(text: &str, deck: &NecDeck) -> Result<(Structure, Vec<Se
 }
 
 fn echo_card(c: &ProgramCard) -> EchoCard {
-    let (ints, floats) = c.fields.expect("check_admissible refuses unreadable cards");
+    let (ints, floats) = c.fields;
     EchoCard {
         mnemonic: c.mnemonic.clone(),
         ints,
@@ -526,7 +523,7 @@ fn global(segs: &[Segment], tag: usize, seg: usize) -> Option<usize> {
 /// The pattern request of the deck's `RP`, and its average gain when asked.
 fn pattern_request(deck: &NecDeck, report: &PointReport) -> Option<PatternRequest> {
     let rp = deck.program_cards.iter().find(|c| c.mnemonic == "RP")?;
-    let (ints, floats) = rp.fields?;
+    let (ints, floats) = rp.fields;
     let a = ints[3] % 10;
     let average = (a != 0).then(|| {
         // The solid angle averaged over, in units of π, as 4nec2's kernel prints

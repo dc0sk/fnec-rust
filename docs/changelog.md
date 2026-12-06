@@ -17,6 +17,23 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **An ignored card, and `EN`, with a field NEC could not read now refuse the deck, by
+  card, field and line** (FND-345, #691). `KH 0.5`, `PQ 0.5`, `WG 1.5`, `CP 1.5 1 2 1`,
+  `PL 1.5`, `EK 0.5`, `GD 0.5`, `XQ 0.5`, `EN 0.5` and `CP 99999999999 1 2 1` solved
+  with only an "ignored" warning (and `EN 0.5` with no message at all), where nec2c
+  stops (exit 255, "NON-NUMERICAL CHARACTER '.' IN INTEGER FIELD"; for `EN 0.5` after
+  it has solved), and `--output-format nec2d` refused them with a generic sentence
+  naming no line. Every program card is now read by the one positional reader and
+  refused by its message; `ProgramCard.fields` is no longer an `Option`, and NEC-2D's
+  generic refusal is gone. **Breaking for a deck that ran:** this reverses the tested
+  decision that "a card fnec ignores is not checked", and is stricter than nec2c on a
+  field that starts with a non-digit (`PQ x`, `EN x`: nec2c reads 0), as typed cards
+  already are. The case that will actually meet it is **a trailing comment**: `XQ
+  'comment` and `EK ! x` solve in nec2c and are now refused, with a message that says a
+  card takes no trailing text (a typed card, short of ten fields, already refused the
+  same). None of the 75 tracked decks is affected. `FR 0 1 29.9 0` keeps its shorthand
+  message and `NX 0.5` its "not modelled" reason.
+
 - **`LD 5` away from copper: the reference limit is recorded and pinned** (FND-347, #690). Test and documentation only; no solver change. fnec's wire-conductivity load is the exact internal impedance of a round wire, which NEC-2D prints to four figures; nec2c prints the surface-impedance limit at every conductivity, which agrees only once the skin depth is well under the radius. On the fed segment of a 5 m, 21-segment, 1 mm wire at 29.9 MHz the series delta at 100 S/m is 757.883 + j2.237 Ω on the Hallén, MPIE and sinusoidal solvers (the closed form evaluated with scipy: 757.883 + j2.237; the segment's DC resistance 757.88 Ω) against nec2c's 41.19 + j41.18, 18 times below the DC resistance, which no conductor has; at 10⁴ S/m 7.794 + j2.205 against 4.119 + j4.118; at copper 0.0544 + j0.0541 against 0.054 + j0.054. Every nec2c-gated `LD 5` test uses copper, where the forms agree, so none of them could have seen a change that moved fnec toward nec2c. New: `ld5_per_metre_matches_the_independent_bessel_evaluation` and `ld5_is_bounded_below_by_the_dc_resistance` (the physical bound, red under a surface-form body, which the copper gates do not catch), and `ld5_reference_limit.rs` (the three solvers, and not within 50 % of nec2c's value, with the row named in the message). `corpus-validation-strategy.md` gains "Where nec2c is not the reference" (FND-229, FND-239/367 and this), and `card-support-matrix.md` and the `LD 5` doc comment say which program the load matches where.
 
 - **`diag: route=` names a section-graph solve `graph`** (FND-363, #689). The record printed `route=paths` for every deck the section graph solved (a radius step, a T, a loop, the doubled image problem of a grounded junction) as for one the conductor-path basis solved, so no output said which of the two a run took and the parity sweep compared a field that could not tell them apart. `route=` is now `plain`, `paths`, `graph`, `unsupported`, `mpie` or `pulse`; `fnec converge`'s `ROUTE` column and JSON `route` carry the same value, and `json-output-schema.md` and `cli-guide.md` list it. **Output change:** a deck that printed `route=paths` and takes the graph now prints `route=graph`; anything that matches the string `route=paths` for those decks must follow. The parity manifest moves 90 cells `route=paths` → `route=graph` (and gains one `reached route=graph` line) and nothing else. `HallenRoute` keeps `paths` true for a graph solve, so the GPU gate, the sinusoidal fallback and every other consumer are unchanged; the label lives in `HallenRoute::basis_label()` and the CLI holds no copy.

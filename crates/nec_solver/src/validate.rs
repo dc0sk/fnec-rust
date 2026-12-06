@@ -1618,7 +1618,7 @@ fn fr_field_hint(deck: &NecDeck) -> String {
         .iter()
         .rev()
         .find(|c| c.mnemonic == "FR")
-        .and_then(|c| c.fields)
+        .map(|c| c.fields)
     else {
         return String::new();
     };
