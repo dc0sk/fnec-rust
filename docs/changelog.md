@@ -606,6 +606,18 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Docs
 
+- **The 4nec2 kernel's cost is re-measured after FND-404, and three findings from
+  measuring it are filed** (FND-348, FND-404, #PR4). `docs/4nec2-drop-in.md`,
+  contract P3 and `docs/backlog.md` said the kernel (always `--exec cpu`) is
+  slower than a NEC-2 kernel on a large deck; on the same 1201-segment dipole it
+  now takes 0.224 s on 32 threads and 0.286 s on 4 against nec2c's 0.60 s, and
+  0.896 s on one. FND-404 is marked fixed. Filed: FND-412 (the far-field power
+  integral is still evaluated twice per point, because its two callers compute the
+  wavenumber two ways that differ in the last bit), FND-413 (the Hallén graph
+  route spends 4.5 s per point in `corner::graded_breaks` at 406 segments) and
+  FND-414 (`--solver sinusoidal`'s projections are two serial `N³` loops), all
+  [low] and open.
+
 - **The roadmap's gaps table says which gaps the tree has closed.** GAP-004,
   GAP-010, GAP-011, GAP-012 and GAP-014 are marked resolved, each with the PR and
   file that closed it; GAP-002 and GAP-008 are resolved by the links they lacked
