@@ -341,7 +341,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Changed
 
 - **The dense CPU route uses every thread: a 1201-segment point solves in 0.21 s
-  where it took 3.0 s, with the same digits** (FND-404, #PR2). From 128 segments
+  where it took 3.0 s, with the same digits** (FND-404, #710). From 128 segments
   the Z-matrix fill and the normal matrix's rows run across the rayon pool, and the
   LU updates the rows below each pivot concurrently while 64 or more remain; below
   those sizes each runs on one thread, so a sweep of small decks (its points
