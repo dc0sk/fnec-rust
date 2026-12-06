@@ -18,7 +18,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Fixed
 
 - **The MPIE's answer no longer depends on the order a deck's cards are written**
-  (FND-369). Between two near segments of unequal length the near-pair
+  (FND-369, #706). Between two near segments of unequal length the near-pair
   integral treated the observer and the source leg differently, and the fill keeps
   one triangle of the matrix, so the impedance followed the order of the segments:
   an L of 7 + 11 segments read 138.396 + j14.036 ohm written one way and
