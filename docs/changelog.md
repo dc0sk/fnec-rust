@@ -18,7 +18,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Fixed
 
 - **Hallén converges across a radius step: its kernel reads the observer segment's
-  radius** (FND-362). The mutual element and the corner term took the source
+  radius** (FND-362, #720). The mutual element and the corner term took the source
   segment's radius, so on a conductor whose radius changes the series diverged once
   segments were shorter than about 10 radii of the thicker wire, silently (exit 0, no
   caveat; `fnec converge` printed `CLASS diverging`): a 5 m element with 3 mm arms on a
