@@ -108,10 +108,11 @@ pub fn segment_intersection_error(segs: &[Segment]) -> Option<String> {
             let a = &segs[i];
             let b = &segs[j];
 
-            // Ignore same-wire neighboring segments and endpoint junctions.
-            if a.tag == b.tag {
-                continue;
-            }
+            // Endpoint junctions are legal, and so are same-wire neighbours (they
+            // share an endpoint). No pair is skipped for its TAG (FND-343): two
+            // wires crossing on one tag are the same unsupported geometry as on
+            // two, and a pair inside one straight wire cannot qualify (collinear
+            // pairs take the parallel branch, whose closest point is an end).
             if segments_share_endpoint(a, b, TOUCH_EPS) {
                 continue;
             }
@@ -2078,23 +2079,16 @@ pub fn slanted_over_ground_warning(
         _ => (segs, ground.clone()),
     };
     crate::hallen_session::hallen_section_fallback(solved, &solved_ground)?;
-    // A wire with an end on PEC ground is solved with its image as a real wire
-    // joined to it at a bend (FND-082), so the corner term does couple the two:
-    // a grounded 45° sloper converges on nec2c (10.4 → 7.0 → 5.4 %). Only wires
-    // that stand clear of the ground lose their image.
-    let tol = crate::hallen_session::JUNCTION_TOL_M;
-    let grounded: std::collections::HashSet<u32> = match ground {
-        GroundModel::PerfectConductor => segs
-            .iter()
-            .filter(|sg| sg.start[2].abs() < tol || sg.end[2].abs() < tol)
-            .map(|sg| sg.tag)
-            .collect(),
-        _ => std::collections::HashSet::new(),
-    };
+    // No wire is exempt for touching the ground (FND-361). A grounded sloper's
+    // image is a real wire joined to it at a bend, and the fallback this caveat is
+    // gated on is the state that drops the bend rows and the corner term, so a
+    // grounded sloper in the fallback loses what a clear one loses: (0,0,0) to (4,0,4) on `GN 1`
+    // reads 66.306 + j167.968 with a one-segment run elsewhere in the deck against
+    // nec2c's 49.831 + j114.98 (49.936 + j114.689 without it). The exemption read the
+    // TAG, so one conductor was cautioned or not by how its cards were numbered.
     let (lo, hi) = SLANT_CAVEAT_DEG;
     let worst = segs
         .iter()
-        .filter(|sg| !grounded.contains(&sg.tag))
         .map(|sg| sg.direction[2].abs().clamp(0.0, 1.0).asin().to_degrees())
         .filter(|tilt| (lo..=hi).contains(tilt))
         .fold(None, |acc: Option<f64>, t| {
@@ -2116,8 +2110,9 @@ pub fn slanted_over_ground_warning(
         "geometry contains a wire slanted {worst:.0}° from horizontal over {over}, and a \
          straight run only one segment long; the Hallén solve then cannot couple a slanted \
          wire to its own ground image, so the feedpoint and currents drift away from nec2c \
-         as the mesh is refined — measured 7.5 % at 45° and 13.5 % at 30° (FND-171). Give \
-         every straight run at least two segments{remedy}"
+         as the mesh is refined — measured for a wire clear of the ground 7.5 % at 45° and \
+         13.5 % at 30° (FND-171), and for one grounded at its end 33 % in R and 46 % in X \
+         at 45° (FND-361). Give every straight run at least two segments{remedy}"
     ))
 }
 
@@ -2785,6 +2780,55 @@ mod tests {
     }
 
     #[test]
+    fn wires_crossing_mid_span_are_a_hard_error_on_one_tag_too() {
+        // FND-343: the one-tag twin of the test above. The pair loop skipped equal
+        // tags, so a second `GW 1` crossing the first was solved and silent.
+        for (a, b) in [(1, 1), (0, 0), (1, 2)] {
+            let (deck, segs) = deck_and_segs(&format!(
+                "GW {a} 11 -5 0 0 5 0 0 0.001\nGW {b} 11 0 -5 0 0 5 0 0.001\nGE\nEX 0 {a} 6 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n"
+            ));
+            let err = segment_intersection_error(&segs)
+                .unwrap_or_else(|| panic!("tags {a},{b}: crossing wires must be rejected"));
+            assert!(err.contains("intersecting-wire"), "{err}");
+            let diags = diagnose(
+                &deck,
+                &segs,
+                &GroundModel::FreeSpace,
+                14.2e6,
+                SolverContext::cli_hallen(),
+            );
+            assert!(has_error(&diags), "tags {a},{b}: diagnose must surface it");
+        }
+    }
+
+    #[test]
+    fn an_endpoint_junction_on_one_tag_is_not_an_intersection() {
+        // The one-tag twin of the negative control below: a bend, a split, a T
+        // joined at a mid-wire end, and a straight run cut into two cards.
+        for src in [
+            "GW 1 11 -5 0 0 0 0 0 0.001\nGW 1 11 0 0 0 0 5 0 0.001\nGE\nEX 0 1 6 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
+            "GW 1 11 -5 0 0 0 0 0 0.001\nGW 1 11 0 0 0 5 0 0 0.001\nGE\nEX 0 1 6 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
+            "GW 1 12 -5 0 0 5 0 0 0.001\nGW 1 5 0 0 0 0 5 0 0.001\nGE\nEX 0 1 6 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
+        ] {
+            let (_deck, segs) = deck_and_segs(src);
+            // The T's stem ends on a segment boundary of the bar only when the bar's
+            // segment count puts one at the origin: 12 segments over 10 m does.
+            assert_eq!(segment_intersection_error(&segs), None, "{src}");
+        }
+    }
+
+    #[test]
+    fn a_long_straight_wire_has_no_intersection_with_itself() {
+        // Collinear pairs inside one wire take the parallel branch, whose closest
+        // point is an end, never an interior one: deleting the same-tag skip must
+        // not make a straight wire cross itself.
+        let (_deck, segs) = deck_and_segs(
+            "GW 1 201 -5 0 0 5 0 0 0.001\nGE\nEX 0 1 101 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
+        );
+        assert_eq!(segment_intersection_error(&segs), None);
+    }
+
+    #[test]
     fn an_endpoint_junction_is_not_an_intersection() {
         // Negative control for the check above: sharing an endpoint is legal.
         let (_deck, segs) = deck_and_segs(
@@ -3243,6 +3287,54 @@ mod tests {
         let w4 =
             slant(&format!("{dipole45}{stub}"), gn1, "EX 4 1 21 0 1 0\n").expect("EX 4 warns too");
         assert!(!w4.contains("mpie"), "{w4}");
+    }
+
+    /// FND-361: no wire is exempt from the slant caveat for touching the ground.
+    /// The exemption read the TAG of every segment that ends on z = 0, so a clear
+    /// wire sharing a grounded wire's tag lost the caveat and the same grounded
+    /// sloper was cautioned or not by how its cards were numbered.
+    #[test]
+    fn a_slanted_wire_is_cautioned_whatever_touches_the_ground() {
+        let ctx = SolverContext::cli_hallen();
+        let slant = |geo: &str| -> Option<String> {
+            let (deck, segs) = deck_and_segs(&format!(
+                "{geo}GE 1\nGN 1\nEX 0 1 1 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n"
+            ));
+            let g = crate::geometry::ground_model_from_deck(&deck);
+            diagnose(&deck, &segs, &g, 14.2e6, ctx)
+                .into_iter()
+                .map(|d| d.message)
+                .find(|m| m.contains("slanted"))
+        };
+        let stub = "GW 9 3 20 0 5 20 0 5.5 .001\nGW 10 1 20 0 5.5 20.5 0 5.5 .001\n\
+                    GW 11 3 20.5 0 5.5 20.5 0 5 .001\n";
+        // A grounded vertical and a 45° wire clear of the ground: cautioned on
+        // either tag (it was silent on the vertical's own).
+        for b in [1, 2] {
+            let w = slant(&format!(
+                "GW 1 11 0 0 0 0 0 5 .001\nGW {b} 11 3 0 3 6 0 6 .001\n{stub}"
+            ))
+            .unwrap_or_else(|| panic!("a clear 45° wire on tag {b} must be cautioned"));
+            assert!(w.contains("45°"), "{w}");
+        }
+        // A grounded sloper: cautioned as two cards on two tags, on one tag, and as
+        // one card — the grounded exemption is gone, and the caveat does not offer
+        // the MPIE, which refuses a wire on the ground plane.
+        for geo in [
+            "GW 1 6 0 0 0 2 0 2 .001\nGW 2 6 2 0 2 4 0 4 .001\n",
+            "GW 1 6 0 0 0 2 0 2 .001\nGW 1 6 2 0 2 4 0 4 .001\n",
+            "GW 1 12 0 0 0 4 0 4 .001\n",
+        ] {
+            let w = slant(&format!("{geo}{stub}")).unwrap_or_else(|| {
+                panic!("a grounded sloper in the fallback must be cautioned: {geo}")
+            });
+            assert!(w.contains("45°") && w.contains("FND-361"), "{w}");
+            assert!(!w.contains("mpie"), "the MPIE refuses it: {w}");
+        }
+        // Controls: no one-segment run, no fallback, no caveat; a grounded vertical
+        // is outside the tilt band.
+        assert!(slant("GW 1 12 0 0 0 4 0 4 .001\n").is_none());
+        assert!(slant(&format!("GW 1 21 0 0 0 0 0 5.6568 .001\n{stub}")).is_none());
     }
 
     /// ...and a plane-wave-**only** deck is untouched. A receive deck is a

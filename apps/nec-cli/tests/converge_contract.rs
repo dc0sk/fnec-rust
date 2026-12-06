@@ -898,3 +898,117 @@ fn a_one_segment_card_inside_a_straight_wire_is_not_a_one_segment_wire() {
         assert!(out.status.success(), "tags {tags:?}: {stderr}");
     }
 }
+
+// ---------------------------------------------------------------------------
+// FND-341: what holds whatever the solver is printed on every solver.
+// `probe_feedpoints` printed `solver_neutral_warnings` only inside the
+// Hallén-caveat arm, so `converge --solver mpie` dropped the close-parallel
+// (FND-274) and overridden-source (FND-305) warnings the main command prints on
+// every solver. Measured at f6f5514 (the warning's own line, stderr):
+//
+//   deck        main hallen  main mpie  converge hallen  converge mpie
+//   two EX         1            1           3 (a mesh)       0
+//   close wires    1            1           3                0
+// ---------------------------------------------------------------------------
+
+const TWO_EX: &str = "CE\nGW 1 21 0 0 -2.5 0 0 2.5 0.001\nGE 0\nEX 0 1 11 0 1 0\n\
+                      EX 0 1 11 0 0.5 0\nFR 0 1 0 0 29.9 0\nEN\n";
+const CLOSE_WIRES: &str = "CE\nGW 1 21 0 0 -2.5 0 0 2.5 0.001\n\
+                           GW 2 21 0.004 0 -2.5 0.004 0 2.5 0.001\nGE 0\nEX 0 1 11 0 1 0\n\
+                           FR 0 1 0 0 29.9 0\nEN\n";
+
+/// Lines on stderr that carry `marker` and, under `converge`, name their mesh.
+fn marked(stderr: &str, marker: &str) -> usize {
+    stderr
+        .lines()
+        .filter(|l| l.contains("warning:") && l.contains(marker))
+        .count()
+}
+
+#[test]
+fn the_solver_neutral_warnings_are_printed_on_every_solver() {
+    for (name, body, marker) in [
+        ("two-ex", TWO_EX, "FND-305"),
+        ("close", CLOSE_WIRES, "FND-274"),
+    ] {
+        let deck = temp_deck(&format!("fnd341-{name}"), body);
+        let path = deck.path().to_str().expect("utf-8 path");
+        for solver in ["hallen", "sinusoidal", "mpie"] {
+            // The main command: once, on every solver.
+            let main = fnec(&["--solver", solver, path]);
+            let (_, main_err) = text(&main);
+            assert!(main.status.success(), "{name} {solver}: {main_err}");
+            assert_eq!(
+                marked(&main_err, marker),
+                1,
+                "{name}, main command, {solver}: {main_err}"
+            );
+            // `converge`: once per mesh, on every solver. The MPIE column was 0.
+            let out = converge(deck.path(), &["--solver", solver]);
+            let (stdout, err) = text(&out);
+            assert!(out.status.success(), "{name} converge {solver}: {err}");
+            let meshes = mesh_lines(&stdout).len();
+            assert!(meshes >= 3, "{name} converge {solver}: {stdout}");
+            assert_eq!(
+                marked(&err, marker),
+                meshes,
+                "FND-341: {name}, converge --solver {solver}: one line per mesh ({meshes}): {err}"
+            );
+        }
+    }
+}
+
+/// Controls for the move: the Hallén-only caveats stay Hallén-only, a clean deck
+/// stays clean, and the resonance probe still prints each warning once.
+#[test]
+fn moving_the_neutral_warnings_out_prints_nothing_else() {
+    // 1. A clean dipole under converge --solver mpie: no warning at all.
+    let clean = temp_deck(
+        "fnd341-clean",
+        "CE\nGW 1 21 0 0 -2.5 0 0 2.5 0.001\nGE 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n",
+    );
+    for solver in ["hallen", "mpie"] {
+        let out = converge(clean.path(), &["--solver", solver]);
+        let (_, err) = text(&out);
+        assert!(out.status.success(), "{err}");
+        assert!(!err.contains("warning:"), "clean dipole, {solver}: {err}");
+    }
+    // 2. The Hallén geometry caveats are not printed for the MPIE, which solves
+    // what they warn of: the one-segment run is named on Hallén, never on MPIE.
+    let bent = root().join("corpus/u-one-segment-negative-r-freesp.nec");
+    let hallen = converge(&bent, &["--factors", "1,3"]);
+    let (_, hallen_err) = text(&hallen);
+    assert!(
+        hallen_err.contains("one segment long"),
+        "the control deck must earn its Hallén caveat: {hallen_err}"
+    );
+    let mpie = converge(&bent, &["--factors", "1,3", "--solver", "mpie"]);
+    let (_, mpie_err) = text(&mpie);
+    assert!(mpie.status.success(), "{mpie_err}");
+    assert!(
+        !mpie_err.contains("one segment long") && !mpie_err.contains("Hallén solve"),
+        "converge --solver mpie must not print the Hallén caveats: {mpie_err}"
+    );
+    // 3. `sweep --resonance` (Hallén only, no --solver): each warning once, on the
+    // first probe, not once per probe.
+    let toml = common::TempDeck::new(
+        &format!("fnec-fnd341-res-{}.nec.toml", std::process::id()),
+        "[search]\nvar = \"HALF_LEN\"\nlo = 4.5\nhi = 6.0\ntarget_reactance_ohm = 0.0\n\
+         tolerance_ohm = 0.5\nmax_iter = 50\n\n[deck]\ntemplate = \"\"\"\n\
+         GW 1 51 0 0 -$HALF_LEN 0 0 $HALF_LEN 0.001\nGE\nEX 0 1 26 0 1.0 0.0\n\
+         EX 0 1 26 0 0.5 0.0\nFR 0 1 0 0 14.2 0\nEN\n\"\"\"\n",
+    );
+    let out = fnec(&["sweep", "--resonance", toml.path().to_str().expect("utf-8")]);
+    let (_, err) = text(&out);
+    assert!(out.status.success(), "{err}");
+    assert_eq!(
+        marked(&err, "FND-305"),
+        1,
+        "once, not once per probe: {err}"
+    );
+    // 4. Hallén converge: exactly one line per mesh, not two.
+    let deck = temp_deck("fnd341-twice", TWO_EX);
+    let out = converge(deck.path(), &[]);
+    let (stdout, err) = text(&out);
+    assert_eq!(marked(&err, "FND-305"), mesh_lines(&stdout).len(), "{err}");
+}
