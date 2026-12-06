@@ -49,6 +49,11 @@ use crate::constants::{C0, EPS0, ETA0};
 ///
 /// The one copy: the matrix, the far field and the incident plane wave take the
 /// ground's permittivity from here.
+///
+/// `eps_r.max(1e-6)` is a division guard for ε_r = 0 exactly (a pure-conductivity
+/// medium, which nec2c solves alike at 0 and 1e-6) and nothing more: a negative
+/// ε_r cannot reach it from a deck, the parser refuses it on a finite `GN`
+/// (FND-375), where before it was solved here as ε_r = 0 without a word.
 pub fn complex_permittivity(freq_hz: f64, eps_r: f64, sigma: f64) -> Complex64 {
     let loss = if sigma < 0.0 {
         -sigma
@@ -1234,6 +1239,21 @@ pub fn bessel_j2(x: f64) -> f64 {
 mod tests {
     use super::*;
     use crate::constants::MU0;
+
+    /// The clamp's one job (FND-375): ε_r = 0 with σ given is a pure-conductivity
+    /// medium, finite and equal to ε_r = 1e-6 to round-off, as nec2c solves the two
+    /// alike. A negative ε_r is the parser's to refuse, not this guard's to read.
+    #[test]
+    fn a_zero_permittivity_is_guarded_and_equals_one_part_in_a_million() {
+        let zero = complex_permittivity(29.9e6, 0.0, 0.005);
+        let tiny = complex_permittivity(29.9e6, 1.0e-6, 0.005);
+        assert!(zero.re.is_finite() && zero.im.is_finite(), "{zero}");
+        assert!(
+            (zero - tiny).norm() <= 1e-12 * tiny.norm(),
+            "{zero} vs {tiny}"
+        );
+        assert!(zero.re > 0.0, "{zero}");
+    }
 
     /// Where the correction applies, one deck per condition (FND-217): the solve
     /// gates on this and the low-ground caveat names the remedy on it.

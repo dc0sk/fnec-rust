@@ -17,6 +17,14 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A finite `GN` with a negative relative permittivity is refused** (FND-375, #NNN).
+  `GN 0 0 0 0 -13 0.005` was solved as ε_r = 0 without a word — the permittivity's
+  division guard clamped it — so a 5 m vertical dipole 5 m up read
+  79.486665 + j38.155650, digit-identical to the ε_r = 0 card. nec2c 1.3.1 is no
+  reference: it gives 80.594 + j40.668 over `GN 0`, and NaN at exit 0 over `GN 2`.
+  The deck is now refused by card, field 5 and line. `ε_r = 0` with σ given (a
+  pure-conductivity medium), a negative σ (NEC's other form of the loss) and `GN 1`'s
+  ignored F1 are unchanged.
 - **An explicit `--exec gpu` sweep is warned by the sweep's crossover, as the
   automatic pick judges it, and the `--exec` sentences count the segments a deck
   solves** (FND-401, FND-402, #705). The small-deck warning always quoted the
