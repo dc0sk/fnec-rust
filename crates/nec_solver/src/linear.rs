@@ -1037,22 +1037,7 @@ pub(crate) fn solve_normal_equations(
     y: &[Complex64],
     cols: usize,
 ) -> Result<Vec<Complex64>, SolveError> {
-    let mut ata = vec![vec![Complex64::new(0.0, 0.0); cols]; cols];
-    let mut aty = vec![Complex64::new(0.0, 0.0); cols];
-    for i in 0..cols {
-        for j in 0..cols {
-            let mut sum = Complex64::new(0.0, 0.0);
-            for row in mat {
-                sum += row[i].conj() * row[j];
-            }
-            ata[i][j] = sum;
-        }
-        let mut sum = Complex64::new(0.0, 0.0);
-        for (row, yr) in mat.iter().zip(y) {
-            sum += row[i].conj() * yr;
-        }
-        aty[i] = sum;
-    }
+    let (mut ata, mut aty) = normal_matrix(mat, y, cols);
     // An all-zero column keeps scale 1, so it is regularised exactly as before.
     let d: Vec<f64> = (0..cols)
         .map(|i| {
@@ -1073,6 +1058,104 @@ pub(crate) fn solve_normal_equations(
     }
     let scaled = solve_square_in_place(&mut ata, &mut aty)?;
     Ok(scaled.iter().zip(&d).map(|(v, s)| v * s).collect())
+}
+
+/// The normal matrix `MᴴM` and right-hand side `Mᴴy` of [`solve_normal_equations`],
+/// bit for bit what the plain triple loop gives (FND-404).
+///
+/// Every entry is `Σ_r conj(m[r][i])·m[r][j]`, summed over `r` ascending from
+/// `+0.0`, exactly as before; only the memory order and the amount of work
+/// change. Measured at 1201 segments (a 1207 x 1207 system) the plain loop was
+/// 2.24 s of a 2.86 s point, 78 %: it read `row[i]` and `row[j]` one heap row
+/// apart for each of 1.76·10⁹ terms, in one dependent add chain, and formed both
+/// triangles of a Hermitian matrix. Here:
+///
+/// - `mat` is copied once into column-major storage, so a column is contiguous;
+/// - only `j ≥ i` is summed, four columns side by side: four independent chains,
+///   each still the original terms in the original order (Rust neither contracts
+///   to FMA nor reassociates, so they stay four ordered sums);
+/// - the lower triangle is the exact mirror. With num-complex's product,
+///   `re(j,i)` is the same two products added in the same order as `re(i,j)`, and
+///   `im(j,i)` is the negation of `im(i,j)` term by term, so sum by sum. The one
+///   trap is the sign of zero: a running sum from `+0.0` is never `−0.0`, but a
+///   `.conj()` of a `+0.0` imaginary part is. Hence `0.0 - v.im`, not `.conj()`:
+///   the bit-level test catches the difference, the printed report does not.
+fn normal_matrix(
+    mat: &[Vec<Complex64>],
+    y: &[Complex64],
+    cols: usize,
+) -> (Vec<Vec<Complex64>>, Vec<Complex64>) {
+    let zero = Complex64::new(0.0, 0.0);
+    let rows = mat.len();
+    let mut colm = vec![zero; rows * cols];
+    for (r, row) in mat.iter().enumerate() {
+        for j in 0..cols {
+            colm[j * rows + r] = row[j];
+        }
+    }
+    let mut ata = vec![vec![zero; cols]; cols];
+    let mut aty = vec![zero; cols];
+    for (i, (row, rhs)) in ata.iter_mut().zip(aty.iter_mut()).enumerate() {
+        *rhs = normal_matrix_row(&colm, rows, y, i, row);
+    }
+    mirror_upper_triangle(&mut ata);
+    (ata, aty)
+}
+
+/// Row `i` of [`normal_matrix`]: the entries `j ≥ i` into `out[i..]`, returning
+/// `(Mᴴy)_i`. Reads only `colm`; writes only its own row.
+fn normal_matrix_row(
+    colm: &[Complex64],
+    rows: usize,
+    y: &[Complex64],
+    i: usize,
+    out: &mut [Complex64],
+) -> Complex64 {
+    let zero = Complex64::new(0.0, 0.0);
+    let cols = out.len();
+    let col = |j: usize| &colm[j * rows..(j + 1) * rows];
+    let ci = col(i);
+    let mut j = i;
+    while j + 4 <= cols {
+        let (c0, c1, c2, c3) = (col(j), col(j + 1), col(j + 2), col(j + 3));
+        let mut s = [zero; 4];
+        for r in 0..rows {
+            let a = ci[r].conj();
+            s[0] += a * c0[r];
+            s[1] += a * c1[r];
+            s[2] += a * c2[r];
+            s[3] += a * c3[r];
+        }
+        out[j..j + 4].copy_from_slice(&s);
+        j += 4;
+    }
+    while j < cols {
+        let cj = col(j);
+        let mut sum = zero;
+        for r in 0..rows {
+            sum += ci[r].conj() * cj[r];
+        }
+        out[j] = sum;
+        j += 1;
+    }
+    let mut sum = zero;
+    for (a, yr) in ci.iter().zip(y) {
+        sum += a.conj() * yr;
+    }
+    sum
+}
+
+/// Fill the strict lower triangle of a Hermitian matrix from its upper one,
+/// exactly: `(j, i) = (re, 0.0 − im)` of `(i, j)` (see [`normal_matrix`] for why
+/// not `.conj()`).
+fn mirror_upper_triangle(a: &mut [Vec<Complex64>]) {
+    for i in 1..a.len() {
+        let (upper, lower) = a.split_at_mut(i);
+        for (j, src) in upper.iter().enumerate() {
+            let v = src[i];
+            lower[0][j] = Complex64::new(v.re, 0.0 - v.im);
+        }
+    }
 }
 
 fn regularization_lambda(a: &[Vec<Complex64>], rel_scale: f64, floor: f64) -> f64 {
@@ -1501,6 +1584,106 @@ mod tests {
     use crate::basis::{ContinuityTransform, SinusoidalTransform};
     use crate::matrix::ZMatrix;
     use num_complex::Complex64;
+
+    /// The normal matrix as it was formed before FND-404: both triangles, row by
+    /// row, one sum per entry. The reference the fast form must match bit for bit.
+    fn normal_matrix_reference(
+        mat: &[Vec<Complex64>],
+        y: &[Complex64],
+        cols: usize,
+    ) -> (Vec<Vec<Complex64>>, Vec<Complex64>) {
+        let mut ata = vec![vec![Complex64::new(0.0, 0.0); cols]; cols];
+        let mut aty = vec![Complex64::new(0.0, 0.0); cols];
+        for i in 0..cols {
+            for j in 0..cols {
+                let mut sum = Complex64::new(0.0, 0.0);
+                for row in mat {
+                    sum += row[i].conj() * row[j];
+                }
+                ata[i][j] = sum;
+            }
+            let mut sum = Complex64::new(0.0, 0.0);
+            for (row, yr) in mat.iter().zip(y) {
+                sum += row[i].conj() * yr;
+            }
+            aty[i] = sum;
+        }
+        (ata, aty)
+    }
+
+    /// A deterministic pseudo-random complex matrix (xorshift), with columns 0
+    /// and `real_col` real and the last column all zero, so the sign-of-zero and
+    /// empty-sum cases are in every size.
+    fn test_matrix(rows: usize, cols: usize, seed: u64) -> (Vec<Vec<Complex64>>, Vec<Complex64>) {
+        let mut s = seed | 1;
+        let mut next = || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            (s >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
+        };
+        let real_col = cols / 2;
+        let zero_col = cols.saturating_sub(1);
+        let mat = (0..rows)
+            .map(|_| {
+                (0..cols)
+                    .map(|j| {
+                        let (re, im) = (next(), next());
+                        if cols > 2 && j == zero_col {
+                            Complex64::new(0.0, 0.0)
+                        } else if j == real_col || j == 0 {
+                            Complex64::new(re, 0.0)
+                        } else {
+                            Complex64::new(re, im)
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        let y = (0..rows).map(|_| Complex64::new(next(), next())).collect();
+        (mat, y)
+    }
+
+    /// Count the words in which two complex arrays differ, comparing bits (so a
+    /// `-0.0` against a `+0.0` counts; `==` would call them equal).
+    fn bit_mismatches(a: &[Complex64], b: &[Complex64]) -> usize {
+        assert_eq!(a.len(), b.len());
+        a.iter()
+            .zip(b)
+            .map(|(x, y)| {
+                usize::from(x.re.to_bits() != y.re.to_bits())
+                    + usize::from(x.im.to_bits() != y.im.to_bits())
+            })
+            .sum()
+    }
+
+    /// FND-404: the fast normal matrix is the old one bit for bit. Square and
+    /// tall, every width around the 4-column blocking remainder, with a real
+    /// column (whose mirrored imaginary parts are zeros of a definite sign) and an
+    /// all-zero one. A report-level test cannot see the mirror's sign of zero:
+    /// replacing it by `.conj()` was measured to change one word here and no
+    /// printed digit.
+    #[test]
+    fn normal_matrix_is_bit_identical_to_the_reference() {
+        let mut sizes: Vec<(usize, usize)> = (1..=9).map(|c| (c, c)).collect();
+        sizes.extend((1..=9).map(|c| (c + 5, c)));
+        sizes.extend([(0, 3), (3, 0), (40, 33), (47, 38)]);
+        for (seed, &(rows, cols)) in sizes.iter().enumerate() {
+            let (mat, y) = test_matrix(rows, cols, 0x9e37_79b9 + seed as u64);
+            let (ata, aty) = normal_matrix(&mat, &y, cols);
+            let (ref_ata, ref_aty) = normal_matrix_reference(&mat, &y, cols);
+            let bad: usize = ata
+                .iter()
+                .zip(&ref_ata)
+                .map(|(a, b)| bit_mismatches(a, b))
+                .sum::<usize>()
+                + bit_mismatches(&aty, &ref_aty);
+            assert_eq!(
+                bad, 0,
+                "{rows} x {cols}: {bad} words differ from the reference"
+            );
+        }
+    }
 
     /// The row's value on a current: what the solver forces to zero.
     fn row_value(row: ConstraintRow, i: &[f64]) -> f64 {
