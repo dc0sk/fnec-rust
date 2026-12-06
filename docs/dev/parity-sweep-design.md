@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/dev/parity-sweep-design.md
 status: living
-last_updated: 2026-11-14
+last_updated: 2026-12-05
 ---
 
 # Parity sweep — design (draft for review)
@@ -272,3 +272,12 @@ takes the path basis (it is not parallel to its image, FND-171); the `R-network`
 perpendicular to the antenna (FND-174); a monopole on PEC is solved as its doubled image,
 whose two halves both start at the ground point — a reversed split (FND-082). The solve
 takes its route from the same `hallen_route` the record uses.
+
+## `route=graph` (FND-363, 2026-12-05)
+
+`route=` printed `paths` for a section-graph solve (a loop, a T, a radius step, the
+image problem of a grounded junction) as for a conductor-path solve, so the
+sweep compared a field that could not tell the two apart: a cell that moved between
+the path basis and the graph would have kept its blessed label. The graph has its
+own value now, and the manifest was regenerated for it (#689); the diff is 90 cells
+`route=paths` → `route=graph` and one new `reached route=graph` line, nothing else.

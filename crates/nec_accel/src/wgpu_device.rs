@@ -755,6 +755,30 @@ pub struct RpGpuResult {
     pub phi_deg: f64,
 }
 
+/// Why [`run_rp_farfield_batch_wgpu`] returned no pattern. It was `None` for all
+/// of these, and the CLI told the user "no wgpu adapter available" for a device
+/// lost under the readback (FND-346). A caller falls back to the CPU on any of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RpDeclined {
+    /// No wgpu adapter, with the driver's reason.
+    NoAdapter(String),
+    /// An adapter exists but the device request failed, with the driver's reason.
+    DeviceFailed(String),
+    /// The dispatch ran and its readback did not complete: a device lost, a wait
+    /// that timed out, a map that failed, or a mapped range that was not there.
+    Readback(String),
+}
+
+impl std::fmt::Display for RpDeclined {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RpDeclined::NoAdapter(why) => write!(f, "no wgpu adapter available ({why})"),
+            RpDeclined::DeviceFailed(why) => write!(f, "the device request failed ({why})"),
+            RpDeclined::Readback(why) => write!(f, "the readback failed ({why})"),
+        }
+    }
+}
+
 /// Result of `run_rp_farfield_wgpu`.
 #[derive(Debug, Clone)]
 pub enum RpPipelineResult {
@@ -855,19 +879,7 @@ pub async fn run_rp_farfield_wgpu(
     let n = segments.len() as u32;
 
     // ---- pack segment data (f64 → f32) --------------------------------------
-    let seg_data: Vec<GpuSegmentF32> = segments
-        .iter()
-        .map(|s| GpuSegmentF32 {
-            mid_x: s.midpoint[0] as f32,
-            mid_y: s.midpoint[1] as f32,
-            mid_z: s.midpoint[2] as f32,
-            dir_x: s.direction[0] as f32,
-            dir_y: s.direction[1] as f32,
-            dir_z: s.direction[2] as f32,
-            length: s.length as f32,
-            _pad: 0.0,
-        })
-        .collect();
+    let seg_data: Vec<GpuSegmentF32> = pack_pattern_segments(segments);
 
     // ---- pack current data (Complex64 → f32 pairs) --------------------------
     let cur_data: Vec<f32> = currents
@@ -1064,23 +1076,24 @@ pub async fn run_rp_farfield_wgpu(
 /// A single readback retrieves all results.  This eliminates the per-point
 /// command-encoder and device.poll overhead of the earlier per-point loop.
 ///
-/// Returns `None` when no wgpu adapter can be obtained; the caller should
-/// fall back to the CPU path in that case.
+/// Returns `Err` when the device cannot give the pattern, saying which way it
+/// failed ([`RpDeclined`]); the caller falls back to the CPU path.
 pub async fn run_rp_farfield_batch_wgpu(
     segments: &[crate::kernel_reference::GpuSegment],
     currents: &[num_complex::Complex64],
     k: f64,
     total_radiated: f64,
     points: &[(f64, f64)],
-) -> Option<Vec<RpGpuResult>> {
+) -> Result<Vec<RpGpuResult>, RpDeclined> {
     if points.is_empty() {
-        return Some(Vec::new());
+        return Ok(Vec::new());
     }
 
     // ---- device setup (shared, built once per process) ----------------------
     let ctx = match shared_gpu_context().await {
         GpuAcquire::Ready(c) => c,
-        GpuAcquire::NoAdapter(_) | GpuAcquire::DeviceFailed(_) => return None,
+        GpuAcquire::NoAdapter(why) => return Err(RpDeclined::NoAdapter(why)),
+        GpuAcquire::DeviceFailed(why) => return Err(RpDeclined::DeviceFailed(why)),
     };
     let (device, queue) = (&ctx.device, &ctx.queue);
 
@@ -1088,19 +1101,7 @@ pub async fn run_rp_farfield_batch_wgpu(
     let n_points = points.len() as u32;
 
     // ---- pack input data (f64 → f32) ----------------------------------------
-    let seg_data: Vec<GpuSegmentF32> = segments
-        .iter()
-        .map(|s| GpuSegmentF32 {
-            mid_x: s.midpoint[0] as f32,
-            mid_y: s.midpoint[1] as f32,
-            mid_z: s.midpoint[2] as f32,
-            dir_x: s.direction[0] as f32,
-            dir_y: s.direction[1] as f32,
-            dir_z: s.direction[2] as f32,
-            length: s.length as f32,
-            _pad: 0.0,
-        })
-        .collect();
+    let seg_data: Vec<GpuSegmentF32> = pack_pattern_segments(segments);
 
     let cur_data: Vec<f32> = currents
         .iter()
@@ -1295,11 +1296,11 @@ pub async fn run_rp_farfield_batch_wgpu(
     slice.map_async(wgpu::MapMode::Read, move |r| {
         let _ = tx.send(r);
     });
-    if await_map(device, &rx).is_err() {
-        return None;
+    if let Err(why) = await_map(device, &rx) {
+        return Err(RpDeclined::Readback(why));
     }
     let Ok(raw) = slice.get_mapped_range() else {
-        return None;
+        return Err(RpDeclined::Readback("mapped range unavailable".into()));
     };
     let vals: &[f32] = bytemuck::cast_slice(&raw);
 
@@ -1364,7 +1365,7 @@ pub async fn run_rp_farfield_batch_wgpu(
     drop(raw);
     readback_buf.unmap();
 
-    Some(results)
+    Ok(results)
 }
 
 // ---------------------------------------------------------------------------
@@ -1385,6 +1386,88 @@ struct GpuSegmentZ {
     radius: f32,
     _pad0: f32,
     _pad1: f32,
+}
+
+/// The centre of the bounding box of `points`, in f64 (the origin of none).
+fn bbox_centre(points: impl Iterator<Item = [f64; 3]>) -> [f64; 3] {
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    for p in points {
+        for a in 0..3 {
+            lo[a] = lo[a].min(p[a]);
+            hi[a] = hi[a].max(p[a]);
+        }
+    }
+    if lo[0] > hi[0] {
+        return [0.0; 3];
+    }
+    [
+        0.5 * (lo[0] + hi[0]),
+        0.5 * (lo[1] + hi[1]),
+        0.5 * (lo[2] + hi[2]),
+    ]
+}
+
+/// `p - centre`, subtracted in f64 and only then cast: an f32 holds 24 bits, so a
+/// structure 1e5 m from the origin lost the metre to the cast (a step of 0.0078 m
+/// at 1e5, 0.0625 m at 1e6) before any phase was formed (FND-346).
+fn about(p: [f64; 3], centre: [f64; 3]) -> [f32; 3] {
+    [
+        (p[0] - centre[0]) as f32,
+        (p[1] - centre[1]) as f32,
+        (p[2] - centre[2]) as f32,
+    ]
+}
+
+/// The pattern kernel's segments, recentred on their bounding box.
+///
+/// A far field is translation-invariant up to one phase factor common to F_theta
+/// and F_phi, so a gain, the relative phase of the two components and the axial
+/// ratio are unchanged; the f32 error now scales with the structure's extent, not
+/// with where it sits. The same applies to [`pack_z_segments`]: the Z matrix reads
+/// only the differences of positions.
+fn pack_pattern_segments(segments: &[crate::kernel_reference::GpuSegment]) -> Vec<GpuSegmentF32> {
+    let c = bbox_centre(segments.iter().map(|s| s.midpoint));
+    segments
+        .iter()
+        .map(|s| {
+            let m = about(s.midpoint, c);
+            GpuSegmentF32 {
+                mid_x: m[0],
+                mid_y: m[1],
+                mid_z: m[2],
+                dir_x: s.direction[0] as f32,
+                dir_y: s.direction[1] as f32,
+                dir_z: s.direction[2] as f32,
+                length: s.length as f32,
+                _pad: 0.0,
+            }
+        })
+        .collect()
+}
+
+/// The Z-fill kernel's segments, recentred on their bounding box (free space: the
+/// matrix is a function of position differences).
+fn pack_z_segments(segments: &[ZSegmentInput]) -> Vec<GpuSegmentZ> {
+    let c = bbox_centre(segments.iter().map(|s| s.midpoint));
+    segments
+        .iter()
+        .map(|s| {
+            let m = about(s.midpoint, c);
+            GpuSegmentZ {
+                mid_x: m[0],
+                mid_y: m[1],
+                mid_z: m[2],
+                dir_x: s.direction[0] as f32,
+                dir_y: s.direction[1] as f32,
+                dir_z: s.direction[2] as f32,
+                length: s.length as f32,
+                radius: s.radius as f32,
+                _pad0: 0.0,
+                _pad1: 0.0,
+            }
+        })
+        .collect()
 }
 
 /// Uniform block for the Z-matrix fill shader (k, n, pad, pad — 16 bytes).
@@ -1462,21 +1545,7 @@ pub async fn fill_zmatrix_wgpu(
     }
 
     // ---- pack segment data (f64 → f32) ------------------------------------
-    let seg_data: Vec<GpuSegmentZ> = segments
-        .iter()
-        .map(|s| GpuSegmentZ {
-            mid_x: s.midpoint[0] as f32,
-            mid_y: s.midpoint[1] as f32,
-            mid_z: s.midpoint[2] as f32,
-            dir_x: s.direction[0] as f32,
-            dir_y: s.direction[1] as f32,
-            dir_z: s.direction[2] as f32,
-            length: s.length as f32,
-            radius: s.radius as f32,
-            _pad0: 0.0,
-            _pad1: 0.0,
-        })
-        .collect();
+    let seg_data: Vec<GpuSegmentZ> = pack_z_segments(segments);
 
     // ---- buffers -----------------------------------------------------------
     let seg_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1707,21 +1776,7 @@ pub async fn microbench_zmatrix_dispatch(
     let device_init_us = t_dev.elapsed().as_micros() as u64;
 
     // ---- build pipeline + buffers once ------------------------------------
-    let seg_data: Vec<GpuSegmentZ> = segments
-        .iter()
-        .map(|s| GpuSegmentZ {
-            mid_x: s.midpoint[0] as f32,
-            mid_y: s.midpoint[1] as f32,
-            mid_z: s.midpoint[2] as f32,
-            dir_x: s.direction[0] as f32,
-            dir_y: s.direction[1] as f32,
-            dir_z: s.direction[2] as f32,
-            length: s.length as f32,
-            radius: s.radius as f32,
-            _pad0: 0.0,
-            _pad1: 0.0,
-        })
-        .collect();
+    let seg_data: Vec<GpuSegmentZ> = pack_z_segments(segments);
     let seg_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("microbench-segs"),
         contents: bytemuck::cast_slice(&seg_data),
@@ -2232,21 +2287,7 @@ async fn solve_resident(
     }
 
     // ---- segment data for the fill kernel ---------------------------------
-    let seg_data: Vec<GpuSegmentZ> = segments
-        .iter()
-        .map(|sg| GpuSegmentZ {
-            mid_x: sg.midpoint[0] as f32,
-            mid_y: sg.midpoint[1] as f32,
-            mid_z: sg.midpoint[2] as f32,
-            dir_x: sg.direction[0] as f32,
-            dir_y: sg.direction[1] as f32,
-            dir_z: sg.direction[2] as f32,
-            length: sg.length as f32,
-            radius: sg.radius as f32,
-            _pad0: 0.0,
-            _pad1: 0.0,
-        })
-        .collect();
+    let seg_data: Vec<GpuSegmentZ> = pack_z_segments(segments);
     let seg_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("hallen-segs"),
         contents: bytemuck::cast_slice(&seg_data),
@@ -2913,5 +2954,81 @@ mod wait_timeout_tests {
             !fault.device_suspect && fault.why.contains("out of range"),
             "{fault:?}"
         );
+    }
+}
+
+/// FND-346: the segment packers recentre before the f32 cast. Adapter-free.
+#[cfg(test)]
+mod pack_tests {
+    use super::{pack_pattern_segments, pack_z_segments, ZSegmentInput};
+    use crate::kernel_reference::GpuSegment;
+
+    /// The end-fire pair of the finding: two 21-segment wires 5.28 m apart,
+    /// translated by `x` metres along X.
+    fn pair(x: f64) -> (Vec<GpuSegment>, Vec<ZSegmentInput>) {
+        let mut g = Vec::new();
+        let mut z = Vec::new();
+        for wire in 0..2 {
+            for i in 0..21 {
+                let mid = [
+                    x + 5.28 * wire as f64,
+                    0.0,
+                    -5.2 + (i as f64 + 0.5) * 10.4 / 21.0,
+                ];
+                g.push(GpuSegment {
+                    midpoint: mid,
+                    direction: [0.0, 0.0, 1.0],
+                    length: 10.4 / 21.0,
+                });
+                z.push(ZSegmentInput {
+                    midpoint: mid,
+                    direction: [0.0, 0.0, 1.0],
+                    length: 10.4 / 21.0,
+                    radius: 1e-3,
+                });
+            }
+        }
+        (g, z)
+    }
+
+    /// The packed midpoints of a deck 1e6 m from the origin equal those of the
+    /// same deck at the origin to 1e-6 m. Unrecentred, an f32 holds 0.0625 m at
+    /// 1e6, so they differed by up to 3 cm. The bound is tight enough that a
+    /// recentring done after the cast, which only moves the quantised values, is
+    /// red too.
+    #[test]
+    fn packed_midpoints_do_not_depend_on_where_the_deck_sits() {
+        let (g0, z0) = pair(0.0);
+        for x in [1e3, 1e5, 1e6] {
+            let (g, z) = pair(x);
+            let (p0, p) = (pack_pattern_segments(&g0), pack_pattern_segments(&g));
+            let (q0, q) = (pack_z_segments(&z0), pack_z_segments(&z));
+            for i in 0..g.len() {
+                for (a, b, what) in [
+                    (p0[i].mid_x, p[i].mid_x, "pattern x"),
+                    (p0[i].mid_z, p[i].mid_z, "pattern z"),
+                    (q0[i].mid_x, q[i].mid_x, "z-fill x"),
+                    (q0[i].mid_z, q[i].mid_z, "z-fill z"),
+                ] {
+                    assert!(
+                        (a as f64 - b as f64).abs() < 1e-6,
+                        "{what} of segment {i} at X = {x}: {a} against {b}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Recentring is a translation of the whole deck: the pair's packed midpoints
+    /// are symmetric about the bounding-box centre.
+    #[test]
+    fn the_packed_deck_is_centred_on_its_bounding_box() {
+        let (g, _) = pair(1e6);
+        let p = pack_pattern_segments(&g);
+        let (lo, hi) = p.iter().fold((f32::MAX, f32::MIN), |(lo, hi), s| {
+            (lo.min(s.mid_x), hi.max(s.mid_x))
+        });
+        assert!((lo + hi).abs() < 1e-6, "{lo} {hi}");
+        assert!(pack_pattern_segments(&[]).is_empty());
     }
 }

@@ -127,7 +127,7 @@ An f32 solve that has not converged must not be reported as a result.
 |:--|:-----|:--------|:---------|
 | 1 | `solve_hallen_gpu_resident` | yes | `gpu_resident_never_reports_a_diverged_solve` |
 | 2 | resident currents vs the f64 problem | yes | `device_residual_f64.rs` (FND-307): the CLI's residual is against the CPU's f64 fill and declines above `DEVICE_REL_RESIDUAL_MAX`; the worker the same (`worker_device_residual.rs`). `fill_zmatrix_wgpu` no longer feeds a solve |
-| 3 | RP far-field kernels | n/a | no linear solve involved |
+| 3 | RP far-field kernels | yes | no linear solve, but an f32 kernel: the device pattern is recentred before the cast and spot-checked in f64 (FND-346) — `device_pattern::tests` (the check and its wiring, adapter-free), `pack_tests` (the recentring), `gpu_rp_exec.rs` (a deck 1e6 m out, a bound no f32 pattern meets). What it does not see: directions the sample does not name, and errors below `DEVICE_PATTERN_MAX_DB_DEFAULT` |
 
 Single seam: every GPU-resident solve returns through one function, and the gate is
 in it. There is no second way to reach that kernel.

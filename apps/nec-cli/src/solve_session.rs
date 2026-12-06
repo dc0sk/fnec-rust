@@ -1,4 +1,5 @@
 use super::exec_profile::ExecutionMode;
+use super::warnings::DeviceOrigin;
 use nec_model::card::Card;
 
 use nec_solver::constants::C0;
@@ -1312,6 +1313,12 @@ pub(crate) fn probe_feedpoints(
         for w in shown {
             eprintln!("{}warning: {w}", cfg.stderr_prefix);
         }
+    }
+    // What holds whatever the solver is printed on every solver (FND-341): the
+    // list sat inside the Hallén-only arm above, so `converge --solver mpie` dropped
+    // the close-parallel and overridden-source warnings the main command prints
+    // unconditionally (`main.rs`, beside `solver_neutral_warnings`).
+    if print_caveats {
         for w in nec_solver::validate::solver_neutral_warnings(deck, &segs) {
             eprintln!("{}warning: {w}", cfg.stderr_prefix);
         }
@@ -1339,6 +1346,9 @@ pub(crate) fn probe_feedpoints(
             cfg.ground_solver,
             &[], // Laplace loads apply to the main command's solve path only.
             GeometryCaveats::ShownByCaller,
+            // A probe has no automatic pick and no lane: the device is asked for
+            // only by a typed `--exec gpu`.
+            DeviceOrigin::ExplicitGpu,
         )?;
         // A probe is not a sweep point: each one still says so itself, as
         // before the sweep caveat was aggregated (FND-069).
@@ -1426,6 +1436,7 @@ fn maybe_gpu_resident_hallen(
     segs: &[Segment],
     plan: &GpuResidentPlan,
     freq_hz: f64,
+    origin: DeviceOrigin,
 ) -> Option<nec_solver::HallenSolution> {
     let GpuResidentPlan {
         hallen_rhs,
@@ -1443,7 +1454,7 @@ fn maybe_gpu_resident_hallen(
         .collect();
 
     // Said here, where the path is actually taken, and only below the crossover.
-    crate::warnings::warn_gpu_resident_solve_is_slower(segs.len());
+    crate::warnings::warn_gpu_resident_solve_is_slower(origin, segs.len());
 
     let x = pollster::block_on(nec_accel::solve_hallen_gpu_resident(
         &z_inputs,
@@ -1496,6 +1507,7 @@ pub(super) fn solve_frequency_point(
     ground_solver: GroundSolver,
     laplace_loads: &[nec_solver::LaplaceLoad],
     geometry_caveats: GeometryCaveats,
+    device_origin: DeviceOrigin,
 ) -> Result<FrequencySolveResult, String> {
     // Incident plane waves and current sources are solved on the Hallén path
     // only (crate::planewave / solve_hallen_current_source).
@@ -1693,9 +1705,12 @@ pub(super) fn solve_frequency_point(
             // plain delta-gap route in free space — so it asks the shared
             // predicate rather than assuming, and declines anything else —
             // decided once, in `resident_plan`, before the fill.
-            let gpu_sol = resident_plan
-                .as_ref()
-                .and_then(|plan| Some((maybe_gpu_resident_hallen(segs, plan, freq_hz)?, plan)));
+            let gpu_sol = resident_plan.as_ref().and_then(|plan| {
+                Some((
+                    maybe_gpu_resident_hallen(segs, plan, freq_hz, device_origin)?,
+                    plan,
+                ))
+            });
 
             // The device's answer, kept only if its residual against the f64
             // problem is inside the bound; otherwise the routed CPU solve below
@@ -1727,7 +1742,11 @@ pub(super) fn solve_frequency_point(
                 )
                 .residual(&z_mat, &sol.currents);
                 let max = nec_solver::validate::device_residual_max()?;
-                match nec_solver::validate::device_residual_decline(res.1, max) {
+                match nec_solver::validate::device_residual_decline(
+                    device_origin.label(),
+                    res.1,
+                    max,
+                ) {
                     Some(w) => eprintln!("warning: {w}"),
                     None => device = Some((sol.currents, res)),
                 }
@@ -2057,39 +2076,32 @@ pub(super) fn solve_frequency_point(
             .map(|p| (p.theta_deg, p.phi_deg))
             .collect();
 
-        let gpu_results = pollster::block_on(nec_accel::wgpu_device::run_rp_farfield_batch_wgpu(
-            &gpu_segments,
-            &i_vec,
-            k,
-            total_radiated,
-            &points_tuples,
-        ));
-
-        match gpu_results {
-            Some(rows) => {
-                rp_on_device = true;
-                rows.iter()
-                    .map(|r| PatternRow {
-                        theta_deg: r.theta_deg,
-                        phi_deg: r.phi_deg,
-                        gain_total_dbi: r.gain_total_dbi,
-                        gain_theta_dbi: r.gain_theta_dbi,
-                        gain_phi_dbi: r.gain_phi_dbi,
-                        axial_ratio: r.axial_ratio,
-                        // The device path computes gains only.
-                        e_field: None,
-                        ellipse: None,
-                    })
+        // The device's pattern is f32; a few of its directions are recomputed in
+        // f64 and compared before it is printed, and its absence says which way it
+        // failed (FND-346).
+        let bound_db = crate::device_pattern::device_pattern_max_db()?;
+        let (rows, on_device) = crate::device_pattern::device_pattern_or_cpu(
+            device_origin,
+            pattern_points,
+            bound_db,
+            || {
+                pollster::block_on(nec_accel::wgpu_device::run_rp_farfield_batch_wgpu(
+                    &gpu_segments,
+                    &i_vec,
+                    k,
+                    total_radiated,
+                    &points_tuples,
+                ))
+            },
+            |pts| {
+                compute_radiation_pattern(segs, &i_vec, freq_hz, pts, ground)
+                    .iter()
+                    .map(pattern_row)
                     .collect()
-            }
-            None => {
-                // No adapter available — fall back to CPU path silently.
-                eprintln!("warning: --exec gpu: no wgpu adapter available, falling back to CPU RP");
-                let results =
-                    compute_radiation_pattern(segs, &i_vec, freq_hz, pattern_points, ground);
-                results.iter().map(pattern_row).collect()
-            }
-        }
+            },
+        );
+        rp_on_device = on_device;
+        rows
     } else {
         // Standard CPU path
         let results = compute_radiation_pattern(segs, &i_vec, freq_hz, pattern_points, ground);
@@ -2316,24 +2328,15 @@ pub(super) struct DecisionInputs<'a> {
 /// `key=value` fields appended to the `diag:` line; see [`DecisionInputs`].
 pub(super) fn decision_record(d: &DecisionInputs<'_>) -> String {
     let route = match d.solver_mode {
-        SolverMode::Hallen => route_label(nec_solver::hallen_route(d.deck, d.segs)),
+        SolverMode::Hallen => nec_solver::hallen_route(d.deck, d.segs).basis_label(),
         // The order the sinusoidal arm solves in (FND-233).
         SolverMode::Sinusoidal => {
             let order = nec_solver::SegmentOrder::chains(d.segs);
-            route_label(nec_solver::hallen_route(d.deck, &order.segments(d.segs)))
+            nec_solver::hallen_route(d.deck, &order.segments(d.segs)).basis_label()
         }
         SolverMode::Mpie => "mpie",
         SolverMode::Pulse | SolverMode::Continuity => "pulse",
     };
-    fn route_label(r: nec_solver::HallenRoute) -> &'static str {
-        if r.unsupported_topology {
-            "unsupported"
-        } else if r.paths {
-            "paths"
-        } else {
-            "plain"
-        }
-    }
     let drive = if deck_has_plane_wave(d.deck) {
         "planewave"
     } else if nec_solver::feedpoints(d.deck)
