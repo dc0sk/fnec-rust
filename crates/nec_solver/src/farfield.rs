@@ -624,88 +624,83 @@ pub fn integrate_radiated_power(
 /// Total-radiated-power normalisation integral that is aware of the ground
 /// model. Ground planes (PEC or finite) integrate the upper hemisphere with the
 /// corresponding far-field (image / Fresnel); free space integrates the sphere.
+///
+/// The one copy of the loop (FND-412): `integrate_radiated_power`, the device
+/// route's entry, had its own, identical for free space and PEC. Each of the
+/// 181 x 360 (91 x 360 over ground) terms is computed independently, a θ row per
+/// task across the rayon pool, and the terms are then added serially in the
+/// original `(it, ip)` order from `0.0`, so the sum is bit-identical to the serial
+/// loop. Summing per-row partial sums instead would change the bits; the unit
+/// test compares the result with the serial loop word for word. Measured at 1201
+/// segments: 600 ms serial, 35 ms on 32 threads.
 fn integrate_power_for_ground(
     segs: &[Segment],
     i_vec: &[Complex64],
     k: f64,
     ground: &GroundModel,
 ) -> f64 {
+    use rayon::prelude::*;
     let has_ground = !matches!(ground, GroundModel::FreeSpace);
     let (n_theta, theta_max_deg): (usize, f64) = if has_ground { (91, 90.0) } else { (181, 180.0) };
     let n_phi = 360usize;
     let d_theta = theta_max_deg.to_radians() / (n_theta as f64 - 1.0);
     let d_phi = 2.0 * PI / n_phi as f64;
 
-    let mut total = 0.0_f64;
-    for it in 0..n_theta {
+    // One θ row's terms, in φ order. A row whose sin θ is zero (θ = 0°, 180°)
+    // contributes nothing, as the serial loop skipped it.
+    let row_terms = |it: usize| -> Vec<f64> {
         let theta_deg = it as f64 * theta_max_deg / (n_theta as f64 - 1.0);
         let sin_theta = theta_deg.to_radians().sin();
         if sin_theta == 0.0 {
-            continue;
+            return Vec::new();
         }
         let w_theta = if it == 0 || it == n_theta - 1 {
             0.5 * d_theta
         } else {
             d_theta
         };
-        for ip in 0..n_phi {
-            let phi_deg = ip as f64;
-            let (f_t, f_p) = match ground {
-                GroundModel::PerfectConductor => {
-                    far_field_components_with_image(segs, i_vec, k, theta_deg, phi_deg)
-                }
-                GroundModel::SimpleFiniteGround { eps_r, sigma } => {
-                    far_field_components_fresnel(segs, i_vec, k, theta_deg, phi_deg, *eps_r, *sigma)
-                }
-                _ => far_field_components(segs, i_vec, k, theta_deg, phi_deg),
-            };
-            total += (f_t.norm_sqr() + f_p.norm_sqr()) * sin_theta * w_theta * d_phi;
+        (0..n_phi)
+            .map(|ip| {
+                let phi_deg = ip as f64;
+                let (f_t, f_p) = match ground {
+                    GroundModel::PerfectConductor => {
+                        far_field_components_with_image(segs, i_vec, k, theta_deg, phi_deg)
+                    }
+                    GroundModel::SimpleFiniteGround { eps_r, sigma } => {
+                        far_field_components_fresnel(
+                            segs, i_vec, k, theta_deg, phi_deg, *eps_r, *sigma,
+                        )
+                    }
+                    _ => far_field_components(segs, i_vec, k, theta_deg, phi_deg),
+                };
+                (f_t.norm_sqr() + f_p.norm_sqr()) * sin_theta * w_theta * d_phi
+            })
+            .collect()
+    };
+    let rows: Vec<Vec<f64>> = (0..n_theta).into_par_iter().map(row_terms).collect();
+    let mut total = 0.0_f64;
+    for row in &rows {
+        for term in row {
+            total += term;
         }
     }
     total
 }
 
+/// [`integrate_radiated_power`]'s integral: free space or a PEC ground, through
+/// the one loop.
 fn integrate_radiated_power_inner(
     segs: &[Segment],
     i_vec: &[Complex64],
     k: f64,
     pec_ground: bool,
 ) -> f64 {
-    let (n_theta, theta_max_deg): (usize, f64) = if pec_ground { (91, 90.0) } else { (181, 180.0) };
-    let n_phi = 360usize;
-    let d_theta = theta_max_deg.to_radians() / (n_theta as f64 - 1.0);
-    let d_phi = 2.0 * PI / n_phi as f64;
-
-    let mut total = 0.0_f64;
-
-    for it in 0..n_theta {
-        let theta_deg = it as f64 * theta_max_deg / (n_theta as f64 - 1.0);
-        let th = theta_deg.to_radians();
-        let sin_theta = th.sin();
-        if sin_theta == 0.0 {
-            // θ = 0° or θ = 90°/180°: singular edge, pattern vanishes for dipole.
-            continue;
-        }
-        // θ weight (trapezoidal: half weight for endpoints)
-        let w_theta = if it == 0 || it == n_theta - 1 {
-            0.5 * d_theta
-        } else {
-            d_theta
-        };
-
-        for ip in 0..n_phi {
-            let phi_deg = ip as f64;
-            let (f_t, f_p) = if pec_ground {
-                far_field_components_with_image(segs, i_vec, k, theta_deg, phi_deg)
-            } else {
-                far_field_components(segs, i_vec, k, theta_deg, phi_deg)
-            };
-            let u = f_t.norm_sqr() + f_p.norm_sqr();
-            total += u * sin_theta * w_theta * d_phi;
-        }
-    }
-
-    total
+    let ground = if pec_ground {
+        GroundModel::PerfectConductor
+    } else {
+        GroundModel::FreeSpace
+    };
+    integrate_power_for_ground(segs, i_vec, k, &ground)
 }
 
 /// Compute the complex far-field θ and φ components with PEC ground image.
@@ -1111,6 +1106,135 @@ mod tests {
             length: 1.0,
             radius: 0.001,
             part: crate::geometry::SegmentPart::Whole,
+        }
+    }
+
+    /// The two serial copies of the sphere integral as they were before FND-412:
+    /// the reference the parallel terms must sum to, bit for bit.
+    fn power_for_ground_reference(
+        segs: &[Segment],
+        i_vec: &[Complex64],
+        k: f64,
+        ground: &GroundModel,
+    ) -> f64 {
+        let has_ground = !matches!(ground, GroundModel::FreeSpace);
+        let (n_theta, theta_max_deg): (usize, f64) =
+            if has_ground { (91, 90.0) } else { (181, 180.0) };
+        let n_phi = 360usize;
+        let d_theta = theta_max_deg.to_radians() / (n_theta as f64 - 1.0);
+        let d_phi = 2.0 * PI / n_phi as f64;
+        let mut total = 0.0_f64;
+        for it in 0..n_theta {
+            let theta_deg = it as f64 * theta_max_deg / (n_theta as f64 - 1.0);
+            let sin_theta = theta_deg.to_radians().sin();
+            if sin_theta == 0.0 {
+                continue;
+            }
+            let w_theta = if it == 0 || it == n_theta - 1 {
+                0.5 * d_theta
+            } else {
+                d_theta
+            };
+            for ip in 0..n_phi {
+                let phi_deg = ip as f64;
+                let (f_t, f_p) = match ground {
+                    GroundModel::PerfectConductor => {
+                        far_field_components_with_image(segs, i_vec, k, theta_deg, phi_deg)
+                    }
+                    GroundModel::SimpleFiniteGround { eps_r, sigma } => {
+                        far_field_components_fresnel(
+                            segs, i_vec, k, theta_deg, phi_deg, *eps_r, *sigma,
+                        )
+                    }
+                    _ => far_field_components(segs, i_vec, k, theta_deg, phi_deg),
+                };
+                total += (f_t.norm_sqr() + f_p.norm_sqr()) * sin_theta * w_theta * d_phi;
+            }
+        }
+        total
+    }
+
+    fn radiated_power_inner_reference(
+        segs: &[Segment],
+        i_vec: &[Complex64],
+        k: f64,
+        pec_ground: bool,
+    ) -> f64 {
+        let (n_theta, theta_max_deg): (usize, f64) =
+            if pec_ground { (91, 90.0) } else { (181, 180.0) };
+        let n_phi = 360usize;
+        let d_theta = theta_max_deg.to_radians() / (n_theta as f64 - 1.0);
+        let d_phi = 2.0 * PI / n_phi as f64;
+        let mut total = 0.0_f64;
+        for it in 0..n_theta {
+            let theta_deg = it as f64 * theta_max_deg / (n_theta as f64 - 1.0);
+            let th = theta_deg.to_radians();
+            let sin_theta = th.sin();
+            if sin_theta == 0.0 {
+                continue;
+            }
+            let w_theta = if it == 0 || it == n_theta - 1 {
+                0.5 * d_theta
+            } else {
+                d_theta
+            };
+            for ip in 0..n_phi {
+                let phi_deg = ip as f64;
+                let (f_t, f_p) = if pec_ground {
+                    far_field_components_with_image(segs, i_vec, k, theta_deg, phi_deg)
+                } else {
+                    far_field_components(segs, i_vec, k, theta_deg, phi_deg)
+                };
+                let u = f_t.norm_sqr() + f_p.norm_sqr();
+                total += u * sin_theta * w_theta * d_phi;
+            }
+        }
+        total
+    }
+
+    /// FND-412: the one sphere integral, its terms computed across the pool and
+    /// added in the serial order, is both old copies bit for bit — over free
+    /// space, PEC and a finite ground, and through the device route's entry. A
+    /// slanted 7-segment wire above ground with uneven complex currents, so no
+    /// symmetry hides an ordering change.
+    #[test]
+    fn sphere_integral_is_bit_identical_to_the_serial_sum() {
+        let dir = [0.6, 0.0, 0.8];
+        let segs: Vec<Segment> = (0..7)
+            .map(|m| {
+                let t = m as f64 * 0.7 - 2.1;
+                let mid = [dir[0] * t, 0.1 * t, 3.0 + dir[2] * t];
+                let mut s = one_metre_segment();
+                s.tag_index = m as u32 + 1;
+                s.global_index = m;
+                s.midpoint = mid;
+                s.direction = dir;
+                s.length = 0.7;
+                s.start = [mid[0] - 0.35 * dir[0], mid[1], mid[2] - 0.35 * dir[2]];
+                s.end = [mid[0] + 0.35 * dir[0], mid[1], mid[2] + 0.35 * dir[2]];
+                s
+            })
+            .collect();
+        let i_vec: Vec<Complex64> = (0..7)
+            .map(|m| Complex64::new(1.0 / (1.0 + m as f64), 0.3 * (m as f64 - 2.5)))
+            .collect();
+        let k = 2.0 * PI / (C0 / 14.2e6);
+        for ground in [
+            GroundModel::FreeSpace,
+            GroundModel::PerfectConductor,
+            GroundModel::SimpleFiniteGround {
+                eps_r: 13.0,
+                sigma: 0.005,
+            },
+        ] {
+            let got = integrate_power_for_ground(&segs, &i_vec, k, &ground);
+            let want = power_for_ground_reference(&segs, &i_vec, k, &ground);
+            assert_eq!(got.to_bits(), want.to_bits(), "{ground:?}: {got} != {want}");
+        }
+        for pec in [false, true] {
+            let got = integrate_radiated_power_inner(&segs, &i_vec, k, pec);
+            let want = radiated_power_inner_reference(&segs, &i_vec, k, pec);
+            assert_eq!(got.to_bits(), want.to_bits(), "pec {pec}: {got} != {want}");
         }
     }
 

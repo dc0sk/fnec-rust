@@ -340,6 +340,22 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Changed
 
+- **The far-field power integral runs on every thread: a 1201-segment point with an
+  `RP` card solves in 0.30 s where it took 4.25 s, with the same digits** (FND-412,
+  #PR3). With an `RP` card every frequency point integrates the radiated power
+  over the sphere (181 × 360 directions × N segments), twice — once to normalise
+  the pattern and once for the gain correction — in two copies of the loop, one
+  thread each: 1.2 s of a 1201-segment point. There is now one copy; its terms
+  are computed a θ row per task across the rayon pool and added in the serial
+  order, so the sum is bit-identical (a unit test compares it with both old
+  copies word for word). Measured 2026-12-06, median of 5, load average 8 to 10:
+  1201 segments with `RP`, `--exec cpu` 4.25 s → 0.296 s (1.51 s with FND-404
+  alone; 2.16 s on one thread), `--exec gpu` 2.38 s → 0.54 s; 301 segments 0.357 s
+  → 0.034 s. The integral is still evaluated twice per point: the two consumers
+  compute the wavenumber two ways (`2π/(c/f)` and `2πf/c`), which differ in the
+  last bit for about a third of frequencies, so one shared value would not be
+  bit-identical (FND-412 stays open for that).
+
 - **The dense CPU route uses every thread: a 1201-segment point solves in 0.21 s
   where it took 3.0 s, with the same digits** (FND-404, #PR2). From 128 segments
   the Z-matrix fill and the normal matrix's rows run across the rayon pool, and the
