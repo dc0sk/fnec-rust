@@ -99,6 +99,11 @@ pub enum ParseError {
     /// NEC-2 drives it at 1 + j0 V (nec2c `main.c:561-563`, `586-588`, any
     /// |V| < 1e-20), and so does fnec. A warning (FND-328).
     DefaultVoltage { line: usize, excitation_type: u32 },
+    /// A `GN 0` or `GN 2` whose F1 and F2 are zero or blank: it names no medium.
+    /// nec2c has no number there (it prints NAN in every column); fnec takes
+    /// average ground, `nec_model::card::AVERAGE_GROUND_EPS_R` and `_SIGMA`, and
+    /// writes it onto the card. A warning (FND-338).
+    DefaultGround { line: usize, ground_type: i32 },
     /// An `LD`, `EX` or `TL`/`NT` card that restarts its group: a card of another
     /// family sat between it and the earlier cards of its own, and NEC-2 then
     /// discards those earlier cards (nec2c's `iflow`, `main.c`). fnec does too, so
@@ -196,6 +201,14 @@ impl std::fmt::Display for ParseError {
                 "line {line}: EX {excitation_type} names no voltage (F1 = F2 = 0); NEC-2 \
                  drives such a source at 1 + j0 V and fnec does too; write the voltage to \
                  silence this"
+            ),
+            ParseError::DefaultGround { line, ground_type } => write!(
+                f,
+                "line {line}: GN {ground_type} names no medium (F1 = F2 = 0); fnec takes \
+                 average ground, relative permittivity {}, conductivity {} S/m, and nec2c \
+                 computes NAN here; write the medium to silence this",
+                nec_model::card::AVERAGE_GROUND_EPS_R,
+                nec_model::card::AVERAGE_GROUND_SIGMA
             ),
             ParseError::GroupRestart {
                 line,
@@ -1736,15 +1749,31 @@ fn gn_card(p: &Positional, warnings: &mut Vec<ParseError>) -> Result<GnCard, Par
             format!("GN {ground_type}: I2–F6 are ignored, as nec2c ignores them {over}"),
         ));
     }
-    // F1/F2 both zero is a card that gives no medium: fnec's finite ground then
-    // takes its average-ground default (13, 0.005), as it always has.
+    // F1/F2 both zero is a card that gives no medium. nec2c prints NAN for it; a
+    // finite ground here takes average ground, as fnec always has, but now says
+    // so and writes it onto the card, so every reader of the card (the solve, the
+    // NEC-2D report, the GUI's fields) sees the medium the solve uses (FND-338).
+    // Over a perfect ground or free space there is no medium to name. σ = 0 with
+    // ε_r given is a real lossless ground, and is not touched.
     let medium_given = p.float(1) != 0.0 || p.float(2) != 0.0;
+    let default_ground = finite && !medium_given;
+    if default_ground {
+        warnings.push(ParseError::DefaultGround { line, ground_type });
+    }
     let f36 = [p.float(3), p.float(4), p.float(5), p.float(6)];
     Ok(GnCard {
         ground_type,
         radials: nradl,
-        eps_r: medium_given.then(|| p.float(1)),
-        sigma: medium_given.then(|| p.float(2)),
+        eps_r: if default_ground {
+            Some(nec_model::card::AVERAGE_GROUND_EPS_R)
+        } else {
+            medium_given.then(|| p.float(1))
+        },
+        sigma: if default_ground {
+            Some(nec_model::card::AVERAGE_GROUND_SIGMA)
+        } else {
+            medium_given.then(|| p.float(2))
+        },
         screen: (nradl != 0).then(|| (p.float(3), p.float(4))),
         medium2: (nradl == 0 && f36.iter().any(|v| *v != 0.0)).then_some(f36),
     })
@@ -2786,6 +2815,56 @@ EN
             })
             .expect("a GN card");
         Ok((gn, r.warnings))
+    }
+
+    /// FND-338: a finite `GN` that names no medium (F1 = F2 = 0) takes average
+    /// ground with ONE warning that names the numbers, and the card carries them,
+    /// so every later reader sees the medium the solve uses. nec2c prints NAN for
+    /// each of these decks, so there is no number to gate on (the explicit card's
+    /// digits are gated in `apps/nec-cli/tests/default_ground.rs`).
+    #[test]
+    fn a_finite_ground_with_no_medium_warns_and_carries_average_ground() {
+        for line in ["GN 0", "GN 2", "GN 0 0 0 0 0 0", "GN 2 0 0 0 0 0"] {
+            let (gn, w) = gn(line).unwrap_or_else(|e| panic!("{line}: {e}"));
+            assert_eq!(
+                (gn.eps_r, gn.sigma),
+                (Some(13.0), Some(0.005)),
+                "{line}: {gn:?}"
+            );
+            let [ParseError::DefaultGround {
+                line: 3,
+                ground_type,
+            }] = w.as_slice()
+            else {
+                panic!("{line}: {w:?}");
+            };
+            assert_eq!(*ground_type, gn.ground_type);
+            let msg = w[0].to_string();
+            assert!(
+                msg.contains("relative permittivity 13") && msg.contains("0.005 S/m"),
+                "{msg}"
+            );
+        }
+    }
+
+    /// The controls of FND-338: a named medium is silent and untouched, σ = 0 is a
+    /// real lossless ground and ε_r = 0 a real one, and a ground with no medium to
+    /// name (perfect, free space, none) carries none.
+    #[test]
+    fn a_named_medium_or_none_to_name_is_not_defaulted() {
+        for (line, eps, sigma) in [
+            ("GN 0 0 0 0 13 0.005", Some(13.0), Some(0.005)),
+            ("GN 0 0 0 0 13 0", Some(13.0), Some(0.0)),
+            ("GN 0 0 0 0 0 0.005", Some(0.0), Some(0.005)),
+            ("GN 1", None, None),
+            ("GN -1", None, None),
+        ] {
+            let (gn, w) = gn(line).unwrap_or_else(|e| panic!("{line}: {e}"));
+            assert_eq!((gn.eps_r, gn.sigma), (eps, sigma), "{line}");
+            assert!(w.is_empty(), "{line}: {w:?}");
+        }
+        let r = parse("GW 1 21 0 0 -2.5 0 0 2.5 .001\nGE 0\nEN\n").unwrap();
+        assert!(r.warnings.is_empty());
     }
 
     /// FND-283: a radial-wire screen over a finite ground changes nec2c's

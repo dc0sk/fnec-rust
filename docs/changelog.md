@@ -17,6 +17,23 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A finite `GN 0` or `GN 2` that names no medium now says so, and the NEC-2D report
+  prints the medium the solve used** (FND-338, FND-371, #694). With ε_r and σ both zero or
+  blank nec2c prints NAN in every column; fnec solved on average ground (ε_r 13,
+  σ 0.005 S/m) without a word, and `--output-format nec2d` printed `RELATIVE
+  DIELECTRIC CONST.= 0.000`, `CONDUCTIVITY= 0.000E+00` and a complex constant of
+  `1.00000E-06` above an input-parameters row of the 13 / 0.005 solve, a second
+  reader of the card with its own default. The parse now warns once ("GN 0 names no
+  medium (F1 = F2 = 0); fnec takes average ground, relative permittivity 13,
+  conductivity 0.005 S/m, and nec2c computes NAN here; write the medium to silence
+  this") in every front-end, writes the 13 / 0.005 onto the card (one constant in
+  `nec_model`), and the report reads the solver's own reading of the card. No
+  impedance moves (vertical dipole, 29.9 MHz: 76.272519 + j38.678110 with and without
+  the medium written; nec2c 76.421 + j41.272 for the explicit card). `σ = 0`,
+  `ε_r = 0` written out, `GN 1`, `GN -1` and no `GN` are untouched and silent.
+  **File change:** the GUI now shows 13 / 0.005 in a bare ground's fields, so Save as
+  writes `GN 2 0 0 0 13 0.005` where the file said `GN 2`.
+
 - **The device far-field pattern is recentred, checked against f64 and says why it
   fell back** (FND-346, #692). The device's pattern kernel formed `k * (mid . r)` in
   f32 from midpoints cast as they were, so a deck far from the origin lost its metres

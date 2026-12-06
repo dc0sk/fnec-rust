@@ -73,8 +73,8 @@ pub fn ground_model_from_deck(deck: &NecDeck) -> GroundModel {
             // used in NEC workflows. GN2 shares this scoped scalar-Γ
             // approximation by default; the exact Sommerfeld treatment is
             // opt-in via `--ground-solver sommerfeld` / `--solver mpie`.
-            eps_r: gn.eps_r.unwrap_or(13.0),
-            sigma: gn.sigma.unwrap_or(0.005),
+            eps_r: gn.eps_r.unwrap_or(nec_model::card::AVERAGE_GROUND_EPS_R),
+            sigma: gn.sigma.unwrap_or(nec_model::card::AVERAGE_GROUND_SIGMA),
         },
         // -1 is the null ground. Any other type is refused at the parse.
         _ => GroundModel::FreeSpace,
