@@ -45,12 +45,13 @@ pub use farfield::{
     NearFieldE, NearFieldH, NearFieldPoint, PolarizationEllipse, PolarizationSense, RpGainGrid,
 };
 pub use feedpoint::{
-    check_currents_finite, feedpoint_drive_voltage, feedpoint_impedance, FeedpointError,
-    NonFiniteCurrents, MIN_FEEDPOINT_CURRENT,
+    accepted_power_w, check_currents_finite, feed_drives, feedpoint_drive_voltage,
+    feedpoint_impedance, net_input_power_w, price_feed, price_feedpoints, FeedDrive,
+    FeedpointError, NonFiniteCurrents, PricedFeed, MIN_FEEDPOINT_CURRENT,
 };
 pub use frequency::{
     fr_sweeps, frequencies_hz, governing_fr_sweep, is_usable_frequency_mhz, linear_range_len,
-    linear_range_mhz, superseded_fr_warnings, FrSweep, RangeError, MAX_FR_POINTS,
+    linear_range_mhz, lowest_usable_hz, superseded_fr_warnings, FrSweep, RangeError, MAX_FR_POINTS,
 };
 pub use geometry::{
     build_conductor_paths, build_deck_geometry, build_geometry, classify_unsupported_topology,

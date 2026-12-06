@@ -18,15 +18,24 @@ use crate::solve::SweepJob;
 ///
 /// The order is the contract, and each part of it was a bug once:
 ///
-/// 1. `SweepCaveats` with the deck's geometry caveats, **before** the first point,
-///    so a long sweep does not withhold "the antenna is too low" until it ends
-///    (FND-042).
+/// 1. `DeckWarnings` with the deck-caveat strip for THIS run, **before** the first
+///    point, so a long sweep does not withhold "the antenna is too low" until it
+///    ends (FND-042). The strip is the job's: the deck's caveats at the
+///    frequencies the sweep solves, not the deck's `FR` (FND-344). It is sent from
+///    here, not spawned beside the stream, so the wiring is asserted by this
+///    module's tests and cannot be undone in the binary unseen. A sweep refused at
+///    `prepare` sends an EMPTY strip: a refused run has no numbers to qualify, and
+///    the previous run's strip must not outlive it.
 /// 2. `SweepPointComputed` per frequency, so the chart fills in live.
 /// 3. `SweepCaveats` with the negative-resistance aggregate — on **both** the
 ///    success and the mid-sweep-failure path. The failure path used to return
 ///    without it, so points already on screen were never qualified (FND-014).
 /// 4. `SweepStreamDone`, or `SweepComplete(Err)` if the sweep failed.
+#[allow(clippy::too_many_arguments)] // the run ids and the sweep's bounds are one call's inputs
 pub async fn run_sweep_stream(
+    // The deck-caveat refresh this sweep carries, when the action armed one
+    // (`refreshes_deck_warnings`; `RunSweep` always does).
+    warn: Option<crate::app_state::RunId>,
     // The run this stream reports under. Threaded through the signature rather
     // than stamped by the caller on receipt, so the unit tests here — which
     // collect every emitted message — can assert that EVERY message carries it.
@@ -44,23 +53,29 @@ pub async fn run_sweep_stream(
     let job = match SweepJob::prepare(&deck_text, start_mhz, end_mhz, step_mhz, solver) {
         Ok(job) => job,
         Err(e) => {
+            if let Some(w) = warn {
+                let _ = output.send(Message::DeckWarnings(w, Vec::new())).await;
+            }
             let _ = output.send(Message::SweepComplete(run, Err(e))).await;
             return;
         }
     };
-    run_prepared_sweep_stream(run, &job, output).await;
+    run_prepared_sweep_stream(warn, run, &job, output).await;
 }
 
 /// [`run_sweep_stream`] on a job already prepared — the half its tests can hand
 /// a job with its own caveat threshold ([`SweepJob::with_caveat_threshold`]).
 pub(crate) async fn run_prepared_sweep_stream(
+    warn: Option<crate::app_state::RunId>,
     run: crate::app_state::RunId,
     job: &SweepJob,
     output: &mut (impl Sink<Message> + Unpin),
 ) {
-    let _ = output
-        .send(Message::SweepCaveats(run, job.geometry_caveats()))
-        .await;
+    if let Some(w) = warn {
+        let _ = output
+            .send(Message::DeckWarnings(w, job.deck_warnings().to_vec()))
+            .await;
+    }
 
     // Accumulated here because the job holds the geometry and the UI thread does
     // not, so the aggregate has to be computed on this side.
@@ -114,21 +129,30 @@ mod tests {
     /// The run id comes from a real `AppState` rather than a literal: `RunId`'s
     /// field is private, so this harness cannot fabricate one — which is what
     /// makes `every_message_carries_the_run_id` below an honest assertion.
-    fn run_with_id(
+    fn run_with_ids(
         deck: &str,
         start: f64,
         end: f64,
         step: f64,
-    ) -> (crate::app_state::RunId, Vec<Message>) {
+    ) -> (
+        crate::app_state::RunId,
+        crate::app_state::RunId,
+        Vec<Message>,
+    ) {
         let mut state = crate::app_state::AppState::default();
         state.apply(&Message::RunSweep);
         let id = state
             .current_sweep_run()
             .expect("RunSweep arms the sweep pipeline");
+        // `RunSweep` arms the caveat refresh too, as the binary reads it back.
+        let warn = state
+            .current_deck_warnings_run()
+            .expect("RunSweep arms a deck-caveat refresh");
         let (mut tx, rx) = mpsc::channel::<Message>(256);
         let deck = deck.to_string();
         let msgs = iced::futures::executor::block_on(async move {
             run_sweep_stream(
+                Some(warn),
                 id,
                 deck,
                 start,
@@ -141,6 +165,16 @@ mod tests {
             drop(tx);
             rx.collect::<Vec<_>>().await
         });
+        (id, warn, msgs)
+    }
+
+    fn run_with_id(
+        deck: &str,
+        start: f64,
+        end: f64,
+        step: f64,
+    ) -> (crate::app_state::RunId, Vec<Message>) {
+        let (id, _, msgs) = run_with_ids(deck, start, end, step);
         (id, msgs)
     }
 
@@ -154,9 +188,14 @@ mod tests {
     /// stream emits, rather than left to review of the send sites.
     #[test]
     fn every_message_carries_the_run_id() {
-        let (id, msgs) = run_with_id(CLEAN, 14.0, 14.2, 0.1);
+        let (id, warn, msgs) = run_with_ids(CLEAN, 14.0, 14.2, 0.1);
         assert!(!msgs.is_empty(), "the stream must emit something");
         for m in &msgs {
+            // The strip rides the refresh run the action armed, not the sweep's.
+            if let Message::DeckWarnings(w, _) = m {
+                assert_eq!(*w, warn, "the strip must carry the refresh's run id");
+                continue;
+            }
             let carried = match m {
                 Message::SweepCaveats(r, _)
                 | Message::SweepPointComputed(r, _)
@@ -166,6 +205,16 @@ mod tests {
             };
             assert_eq!(carried, id, "every emitted message must carry the run id");
         }
+    }
+
+    /// The deck-caveat strips the stream sent, in order.
+    fn strips(msgs: &[Message]) -> Vec<&Vec<String>> {
+        msgs.iter()
+            .filter_map(|m| match m {
+                Message::DeckWarnings(_, w) => Some(w),
+                _ => None,
+            })
+            .collect()
     }
 
     fn caveats(msgs: &[Message]) -> Vec<&Vec<String>> {
@@ -183,31 +232,36 @@ mod tests {
     const CLEAN: &str = "CM plain dipole\nCE\nGW 1 21 0 0 -5.282 0 0 5.282 0.001\nGE 0\nEX 0 1 11 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nEN\n";
 
     #[test]
-    fn the_geometry_caveats_arrive_before_the_first_point() {
+    fn the_deck_strip_arrives_before_the_first_point() {
         // The reason this send exists: a user watching a long sweep should not
         // learn only at the end that the antenna was too low the whole way
         // (FND-042). Ordering is the assertion — a caveat sent at the end would
         // still be "present" but would not do its job.
         let msgs = run(LOW_DIPOLE, 14.0, 14.4, 0.1);
-        let first_caveat = msgs
+        let first_strip = msgs
             .iter()
-            .position(|m| matches!(m, Message::SweepCaveats(_, c) if !c.is_empty()))
-            .expect("a caveat");
+            .position(|m| matches!(m, Message::DeckWarnings(_, w) if !w.is_empty()))
+            .expect("a strip");
         let first_point = msgs
             .iter()
             .position(|m| matches!(m, Message::SweepPointComputed(..)))
             .expect("a point");
         assert!(
-            first_caveat < first_point,
-            "caveats must precede the first point: {msgs:?}"
+            first_strip < first_point,
+            "the strip must precede the first point: {msgs:?}"
         );
         assert!(
-            caveats(&msgs)[0]
+            strips(&msgs)[0]
                 .iter()
                 .any(|w| w.contains("above finite ground")),
             "{:?}",
-            caveats(&msgs)[0]
+            strips(&msgs)[0]
         );
+        // One producer, one place on screen: the panel's aggregate does not repeat
+        // the low-ground line the strip carries.
+        assert!(caveats(&msgs)
+            .iter()
+            .all(|c| c.iter().all(|w| !w.contains("above finite ground"))));
     }
 
     #[test]
@@ -223,9 +277,12 @@ mod tests {
                 .count(),
             5
         );
-        // A clean deck still sends the caveat messages, both empty — the receiver
-        // appends, so an empty send is the honest "nothing to add".
-        assert_eq!(caveats(&msgs).len(), 2);
+        // A clean deck still sends the strip and the aggregate, both empty — the
+        // receiver appends the aggregate, so an empty send is the honest "nothing
+        // to add", and the strip replaces what the last run left.
+        assert_eq!(strips(&msgs).len(), 1);
+        assert!(strips(&msgs)[0].is_empty());
+        assert_eq!(caveats(&msgs).len(), 1);
         assert!(caveats(&msgs).iter().all(|c| c.is_empty()));
     }
 
@@ -247,14 +304,14 @@ mod tests {
             "{msgs:?}"
         );
         let sent = caveats(&msgs);
-        assert_eq!(sent.len(), 2, "{msgs:?}");
+        assert_eq!(sent.len(), 1, "{msgs:?}");
         assert!(
-            sent[1]
+            sent[0]
                 .iter()
                 .any(|w| w.contains("negative feedpoint resistance")),
             "the final caveat must be the negative-resistance aggregate, not the \
-             geometry set: {:?}",
-            sent[1]
+             deck strip: {:?}",
+            sent[0]
         );
     }
 
@@ -263,8 +320,11 @@ mod tests {
         // `prepare` rejects the geometry the CLI rejects, so this is the path a
         // crossing-wires deck takes.
         let msgs = run(CLEAN, 14.4, 14.0, 0.1); // start >= end
-        assert_eq!(msgs.len(), 1, "{msgs:?}");
-        assert!(matches!(msgs[0], Message::SweepComplete(_, Err(_))));
+                                                // The failure, and an EMPTY strip: a refused run has no numbers to
+                                                // qualify, and the last run's strip must not outlive it.
+        assert_eq!(msgs.len(), 2, "{msgs:?}");
+        assert!(matches!(&msgs[0], Message::DeckWarnings(_, w) if w.is_empty()));
+        assert!(matches!(msgs[1], Message::SweepComplete(_, Err(_))));
     }
 
     #[test]
@@ -290,15 +350,13 @@ mod tests {
             matches!(msgs.last(), Some(Message::SweepComplete(_, Err(_)))),
             "{msgs:?}"
         );
-        // Two `SweepCaveats`, not merely "at least one": the geometry send fires
-        // before the loop regardless, so `any()` is satisfied even with the
-        // failure-path aggregate deleted — which is exactly the send this test
-        // exists to pin. Counting is what distinguishes them.
+        // Exactly one `SweepCaveats`: the failure path's aggregate, the only one
+        // there is now that the deck strip travels as `DeckWarnings`. Deleting that
+        // send leaves none.
         assert_eq!(
             caveats(&msgs).len(),
-            2,
-            "the failure path must send its aggregate as well as the geometry \
-             caveats: {msgs:?}"
+            1,
+            "the failure path must send its aggregate: {msgs:?}"
         );
         // Residual, recorded rather than papered over: this pins the failure-path
         // aggregate's *presence*, not its content. The deck dies on point zero, so
@@ -330,7 +388,7 @@ mod tests {
             .with_caveat_threshold(1e-30);
         let (mut tx, rx) = mpsc::channel::<Message>(256);
         let msgs = iced::futures::executor::block_on(async move {
-            run_prepared_sweep_stream(id, &job, &mut tx).await;
+            run_prepared_sweep_stream(None, id, &job, &mut tx).await;
             drop(tx);
             rx.collect::<Vec<_>>().await
         });

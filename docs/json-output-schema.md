@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/json-output-schema.md
 status: living
-last_updated: 2026-11-15
+last_updated: 2026-12-05
 ---
 
 # fnec JSON Output Schema (v1)
@@ -17,6 +17,20 @@ fnec --output-format json <deck.nec>
 fnec --output-format json --solver hallen <deck.nec>
 fnec --output-format json --sweep-config sweep.toml <deck.nec>
 ```
+
+## Grid cards are not computed
+
+JSON carries feedpoint impedances only. A deck's `RP`, `NE` and `NH` cards are
+**not computed** in this format (FND-359): building their tables cost time and
+memory for rows the document never held — a four-frequency sweep of a 1e6-point
+`RP` card held 744 MB for 1 130 bytes of output. The run says so once on stderr, in
+an `info:` line that names the cards and the work (`info: this run prints feedpoint
+impedances only; not computed: the deck's RP card (2701 points × 4 frequencies). The
+text report carries them`), and each point's `diag:` line reads `rp_exec=skipped` /
+`nf_exec=skipped` for a card the deck has (`none` still means the deck has none).
+The document is byte-identical to the one the same deck gives without the cards. The
+text and NEC-2D reports compute every card as before; the deck's cap on grid points
+(FND-332) still applies to a JSON run.
 
 ## Top-level structure
 
@@ -239,7 +253,7 @@ not contract) is `null`.
 | `rows[]` | `object[]` | One per (frequency, source) feedpoint row of the deck, in the main report's order. |
 | `rows[].freq_mhz`, `tag`, `seg` | `number`, `integer` | The row's frequency and the deck's own feedpoint segment. |
 | `rows[].refs[]` | `object[]` | Every segment reference the refinement mapped (`EX`, `LD`, `NT`, `TL`): the deck's `tag`/`seg`, whether it is a wire's first or last segment (`touches_end`), and its segment at each factor (`mapped`, in `factors` order). |
-| `rows[].meshes[]` | `object[]` | Per factor: the structure's segment count, the impedance, and the `route=` the solve took (its `diag:` line). |
+| `rows[].meshes[]` | `object[]` | Per factor: the structure's segment count, the impedance, and the `route=` the solve took (its `diag:` line): `plain`, `paths`, `graph` (the section graph, FND-363), `unsupported`, `mpie` or `pulse`. |
 | `rows[].steps` | `object` | `r`, `x`: the absolute step between consecutive meshes. |
 | `rows[].tail` | `object \| null` | `r`, `x`: the geometric tail of the last two steps (`null` per axis when they do not contract). `null` with two meshes. |
 | `rows[].class` | `string \| null` | `"settling"`, `"diverging"` or `"log-drift"` (four meshes or more); `null` with two. |

@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/worker-deployment.md
 status: living
-last_updated: 2026-11-14
+last_updated: 2026-12-05
 ---
 
 # Worker Node Deployment Guide
@@ -145,6 +145,19 @@ connects to each worker without probing and lets the workers pull tasks from a
 shared queue, so nothing it does depends on a node's detected CPU or GPU. The
 probe is still useful as a diagnostic from Rust code; it is not part of
 scheduling.
+
+### What a distributed report contains
+
+A worker solves a task and returns one feedpoint impedance (`TaskResult::Ok`), so a
+`fnec --hosts` report holds what that carries and nothing computed from currents
+(FND-360, FND-403): per frequency a `FEEDPOINTS` block, then the `SWEEP_POINTS`
+summary. There is no `SOURCES` or `CURRENTS` section and no pattern or near field: a
+deck's `RP`, `NE` and `NH` cards are **not computed**, and the controller says so once
+on stderr before it contacts any host (`warning: --hosts returns feedpoint impedances
+only; not computed: …`). The same 3-frequency, 21-segment dipole prints 24 lines
+distributed and 129 locally. For the pattern, a current table or a near field, run
+without `--hosts`. Carrying the currents in the worker protocol, so the controller could
+compute them, is a feature with version-skew rules of its own and is not built.
 
 ---
 

@@ -138,6 +138,8 @@ fn error_card(e: &ParseError) -> Option<&str> {
         ParseError::TaperPairing { .. }
         | ParseError::TabLedLine { .. }
         | ParseError::DefaultVoltage { .. }
+        | ParseError::Ex5AsEx0 { .. }
+        | ParseError::DefaultGround { .. }
         | ParseError::GroupRestart { .. } => None,
     }
 }

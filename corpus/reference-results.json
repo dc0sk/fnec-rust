@@ -269,14 +269,16 @@
     },
     "dipole-ex5-freesp-51seg": {
       "deck_file": "dipole-ex5-freesp-51seg.nec",
-      "description": "Half-wave dipole, free space, 51 seg, 14.2 MHz, EX type 5 (voltage source, current-slope discontinuity). PH8-CHK-003: fnec models type 5 as a voltage source via the applied-field method, giving the same result as type 0 (NEC's separate current-slope numerics, ~6% different, are not modelled).",
+      "description": "Half-wave dipole, free space, 51 seg, 14.2 MHz, EX type 5 (voltage source, current-slope discontinuity). PH8-CHK-003: fnec solves type 5 as a voltage source via the applied-field method, giving the same result as type 0, and says so with a warning (FND-339). NEC's separate current-slope source is not modelled, and nec2c's own EX 5 differs from its EX 0 by an amount that depends on the mesh (+7.7 % in R at 21 segments, +19 % at 401): see docs/ph8-chk-003-ex-type5.md.",
       "frequency_mhz": 14.2,
       "segments": 51,
       "wires": 1,
       "sources": 1,
       "ground": "none",
-      "reference_source": "fnec Hallen voltage-source solve (EX type 5 = applied-field voltage source == type 0)",
-      "expected_warning_substrings": [],
+      "reference_source": "fnec regression pin, not a reference: fnec Hallen voltage-source solve (EX type 5 = applied-field voltage source == type 0). nec2c's EX 5 differs from it, by an amount that depends on the mesh (docs/ph8-chk-003-ex-type5.md)",
+      "expected_warning_substrings": [
+        "EX 5 is solved as an EX 0"
+      ],
       "forbidden_warning_substrings": [],
       "feedpoint_impedance": {
         "real_ohm": 79.331456,
@@ -289,13 +291,13 @@
         "X_absolute_ohm": 0.05
       },
       "status": "PH8-CHK-003: EX type 5 = voltage source (applied-field model); solves == type 0. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22).",
-      "last_produced_on": "2026-10-10",
-      "last_produced_in": "0.21.6",
-      "last_produced_fingerprint": "b446f1a56e0fef09927816fb304f2e192e9116076f141ff8aee0420591842819"
+      "last_produced_on": "2026-12-05",
+      "last_produced_in": "0.26.0",
+      "last_produced_fingerprint": "60bbb184dbb6690842c5f7c25de89ea1632aaf93f62aad3c90c2383bdc9c4e4d"
     },
     "dipole-ex5-pulse-current-freesp-51seg": {
       "deck_file": "dipole-ex5-pulse-current-freesp-51seg.nec",
-      "description": "Half-wave dipole, 51 seg, 14.2 MHz, EX type 5 voltage source on the pulse solver path. PH8-CHK-003: type 5 is a voltage source and solves under --solver pulse (same value as type 0).",
+      "description": "Half-wave dipole, 51 seg, 14.2 MHz, EX type 5 voltage source on the pulse solver path. PH8-CHK-003: type 5 is a voltage source and solves under --solver pulse (same value as type 0), with the FND-339 warning that it is solved as EX 0.",
       "cli_args": [
         "--solver",
         "pulse",
@@ -307,10 +309,10 @@
       "sources": 1,
       "ground": "none",
       "reference_source": "fnec pulse solver EX5 current-source implementation (regression)",
-      "expected_warning_substrings": [],
-      "forbidden_warning_substrings": [
-        "EX type 5 is currently treated like EX type 0"
+      "expected_warning_substrings": [
+        "EX 5 is solved as an EX 0"
       ],
+      "forbidden_warning_substrings": [],
       "feedpoint_impedance": {
         "real_ohm": -345.626023,
         "imag_ohm": -988.019173
@@ -322,9 +324,9 @@
         "X_absolute_ohm": 0.05
       },
       "status": "PH8-CHK-003: EX type 5 = voltage source; solves under --solver pulse.",
-      "last_produced_on": "2026-09-26",
-      "last_produced_in": "0.18.0",
-      "last_produced_fingerprint": "8238be059aaa7912df00ed15cb3481805cbbe8232daf9c6e39290aedacf680d0"
+      "last_produced_on": "2026-12-05",
+      "last_produced_in": "0.26.0",
+      "last_produced_fingerprint": "6b5f9dcdaf100a234f8adbbf517fe5932e783684e83d0c912ed6733c99c2dc92"
     },
     "dipole-pt-freesp-51seg": {
       "deck_file": "dipole-pt-freesp-51seg.nec",

@@ -121,6 +121,11 @@ pub struct AppState {
     /// Deck-level caveats, shown on every tab rather than only the Solve panel:
     /// they describe the deck, not the action that was run.
     pub deck_warnings: Vec<String>,
+    /// The swept range (MHz) the strip was last refreshed FOR, when the action that
+    /// refreshed it was a sweep (FND-344): the strip then describes the sweep and
+    /// says so. `None` after any other refresh — the strip is the deck's, at its
+    /// own `FR`.
+    pub deck_warnings_range: Option<(f64, f64)>,
     /// Which solver every solve path uses (FND-007).
     ///
     /// One field, not one per tab: the Solve, Sweep, Currents and Pattern views
@@ -335,6 +340,7 @@ impl Default for AppState {
             editor_save_run: None,
             phase: SolvePhase::default(),
             deck_warnings: Vec::new(),
+            deck_warnings_range: None,
             solver: crate::solve::SolverKind::Hallen,
             sweep_start: "14.0".into(),
             sweep_end: "18.0".into(),
@@ -526,6 +532,12 @@ pub fn persists_to_session(message: &Message) -> bool {
     )
 }
 
+/// ` | plotting feed tag T segment S (1 of N feedpoints)` for a sweep whose points
+/// carry several feeds, else nothing (FND-336).
+fn shown_feed_suffix(points: &[SweepPoint]) -> String {
+    crate::solve::shown_feed_note(points).map_or_else(String::new, |n| format!(" | {n}"))
+}
+
 /// Whether this message should recompute the deck-caveat strip.
 ///
 /// The caveats are solver-dependent, so a solver change earns a refresh just as
@@ -715,6 +727,14 @@ impl AppState {
         if refreshes_deck_warnings(msg) {
             let id = self.mint_run();
             self.deck_warnings_run = Some(id);
+            // Which frequencies the refresh is asked of: a sweep's range, or the
+            // deck's own `FR` (FND-344). Decided here with the id, so the heading
+            // and the strip it heads cannot come from different actions.
+            self.deck_warnings_range = if matches!(msg, Message::RunSweep) {
+                self.sweep_params().ok().map(|(start, end, _)| (start, end))
+            } else {
+                None
+            };
         }
         match msg {
             Message::DeckPathChanged(p) => {
@@ -1229,6 +1249,17 @@ impl AppState {
         Ok((start, end, step))
     }
 
+    /// The heading of the deck-caveat strip: plain, or naming the swept range the
+    /// strip was asked of (FND-344).
+    pub fn deck_warnings_heading(&self) -> String {
+        match self.deck_warnings_range {
+            Some((start, end)) => {
+                format!("─── Deck caveats, for the swept range {start}–{end} MHz ───")
+            }
+            None => "─── Deck caveats ───".to_string(),
+        }
+    }
+
     /// Returns sorted rows for the sweep result table (streaming or done).
     pub fn sorted_sweep_rows(&self) -> Vec<SweepPoint> {
         // Derived from `sweep_points()` rather than matching the phase again.
@@ -1338,10 +1369,18 @@ impl AppState {
         match &self.sweep_phase {
             SweepPhase::Idle => String::from("Enter a frequency range and click Run Sweep."),
             SweepPhase::Running(_) => String::from("Sweeping…"),
-            SweepPhase::Streaming(_, pts) => format!("Sweeping… {} points", pts.len()),
-            SweepPhase::Done(pts) => format!("Done — {} points", pts.len()),
+            SweepPhase::Streaming(_, pts) => {
+                format!("Sweeping… {} points{}", pts.len(), shown_feed_suffix(pts))
+            }
+            SweepPhase::Done(pts) => {
+                format!("Done — {} points{}", pts.len(), shown_feed_suffix(pts))
+            }
             SweepPhase::Failed(e, pts) if !pts.is_empty() => {
-                format!("Error after {} point(s): {e}", pts.len())
+                format!(
+                    "Error after {} point(s){}: {e}",
+                    pts.len(),
+                    shown_feed_suffix(pts)
+                )
             }
             SweepPhase::Failed(e, _) => format!("Error: {e}"),
         }

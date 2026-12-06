@@ -108,10 +108,11 @@ pub fn segment_intersection_error(segs: &[Segment]) -> Option<String> {
             let a = &segs[i];
             let b = &segs[j];
 
-            // Ignore same-wire neighboring segments and endpoint junctions.
-            if a.tag == b.tag {
-                continue;
-            }
+            // Endpoint junctions are legal, and so are same-wire neighbours (they
+            // share an endpoint). No pair is skipped for its TAG (FND-343): two
+            // wires crossing on one tag are the same unsupported geometry as on
+            // two, and a pair inside one straight wire cannot qualify (collinear
+            // pairs take the parallel branch, whose closest point is an end).
             if segments_share_endpoint(a, b, TOUCH_EPS) {
                 continue;
             }
@@ -966,8 +967,7 @@ pub fn passivity_witness_re(z_res: &[f64], net_power_w: f64) -> Option<f64> {
 /// unless the ports together deliver negative power, then ONE line naming the net
 /// power and the ports whose own resistance is negative — "physically impossible"
 /// is true of the sum, not of a row. `ports` may list fewer ports than `feeds`
-/// (the GUI shows the first feed only, FND-336); `net_power_w` is the whole
-/// point's.
+/// (a frontend that lists a subset); `net_power_w` is the whole point's.
 pub fn feed_passivity_warning(
     ports: &[FeedPort],
     feeds: usize,
@@ -1193,10 +1193,14 @@ pub fn device_residual_max() -> Result<f64, String> {
 /// The warning that declines a GPU-resident solve whose relative residual `rel`
 /// against the f64 problem is above `max` ([`ResidualKind::DeviceSolveF64`]), or
 /// `None`. `NaN` declines. The caller then runs the routed f64 CPU solve.
-pub fn device_residual_decline(rel: f64, max: f64) -> Option<String> {
+///
+/// `origin` names the request that put the point on the device (`--exec gpu`,
+/// `--exec hybrid (GPU lane)`, `exec auto`), so the sentence does not name a flag
+/// the user never typed (FND-358).
+pub fn device_residual_decline(origin: &str, rel: f64, max: f64) -> Option<String> {
     (rel.is_nan() || rel > max).then(|| {
         format!(
-            "--exec gpu: the device's currents miss the f64 problem (relative residual \
+            "{origin}: the device's currents miss the f64 problem (relative residual \
              {rel:.3e} > {max:.1e}, FND-307); solving this point on the CPU in f64 — if it \
              recurs on healthy decks, the bound needs re-measuring at this size"
         )
@@ -1617,7 +1621,7 @@ fn fr_field_hint(deck: &NecDeck) -> String {
         .iter()
         .rev()
         .find(|c| c.mnemonic == "FR")
-        .and_then(|c| c.fields)
+        .map(|c| c.fields)
     else {
         return String::new();
     };
@@ -1780,30 +1784,100 @@ pub fn grid_budget_error(deck: &NecDeck) -> Option<String> {
     None
 }
 
-/// The observation points one frequency point of this deck builds, summed over
-/// every `RP`, `NE` and `NH` card, and the number of those cards (FND-332).
-///
-/// `u64`, saturating: each card's product is already bounded by the per-card cap
-/// in [`grid_budget_error`], but this is also called by callers that run before
-/// or without it.
-pub fn deck_grid_points(deck: &NecDeck) -> (u64, usize) {
-    let mut total = 0u64;
-    let mut cards = 0usize;
+/// The grid cards of a deck by kind: how many of each and how many observation
+/// points they hold per frequency (FND-332, FND-359).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GridCards {
+    /// `RP` cards, and their points.
+    pub rp: (usize, u64),
+    /// `NE` cards, and their points.
+    pub ne: (usize, u64),
+    /// `NH` cards, and their points.
+    pub nh: (usize, u64),
+}
+
+/// The deck's grid cards by kind. `u64`, saturating: each card's product is
+/// already bounded by the per-card cap in [`grid_budget_error`], but this is also
+/// called by callers that run before or without it.
+pub fn grid_cards(deck: &NecDeck) -> GridCards {
+    let mut g = GridCards::default();
     for card in &deck.cards {
-        let points = match card {
-            Card::Rp(rp) => u64::from(rp.n_theta.max(1)).saturating_mul(u64::from(rp.n_phi.max(1))),
-            Card::Ne(ne) => u64::from(ne.nx.max(1))
-                .saturating_mul(u64::from(ne.ny.max(1)))
-                .saturating_mul(u64::from(ne.nz.max(1))),
-            Card::Nh(nh) => u64::from(nh.nx.max(1))
-                .saturating_mul(u64::from(nh.ny.max(1)))
-                .saturating_mul(u64::from(nh.nz.max(1))),
+        let (slot, points) = match card {
+            Card::Rp(rp) => (
+                &mut g.rp,
+                u64::from(rp.n_theta.max(1)).saturating_mul(u64::from(rp.n_phi.max(1))),
+            ),
+            Card::Ne(ne) => (
+                &mut g.ne,
+                u64::from(ne.nx.max(1))
+                    .saturating_mul(u64::from(ne.ny.max(1)))
+                    .saturating_mul(u64::from(ne.nz.max(1))),
+            ),
+            Card::Nh(nh) => (
+                &mut g.nh,
+                u64::from(nh.nx.max(1))
+                    .saturating_mul(u64::from(nh.ny.max(1)))
+                    .saturating_mul(u64::from(nh.nz.max(1))),
+            ),
             _ => continue,
         };
-        total = total.saturating_add(points);
-        cards += 1;
+        slot.0 += 1;
+        slot.1 = slot.1.saturating_add(points);
     }
-    (total, cards)
+    g
+}
+
+/// The observation points one frequency point of this deck builds, summed over
+/// every `RP`, `NE` and `NH` card, and the number of those cards (FND-332).
+pub fn deck_grid_points(deck: &NecDeck) -> (u64, usize) {
+    let g = grid_cards(deck);
+    (
+        g.rp.1.saturating_add(g.ne.1).saturating_add(g.nh.1),
+        g.rp.0 + g.ne.0 + g.nh.0,
+    )
+}
+
+impl GridCards {
+    /// What a run that computes none of these cards says it did not compute, over
+    /// `frequencies` frequency points: `the deck's RP card (2701 points × 3
+    /// frequencies)`, one clause per kind present, or `None` for a deck with no
+    /// grid card.
+    ///
+    /// One producer for every run that prints feedpoint impedances only — a JSON
+    /// run (FND-359) and a distributed one (FND-360) — so the two cannot describe
+    /// the same omission differently. It names the cards and the work, not a flag
+    /// of the run's, since `fnec match` reports a JSON child's line to a user who
+    /// never typed `--output-format json`.
+    pub fn describe_unprinted(&self, frequencies: usize) -> Option<String> {
+        let f = if frequencies == 1 {
+            "1 frequency".to_string()
+        } else {
+            format!("{frequencies} frequencies")
+        };
+        let clauses: Vec<String> = [("RP", self.rp), ("NE", self.ne), ("NH", self.nh)]
+            .into_iter()
+            .filter(|(_, (cards, _))| *cards > 0)
+            .map(|(name, (cards, points))| {
+                if cards == 1 {
+                    format!("{name} card ({points} points × {f})")
+                } else {
+                    format!("{cards} {name} cards ({points} points × {f})")
+                }
+            })
+            .collect();
+        match clauses.as_slice() {
+            [] => None,
+            [one] => Some(format!("the deck's {one}")),
+            [init @ .., last] => Some(format!("the deck's {} and {last}", init.join(", "))),
+        }
+    }
+}
+
+/// The grid cards a feedpoints-only run leaves uncomputed, or `None` for a deck
+/// with none ([`GridCards::describe_unprinted`] words them).
+pub fn unprinted_grid_cards(deck: &NecDeck) -> Option<GridCards> {
+    let g = grid_cards(deck);
+    (g.rp.0 + g.ne.0 + g.nh.0 > 0).then_some(g)
 }
 
 /// Two current sources in one deck: fnec drives the first and silently ignores
@@ -1987,12 +2061,7 @@ pub fn hallen_geometry_caveats_swept(
     // The gaps are the run's loads at a frequency; a load's step is the same at
     // every swept point short of a load that vanishes at one, so the lowest
     // usable point stands for the sweep, as it does for the ground caveat.
-    if let Some(f) = freqs_hz
-        .iter()
-        .copied()
-        .filter(|f| *f > 0.0)
-        .fold(None, |m: Option<f64>, f| Some(m.map_or(f, |m| m.min(f))))
-    {
+    if let Some(f) = crate::frequency::lowest_usable_hz(freqs_hz) {
         out.extend(joined_gaps_at_a_bend_warning(
             deck,
             segs,
@@ -2078,23 +2147,16 @@ pub fn slanted_over_ground_warning(
         _ => (segs, ground.clone()),
     };
     crate::hallen_session::hallen_section_fallback(solved, &solved_ground)?;
-    // A wire with an end on PEC ground is solved with its image as a real wire
-    // joined to it at a bend (FND-082), so the corner term does couple the two:
-    // a grounded 45° sloper converges on nec2c (10.4 → 7.0 → 5.4 %). Only wires
-    // that stand clear of the ground lose their image.
-    let tol = crate::hallen_session::JUNCTION_TOL_M;
-    let grounded: std::collections::HashSet<u32> = match ground {
-        GroundModel::PerfectConductor => segs
-            .iter()
-            .filter(|sg| sg.start[2].abs() < tol || sg.end[2].abs() < tol)
-            .map(|sg| sg.tag)
-            .collect(),
-        _ => std::collections::HashSet::new(),
-    };
+    // No wire is exempt for touching the ground (FND-361). A grounded sloper's
+    // image is a real wire joined to it at a bend, and the fallback this caveat is
+    // gated on is the state that drops the bend rows and the corner term, so a
+    // grounded sloper in the fallback loses what a clear one loses: (0,0,0) to (4,0,4) on `GN 1`
+    // reads 66.306 + j167.968 with a one-segment run elsewhere in the deck against
+    // nec2c's 49.831 + j114.98 (49.936 + j114.689 without it). The exemption read the
+    // TAG, so one conductor was cautioned or not by how its cards were numbered.
     let (lo, hi) = SLANT_CAVEAT_DEG;
     let worst = segs
         .iter()
-        .filter(|sg| !grounded.contains(&sg.tag))
         .map(|sg| sg.direction[2].abs().clamp(0.0, 1.0).asin().to_degrees())
         .filter(|tilt| (lo..=hi).contains(tilt))
         .fold(None, |acc: Option<f64>, t| {
@@ -2116,8 +2178,9 @@ pub fn slanted_over_ground_warning(
         "geometry contains a wire slanted {worst:.0}° from horizontal over {over}, and a \
          straight run only one segment long; the Hallén solve then cannot couple a slanted \
          wire to its own ground image, so the feedpoint and currents drift away from nec2c \
-         as the mesh is refined — measured 7.5 % at 45° and 13.5 % at 30° (FND-171). Give \
-         every straight run at least two segments{remedy}"
+         as the mesh is refined — measured for a wire clear of the ground 7.5 % at 45° and \
+         13.5 % at 30° (FND-171), and for one grounded at its end 33 % in R and 46 % in X \
+         at 45° (FND-361). Give every straight run at least two segments{remedy}"
     ))
 }
 
@@ -2685,8 +2748,57 @@ pub fn diagnose(
     freq_hz: f64,
     ctx: SolverContext<'_>,
 ) -> Vec<ValidationDiagnostic> {
+    diagnose_run(deck, segs, ground, RunFrequencies::Deck, freq_hz, ctx)
+}
+
+/// [`diagnose`] for a run whose frequencies may not come from the deck's `FR`
+/// cards: the GUI's sweep, whose range the user types into the tab (FND-344).
+///
+/// The refusal and the caveats are asked of the SAME frequencies. [`diagnose`]
+/// reads the deck's `FR`, so a sweep of a deck whose own `FR` is unusable was
+/// accepted by `SweepJob::prepare` (which asks [`pre_solve_error_at`] with the
+/// range) while the strip above the tab — which asked `diagnose` — was refused
+/// whole, and the sweep's three numbers carried none of the deck's caveats. The
+/// reverse held too: a `TL` an exact half-wave long at the deck's `FR` only
+/// refused the strip for a sweep that runs.
+///
+/// With [`RunFrequencies::Given`] the refusal is [`pre_solve_error_at`] with the
+/// list — the call `SweepJob::prepare` makes — and, on the MPIE, the solver's own
+/// refusals at the lowest frequency, as `prepare` asks them (FND-276). The Hallén
+/// caveats come from [`hallen_geometry_caveats_swept`]: the frequency-independent
+/// ones as ever, and the joined-gap and low-ground ones at the lowest usable
+/// swept frequency, the worst case for both. With [`RunFrequencies::Deck`] it IS
+/// [`diagnose`], at the deck's governing `FR` (`0.0` for a deck with none, which
+/// the producers guard).
+///
+/// So for Hallén "refused" and "has an `Error`" are the same question asked of the
+/// same list; a refused run's caveats are never rendered (there are no numbers to
+/// qualify). The reverse does not hold, and is not claimed: a clean deck has no
+/// diagnostics and is not refused.
+pub fn diagnose_at(
+    deck: &NecDeck,
+    segs: &[Segment],
+    ground: &GroundModel,
+    frequencies: RunFrequencies<'_>,
+    ctx: SolverContext<'_>,
+) -> Vec<ValidationDiagnostic> {
+    let deck_freq_hz = crate::frequency::frequencies_hz(deck)
+        .first()
+        .copied()
+        .unwrap_or(0.0);
+    diagnose_run(deck, segs, ground, frequencies, deck_freq_hz, ctx)
+}
+
+fn diagnose_run(
+    deck: &NecDeck,
+    segs: &[Segment],
+    ground: &GroundModel,
+    frequencies: RunFrequencies<'_>,
+    deck_freq_hz: f64,
+    ctx: SolverContext<'_>,
+) -> Vec<ValidationDiagnostic> {
     let mut out = Vec::new();
-    if let Some(e) = pre_solve_error(deck, segs, ground) {
+    if let Some(e) = pre_solve_error_at(deck, segs, ground, frequencies) {
         out.push(ValidationDiagnostic::error(e));
     }
     // What the *chosen* solver cannot represent is an error, not a caveat: the
@@ -2695,6 +2807,18 @@ pub fn diagnose(
     if ctx.kind == SolverKind::Mpie {
         if let Some(u) = crate::mpie_session::mpie_unsupported(deck) {
             out.push(ValidationDiagnostic::error(u.to_string()));
+        }
+        // A sweep is refused by the MPIE's own plan too, at its lowest frequency
+        // (an end-fed feed, a `TL`: FND-228, FND-276), which `mpie_unsupported`
+        // does not know. Only when nothing has refused it yet.
+        if let RunFrequencies::Given { hz, .. } = frequencies {
+            if !has_error(&out) {
+                if let Some(e) = crate::frequency::lowest_usable_hz(hz)
+                    .and_then(|f| crate::mpie_session::mpie_refusal(deck, segs, ground, f))
+                {
+                    out.push(ValidationDiagnostic::error(e.to_string()));
+                }
+            }
         }
     }
     // Solver-independent too: an `EX` type nothing recognises is a fact about the
@@ -2718,9 +2842,27 @@ pub fn diagnose(
             // conductor caveat added to the producer (FND-162) reached the CLI and
             // not the GUI or the bindings. No Laplace loads: no frontend that
             // diagnoses through here takes `--loads-config` (FND-288).
-            for w in
-                hallen_geometry_caveats(deck, segs, &[], ground, freq_hz, false, ctx.remedies())
-            {
+            let caveats = match frequencies {
+                RunFrequencies::Deck => hallen_geometry_caveats(
+                    deck,
+                    segs,
+                    &[],
+                    ground,
+                    deck_freq_hz,
+                    false,
+                    ctx.remedies(),
+                ),
+                RunFrequencies::Given { hz, .. } => hallen_geometry_caveats_swept(
+                    deck,
+                    segs,
+                    &[],
+                    ground,
+                    hz,
+                    false,
+                    ctx.remedies(),
+                ),
+            };
+            for w in caveats {
                 out.push(ValidationDiagnostic::warning(w));
             }
         }
@@ -2766,6 +2908,85 @@ mod tests {
         assert!(!has_error(&diags));
     }
 
+    // --- diagnose_at: the run's frequencies, not the deck's (FND-344) -----------
+
+    const END_FED_BAD_FR: &str =
+        "GW 1 11 0 0 0 0 0 5 .001\nGE 0\nEX 0 1 1 0 1 0\nFR 0 1 0 0 -14.2 0\nEN\n";
+
+    /// The deck's own `FR` refuses the Deck form and not the run that replaces it,
+    /// and that run carries the deck's caveats.
+    #[test]
+    fn diagnose_at_asks_the_runs_frequencies_not_the_decks_fr() {
+        let (deck, segs) = deck_and_segs(END_FED_BAD_FR);
+        let ctx = || SolverContext::cli_hallen();
+        let deck_form = diagnose(&deck, &segs, &GroundModel::FreeSpace, 0.0, ctx());
+        assert!(
+            has_error(&deck_form),
+            "the Deck form is refused: {deck_form:?}"
+        );
+        let hz = [10e6, 11e6, 12e6];
+        let run = diagnose_at(
+            &deck,
+            &segs,
+            &GroundModel::FreeSpace,
+            RunFrequencies::Given {
+                hz: &hz,
+                source: "the sweep",
+            },
+            ctx(),
+        );
+        assert!(!has_error(&run), "{run:?}");
+        assert!(
+            run.iter().any(|d| d.message.contains("at a free wire end")),
+            "{run:?}"
+        );
+        // And the Given form refuses what the list refuses: a frequency that is not
+        // usable, by the same call the sweep's refusal makes.
+        let bad = [10e6, -1.0];
+        let refused = diagnose_at(
+            &deck,
+            &segs,
+            &GroundModel::FreeSpace,
+            RunFrequencies::Given {
+                hz: &bad,
+                source: "the sweep",
+            },
+            ctx(),
+        );
+        assert!(has_error(&refused), "{refused:?}");
+    }
+
+    /// The low-ground caveat is judged at the lowest swept frequency: a deck high
+    /// at its own `FR` is low at the bottom of the sweep.
+    #[test]
+    fn diagnose_at_judges_the_frequency_dependent_caveats_at_the_lowest_swept_frequency() {
+        let (deck, segs) = deck_and_segs(
+            "GW 1 21 -5.282 0 0.634 5.282 0 0.634 0.001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1.0 0.0\nFR 0 1 0 0 60.0 0\nEN\n",
+        );
+        let ground = crate::ground_model_from_deck(&deck);
+        let low = |d: &[ValidationDiagnostic]| {
+            d.iter().any(|d| d.message.contains("above finite ground"))
+        };
+        let at_deck = diagnose(&deck, &segs, &ground, 60e6, SolverContext::cli_hallen());
+        assert!(!low(&at_deck), "fixture is high at its FR: {at_deck:?}");
+        let hz = [14.2e6, 40e6, 60e6];
+        let run = |hz: &[f64]| {
+            diagnose_at(
+                &deck,
+                &segs,
+                &ground,
+                RunFrequencies::Given {
+                    hz,
+                    source: "the sweep",
+                },
+                SolverContext::cli_hallen(),
+            )
+        };
+        assert!(low(&run(&hz)), "{:?}", run(&hz));
+        // The mirror: a range that stays high earns none.
+        assert!(!low(&run(&[60e6, 80e6])));
+    }
+
     #[test]
     fn wires_crossing_mid_span_are_a_hard_error() {
         // Two wires crossing at the origin, neither meeting the other at an endpoint.
@@ -2782,6 +3003,55 @@ mod tests {
             SolverContext::cli_hallen(),
         );
         assert!(has_error(&diags), "diagnose must surface it as an Error");
+    }
+
+    #[test]
+    fn wires_crossing_mid_span_are_a_hard_error_on_one_tag_too() {
+        // FND-343: the one-tag twin of the test above. The pair loop skipped equal
+        // tags, so a second `GW 1` crossing the first was solved and silent.
+        for (a, b) in [(1, 1), (0, 0), (1, 2)] {
+            let (deck, segs) = deck_and_segs(&format!(
+                "GW {a} 11 -5 0 0 5 0 0 0.001\nGW {b} 11 0 -5 0 0 5 0 0.001\nGE\nEX 0 {a} 6 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n"
+            ));
+            let err = segment_intersection_error(&segs)
+                .unwrap_or_else(|| panic!("tags {a},{b}: crossing wires must be rejected"));
+            assert!(err.contains("intersecting-wire"), "{err}");
+            let diags = diagnose(
+                &deck,
+                &segs,
+                &GroundModel::FreeSpace,
+                14.2e6,
+                SolverContext::cli_hallen(),
+            );
+            assert!(has_error(&diags), "tags {a},{b}: diagnose must surface it");
+        }
+    }
+
+    #[test]
+    fn an_endpoint_junction_on_one_tag_is_not_an_intersection() {
+        // The one-tag twin of the negative control below: a bend, a split, a T
+        // joined at a mid-wire end, and a straight run cut into two cards.
+        for src in [
+            "GW 1 11 -5 0 0 0 0 0 0.001\nGW 1 11 0 0 0 0 5 0 0.001\nGE\nEX 0 1 6 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
+            "GW 1 11 -5 0 0 0 0 0 0.001\nGW 1 11 0 0 0 5 0 0 0.001\nGE\nEX 0 1 6 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
+            "GW 1 12 -5 0 0 5 0 0 0.001\nGW 1 5 0 0 0 0 5 0 0.001\nGE\nEX 0 1 6 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
+        ] {
+            let (_deck, segs) = deck_and_segs(src);
+            // The T's stem ends on a segment boundary of the bar only when the bar's
+            // segment count puts one at the origin: 12 segments over 10 m does.
+            assert_eq!(segment_intersection_error(&segs), None, "{src}");
+        }
+    }
+
+    #[test]
+    fn a_long_straight_wire_has_no_intersection_with_itself() {
+        // Collinear pairs inside one wire take the parallel branch, whose closest
+        // point is an end, never an interior one: deleting the same-tag skip must
+        // not make a straight wire cross itself.
+        let (_deck, segs) = deck_and_segs(
+            "GW 1 201 -5 0 0 5 0 0 0.001\nGE\nEX 0 1 101 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
+        );
+        assert_eq!(segment_intersection_error(&segs), None);
     }
 
     #[test]
@@ -3243,6 +3513,54 @@ mod tests {
         let w4 =
             slant(&format!("{dipole45}{stub}"), gn1, "EX 4 1 21 0 1 0\n").expect("EX 4 warns too");
         assert!(!w4.contains("mpie"), "{w4}");
+    }
+
+    /// FND-361: no wire is exempt from the slant caveat for touching the ground.
+    /// The exemption read the TAG of every segment that ends on z = 0, so a clear
+    /// wire sharing a grounded wire's tag lost the caveat and the same grounded
+    /// sloper was cautioned or not by how its cards were numbered.
+    #[test]
+    fn a_slanted_wire_is_cautioned_whatever_touches_the_ground() {
+        let ctx = SolverContext::cli_hallen();
+        let slant = |geo: &str| -> Option<String> {
+            let (deck, segs) = deck_and_segs(&format!(
+                "{geo}GE 1\nGN 1\nEX 0 1 1 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n"
+            ));
+            let g = crate::geometry::ground_model_from_deck(&deck);
+            diagnose(&deck, &segs, &g, 14.2e6, ctx)
+                .into_iter()
+                .map(|d| d.message)
+                .find(|m| m.contains("slanted"))
+        };
+        let stub = "GW 9 3 20 0 5 20 0 5.5 .001\nGW 10 1 20 0 5.5 20.5 0 5.5 .001\n\
+                    GW 11 3 20.5 0 5.5 20.5 0 5 .001\n";
+        // A grounded vertical and a 45° wire clear of the ground: cautioned on
+        // either tag (it was silent on the vertical's own).
+        for b in [1, 2] {
+            let w = slant(&format!(
+                "GW 1 11 0 0 0 0 0 5 .001\nGW {b} 11 3 0 3 6 0 6 .001\n{stub}"
+            ))
+            .unwrap_or_else(|| panic!("a clear 45° wire on tag {b} must be cautioned"));
+            assert!(w.contains("45°"), "{w}");
+        }
+        // A grounded sloper: cautioned as two cards on two tags, on one tag, and as
+        // one card — the grounded exemption is gone, and the caveat does not offer
+        // the MPIE, which refuses a wire on the ground plane.
+        for geo in [
+            "GW 1 6 0 0 0 2 0 2 .001\nGW 2 6 2 0 2 4 0 4 .001\n",
+            "GW 1 6 0 0 0 2 0 2 .001\nGW 1 6 2 0 2 4 0 4 .001\n",
+            "GW 1 12 0 0 0 4 0 4 .001\n",
+        ] {
+            let w = slant(&format!("{geo}{stub}")).unwrap_or_else(|| {
+                panic!("a grounded sloper in the fallback must be cautioned: {geo}")
+            });
+            assert!(w.contains("45°") && w.contains("FND-361"), "{w}");
+            assert!(!w.contains("mpie"), "the MPIE refuses it: {w}");
+        }
+        // Controls: no one-segment run, no fallback, no caveat; a grounded vertical
+        // is outside the tilt band.
+        assert!(slant("GW 1 12 0 0 0 4 0 4 .001\n").is_none());
+        assert!(slant(&format!("GW 1 21 0 0 0 0 0 5.6568 .001\n{stub}")).is_none());
     }
 
     /// ...and a plane-wave-**only** deck is untouched. A receive deck is a
@@ -4258,6 +4576,52 @@ mod tests {
 }
 
 #[cfg(test)]
+mod grid_cards_tests {
+    use super::*;
+
+    fn deck(cards: &str) -> NecDeck {
+        nec_parser::parse(&format!(
+            "CE\nGW 1 11 0 0 -5 0 0 5 0.001\nGE 0\nEX 0 1 6 0 1 0\nFR 0 1 0 0 14.2 0\n{cards}EN\n"
+        ))
+        .expect("parses")
+        .deck
+    }
+
+    /// FND-359 / FND-360: one producer words what a feedpoints-only run did not
+    /// compute, by kind, with the points and the frequencies.
+    #[test]
+    fn the_uncomputed_grids_are_worded_by_kind_with_points_and_frequencies() {
+        let rp = deck("RP 0 37 73 1000 0 0 5 5\n");
+        assert_eq!(
+            unprinted_grid_cards(&rp)
+                .unwrap()
+                .describe_unprinted(3)
+                .unwrap(),
+            "the deck's RP card (2701 points × 3 frequencies)"
+        );
+        let both = deck("NE 0 10 10 10 0 0 0 1 1 1\nNH 0 2 3 4 0 0 0 1 1 1\n");
+        assert_eq!(
+            unprinted_grid_cards(&both)
+                .unwrap()
+                .describe_unprinted(1)
+                .unwrap(),
+            "the deck's NE card (1000 points × 1 frequency) and NH card (24 points × 1 frequency)"
+        );
+        let two = deck("RP 0 3 4 1000 0 0 5 5\nRP 0 2 2 1000 0 0 5 5\n");
+        assert_eq!(
+            unprinted_grid_cards(&two)
+                .unwrap()
+                .describe_unprinted(2)
+                .unwrap(),
+            "the deck's 2 RP cards (16 points × 2 frequencies)"
+        );
+        assert_eq!(unprinted_grid_cards(&deck("")), None);
+        // The old summed count is the same arithmetic.
+        assert_eq!(deck_grid_points(&both), (1024, 2));
+    }
+}
+
+#[cfg(test)]
 mod run_loads_tests {
     use super::*;
 
@@ -4341,18 +4705,37 @@ mod residual_caveat_tests {
     /// FND-307: the decline fires above the bound and on NaN, not at or below it.
     #[test]
     fn a_device_residual_above_the_bound_declines() {
-        let w = device_residual_decline(3.4e-4, DEVICE_REL_RESIDUAL_MAX).expect("declines");
+        let w = device_residual_decline("--exec gpu", 3.4e-4, DEVICE_REL_RESIDUAL_MAX)
+            .expect("declines");
         assert!(w.contains("3.400e-4") && w.contains("FND-307"), "{w}");
-        assert!(device_residual_decline(f64::NAN, DEVICE_REL_RESIDUAL_MAX).is_some());
+        assert!(w.starts_with("--exec gpu: the device's currents miss the f64 problem"));
+        assert!(device_residual_decline("--exec gpu", f64::NAN, DEVICE_REL_RESIDUAL_MAX).is_some());
         assert_eq!(
-            device_residual_decline(DEVICE_REL_RESIDUAL_MAX, DEVICE_REL_RESIDUAL_MAX),
+            device_residual_decline(
+                "--exec gpu",
+                DEVICE_REL_RESIDUAL_MAX,
+                DEVICE_REL_RESIDUAL_MAX
+            ),
             None
         );
         assert_eq!(
-            device_residual_decline(3.11e-5, DEVICE_REL_RESIDUAL_MAX),
+            device_residual_decline("--exec gpu", 3.11e-5, DEVICE_REL_RESIDUAL_MAX),
             None
         );
-        assert!(device_residual_decline(2e-30, 1e-30).is_some());
+        assert!(device_residual_decline("--exec gpu", 2e-30, 1e-30).is_some());
+    }
+
+    /// FND-358: the sentence names the origin it is given, not a hard-coded flag.
+    #[test]
+    fn a_device_residual_decline_carries_the_label_it_is_given() {
+        for label in ["--exec hybrid (GPU lane)", "exec auto"] {
+            let w = device_residual_decline(label, 3.4e-4, DEVICE_REL_RESIDUAL_MAX).unwrap();
+            assert!(
+                w.starts_with(&format!("{label}: the device's currents miss")),
+                "{w}"
+            );
+            assert!(!w.contains("--exec gpu"), "{w}");
+        }
     }
 
     #[test]
