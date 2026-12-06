@@ -65,6 +65,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `apps/nec-cli/tests/hallen_fr_cpu_reference.rs` | 6 | Hallén FR CPU reference kernel (wgpu RP parity baseline) | PH5-CHK-003, PH7-CHK-001 |
 | `apps/nec-cli/tests/ignored_card_fields.rs` | 2 | FND-345 — an unreadable field on a card fnec ignores (`KH 0.5`, `CP 99999999999 …`, `XQ 'comment`) or on `EN` refuses the deck, with the same sentence, line and card in the text, JSON and NEC-2D outputs; the controls still solve with the ignored warning |
 | `apps/nec-cli/tests/geometry_unread_fields_nec2c.rs` | 2 | FND-370 — a geometry card's fields its arm does not use are read and checked, as nec2c reads them: the eleven decks nec2c 1.3.1 stops on (a fraction in `GS`/`GC`/`GE` I1/I2, a stray `x` in `GS` F2, `GC` F4, `GE` F1, `GR` F2, `GX` F1, `GA` F5) are refused by card, field and line (`GA`'s field 7 named, so the Hallén arc refusal cannot pass it); the seven controls and a tenth field solve to the plain dipole's baseline, which sits in the dipole band of nec2c's 79.004 + j41.448 | FND-370 |
+| `apps/nec-cli/tests/nondigit_fields_nec2c.rs` | 1 | FND-376 — a field that is not a number is refused on every card by card, field and line, where nec2c 1.3.1 skips a token that starts with a letter and shifts the later fields left (16 decks: `PQ x`, `EN x`, `KH … abc`, `EX 0 1 11 x 2 3`, `FR … 29.9 0 MHz`, `LD 4 x …`, `XQ 'text`, `GW x …`, `GS x 0 1`, `GE x`, …, nec2c's echoed reading recorded beside each); pins a documented decision | FND-376 |
 | `apps/nec-cli/tests/default_ground.rs` | 3 | FND-338, FND-371 — a finite `GN 0`/`GN 2` that names no medium warns once and solves to the explicit 13 / 0.005 card's digits (anchored on nec2c's explicit-card impedance; nec2c prints NAN for the bare card), a named medium (σ = 0, ε_r = 0, `GN 1`, `GN -1`) is silent, and the NEC-2D report prints the medium the solve used |
 | `apps/nec-cli/tests/integer_fields_nec2c.rs` | 2 | FND-337 — an integer field that saturated or truncated (`GM` ITGI fraction, a negative `GW` tag or segment count, `GM` NRPT/ITS, `NE` I1-I4, a tag past `i32`) is refused by card, field and line, and the controls (whole reals, `GM 0 0`, a bare `GM`) solve as the plain dipole and approach nec2c |
 | `apps/nec-cli/tests/copy_on_empty_nec2c.rs` | 2 | FND-340 — a `GM`/`GR` with a huge count before any wire repeats nothing, and the wire after it solves as the plain dipole (nec2c solves each in a millisecond; `GR 5 2147483647` was refused with a tag overflow after 6 s); the same count after the wire still fails the segment budget |
@@ -199,7 +200,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/interior_joins.rs` | 4 | FND-192: a T drawn with its stem on a bar joint is the T (equal to the T drawn as halves, against nec2c), an X crossing at a shared joint is four arms, the merged wire list sees the junction, a plane wave on it is received exactly as on the T drawn as halves | FND-192 |
 | `crates/nec_worker/tests/gpu_exec.rs` | 2 | Worker-level GPU execution vs CPU parity | PH7-CHK-004 |
 
-Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1091 --> **1091** test
+Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1092 --> **1092** test
 functions across the `tests/` binaries listed above.
 
 ## Unit tests (in `src/`)
@@ -224,7 +225,7 @@ Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=868 --> **868** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1966 --> **1966** = 868 unit + 1091 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1967 --> **1967** = 868 unit + 1092 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 

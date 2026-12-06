@@ -17,6 +17,13 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The card matrix says what nec2c does with a field that is not a number**
+  (FND-376, #NNN). fnec refuses such a field on every card, on purpose; nec2c
+  1.3.1 does not read it as 0, as this changelog and the findings ledger said: it
+  skips a token that starts with a letter and reads the next number in its place,
+  so later fields move left (`EX 0 1 11 x 2 3` is `EX 0 1 11 2 3.0` to it). A
+  trailing comment or unit after a card (`FR … 29.9 0 MHz`) therefore solves in
+  nec2c and is refused by fnec. Documentation and a pinning test only.
 - **Every geometry card's nine fields are read and checked, as nec2c reads them**
   (FND-370, #717). A position a card does not use was never read, so `GS 0.5 0 1`,
   `GC 0 0.5 1 .001 .001`, `GE 0 0.5`, `GR 0 1 0 0.5x` or `GX 0 0 1x` solved to the
@@ -245,7 +252,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   refused by its message; `ProgramCard.fields` is no longer an `Option`, and NEC-2D's
   generic refusal is gone. **Breaking for a deck that ran:** this reverses the tested
   decision that "a card fnec ignores is not checked", and is stricter than nec2c on a
-  field that starts with a non-digit (`PQ x`, `EN x`: nec2c reads 0), as typed cards
+  field that starts with a non-digit (`PQ x`, `EN x`: nec2c skips the token and
+  reads the next number in its place, FND-376), as typed cards
   already are. The case that will actually meet it is **a trailing comment**: `XQ
   'comment` and `EK ! x` solve in nec2c and are now refused, with a message that says a
   card takes no trailing text (a typed card, short of ten fields, already refused the
