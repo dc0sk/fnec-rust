@@ -46,6 +46,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   and a unit test reads both docs and fails if the constant or either doc changes
   alone. No behaviour changes. Files FND-404: the CPU route uses one core and is
   about 5× nec2c's serial time at 1201 segments (two facts, the stage unmeasured).
+  Since FND-404 (above) the kernel is faster than nec2c on that deck from four
+  threads on (0.29 s against 0.60 s) and slower on one (0.90 s); the docs say so.
 
 - **`--hosts` says which of a deck's `RP`/`NE`/`NH` cards it does not compute**
   (FND-360, FND-403, #700). A distributed run of a deck with an `RP` card returned
