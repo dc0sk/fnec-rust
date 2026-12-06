@@ -241,6 +241,100 @@ impl Drop for TempDir {
     }
 }
 
+/// Make `path` an alias of the binary `source`, **creating** it: an existing
+/// path, a symlink included, is refused with `AlreadyExists` and nothing is
+/// written through it (FND-410).
+///
+/// A fallback that opens its destination can open the binary under test: with
+/// `path` a symlink to `source`, `fs::copy(source, path)` truncates `source`
+/// while it is open for writing, every `execve` of it fails `ETXTBSY`, and it is
+/// left at 0 bytes — which cargo does not rebuild. On unix the alias is a symlink
+/// and nothing else (it cannot fail but by a path that exists); elsewhere a hard
+/// link, then [`copy_new`].
+pub fn alias_at(source: &std::path::Path, path: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(source, path)
+    }
+    #[cfg(not(unix))]
+    {
+        match std::fs::hard_link(source, path) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(e),
+            Ok(()) => Ok(()),
+            Err(_) => copy_new(source, path),
+        }
+    }
+}
+
+/// Copy `source` to a `path` that does not exist yet — bytes and permissions —
+/// and refuse one that does (`AlreadyExists`). `fs::copy` opens its destination
+/// with truncation, so it is never the right primitive for an alias.
+pub fn copy_new(source: &std::path::Path, path: &std::path::Path) -> std::io::Result<()> {
+    let mut from = std::fs::File::open(source)?;
+    let mut to = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    std::io::copy(&mut from, &mut to)?;
+    to.set_permissions(from.metadata()?.permissions())
+}
+
+/// An alias of the `fnec` binary under a kernel's name — `nec2dxs500`,
+/// `4nec2-kernel` — in a directory of its own, removed with the guard, including
+/// when the test panics. The one owner of every alias a CLI test runs (FND-410).
+///
+/// The directory is fresh and the alias bare-named inside it, the shape 4nec2
+/// runs its kernel in, so two aliases of one name are two paths by construction
+/// and no path can pre-exist. Derefs to the alias's path.
+pub struct TempAlias {
+    // Dropped after `path` is used; removes the directory and the alias in it.
+    _dir: TempDir,
+    path: std::path::PathBuf,
+}
+
+impl TempAlias {
+    pub fn new(alias_name: &str) -> Self {
+        assert!(
+            std::path::Path::new(alias_name).components().count() == 1,
+            "TempAlias alias_name must be a bare name, got {alias_name:?}"
+        );
+        let dir = TempDir::new("alias");
+        let path = dir.join(alias_name);
+        let source = std::path::PathBuf::from(env!("CARGO_BIN_EXE_fnec"));
+        alias_at(&source, &path).unwrap_or_else(|e| {
+            panic!(
+                "failed to create drop-in alias '{}' of '{}': {e}",
+                path.display(),
+                source.display()
+            )
+        });
+        Self { _dir: dir, path }
+    }
+
+    pub fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+impl std::ops::Deref for TempAlias {
+    type Target = std::path::Path;
+    fn deref(&self) -> &Self::Target {
+        &self.path
+    }
+}
+
+impl AsRef<std::path::Path> for TempAlias {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+impl AsRef<std::ffi::OsStr> for TempAlias {
+    fn as_ref(&self) -> &std::ffi::OsStr {
+        self.path.as_os_str()
+    }
+}
+
 /// Assert the `exec` label of an `--exec gpu` run of a deck the device solves:
 /// `gpu` where a hardware adapter is present, `gpu(cpu-fallback)` where none is.
 /// What an `--exec gpu` run's stderr says the device did: the one reading of
