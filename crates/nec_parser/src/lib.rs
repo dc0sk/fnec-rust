@@ -15,6 +15,15 @@
 //! wire 3.28× too long, 227.14 + j451.81 Ω in nec2c, where nec2c scaling it gives
 //! 79.042 + j45.909.
 
+// Every integer field of every card goes through `parse_whole_i32` (FND-337); a
+// bare cast is how a negative saturated to 0 and a fraction truncated, so the
+// lossy ones are a build failure here, not a doc comment.
+#![deny(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap
+)]
+
 pub mod template;
 
 use nec_model::card::{
@@ -99,6 +108,11 @@ pub enum ParseError {
     /// NEC-2 drives it at 1 + j0 V (nec2c `main.c:561-563`, `586-588`, any
     /// |V| < 1e-20), and so does fnec. A warning (FND-328).
     DefaultVoltage { line: usize, excitation_type: u32 },
+    /// A `GN 0` or `GN 2` whose F1 and F2 are zero or blank: it names no medium.
+    /// nec2c has no number there (it prints NAN in every column); fnec takes
+    /// average ground, `nec_model::card::AVERAGE_GROUND_EPS_R` and `_SIGMA`, and
+    /// writes it onto the card. A warning (FND-338).
+    DefaultGround { line: usize, ground_type: i32 },
     /// An `LD`, `EX` or `TL`/`NT` card that restarts its group: a card of another
     /// family sat between it and the earlier cards of its own, and NEC-2 then
     /// discards those earlier cards (nec2c's `iflow`, `main.c`). fnec does too, so
@@ -196,6 +210,14 @@ impl std::fmt::Display for ParseError {
                 "line {line}: EX {excitation_type} names no voltage (F1 = F2 = 0); NEC-2 \
                  drives such a source at 1 + j0 V and fnec does too; write the voltage to \
                  silence this"
+            ),
+            ParseError::DefaultGround { line, ground_type } => write!(
+                f,
+                "line {line}: GN {ground_type} names no medium (F1 = F2 = 0); fnec takes \
+                 average ground, relative permittivity {}, conductivity {} S/m, and nec2c \
+                 computes NAN here; write the medium to silence this",
+                nec_model::card::AVERAGE_GROUND_EPS_R,
+                nec_model::card::AVERAGE_GROUND_SIGMA
             ),
             ParseError::GroupRestart {
                 line,
@@ -596,8 +618,18 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
             }
         }
 
-        if is_program_card(&upper) {
-            deck.program_cards.push(program_card(lineno, &upper, rest));
+        // Every program card is read once, by position (FND-345). A field the
+        // reader refuses is refused for the card, after its own arm has had its
+        // say (so `FR 0 1 29.9 0` still gets the shorthand message and `NX 0.5` the
+        // reason it is not modelled); a card fnec ignores is read like one it
+        // parses, as nec2c reads it, so there is no unreadable record to carry.
+        let positional = is_program_card(&upper).then(|| read_positional(lineno, &upper, rest));
+        if let Some(Ok(p)) = &positional {
+            deck.program_cards.push(ProgramCard {
+                line: lineno,
+                mnemonic: upper.clone(),
+                fields: (p.ints, p.floats),
+            });
         }
 
         groups.see(&upper, lineno, line, &mut deck, &mut warnings);
@@ -618,8 +650,8 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
             "GW" => {
                 let fields = parse_fields(rest);
                 require_fields(lineno, "GW", &fields, 9)?;
-                let tag = parse_u32(lineno, "GW", 1, fields[0])?;
-                let segments = parse_u32(lineno, "GW", 2, fields[1])?;
+                let tag = parse_count(lineno, "GW", 1, fields[0])?;
+                let segments = parse_segments(lineno, "GW", 2, fields[1])?;
                 // Radius 0 is NEC's tapered wire: the next card is its GC.
                 let radius = if parse_f64(lineno, "GW", 9, fields[8])? == 0.0 {
                     taper_pending = Some((lineno, tag, segments));
@@ -696,7 +728,7 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
                 let ground_reflection_flag = if fields.is_empty() {
                     0
                 } else {
-                    parse_i32(lineno, "GE", 1, fields[0])?
+                    parse_whole_i32(lineno, "GE", 1, fields[0])?
                 };
                 // FND-241: NEC-2 defines -1, 0 and 1. nec2c reads any other value
                 // by its sign, which is its code, not the format, so it is refused.
@@ -726,7 +758,7 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
                 let fields = parse_fields(rest);
                 let f = |i: usize| -> &str { fields.get(i).copied().unwrap_or("0") };
                 // Integer fields, whole values only: nec2c stops on `GX 0 1.5`, and
-                // `parse_i32` would truncate it to a plane selection. `100.` is fine.
+                // a lossy reader would truncate it to a plane selection. `100.` is fine.
                 let itg = parse_whole_i32(lineno, "GX", 1, f(0))?;
                 if itg < 0 {
                     return Err(ParseError::UnsupportedValue {
@@ -755,7 +787,7 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
                     });
                 }
                 deck.cards.push(Card::Gx(GxCard {
-                    tag_increment: itg as u32,
+                    tag_increment: itg.unsigned_abs(),
                     x: ns / 100 != 0,
                     y: (ns / 10) % 10 != 0,
                     z: ns % 10 != 0,
@@ -820,7 +852,7 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
                     ));
                 }
                 if span / f64::from(ns) >= 180.0 {
-                    let need = (span / 180.0).floor() as i32 + 1;
+                    let need = (span / 180.0).floor() + 1.0; // a whole f64 prints without a point
                     return Err(refuse(
                         2,
                         format!(
@@ -833,8 +865,8 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
                     ));
                 }
                 deck.cards.push(Card::Ga(GaCard {
-                    tag: tag as u32,
-                    segments: ns as u32,
+                    tag: tag.unsigned_abs(),
+                    segments: ns.unsigned_abs(),
                     arc_radius: rada,
                     ang1_deg: ang1,
                     ang2_deg: ang2,
@@ -934,8 +966,8 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
                     ));
                 }
                 deck.cards.push(Card::Gh(GhCard {
-                    tag: tag as u32,
-                    segments: ns as u32,
+                    tag: tag.unsigned_abs(),
+                    segments: ns.unsigned_abs(),
                     turn_spacing: s,
                     length: hl,
                     a1,
@@ -985,8 +1017,8 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
                 // saturates a negative to 0, which would silently make a same-tag
                 // copy instead. Refuse it by name rather than answer a different
                 // question.
-                let itgi = parse_finite_f64_field(lineno, "GM", 1, f(0))?;
-                if itgi < 0.0 {
+                let itgi = parse_whole_i32(lineno, "GM", 1, f(0))?;
+                if itgi < 0 {
                     return Err(ParseError::UnsupportedValue {
                         line: lineno,
                         card: "GM".to_string(),
@@ -1000,20 +1032,20 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
                 }
 
                 deck.cards.push(Card::Gm(GmCard {
-                    tag_increment: itgi as u32,
-                    repeat_count: parse_u32(lineno, "GM", 2, f(1))?,
+                    tag_increment: itgi.unsigned_abs(),
+                    repeat_count: parse_count(lineno, "GM", 2, f(1))?,
                     rot_x_deg: parse_f64(lineno, "GM", 3, f(2))?,
                     rot_y_deg: parse_f64(lineno, "GM", 4, f(3))?,
                     rot_z_deg: parse_f64(lineno, "GM", 5, f(4))?,
                     translate_x: parse_f64(lineno, "GM", 6, f(5))?,
                     translate_y: parse_f64(lineno, "GM", 7, f(6))?,
                     translate_z: parse_f64(lineno, "GM", 8, f(7))?,
-                    start_tag: parse_u32(lineno, "GM", 9, f(8))?,
+                    start_tag: parse_count(lineno, "GM", 9, f(8))?,
                 }));
             }
             "GR" => {
                 // GR I1 I2, as NEC-2 reads it (FND-247): I2 occurrences in all,
-                // 360/I2 apart. Whole integers only (parse_u32 would truncate 2.5
+                // 360/I2 apart. Whole integers only (a lossy reader would truncate 2.5
                 // and saturate -2 to 0); `4.0` is fine.
                 let fields = parse_fields(rest);
                 require_fields(lineno, "GR", &fields, 2)?;
@@ -1074,8 +1106,8 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
                     });
                 }
                 deck.cards.push(Card::Gr(GrCard {
-                    tag_increment: itg as u32,
-                    occurrences: n as u32,
+                    tag_increment: itg.unsigned_abs(),
+                    occurrences: n.unsigned_abs(),
                 }));
             }
             "GN" => {
@@ -1204,10 +1236,10 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
                     }
                 };
                 let card = NearFieldCard {
-                    coord_type: parse_u32(lineno, m, 1, fields[0])?,
-                    nx: parse_u32(lineno, m, 2, fields[1])?,
-                    ny: parse_u32(lineno, m, 3, fields[2])?,
-                    nz: parse_u32(lineno, m, 4, fields[3])?,
+                    coord_type: parse_count(lineno, m, 1, fields[0])?,
+                    nx: parse_count(lineno, m, 2, fields[1])?,
+                    ny: parse_count(lineno, m, 3, fields[2])?,
+                    nz: parse_count(lineno, m, 4, fields[3])?,
                     x0: f(4)?,
                     y0: f(5)?,
                     z0: f(6)?,
@@ -1336,6 +1368,9 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
                 }));
             }
             "EN" => {
+                // EN ends the loop, so the check after the match is never reached
+                // for it: `EN 0.5` is read by nec2c, which stops on it.
+                refuse_unread_fields(positional)?;
                 deck.cards.push(Card::En(EnCard));
                 // Stop at EN per NEC spec.
                 break;
@@ -1362,6 +1397,7 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
             },
         }
 
+        refuse_unread_fields(positional)?;
         groups.stored(deck.cards.len());
     }
 
@@ -1424,8 +1460,9 @@ fn parse_radius(line: usize, card: &str, field: usize, raw: &str) -> Result<f64,
 /// An integer field written as a whole number (`4`, or `4.` and `1.0` as 4nec2
 /// writes them), as nec2c needs: it stops on a fractional value where fnec used
 /// to truncate it, so `FR 0 1 29.9 0` read I3 as 29 without a word (FND-300).
-/// Shared by every integer field of every card, so they cannot word or test it
-/// differently.
+/// Shared by every integer field fnec reads, so they cannot word or test it
+/// differently. A geometry card's integer fields that fnec never reads (`GS` I1/I2,
+/// `GC` I1/I2, `GE` I2) are not read at all, and so not checked (FND-370).
 fn parse_whole(line: usize, card: &str, field: usize, raw: &str) -> Result<f64, ParseError> {
     let v = parse_finite_f64_field(line, card, field, raw)?;
     if v.fract() != 0.0 {
@@ -1441,7 +1478,10 @@ fn parse_whole(line: usize, card: &str, field: usize, raw: &str) -> Result<f64, 
 }
 
 /// [`parse_whole`] as an `i32`, refusing a value outside its range rather than
-/// saturating to a plausible one.
+/// saturating to a plausible one. The one place a card field is turned into an
+/// integer: the crate denies the lossy casts everywhere else (FND-337), so a
+/// field cannot reach a card without passing the range check here.
+#[allow(clippy::cast_possible_truncation)] // range- and fraction-checked just above
 fn parse_whole_i32(line: usize, card: &str, field: usize, raw: &str) -> Result<i32, ParseError> {
     let v = parse_whole(line, card, field, raw)?;
     if v < f64::from(i32::MIN) || v > f64::from(i32::MAX) {
@@ -1454,6 +1494,45 @@ fn parse_whole_i32(line: usize, card: &str, field: usize, raw: &str) -> Result<i
         });
     }
     Ok(v as i32)
+}
+
+/// The refusal of a negative count, one sentence for [`parse_count`] and for
+/// `Positional::count`, so the two cannot word it differently.
+fn negative_count(line: usize, card: &str, field: usize, raw: &str) -> ParseError {
+    ParseError::UnsupportedValue {
+        line,
+        card: card.to_string(),
+        field,
+        raw: raw.to_string(),
+        reason: "a count or a segment reference, which cannot be negative".to_string(),
+    }
+}
+
+/// An integer field that is a count, a tag or a segment reference: whole, inside
+/// `i32` (nec2c reads a C `int`), and not negative. A negative used to saturate to
+/// 0 (`GM … -2` read ITS 0, `GW -1` tagged 0) and a value past `u32` to its limit
+/// (FND-337).
+fn parse_count(line: usize, card: &str, field: usize, raw: &str) -> Result<u32, ParseError> {
+    let v = parse_whole_i32(line, card, field, raw)?;
+    u32::try_from(v).map_err(|_| negative_count(line, card, field, raw))
+}
+
+/// A segment count: [`parse_count`] and at least 1, refused here with its line
+/// rather than by the geometry builder without one.
+fn parse_segments(line: usize, card: &str, field: usize, raw: &str) -> Result<u32, ParseError> {
+    let n = parse_count(line, card, field, raw)?;
+    if n < 1 {
+        return Err(ParseError::UnsupportedValue {
+            line,
+            card: card.to_string(),
+            field,
+            raw: raw.to_string(),
+            reason: "the number of segments must be at least 1; nec2c adds nothing for 0 \
+                     and stops on a negative value"
+                .to_string(),
+        });
+    }
+    Ok(n)
 }
 
 /// Whether a card is a program card, echoed by NEC-2D's output: any card that is
@@ -1477,18 +1556,31 @@ fn is_program_card(mnemonic: &str) -> bool {
     )
 }
 
-/// A program card as NEC reads it, for the record of every program card: its
-/// fields through the one positional reader, [`read_positional`]. A field NEC
-/// could not read — not a number, or a fraction in an integer field — leaves the
-/// fields unreadable (`None`), which only a card fnec ignores can carry: every
-/// card fnec parses refuses such a field.
-fn program_card(line: usize, mnemonic: &str, rest: &str) -> ProgramCard {
-    ProgramCard {
-        line,
-        mnemonic: mnemonic.to_string(),
-        fields: read_positional(line, mnemonic, rest)
-            .ok()
-            .map(|p| (p.ints, p.floats)),
+/// The refusal of a program card whose own arm did not already refuse it: a
+/// field the one positional reader could not read, on a card fnec ignores or on
+/// `EN` (FND-345). nec2c stops on a fraction or a stray character in an integer
+/// field of any card, so a deck that solved here ran where nec2c stops.
+fn refuse_unread_fields(
+    positional: Option<Result<Positional<'_>, ParseError>>,
+) -> Result<(), ParseError> {
+    match positional {
+        Some(Err(ParseError::BadField {
+            line,
+            card,
+            field,
+            raw,
+        })) => Err(ParseError::UnsupportedValue {
+            line,
+            card,
+            field,
+            raw,
+            reason: "not a number: every field of a card is read, ignored cards too, and a \
+                     card takes no trailing text, so a comment after it is refused (as after \
+                     a card fnec solves)"
+                .to_string(),
+        }),
+        Some(Err(e)) => Err(e),
+        _ => Ok(()),
     }
 }
 
@@ -1544,13 +1636,8 @@ impl Positional<'_> {
     /// Integer field `In` as a count or a segment reference, which may not be
     /// negative. (It used to saturate to 0, so `EX 0 -1 3` fed tag 0.)
     fn count(&self, n: usize) -> Result<u32, ParseError> {
-        u32::try_from(self.ints[n - 1]).map_err(|_| ParseError::UnsupportedValue {
-            line: self.line,
-            card: self.card.to_string(),
-            field: n,
-            raw: self.raw(n).to_string(),
-            reason: "a count or a segment reference, which cannot be negative".to_string(),
-        })
+        u32::try_from(self.ints[n - 1])
+            .map_err(|_| negative_count(self.line, self.card, n, self.raw(n)))
     }
 
     /// Real field `Fn`, `n` in 1..=6 (card field `n + 4`).
@@ -1709,15 +1796,31 @@ fn gn_card(p: &Positional, warnings: &mut Vec<ParseError>) -> Result<GnCard, Par
             format!("GN {ground_type}: I2–F6 are ignored, as nec2c ignores them {over}"),
         ));
     }
-    // F1/F2 both zero is a card that gives no medium: fnec's finite ground then
-    // takes its average-ground default (13, 0.005), as it always has.
+    // F1/F2 both zero is a card that gives no medium. nec2c prints NAN for it; a
+    // finite ground here takes average ground, as fnec always has, but now says
+    // so and writes it onto the card, so every reader of the card (the solve, the
+    // NEC-2D report, the GUI's fields) sees the medium the solve uses (FND-338).
+    // Over a perfect ground or free space there is no medium to name. σ = 0 with
+    // ε_r given is a real lossless ground, and is not touched.
     let medium_given = p.float(1) != 0.0 || p.float(2) != 0.0;
+    let default_ground = finite && !medium_given;
+    if default_ground {
+        warnings.push(ParseError::DefaultGround { line, ground_type });
+    }
     let f36 = [p.float(3), p.float(4), p.float(5), p.float(6)];
     Ok(GnCard {
         ground_type,
         radials: nradl,
-        eps_r: medium_given.then(|| p.float(1)),
-        sigma: medium_given.then(|| p.float(2)),
+        eps_r: if default_ground {
+            Some(nec_model::card::AVERAGE_GROUND_EPS_R)
+        } else {
+            medium_given.then(|| p.float(1))
+        },
+        sigma: if default_ground {
+            Some(nec_model::card::AVERAGE_GROUND_SIGMA)
+        } else {
+            medium_given.then(|| p.float(2))
+        },
         screen: (nradl != 0).then(|| (p.float(3), p.float(4))),
         medium2: (nradl == 0 && f36.iter().any(|v| *v != 0.0)).then_some(f36),
     })
@@ -1909,16 +2012,6 @@ fn parse_finite_f64_field(
         return Err(bad());
     }
     Ok(v)
-}
-
-fn parse_u32(lineno: usize, card: &str, field: usize, s: &str) -> Result<u32, ParseError> {
-    // Accept a whole number written as a real ("1.0"), as 4nec2 emits for integer
-    // fields; refuse a fraction (FND-300).
-    parse_whole(lineno, card, field, s).map(|v| v as u32)
-}
-
-fn parse_i32(lineno: usize, card: &str, field: usize, s: &str) -> Result<i32, ParseError> {
-    parse_whole(lineno, card, field, s).map(|v| v as i32)
 }
 
 /// Parse one numeric field, rejecting `NaN` and the infinities.
@@ -2745,6 +2838,93 @@ EN
         );
     }
 
+    /// FND-337: every integer field is whole, inside `i32` and, where it is a
+    /// count or a tag, not negative, and the refusal names the card, the field and
+    /// the line. Before, `GM`'s ITGI truncated a fraction, a negative saturated to
+    /// 0 (`GM … -2` read ITS 0; `GW -1` tagged 0) and a value past `u32` to its
+    /// limit. nec2c 1.3.1: `GM 1.5 1 …` exit 255, `GM … -2` exit 255, `GM 1 -1 …`
+    /// exit 252, `GW 1 -21` exit 252; it solves `GW -1` (tag -1), `GW 5000000000`
+    /// (tag 705032704, wrapped) and `NE 0 -1` (a table with no rows), which fnec
+    /// refuses as stated differences (fnec's tags are unsigned).
+    #[test]
+    fn an_integer_field_that_would_saturate_or_truncate_is_refused() {
+        let wire = "GW 1 21 0 0 -2.5 0 0 2.5 .001\n";
+        for (deck, card, field) in [
+            ("GW -1 21 0 0 -2.5 0 0 2.5 .001\n", "GW", 1),
+            ("GW 5000000000 21 0 0 -2.5 0 0 2.5 .001\n", "GW", 1),
+            // i32-bounded, as nec2c's C int: 3e9 used to solve with tag 3e9 exactly.
+            ("GW 3000000000 21 0 0 -2.5 0 0 2.5 .001\n", "GW", 1),
+            ("GW 1 -21 0 0 -2.5 0 0 2.5 .001\n", "GW", 2),
+            ("GW 1 0 0 0 -2.5 0 0 2.5 .001\n", "GW", 2),
+            ("GW 1 5000000000 0 0 -2.5 0 0 2.5 .001\n", "GW", 2),
+            ("GW 1 21.5 0 0 -2.5 0 0 2.5 .001\n", "GW", 2),
+        ] {
+            let err = parse(&format!("{deck}GE 0\nEN\n"))
+                .err()
+                .unwrap_or_else(|| panic!("{deck}: parsed"));
+            assert!(
+                matches!(&err, ParseError::UnsupportedValue { line: 1, card: c, field: f, .. }
+                    if c == card && *f == field),
+                "{deck}: {err:?}"
+            );
+        }
+        for (line, card, field) in [
+            ("GM 1.5 1 0 0 0 1 0 0 1", "GM", 1),
+            ("GM -10 1 0 0 0 1 0 0 1", "GM", 1),
+            ("GM 1 -1 0 0 0 1 0 0 1", "GM", 2),
+            ("GM 1 1.5 0 0 0 1 0 0 1", "GM", 2),
+            ("GM 1 1 0 0 0 1 0 0 -2", "GM", 9),
+            ("GM 1 1 0 0 0 1 0 0 1.5", "GM", 9),
+            ("GM 1 4294967296 0 0 0 1 0 0 1", "GM", 2),
+            ("GE -2", "GE", 1),
+            ("GE 1.5", "GE", 1),
+        ] {
+            let err = parse(&format!("{wire}{line}\nEN\n"))
+                .err()
+                .unwrap_or_else(|| panic!("{line}: parsed"));
+            assert!(
+                matches!(&err, ParseError::UnsupportedValue { line: 2, card: c, field: f, .. }
+                    if c == card && *f == field),
+                "{line}: {err:?}"
+            );
+        }
+        for card in ["NE", "NH"] {
+            for bad in ["-1 1 1 1", "0 -1 1 1", "0 1 -1 1", "0 1 1 -1", "0.5 1 1 1"] {
+                let err = parse(&format!("{wire}GE 0\n{card} {bad} 0 0 0 1 1 1\nEN\n"))
+                    .err()
+                    .unwrap_or_else(|| panic!("{card} {bad}: parsed"));
+                assert!(
+                    matches!(&err, ParseError::UnsupportedValue { line: 3, card: c, .. } if c == card),
+                    "{card} {bad}: {err:?}"
+                );
+            }
+        }
+    }
+
+    /// The controls of FND-337: whole numbers written as reals (4nec2), tag 0, an
+    /// in-place `GM 0 0`, a bare `GM` and every `GE` flag parse as they did.
+    #[test]
+    fn the_integer_readers_still_accept_what_they_accepted() {
+        for deck in [
+            "GW 1. 21. 0 0 -2.5 0 0 2.5 .001\nGE 0\nEN\n",
+            "GW 0 21 0 0 -2.5 0 0 2.5 .001\nGE 0\nEN\n",
+            "GW 1 21 0 0 -2.5 0 0 2.5 .001\nGM 1.0 1 0 0 0 1 0 0 1\nGE 0\nEN\n",
+            "GW 1 21 0 0 -2.5 0 0 2.5 .001\nGM 0 0\nGE 0\nEN\n",
+            "GW 1 21 0 0 -2.5 0 0 2.5 .001\nGM\nGE 0\nEN\n",
+            "GW 1 21 0 0 -2.5 0 0 2.5 .001\nGE\nEN\n",
+            "GW 1 21 0 0 -2.5 0 0 2.5 .001\nGE -1\nEN\n",
+            "GW 1 21 0 0 0 0 0 5 .001\nGE 1\nGN 1\nEN\n",
+            "GW 1 21 0 0 2.5 0 0 5 .001\nGE 0\nNE 0 2 2 2 0 0 0 1 1 1\nEN\n",
+        ] {
+            parse(deck).unwrap_or_else(|e| panic!("{deck}: {e}"));
+        }
+        // GM's negative ITGI keeps its own sentence.
+        let err = parse("GW 1 21 0 0 -2.5 0 0 2.5 .001\nGM -10 1 0 0 0 1 0 0 1\nEN\n")
+            .err()
+            .expect("refused");
+        assert!(err.to_string().contains("nec2c yields tag -9"), "{err}");
+    }
+
     fn gn(line: &str) -> Result<(GnCard, Vec<ParseError>), ParseError> {
         let r = parse(&format!(
             "GW 1 21 0 0 -2.5 0 0 2.5 .001\nGE 0\n{line}\nEN\n"
@@ -2759,6 +2939,56 @@ EN
             })
             .expect("a GN card");
         Ok((gn, r.warnings))
+    }
+
+    /// FND-338: a finite `GN` that names no medium (F1 = F2 = 0) takes average
+    /// ground with ONE warning that names the numbers, and the card carries them,
+    /// so every later reader sees the medium the solve uses. nec2c prints NAN for
+    /// each of these decks, so there is no number to gate on (the explicit card's
+    /// digits are gated in `apps/nec-cli/tests/default_ground.rs`).
+    #[test]
+    fn a_finite_ground_with_no_medium_warns_and_carries_average_ground() {
+        for line in ["GN 0", "GN 2", "GN 0 0 0 0 0 0", "GN 2 0 0 0 0 0"] {
+            let (gn, w) = gn(line).unwrap_or_else(|e| panic!("{line}: {e}"));
+            assert_eq!(
+                (gn.eps_r, gn.sigma),
+                (Some(13.0), Some(0.005)),
+                "{line}: {gn:?}"
+            );
+            let [ParseError::DefaultGround {
+                line: 3,
+                ground_type,
+            }] = w.as_slice()
+            else {
+                panic!("{line}: {w:?}");
+            };
+            assert_eq!(*ground_type, gn.ground_type);
+            let msg = w[0].to_string();
+            assert!(
+                msg.contains("relative permittivity 13") && msg.contains("0.005 S/m"),
+                "{msg}"
+            );
+        }
+    }
+
+    /// The controls of FND-338: a named medium is silent and untouched, σ = 0 is a
+    /// real lossless ground and ε_r = 0 a real one, and a ground with no medium to
+    /// name (perfect, free space, none) carries none.
+    #[test]
+    fn a_named_medium_or_none_to_name_is_not_defaulted() {
+        for (line, eps, sigma) in [
+            ("GN 0 0 0 0 13 0.005", Some(13.0), Some(0.005)),
+            ("GN 0 0 0 0 13 0", Some(13.0), Some(0.0)),
+            ("GN 0 0 0 0 0 0.005", Some(0.0), Some(0.005)),
+            ("GN 1", None, None),
+            ("GN -1", None, None),
+        ] {
+            let (gn, w) = gn(line).unwrap_or_else(|e| panic!("{line}: {e}"));
+            assert_eq!((gn.eps_r, gn.sigma), (eps, sigma), "{line}");
+            assert!(w.is_empty(), "{line}: {w:?}");
+        }
+        let r = parse("GW 1 21 0 0 -2.5 0 0 2.5 .001\nGE 0\nEN\n").unwrap();
+        assert!(r.warnings.is_empty());
     }
 
     /// FND-283: a radial-wire screen over a finite ground changes nec2c's
@@ -3106,7 +3336,7 @@ EN
             .program_cards
             .iter()
             .map(|c| {
-                let (i, f) = c.fields.expect("readable");
+                let (i, f) = c.fields;
                 (c.mnemonic.as_str(), c.line, i, f)
             })
             .collect();
@@ -3136,24 +3366,102 @@ EN
         .deck;
         assert_eq!(
             deck.program_cards[0].fields,
-            Some(([0, 1, 3, 0], [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]))
+            ([0, 1, 3, 0], [1.0, 0.0, 0.0, 0.0, 0.0, 0.0])
         );
     }
 
-    /// A card fnec ignores is not checked, so its fields may not be numbers; the
-    /// record says so instead of inventing zeros, and the deck still parses.
+    /// FND-345: a card fnec ignores, and `EN`, are read field by field as every
+    /// other program card is, and a field NEC could not read refuses the deck by
+    /// card, field and line. Before, the record carried `fields: None` and the deck
+    /// solved, where nec2c stops (exit 255, "NON-NUMERICAL CHARACTER '.' IN INTEGER
+    /// FIELD") on `KH 0.5`, `PQ 0.5`, `WG 1.5`, `CP 1.5 1 2 1`, `PL 1.5`, `EK 0.5`,
+    /// `GD 0.5`, `XQ 0.5`, `EN 0.5` and `CP 99999999999 1 2 1`; nec2c solves `EN
+    /// 0.5` first and stops on the EN. Iterated over `OTHER_CARDS`' ignored entries
+    /// plus `EN`, so an ignored card added later is covered by construction.
     #[test]
-    fn an_unreadable_field_on_an_ignored_card_is_recorded_as_unreadable() {
-        let deck = parse("GW 1 5 0 0 -1 0 0 1 .001\nGE\nXQ x\nEX 0 1 3 0 1\nFR 0 1 0 0 14.2\nEN\n")
-            .unwrap()
-            .deck;
-        let xq = &deck.program_cards[0];
-        assert_eq!((xq.mnemonic.as_str(), xq.fields), ("XQ", None));
-        assert!(
-            deck.program_cards[1].fields.is_some(),
-            "EX: {:?}",
-            deck.program_cards[1]
-        );
+    fn a_fraction_in_an_integer_field_of_an_ignored_card_or_en_is_refused() {
+        let mut cards: Vec<&str> = OTHER_CARDS
+            .iter()
+            .filter(|(_, t)| matches!(t, OtherCard::Ignored(_)))
+            .map(|(m, _)| *m)
+            .collect();
+        cards.push("EN");
+        assert!(cards.len() >= 9, "{cards:?}");
+        for card in cards {
+            if is_program_card(card) {
+                for bad in ["0.5", "99999999999", "1x"] {
+                    let deck = format!("GW 1 5 0 0 -1 0 0 1 .001\nGE\n{card} {bad}\nEN\n");
+                    let err = parse(&deck)
+                        .err()
+                        .unwrap_or_else(|| panic!("{card} {bad}: parsed"));
+                    assert!(
+                        matches!(&err, ParseError::UnsupportedValue { line: 3, card: c, field: 1, .. }
+                            if c == card),
+                        "{card} {bad}: {err:?}"
+                    );
+                }
+            }
+        }
+        // Every kind of bad field, not a fraction only: a real field, a word, and
+        // a trailing comment. nec2c reads `PQ x` as 0 and `XQ 'text` as a card with
+        // a comment, and solves both; typed cards are stricter than nec2c here
+        // already (`EX 0 1 11 x 1 0` is refused), so the rule is one rule.
+        for line in [
+            "KH 0 0 0 0 abc",
+            "PQ x",
+            "GD 0 0 0 0 x",
+            "EN x",
+            "XQ 'a comment",
+            "EK ! x",
+        ] {
+            let err = parse(&format!("GW 1 5 0 0 -1 0 0 1 .001\nGE\n{line}\nEN\n"))
+                .err()
+                .unwrap_or_else(|| panic!("{line}: parsed"));
+            let msg = err.to_string();
+            assert!(
+                matches!(&err, ParseError::UnsupportedValue { line: 3, .. })
+                    && msg.contains("takes no trailing text"),
+                "{line}: {msg}"
+            );
+        }
+    }
+
+    /// The controls of FND-345: fields the reader accepts keep the old behaviour,
+    /// the better typed messages still outrank the generic one, and a refused
+    /// card's reason outranks its field.
+    #[test]
+    fn the_ignored_cards_controls_keep_their_behaviour() {
+        for line in [
+            "KH 0 0 0 0 0.5",
+            "PQ -1 0 0 0",
+            "PL 3 1 0 4",
+            "XQ",
+            "EK",
+            // An eleventh field stays unread.
+            "KH 0 0 0 0 0 0 0 0 0 0 junk",
+        ] {
+            let r = parse(&format!("GW 1 5 0 0 -1 0 0 1 .001\nGE\n{line}\nEN\n"))
+                .unwrap_or_else(|e| panic!("{line}: {e}"));
+            assert!(
+                r.warnings
+                    .iter()
+                    .any(|w| matches!(w, ParseError::IgnoredCard { .. })),
+                "{line}: {:?}",
+                r.warnings
+            );
+            assert!(r.deck.program_cards.iter().any(|c| c.line == 3), "{line}");
+        }
+        assert!(parse("GW 1 5 0 0 -1 0 0 1 .001\nGE\nEN\n").is_ok());
+        // FR's shorthand rewrite is the message for `FR 0 1 29.9 0`, not the field.
+        let err = parse("GW 1 5 0 0 -1 0 0 1 .001\nGE\nFR 0 1 29.9 0\nEN\n")
+            .err()
+            .expect("refused");
+        assert!(!err.to_string().contains("takes no trailing text"), "{err}");
+        // NX is not modelled, and says so before it says anything of its fields.
+        let err = parse("GW 1 5 0 0 -1 0 0 1 .001\nGE\nNX 0.5\nEN\n")
+            .err()
+            .expect("refused");
+        assert!(matches!(err, ParseError::RefusedCard { .. }), "{err:?}");
     }
 
     /// FND-328: the EX card on the dipole, parsed.
@@ -3239,7 +3547,7 @@ EN
             .iter()
             .find(|c| c.mnemonic == "EX")
             .expect("EX echoed");
-        let f = ex.fields.as_ref().expect("fields");
+        let f = &ex.fields;
         assert_eq!(f.1[0], 0.0, "{ex:?}");
     }
 

@@ -67,9 +67,7 @@ fn gpu_rp_kernel_not_more_than_50_percent_slower_than_cpu() {
     // twenty-five (FND-190, Xid 13 on the test's own pid), and twice on 2026-10-04
     // that failed this gate as if the kernel were broken (FND-213). A second
     // failure in a row is still a failure.
-    if nec_accel::gpu_test::gpu_attempt("G5 RP kernel", || gpu_run().ok_or("returned nothing"))
-        .is_err()
-    {
+    if nec_accel::gpu_test::gpu_attempt("G5 RP kernel", &gpu_run).is_err() {
         eprintln!("G5 gate: no hardware GPU adapter — skipped");
         return;
     }
@@ -85,7 +83,7 @@ fn gpu_rp_kernel_not_more_than_50_percent_slower_than_cpu() {
             .expect("REPS > 0")
     };
     let gpu_us = best(&mut || {
-        assert!(gpu_run().is_some(), "the RP kernel failed after warm-up");
+        assert!(gpu_run().is_ok(), "the RP kernel failed after warm-up");
     });
     let cpu_us = best(&mut || {
         let _ = compute_radiation_pattern(&segs, &currents, f, &points, &ground);

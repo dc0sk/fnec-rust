@@ -12,14 +12,32 @@ counter, `create_new`). A file that calls `std::env::temp_dir()` itself carries
 its own copy of the rule, and a sentence asking for `TempDeck` cannot see a new
 one. A grep can.
 
+What it sees (FND-352). The gate used to match one spelling, `temp_dir(`, and seven
+files that built their paths another way passed it. It now matches two kinds of
+thing, on any line outside a `//` comment:
+
+  * a path ROOT a test must not name itself: `temp_dir(`, `CARGO_TARGET_TMPDIR`,
+    `OUT_DIR`, a `.tmp/` directory, a string literal that begins `"/tmp`;
+  * a link or copy PRIMITIVE: `symlink(`, `hard_link(`, `fs::copy(` — `fs::copy`
+    opens its destination with truncation, and with the destination a symlink to
+    the binary under test it emptied the binary (FND-410). Aliases come from
+    `common::TempAlias`, copies from `common::copy_new`.
+
+It is NOT complete, by design and on purpose: a new root spelled some other way
+and written with `fs::write` passes. The complete form (ban every creation
+primitive outside `common/mod.rs`) is a 35-file migration of legitimate writes
+inside a `TempDir`, and was not judged worth it for a low finding; the list above
+is what the tree used, plus the three primitives that did damage. Add a pattern
+the day a new spelling appears, with a self-test case.
+
 Scanned: every `.rs` file under `apps/nec-cli/tests/`. Exempt: `common/mod.rs`,
 the owner, and the files listed in `scripts/scratch-paths-allowlist.txt` (42
-predated this gate; all but `temp_deck_contract.rs`, which tests the guard's
-primitive on a known path, moved onto `TempDeck` / `TempDir`, FND-320). The list
-may only shrink: an entry whose file
-no longer calls `temp_dir()`, or no longer exists, is itself an error, so a
-migrated file must leave the list in the same change. Line comments are
-stripped first, so prose naming `temp_dir()` is not a call.
+predated this gate; all but `temp_deck_contract.rs`, which tests the guards'
+primitives on known paths, moved onto `TempDeck` / `TempDir` / `TempAlias`,
+FND-320, FND-352, FND-410). The list may only shrink: an entry whose file
+matches no pattern, or no longer exists, is itself an error, so a migrated file
+must leave the list in the same change. Line comments are stripped first, so
+prose naming a pattern is not a use of it.
 
 Usage:
     check-scratch-paths.py [--root DIR]
@@ -37,7 +55,17 @@ from pathlib import Path
 TESTS = Path("apps/nec-cli/tests")
 OWNER = TESTS / "common" / "mod.rs"
 ALLOWLIST = Path("scripts/scratch-paths-allowlist.txt")
-CALL = re.compile(r"\btemp_dir\s*\(")
+# (pattern, what it is). Keep the limit stated in the docstring honest.
+PATTERNS = [
+    (re.compile(r"\btemp_dir\s*\("), "temp_dir()"),
+    (re.compile(r"\bCARGO_TARGET_TMPDIR\b"), "CARGO_TARGET_TMPDIR"),
+    (re.compile(r"\bOUT_DIR\b"), "OUT_DIR"),
+    (re.compile(r"\.tmp/"), "a .tmp/ directory"),
+    (re.compile(r'"/tmp\b'), 'a "/tmp literal'),
+    (re.compile(r"\bsymlink\s*\("), "symlink()"),
+    (re.compile(r"\bhard_link\s*\("), "hard_link()"),
+    (re.compile(r"\bfs::copy\s*\("), "fs::copy()"),
+]
 
 
 def strip_comment(line: str) -> str:
@@ -57,12 +85,14 @@ def strip_comment(line: str) -> str:
     return line
 
 
-def calls(path: Path) -> list[int]:
-    """1-based lines of `path` that call `temp_dir()` outside a comment."""
+def calls(path: Path) -> list[tuple[int, str]]:
+    """(1-based line, what matched) of `path`'s lines that match a pattern, outside a comment."""
     out = []
     for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        if CALL.search(strip_comment(line)):
-            out.append(n)
+        code = strip_comment(line)
+        for pattern, what in PATTERNS:
+            if pattern.search(code):
+                out.append((n, what))
     return out
 
 
@@ -105,15 +135,16 @@ def main() -> int:
             continue
         seen.add(rel)
         if rel not in allowed:
-            for n in lines:
+            for n, what in lines:
                 problems.append(
-                    f"{rel}:{n}: builds a scratch path with temp_dir(); use common::TempDeck, "
-                    f"which owns the name's uniqueness (FND-319)"
+                    f"{rel}:{n}: builds a scratch path or alias by hand ({what}); use "
+                    f"common::TempDeck / TempDir / TempAlias, which own the name's uniqueness "
+                    f"(FND-319, FND-352)"
                 )
     for entry, n in sorted(allowed.items(), key=lambda e: e[1]):
         if entry not in seen:
             problems.append(
-                f"{ALLOWLIST}:{n}: {entry} no longer calls temp_dir() (or is gone); "
+                f"{ALLOWLIST}:{n}: {entry} no longer matches any scratch-path pattern (or is gone); "
                 f"delete its line — the list only shrinks"
             )
 

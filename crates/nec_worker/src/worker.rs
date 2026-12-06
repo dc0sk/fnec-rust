@@ -1,7 +1,7 @@
 use base64::Engine;
 use std::io::{BufRead, Write};
 
-use crate::protocol::{read_bounded_line, BoundedRead, UNKNOWN_TASK_ID};
+use crate::protocol::{read_bounded_line, readable_task_id, BoundedRead, UNKNOWN_TASK_ID};
 use crate::protocol::{ErrorCode, Impedance, TaskMessage, TaskResult};
 use crate::solve::SolveError;
 
@@ -86,9 +86,7 @@ fn is_shutdown(line: &str) -> bool {
 /// which is FND-101's bucket, not this one. The deadline and the retry budget
 /// are what cover those; this covers the case the protocol already promised to.
 fn process_task_caught(line: &str) -> TaskResult {
-    let task_id = serde_json::from_str::<TaskMessage>(line)
-        .map(|t| t.task_id)
-        .unwrap_or_else(|_| UNKNOWN_TASK_ID.to_string());
+    let task_id = readable_task_id(line).unwrap_or_else(|| UNKNOWN_TASK_ID.to_string());
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| process_task(line))) {
         Ok(result) => result,
         Err(payload) => {
@@ -120,7 +118,8 @@ fn process_task(line: &str) -> TaskResult {
         Ok(t) => t,
         Err(e) => {
             return TaskResult::Error {
-                task_id: UNKNOWN_TASK_ID.to_string(),
+                // The id when the line names one (FND-355), else the sentinel.
+                task_id: readable_task_id(line).unwrap_or_else(|| UNKNOWN_TASK_ID.to_string()),
                 frequency_hz: 0.0,
                 error_code: ErrorCode::ParseError,
                 error_message: format!(
@@ -383,6 +382,50 @@ mod tests {
     fn process_task_missing_fields_returns_error() {
         let result = process_task(r#"{"task_id":"t1"}"#);
         assert!(!result.is_ok());
+        // FND-355: the line names its task, so the answer does too.
+        assert_eq!(result.task_id(), "t1");
+    }
+
+    /// FND-355: a line that cannot be decoded as a task but names one is answered
+    /// with that id; the cases that name none keep the sentinel, and a duplicated
+    /// `task_id` names none (a `Value` would keep the last and let a corrupted line
+    /// name another task).
+    #[test]
+    fn an_undecodable_line_is_answered_by_the_id_it_names_when_readable() {
+        let named = [
+            r#"{"task_id":"t1","frequency_hz":null}"#,
+            r#"{"task_id":"t1","deck_hash":"x","deck_b64":"","solver_config":{},"frequency_hz":"fast"}"#,
+            r#"{"task_id":"t1","frequency_hz":1.0,"deck_b64":7}"#,
+        ];
+        for line in named {
+            let r = process_task(line);
+            assert!(!r.is_ok(), "{line}");
+            assert_eq!(r.task_id(), "t1", "{line}");
+            assert_eq!(process_task_caught(line).task_id(), "t1", "{line}");
+        }
+        let unnamed = [
+            "not json",
+            r#"{"task_id":7,"frequency_hz":null}"#,
+            r#"{"task_id":null}"#,
+            r#"{"task_id":{"a":1}}"#,
+            r#"{"frequency_hz":1.0}"#,
+            r#"["t1"]"#,
+            r#"{"task_id":"a","task_id":"b"}"#,
+        ];
+        for line in unnamed {
+            let r = process_task(line);
+            assert!(!r.is_ok(), "{line}");
+            assert_eq!(r.task_id(), "unknown", "{line}");
+            assert_eq!(process_task_caught(line).task_id(), "unknown", "{line}");
+        }
+    }
+
+    /// The panic path names the task when its line decodes (unchanged), and now
+    /// also when only its id is readable.
+    #[test]
+    fn a_panic_names_the_task_whose_id_is_readable() {
+        let r = process_task_caught(r#"{"task_id":"p1","PANIC_FOR_TEST":true}"#);
+        assert_eq!(r.task_id(), "p1");
     }
 
     /// Build a task line for `deck`, so a test can drive the wire boundary rather

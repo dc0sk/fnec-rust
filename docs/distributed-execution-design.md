@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/distributed-execution-design.md
 status: living
-last_updated: 2026-11-14
+last_updated: 2026-12-05
 ---
 
 # Distributed Execution Design
@@ -269,7 +269,9 @@ draining its pool.
     are **strays**: skipped, and warned about once per worker connection with the first
     lines quoted, cut to 120 bytes and escaped;
   - a line naming the task, or naming `"unknown"` — the worker's sentinel for a
-    task line it could not read (FND-060, FND-096) — is the task's answer; one
+    task line whose **id** it could not read (a line that is not JSON or has no
+    string `task_id`, or is past the maximum: FND-060, FND-096; a line whose id is
+    readable is answered with that id, FND-355) — is the task's answer; one
     task in flight makes `"unknown"` unambiguous, and a matcher that skipped it
     would wait out the deadline on a corrupt task and evict a healthy worker;
   - a line naming the task that is not a readable result, a solved (`ok`)
