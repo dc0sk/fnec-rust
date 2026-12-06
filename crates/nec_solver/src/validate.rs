@@ -1439,7 +1439,8 @@ pub fn hallen_geometry_caveats(
 /// `R-lowground`). The MPIE is named only where that is measured
 /// ([`mpie_low_ground_measured`]); the Sommerfeld correction only where it applies
 /// inside its measured band — not where a segment is longer than its height, where
-/// it declines, nor below 0.01 λ, where it reads R 5–20 % low (FND-325). `freq_hz`
+/// it declines, nor below 0.01 λ, where it reads R 6–23 % low on a λ/2 dipole
+/// and further off on a longer wire (FND-325, FND-367). `freq_hz`
 /// is the frequency the caveat is about: a sweep's lowest, its worst case.
 fn with_low_ground_remedies(
     caveat: String,
