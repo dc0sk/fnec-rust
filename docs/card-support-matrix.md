@@ -71,7 +71,7 @@ Pinned against nec2c 1.3.1 in `apps/nec-cli/tests/line_comments_nec2c.rs`.
 | I1 | ground type | as above |
 | I2 | NRADL, radial wires of a ground screen | over `GN 0`: **refused** — nec2c's currents change with the screen (a dipole 5 m up at 29.9 MHz over 13/0.005: 75.13 + j30.98 → 71.56 + j24.85 Ω with 16 radials of 20 m) and fnec does not model one; over `GN 2`: **refused**, as nec2c stops on it (RADIAL WIRE G.S. APPROXIMATION MAY NOT BE USED WITH SOMMERFELD GROUND OPTION); over `GN 1`/`GN -1`: ignored with a warning, as nec2c ignores it |
 | I3, I4 | not read by NEC-2 | ignored with a warning when nonzero |
-| F1, F2 | ε_r, σ (S/m) | the ground's medium; both zero (or omitted) takes fnec's average ground 13 / 0.005 |
+| F1, F2 | ε_r, σ (S/m) | the ground's medium; both zero (or omitted) names no medium: nec2c computes NAN there, and fnec takes average ground 13 / 0.005 **with a warning**, writes it onto the card (so the NEC-2D report and the GUI's fields show the medium the solve uses) and does nothing for `ε_r` or `σ` written out, `σ = 0` (a lossless ground) included (FND-338) |
 | F3, F4 | with I2 ≠ 0: screen radius, wire radius | refused with I2 (above) |
 | F3–F6 | with I2 = 0: a second medium or cliff (ε, σ, distance, height) | ignored with a warning: only nec2c's `RP` modes 2, 3, 5 and 6 read it, which fnec refuses; nec2c's `RP 0` pattern and currents are those of the first medium alone (measured) |
 | all of I2–F6 | over `GN 1` / `GN -1` | ignored with a warning, as nec2c ignores them |
@@ -119,7 +119,7 @@ column gives each partial type's limits. A type above 5 is refused by name
 | LD type 2 | Full | Series RLC per metre: type 0 with `R`, `L` and `C` each times the segment length Δ (Ω/m, H/m, F/m), as NEC-2 and nec2c define it. Until FND-280 fnec read it as a lumped series RL and ignored `C` |
 | LD type 3 | Full | Parallel RLC per metre: type 1 with `R`, `L` and `C` each times Δ. Until FND-280 fnec read it as a lumped series RC |
 | LD type 4 | Full | Series impedance (frequency-independent): `Z = R + jX` |
-| LD type 5 | Full | Wire conductivity: the exact internal impedance of a solid round wire, `Z = dl · γ/(2π a σ) · I0(γa)/I1(γa)` with `γ = (1+j)/δ`, `δ = √(2/(ωμ0σ))` (`loads.rs`, `wire_internal_impedance`). It reduces to the DC resistance `dl/(σπa²)` at low frequency and to the surface impedance `dl(1+j)/(2πaσδ)` once δ ≪ a, as NEC-2's `LD 5` does; the row used to give `dl/(2π·a·σ)`, which is neither |
+| LD type 5 | Full | Wire conductivity: the exact internal impedance of a solid round wire, `Z = dl · γ/(2π a σ) · I0(γa)/I1(γa)` with `γ = (1+j)/δ`, `δ = √(2/(ωμ0σ))` (`loads.rs`, `wire_internal_impedance`). It reduces to the DC resistance `dl/(σπa²)` at low frequency and to the surface impedance `dl(1+j)/(2πaσδ)` once δ ≪ a. **NEC-2D prints the same exact form; nec2c prints the surface form at every σ**, so the two agree only for δ ≪ a (copper, any HF wire): at σ = 100 S/m, 1 mm, 29.9 MHz (δ/a = 9.2) nec2c's 41.19 + j41.18 Ω on a 0.238 m segment is 18 times below the segment's 757.88 Ω DC resistance, and fnec's 757.88 + j2.24 Ω is the bound-respecting value — nec2c is not the reference there (FND-347; `corpus-validation-strategy.md`, "Where nec2c is not the reference"). The row used to give `dl/(2π·a·σ)`, which is neither |
 | LD other | Refused | Any other type — a negative one included (`LD -1` is NEC-2's "clear the loads of an earlier run", meaningless in fnec's single run and undefined after another LD, FND-292) — a type-5 load with σ ≤ 0, an LD naming no segment, or a range NEC-2 cannot read (see the field mapping) is an error naming the card (FND-161). It used to be skipped with a warning, which solved the antenna without the load |
 
 ### LD field mapping
@@ -205,6 +205,10 @@ Every field position of every card fnec parses has a disposition in one table, `
 | GN | I1 = 0, I2 = 0 | F3, F4, F5, F6 | ignored, with a warning | GN F3–F6 (a second medium or a cliff, NEC-2's GD parameters) only enter RP modes 2, 3, 5 and 6, which fnec refuses |
 | GN | I1 = 2, I2 = 0 | I3, I4 | ignored, with a warning | NEC-2 never reads GN I3/I4 |
 | GN | I1 = 2, I2 = 0 | F3, F4, F5, F6 | ignored, with a warning | GN F3–F6 (a second medium or a cliff, NEC-2's GD parameters) only enter RP modes 2, 3, 5 and 6, which fnec refuses |
+| GN | I1 = 0, F1 = F2 = 0 | I3, I4 | ignored, with a warning | NEC-2 never reads GN I3/I4 |
+| GN | I1 = 0, F1 = F2 = 0 | F3, F4, F5, F6 | ignored, with a warning | GN F3–F6 (a second medium or a cliff, NEC-2's GD parameters) only enter RP modes 2, 3, 5 and 6, which fnec refuses |
+| GN | I1 = 2, F1 = F2 = 0 | I3, I4 | ignored, with a warning | NEC-2 never reads GN I3/I4 |
+| GN | I1 = 2, F1 = F2 = 0 | F3, F4, F5, F6 | ignored, with a warning | GN F3–F6 (a second medium or a cliff, NEC-2's GD parameters) only enter RP modes 2, 3, 5 and 6, which fnec refuses |
 | GN | I1 = 1 | I2, I3, I4, F1, F2, F3, F4, F5, F6 | ignored, with a warning | I2–F6 are ignored, as nec2c ignores them |
 | GN | I1 = 1, I2 ≠ 0 | I2, I3, I4, F1, F2, F3, F4, F5, F6 | ignored, with a warning | I2–F6 are ignored, as nec2c ignores them |
 | GN | I1 = -1 | I2, I3, I4, F1, F2, F3, F4, F5, F6 | ignored, with a warning | I2–F6 are ignored, as nec2c ignores them |
@@ -236,7 +240,11 @@ Every field position of every card fnec parses has a disposition in one table, `
 
 Every NEC card fnec does not parse is listed here, with what it does (FND-236).
 **Ignored** cards cannot change the solved problem: each is skipped with one
-warning saying why. **Refused** cards would — skipping one solves a different
+warning saying why. An ignored card, and `EN`, are still **read** field by field as
+every program card is (I1–I4 whole numbers, F1–F6 numbers; the eleventh field on is
+unread), and a field that is not a number, or a fraction in an integer field, refuses
+the deck by card, field and line (FND-345): nec2c stops on a fraction in any card's
+integer field, and a card takes no trailing text, so a comment after it is refused. **Refused** cards would — skipping one solves a different
 antenna (before `GS` was modelled, the feet-unit dipole of `gs_card_nec2c.rs`
 with its `GS 0 0 .3048` skipped was a wire 3.28× too long: 227.14 + j451.81 Ω in
 nec2c, where nec2c scaling it gives 79.042 + j45.909) — so the deck is refused with an error naming the card. A mnemonic

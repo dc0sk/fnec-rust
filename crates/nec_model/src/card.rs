@@ -289,6 +289,17 @@ pub struct RpCard {
     pub avg_power_gain: bool,
 }
 
+/// The relative permittivity fnec's finite ground takes when a `GN 0` or `GN 2`
+/// card gives no medium (F1 = F2 = 0): average ground. nec2c has no number there
+/// and computes NAN. One constant, read by the parser (which writes it onto the
+/// card and says so), the solver's `ground_model_from_deck` for a hand-built card,
+/// the NEC-2D report and the GUI's deck writer, so none can default differently
+/// (FND-338).
+pub const AVERAGE_GROUND_EPS_R: f64 = 13.0;
+
+/// The conductivity (S/m) of the same average ground; see [`AVERAGE_GROUND_EPS_R`].
+pub const AVERAGE_GROUND_SIGMA: f64 = 0.005;
+
 /// GN — Ground definition card.
 ///
 /// Specifies the electrical ground model below the antenna geometry.
@@ -303,8 +314,11 @@ pub struct GnCard {
     /// Relative dielectric constant (EPSE field), if specified on the card.
     ///
     /// `Some` when F1 or F2 is nonzero (fields are read by position, a missing
-    /// one zero); `None` for a card that gives no medium, such as `GN 1` or
-    /// `GN 0`, where fnec's finite ground takes its average-ground default.
+    /// one zero); `None` for a card over a perfect ground or free space, which
+    /// has no medium. A `GN 0` or `GN 2` that gives none is read as average
+    /// ground, [`AVERAGE_GROUND_EPS_R`] / [`AVERAGE_GROUND_SIGMA`], written onto
+    /// the card by the parser with a warning (FND-338); `None` there is only a
+    /// hand-built card, which the solver reads the same way.
     pub eps_r: Option<f64>,
     /// Conductivity in S/m (SIG field, F2), `Some` alongside `eps_r`.
     pub sigma: Option<f64>,
