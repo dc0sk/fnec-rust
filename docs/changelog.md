@@ -17,6 +17,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The MPIE's answer no longer depends on the order a deck's cards are written**
+  (FND-369). Between two near segments of unequal length the near-pair
+  integral treated the observer and the source leg differently, and the fill keeps
+  one triangle of the matrix, so the impedance followed the order of the segments:
+  an L of 7 + 11 segments read 138.396 + j14.036 ohm written one way and
+  138.471 + j14.343 written the other (0.32 ohm), a `GC` taper and its mirror image
+  0.016 ohm apart. A near pair is now integrated both ways round and averaged; far
+  pairs, and meshes of equal segments, are unchanged to the printed digit. Values on
+  decks with unequal neighbouring segments move by up to a few tenths of an ohm
+  (0.16 ohm on the L, toward the value a finer quadrature converges on).
 - **An explicit `--exec gpu` sweep is warned by the sweep's crossover, as the
   automatic pick judges it, and the `--exec` sentences count the segments a deck
   solves** (FND-401, FND-402, #705). The small-deck warning always quoted the
