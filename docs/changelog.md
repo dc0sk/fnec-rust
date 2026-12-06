@@ -18,7 +18,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Fixed
 
 - **Every geometry card's nine fields are read and checked, as nec2c reads them**
-  (FND-370, #NNN). A position a card does not use was never read, so `GS 0.5 0 1`,
+  (FND-370, #717). A position a card does not use was never read, so `GS 0.5 0 1`,
   `GC 0 0.5 1 .001 .001`, `GE 0 0.5`, `GR 0 1 0 0.5x` or `GX 0 0 1x` solved to the
   plain dipole where nec2c 1.3.1 stops on the `.` or the `x` (exit 255). Now `I1`
   and `I2` must be whole numbers and `F1`–`F7` numbers on every geometry card, the
