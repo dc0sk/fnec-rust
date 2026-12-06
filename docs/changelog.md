@@ -37,6 +37,184 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   change an exit status), and the grid cap of #677 still refuses an over-cap deck in
   JSON. `docs/json-output-schema.md` documents it. Follow-up: `--hosts` drops the
   same cards without a word (FND-360).
+
+- **A point on the device names the request that put it there, and `--exec hybrid` no
+  longer prints a sentence about `--exec gpu`** (FND-358, #682). The small-deck
+  warning keyed on the point's mode, and a hybrid lane point is solved in `Gpu` mode,
+  so a user who typed `--exec hybrid` read "`--exec gpu` on a 55-segment deck: … slower
+  than the CPU below 550 segments" (5 of 5 runs of a 12-point sweep; a 2-point sweep is
+  a race the CPU workers usually win). Hybrid's lane is additive, so the warning is
+  silent there, and silent under the automatic pick, which judges a sweep against its own
+  crossover. The pattern-fallback line and the device-residual decline (also the
+  worker's) had the same defect and now read `--exec hybrid (GPU lane)` or `exec auto`
+  where that is the request; an explicit `--exec gpu` reads as before. Stderr only; no
+  result changes. Files FND-400, FND-401, FND-402.
+
+- **The GUI shows every feedpoint of a multi-source deck, names each by tag and
+  segment, and its sweep decides the negative-resistance caveat on net power**
+  (FND-336, FND-381, #703). `feedpoint_impedance` priced the first `EX` card and
+  carried one `z`; the Solve panel showed it unnamed and a sweep point held
+  `freq`, `Re Z` and `Im Z` and nothing else. Two 10 m dipoles 2.5 m apart at
+  14.2 MHz driven in quadrature (nec2c 1.3.1: 30.707 − j24.471 and −24.104 − j56.066 Ω,
+  6.7226e-3 W) showed 31.530 − j26.134 and no sign of the second; with the cards the
+  other way round the one number was a bare negative resistance. Solve now lists
+  every feed ("Feed 2 (tag 2 segment 11): Z = −25.628 − j59.769 Ω"), the net input
+  power and the count; the sweep's chart, table and cursor follow the first feed and
+  the status line says so ("plotting feed tag 1 segment 11 (1 of 2 feedpoints)"),
+  while every point carries all of them. FND-381: #676 made the sweep return no
+  negative-resistance aggregate for any deck with several sources, which is the
+  rejected "suppress on two or more sources" option alive in one path — the
+  corpus U that solves to a wrong −2.117 − j444.861 Ω (nec2c +2.354 − j461.67 Ω)
+  beside a 1 µV dipole 500 m away earned the CLI's "3 of 3 sweep points report
+  negative feedpoint resistance" and the GUI's single solve's net-power line, and
+  the GUI sweep said nothing. Every point is judged on its feeds now (the lowest
+  port's resistance only when the ports together deliver negative power), so a
+  phased array's absorbing port still earns nothing. The single-solve warning is
+  handed every port, so it names the negative one when it is not the first.
+  **Behaviour change:** a deck whose second source carries no current
+  (a feed with no current) is now refused by name, as the CLI refuses it; the GUI
+  solved it and showed feed 1.
+
+- **The GUI's deck-caveat strip is asked of the frequencies the run solves: a sweep
+  of a deck whose own `FR` is unusable shows the deck's caveats** (FND-344, #701).
+  The strip asked `diagnose`, which reads the deck's `FR`, while `SweepJob::prepare`
+  asks the swept range: an end-fed wire with `FR 0 1 0 0 -14.2` swept 10-12 MHz
+  solved three points and showed an empty strip, where `fnec --sweep-config` prints
+  the free-end-feed caveat (FND-294) at each. The trigger was wider than the row
+  said: any refusal that reads the frequency (a `TL` exactly half a wave long at the
+  deck's `FR` only) refused the strip for a sweep that runs, and the
+  frequency-dependent notes (joined gaps at a bend, load and network notes) were
+  read at the deck's `FR`. New `validate::diagnose_at` takes the run's frequencies
+  (the sweep's range; the lowest usable one stands for the frequency-dependent
+  caveats and the load/network notes) and `SweepJob::deck_warnings` is its answer,
+  sent by the sweep stream before the first point; after a sweep the strip's heading
+  names the swept range. **Behaviour change:** the sweep panel no longer carries a
+  low-ground line of its own (`SweepJob::geometry_caveats` is gone); the strip
+  carries it, so the same line is never said twice. On the MPIE a sweep the solver
+  refuses (an end-fed feed, a `TL`) now leaves the strip empty, as `prepare`
+  refuses it.
+
+- **A deck with an `EX 5` card now says it is solved as `EX 0`, and the docs stop
+  calling the difference from nec2c "about 6 %"** (FND-339, #699). fnec solves `EX 5`
+  through the applied-field source and gives `EX 0`'s impedance; the unflagged number
+  differs from nec2c's `EX 5`, and nec2c's own `EX 5` differs from its `EX 0` by an
+  amount that depends on the mesh and does not converge: half-wave dipole, 1 mm,
+  29.9 MHz, R +7.7 % and X +6.0 % at 21 segments, +8.7 / +7.8 at 51, +10.5 / +10.0
+  at 101, +13.8 / +13.4 at 201, +19.3 / +19.0 at 401 (nec2c 1.3.1). The parse now
+  warns once per deck, at the first `EX 5`, in every front-end, in words that carry no
+  percentage; the card-support matrix, the CLI guide, the roadmap, the traceability
+  matrix, the README and `docs/ph8-chk-003-ex-type5.md` quote the table instead of
+  the "~6 %" and drop the "within fnec's general accuracy envelope" justification,
+  which was FND-156's bug. **PH8-CHK-003's "no portability warning" decision is
+  withdrawn** (the tests and the two `dipole-ex5-*` corpus rows that forbade the old
+  warning now expect the new one). No number moves. The gap against nec2c is not
+  gated, deliberately: a gate pinned to the current difference would turn red on a
+  kernel improvement; `EX 5` equal to `EX 0` is.
+
+- **A `GM` or `GR` with a huge count before any wire no longer spins an empty loop**
+  (FND-340, #698). `GM 0 2147483647 …` ahead of the first `GW` took 4.9 s (`GM 0
+  4294967295` 9.7 s, three such cards 14 s) and `GR 0 2147483647` 32.5 s on this
+  host, once per run and not per frequency, because the segment budget multiplies the
+  count by the zero segments there are and passes; the count's passes were the whole
+  cost. `GR 5 2147483647` before the wire also ended in a tag-overflow refusal about
+  a structure that has no tags. Both cards now copy nothing when there is nothing to
+  copy, as nec2c does (it solves each in a millisecond; 79.004 + j41.448 on a 5 m,
+  21-segment dipole), through one helper that bounds the copy count for both. The
+  budget refusal after a real wire, and a real tag overflow, are unchanged. (The
+  ledger's 2.07 s for `GR` was another host's figure; no build before the
+  tagged-wire change of FND-335 was timed, so this entry does not say what slowed it.)
+
+- **An integer field that would saturate or truncate is refused, by name and line**
+  (FND-337, #684). `GM`'s ITGI read `GM 1.5 1 …` as 1 and solved a two-wire array nec2c
+  stops on (exit 255); a negative `GW` tag, `GM` NRPT or ITS and `NE`/`NH` I1-I4
+  saturated to 0 (`GW -1` tagged 0, `GM … -2` read ITS 0, `GM 1 -1 …` moved in
+  place); a value past `u32` saturated to its limit. `parse_u32` and `parse_i32`,
+  the lossy readers, are deleted, so every integer field now goes through the one
+  range-checked reader, and `nec_parser` denies the lossy casts so a new card cannot
+  bring one back. **Behaviour changes:** a negative `GW` tag (nec2c solves it as tag
+  -1; fnec's tags are unsigned), a `GW` segment count below 1 (it was refused by the
+  geometry builder without a line), and a negative `GM` NRPT/ITS or `NE`/`NH` I1-I4
+  are now refused at the parse; **a `GW` tag, `GM` count or `NE` field above
+  2147483647 is refused, including `GW 3000000000 …`, which used to solve with that
+  tag exactly** (nec2c reads a C `int` and wraps it). Whole numbers written as reals
+  (`GW 1. 21. …`, `GM 1.0 …`), tag 0, `GM 0 0` and a bare `GM` are unchanged. The
+  geometry cards' own integer fields that fnec never reads (`GS`, `GC`, `GE`'s second
+  field) are still not checked: FND-370.
+
+- **A finite `GN 0` or `GN 2` that names no medium now says so, and the NEC-2D report
+  prints the medium the solve used** (FND-338, FND-371, #694). With ε_r and σ both zero or
+  blank nec2c prints NAN in every column; fnec solved on average ground (ε_r 13,
+  σ 0.005 S/m) without a word, and `--output-format nec2d` printed `RELATIVE
+  DIELECTRIC CONST.= 0.000`, `CONDUCTIVITY= 0.000E+00` and a complex constant of
+  `1.00000E-06` above an input-parameters row of the 13 / 0.005 solve, a second
+  reader of the card with its own default. The parse now warns once ("GN 0 names no
+  medium (F1 = F2 = 0); fnec takes average ground, relative permittivity 13,
+  conductivity 0.005 S/m, and nec2c computes NAN here; write the medium to silence
+  this") in every front-end, writes the 13 / 0.005 onto the card (one constant in
+  `nec_model`), and the report reads the solver's own reading of the card. No
+  impedance moves (vertical dipole, 29.9 MHz: 76.272519 + j38.678110 with and without
+  the medium written; nec2c 76.421 + j41.272 for the explicit card). `σ = 0`,
+  `ε_r = 0` written out, `GN 1`, `GN -1` and no `GN` are untouched and silent.
+  **File change:** the GUI now shows 13 / 0.005 in a bare ground's fields, so Save as
+  writes `GN 2 0 0 0 13 0.005` where the file said `GN 2`.
+
+- **The device far-field pattern is recentred, checked against f64 and says why it
+  fell back** (FND-346, #692). The device's pattern kernel formed `k * (mid . r)` in
+  f32 from midpoints cast as they were, so a deck far from the origin lost its metres
+  to the cast: an end-fire pair 1e5 m out read up to 0.0074 dB off the CPU's pattern
+  and one 1e6 m out 0.0869 dB (nec2c 1.3.1 and the CPU identical at every offset). The
+  midpoints are now subtracted from their bounding-box centre in f64 before the cast,
+  in the pattern kernel and in every Z-fill packer (the same cast made the device
+  solve decline at 1e5 and 1e6 on its residual, with advice that did not apply); a
+  gain, the theta/phi relative phase and the axial ratio are unchanged by the common
+  phase this removes. The pattern is also spot-checked: the peak row plus up to seven
+  spread rows are recomputed in f64 and compared in linear power, and a row more than
+  0.01 dB off (`FNEC_DEVICE_PATTERN_MAX_DB`; measured 0.00002 to 0.0006 dB across
+  four decks, 1201 segments among them) sends the whole pattern to the CPU. A device
+  pattern that was not computed names its cause instead of "no wgpu adapter
+  available" for a lost device or a failed map. **Results change** only on a deck
+  whose centre is far from the origin, in the fourth decimal at 1e5 m; a deck near
+  the origin may move in the fourth decimal of a gain too. The check does not see
+  an error confined to unsampled directions or below the bound. Rides on #682's
+  `DeviceOrigin` for the sentence's label.
+
+- **An ignored card, and `EN`, with a field NEC could not read now refuse the deck, by
+  card, field and line** (FND-345, #691). `KH 0.5`, `PQ 0.5`, `WG 1.5`, `CP 1.5 1 2 1`,
+  `PL 1.5`, `EK 0.5`, `GD 0.5`, `XQ 0.5`, `EN 0.5` and `CP 99999999999 1 2 1` solved
+  with only an "ignored" warning (and `EN 0.5` with no message at all), where nec2c
+  stops (exit 255, "NON-NUMERICAL CHARACTER '.' IN INTEGER FIELD"; for `EN 0.5` after
+  it has solved), and `--output-format nec2d` refused them with a generic sentence
+  naming no line. Every program card is now read by the one positional reader and
+  refused by its message; `ProgramCard.fields` is no longer an `Option`, and NEC-2D's
+  generic refusal is gone. **Breaking for a deck that ran:** this reverses the tested
+  decision that "a card fnec ignores is not checked", and is stricter than nec2c on a
+  field that starts with a non-digit (`PQ x`, `EN x`: nec2c reads 0), as typed cards
+  already are. The case that will actually meet it is **a trailing comment**: `XQ
+  'comment` and `EK ! x` solve in nec2c and are now refused, with a message that says a
+  card takes no trailing text (a typed card, short of ten fields, already refused the
+  same). None of the 75 tracked decks is affected. `FR 0 1 29.9 0` keeps its shorthand
+  message and `NX 0.5` its "not modelled" reason.
+
+- **`LD 5` away from copper: the reference limit is recorded and pinned** (FND-347, #690). Test and documentation only; no solver change. fnec's wire-conductivity load is the exact internal impedance of a round wire, which NEC-2D prints to four figures; nec2c prints the surface-impedance limit at every conductivity, which agrees only once the skin depth is well under the radius. On the fed segment of a 5 m, 21-segment, 1 mm wire at 29.9 MHz the series delta at 100 S/m is 757.883 + j2.237 Ω on the Hallén, MPIE and sinusoidal solvers (the closed form evaluated with scipy: 757.883 + j2.237; the segment's DC resistance 757.88 Ω) against nec2c's 41.19 + j41.18, 18 times below the DC resistance, which no conductor has; at 10⁴ S/m 7.794 + j2.205 against 4.119 + j4.118; at copper 0.0544 + j0.0541 against 0.054 + j0.054. Every nec2c-gated `LD 5` test uses copper, where the forms agree, so none of them could have seen a change that moved fnec toward nec2c. New: `ld5_per_metre_matches_the_independent_bessel_evaluation` and `ld5_is_bounded_below_by_the_dc_resistance` (the physical bound, red under a surface-form body, which the copper gates do not catch), and `ld5_reference_limit.rs` (the three solvers, and not within 50 % of nec2c's value, with the row named in the message). `corpus-validation-strategy.md` gains "Where nec2c is not the reference" (FND-229, FND-239/367 and this), and `card-support-matrix.md` and the `LD 5` doc comment say which program the load matches where.
+
+- **`diag: route=` names a section-graph solve `graph`** (FND-363, #689). The record printed `route=paths` for every deck the section graph solved (a radius step, a T, a loop, the doubled image problem of a grounded junction) as for one the conductor-path basis solved, so no output said which of the two a run took and the parity sweep compared a field that could not tell them apart. `route=` is now `plain`, `paths`, `graph`, `unsupported`, `mpie` or `pulse`; `fnec converge`'s `ROUTE` column and JSON `route` carry the same value, and `json-output-schema.md` and `cli-guide.md` list it. **Output change:** a deck that printed `route=paths` and takes the graph now prints `route=graph`; anything that matches the string `route=paths` for those decks must follow. The parity manifest moves 90 cells `route=paths` → `route=graph` (and gains one `reached route=graph` line) and nothing else. `HallenRoute` keeps `paths` true for a graph solve, so the GPU gate, the sinusoidal fallback and every other consumer are unchanged; the label lives in `HallenRoute::basis_label()` and the CLI holds no copy.
+
+- **The slant caveat exempts no wire for touching the ground** (FND-361, #687). `slanted_over_ground_warning` skipped every segment of a tag that has a segment on z = 0, so it read the tag: a tilted wire sharing a grounded wire's tag lost the caveat, and the same grounded sloper was cautioned or not by how its cards were numbered (two cards on tags 1,2: cautioned; tags 1,1 or one card: not). The exemption's reason was false where the caveat can fire: the caveat is reachable only in the Hallén section fallback (a straight run one segment long elsewhere in the deck), which drops the bend rows and the corner term that would couple a grounded wire to its image. A 45° sloper (0,0,0)→(4,0,4) on `GN 1`, 99 segments, fed mid-segment, reads 49.936 + j114.689 with its layout and 66.306 + j167.968 in the fallback (nec2c 49.831 + j114.98: 33 % in R and 46 % in X, growing with the mesh), where a grounded vertical moves 0.01 %. The exemption is deleted, so a grounded sloper in the fallback now gets the slant line **in addition to** the bend caveat it already got (a one-segment run always sits between bends; the slant line is the one that names the tilt, and it was withheld). The text gives the grounded figures beside the clear-wire 7.5 % / 13.5 %, and does not offer `--solver mpie` for a grounded sloper, which the MPIE refuses. None of the 75 tracked decks prints the slant caveat before or after.
+
+- **`fnec converge --solver mpie` prints the solver-neutral warnings** (FND-341, #686). `probe_feedpoints` printed the list that holds whatever the solver (the close-parallel caveat, FND-274, and the overridden-source warning, FND-305) only inside the Hallén-caveat arm, so `converge --solver mpie` dropped what the main command prints on every solver: a deck with two `EX` cards on one segment, or two wires 4 mm apart, printed the warning once under `fnec --solver mpie`, once per mesh under `converge` on Hallén and sinusoidal, and not at all under `converge --solver mpie`. It is now printed once per mesh on every solver; the Hallén geometry caveats stay off the MPIE. `sweep --resonance` is unaffected (it runs Hallén only). `converge` still prints no superseded-`FR` warning on any solver (FND-390, open).
+
+- **Two wires that cross mid-span are refused whatever their tags** (FND-343, #685). `segment_intersection_error` skipped every pair of segments on one tag before it looked at their geometry, so a second `GW 1` crossing the first, a `GM` turnstile with tag increment 0 (`GM 0 1 0 90 0 0 0 0 1`) and a `GR 0` copy were solved with exit 0 and no word, where the same crossing on two tags (and `GM 1`, `GR 1`) was refused with "unsupported intersecting-wire geometry". The skip is deleted; no pair is exempted by a label, and a pair inside one straight wire cannot qualify (its neighbours share an endpoint, and collinear segments meet at an end, never mid-span). **Some decks that returned a number are now refused:** an asymmetric cross on one tag read 81.425 + j37.640 (Hallén) with no caveat, and the symmetric turnstile read the plain dipole's 78.858 + j38.829 because the crossed wire carries no current by symmetry. The refusal names the pair by its tag and the segment's number within that tag, so on one tag the numbers are absolute (`tag 1 seg 12 and tag 1 seg 32`). nec2c is no reference for a crossing without a junction: it answers 116.43 + j32.590 for the asymmetric deck, 41 % in R from its own 82.340 + j39.808 for the same conductors joined at the crossing, which fnec solves (Hallén 81.778 + j37.489, MPIE 81.810 + j39.134) and which is the remedy the refusal implies. Measured across the 75 tracked `*.nec` decks: no exit status changes. Tests: `crossing_wires_are_refused_whatever_their_tags` (nine decks, Hallén and MPIE), `a_crossing_made_a_junction_solves_against_nec2c`, `what_is_not_a_crossing_is_not_refused`, and three `validate.rs` unit tests; the `the_open_members_of_the_tag_class_are_still_open` entry that pinned the bug is deleted.
+
+- **A test run can no longer truncate the binary under test** (FND-410, #683). Two
+  CLI test files kept their own copy of the drop-in alias helper; one never got
+  FND-001's counter, so two parallel tests could pick one alias path, and the
+  loser's `fs::copy` fallback opened that path, a symlink to `target/debug/fnec`,
+  for writing: every spawn of the binary then failed `Text file busy`, and the
+  binary was left at 0 bytes, which cargo does not rebuild (CI run 46921680362).
+  One owner, `common::TempAlias`, now makes every alias in a directory of its
+  own, and no creation primitive it uses can write through an existing path. No
+  change to the product.
+
 - **`--ground-solver sommerfeld` reads its surface-wave correction off the kernel, not
   off a grid coarser than the kernel** (FND-354, FND-365, #681). The correction
   tabulated the difference kernel on a uniform 256-point ρ grid (a horizontal wire)
@@ -93,7 +271,10 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   distinct-tag deck always got. Two decks that settled differently under
   `fnec converge` — a feed at a collinear join — now settle on the one-card
   deck's value. `FND-343` (equal-tag crossing wires) and the slant caveat's
-  grounded-tag set (FND-361) read the tag the same way and stay open; the new
+  grounded-tag set (FND-361, fixed in #687) read the tag the same way; the new
+
+  deck's value. `FND-343` (equal-tag crossing wires, fixed in #685) and the slant caveat's
+  grounded-tag set (FND-361) read the tag the same way; the new
   `tag_numbering_is_a_label` check holds the rest of the class.
 
 - **The `GC` taper gates bound fnec against nec2c at every mesh, and see the taper's direction** (FND-333, #679). Test-only. The two nec2c checks in `gc_card_nec2c.rs` asked only that each finer mesh sit nearer nec2c's 189-segment value, so a series shifted by −5, −10 or −50 Ω in X, a wrong `RDEL` (1.05 for 1.1, 35 % off) or wrong radii (0.5 → 1 mm) passed, and every centre-fed fixture reads the same whichever way the taper runs. Each series is now banded against nec2c at the same mesh (Hallén radius 4 / 1.5 / 0.3 %, length 5.5 / 2.6 / 1.3 %; MPIE length 3 / 1.2 / 0.9 %), `a_reversed_taper_is_not_the_taper` feeds segment 6 on both solvers against nec2c and the twin, and the band helper has a known-fail test of its own. No product change.
@@ -113,6 +294,46 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   point reports instead of cloning each one beside the original.
 
 ### Changed
+
+- **One pricing for every feedpoint: the CLI, `fnec_py`, the GUI, the worker and the
+  gain correction price through `nec_solver::price_feedpoints`** (FND-380, #695).
+  Five frontends each walked the driven segments, resolved the drive voltage and
+  divided it by the current, and three more copies of `Σ ½Re(V·I*)` sat beside
+  them. Two differences between the copies were pinned and decided: a zero current
+  at a tag-0 `EX` card named the card's own `tag 0, segment 32` in the CLI and the
+  resolved `tag 2, segment 11` in `fnec_py`; it now names the resolved segment
+  everywhere (FND-282). A current source is priced from the current the solve
+  holds at its segment in every frontend, where `fnec_py`, the GUI and the worker
+  used the card's `i0` — the same number to the printed digit, because the
+  constraint holds the current at `i0` (a `TL`/`NT` at a current source is
+  refused). Corpus digits, the GUI and the Python bindings are unchanged.
+
+- **A worker names the task it could not decode when it can read the task's id**
+  (FND-355, #696). `fnec worker --stdio` answered a task line it could not fully
+  decode (a `null` or missing `frequency_hz`, a wrong-typed field) with
+  `task_id: "unknown"`, so the operator's message and any pipelined controller lost
+  which task failed. It now answers with the line's own `task_id` when that is a
+  string; a line with no readable id, a duplicated `task_id` and an over-long line
+  still answer `"unknown"`. Controllers are unchanged: they accept the task's id or
+  `"unknown"`, so every released controller reads the new answers.
+
+- **The Hallén "reciprocity" tests say what they test** (FND-353, #693). Three unit
+  tests in `nec_solver::matrix` named reciprocity used a mirrored pair of identical
+  segments, so they held by geometry and could not fail on a confused observer and
+  source (the point-matched pulse-basis Hallén matrix is not symmetric for unequal
+  segments). They are renamed for what holds, and two tests through
+  `assemble_z_matrix` pin what the element reads: the source segment's length, not
+  the observer's, and `abs(A01)/abs(A10) = l1/l0` far apart, which fails on a
+  transposed fill. Tests only; no change to the product. A port-level reciprocity
+  gate was not added: no sabotage it would fail was found (see the ledger).
+
+- **The scratch-path test gate sees more than one spelling** (FND-352, #688).
+  `scripts/check-scratch-paths.py` matched `temp_dir(` only, and seven CLI test files
+  that built their scratch paths another way passed it while printing OK. It now
+  also matches `CARGO_TARGET_TMPDIR`, `OUT_DIR`, a `.tmp/` path, a `"/tmp` literal
+  and the link and copy primitives `symlink(`, `hard_link(` and `fs::copy(`, and
+  says in its docstring what it still cannot see. The last four files move onto
+  `TempDeck` / `TempDir`. Tests and tooling only; no change to the product.
 
 - **A sweep's run-level stderr lines come after its points, and a sweep killed
   half way leaves a prefix on stdout** (FND-332, part 2). The lines that need every

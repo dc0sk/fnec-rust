@@ -955,6 +955,26 @@ EN
         ModelDoc::from_deck(&parse(GROUND_DECK).unwrap().deck)
     }
 
+    /// FND-338: a parsed `GN 2` that names no medium shows the average ground the
+    /// solve uses in the editor's fields, not blanks.
+    #[test]
+    fn a_bare_finite_ground_shows_the_medium_the_solve_uses() {
+        let deck =
+            parse("GW 1 21 0 0 5 0 0 15 0.001\nGE 0\nGN 2\nEX 0 1 11 0 1\nFR 0 1 0 0 14.2 0\nEN\n")
+                .unwrap()
+                .deck;
+        let d = ModelDoc::from_deck(&deck);
+        let gn = d
+            .post_slots()
+            .iter()
+            .find_map(|s| match s {
+                PostSlot::Gn(g) => Some(g),
+                _ => None,
+            })
+            .expect("a GN slot");
+        assert_eq!((gn.eps_r.as_str(), gn.sigma.as_str()), ("13", "0.005"));
+    }
+
     #[test]
     fn post_slots_are_typed_in_order() {
         let d = gnd_doc();

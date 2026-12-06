@@ -273,37 +273,24 @@ fn solve_at_freq(
     // cards on one segment are one feed, driven as NEC-2 drives it. Plane waves
     // are not feedpoints (FND-031). A card naming an absent segment is refused
     // here by name; unreachable today, as the solve above refuses it first.
-    let driven = nec_solver::driven_segments(deck, &segs).map_err(|e| e.to_string())?;
-    let mut feeds = Vec::new();
-    let mut net_power_w = 0.0;
-    for d in driven.iter() {
-        let (idx, role, ex) = (d.idx, d.role, d.cards[0]);
-        let seg = &segs[idx];
-        // A current source is priced from its solved port voltage and its own
-        // current, `Z = V_port / i0` (FND-045); a delta gap from the applied field
-        // over the source current (FND-123).
-        // The drive through the shared seam the CLI and the worker price through
-        // (FND-297 d).
-        let v = nec_solver::feedpoint_drive_voltage(role, seg.length, v_vec[idx], port_voltage)
-            .ok_or("a current source without a solved port voltage")?;
-        let current = match role {
-            nec_model::card::FeedpointRole::CurrentSource => {
-                Complex64::new(ex.voltage_real, ex.voltage_imag)
-            }
-            _ => currents[idx],
-        };
-        // The resolved segment's own `(tag, index)`: a tag-0 card names an absolute
-        // segment number, which is not where the row says it is (FND-282).
-        let z =
-            nec_solver::feedpoint_impedance(v, current, seg.tag as usize, seg.tag_index as usize)
-                .map_err(|e| e.to_string())?;
-        net_power_w += 0.5 * (v * current.conj()).re;
-        feeds.push(FeedRow {
-            tag: seg.tag,
-            seg: seg.tag_index,
-            z,
-        });
-    }
+    // The shared pricing the CLI, the GUI and the worker go through
+    // (`nec_solver::price_feedpoints`): a current source is priced from its solved
+    // port voltage over the current the solve holds at its segment (FND-045); a
+    // delta gap from the applied field over the source current (FND-123). The
+    // error names the resolved segment's own `(tag, index)` (FND-282). A card
+    // naming an absent segment is refused by name; unreachable today, as the
+    // solve above refuses it first.
+    let priced =
+        nec_solver::price_feedpoints(deck, &segs, &v_vec, &currents, port_voltage, |_| None)?;
+    let net_power_w = nec_solver::net_input_power_w(&priced);
+    let feeds: Vec<FeedRow> = priced
+        .iter()
+        .map(|f| FeedRow {
+            tag: f.tag as u32,
+            seg: f.seg as u32,
+            z: f.z,
+        })
+        .collect();
     // FND-014 / FND-330: a passive structure accepts non-negative net power. One
     // feedpoint: its own `Re Z`; several: the sum, since one port of a phased array
     // may absorb what another delivers. The CLI decides through the same function.

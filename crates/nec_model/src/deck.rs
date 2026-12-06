@@ -44,7 +44,7 @@ pub struct ProgramCard {
     pub line: usize,
     /// The mnemonic, in upper case.
     pub mnemonic: String,
-    /// `(I1..I4, F1..F6)`, or `None` when a field is not a number NEC could read
-    /// (possible only on a card fnec ignores, whose fields it never checks).
-    pub fields: Option<([i32; 4], [f64; 6])>,
+    /// `(I1..I4, F1..F6)`. Every program card is read, ignored ones too: a field
+    /// NEC could not read refuses the deck at the parse (FND-345).
+    pub fields: ([i32; 4], [f64; 6]),
 }

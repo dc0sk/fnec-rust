@@ -4,6 +4,7 @@
 mod bench;
 mod cli_args;
 mod converge_cmd;
+mod device_pattern;
 mod exec_calibration;
 mod exec_profile;
 mod kernel;
@@ -961,6 +962,9 @@ fn main() -> ExitCode {
         Vec::new()
     };
 
+    // Who asked for the device, for every sentence about it a point prints
+    // (FND-358): two run-level values, so a function of nothing the point knows.
+    let device_origin = warnings::device_origin(execution_mode, exec_flag_explicitly_set);
     let solve_one = |freq_hz: f64, point_mode: ExecutionMode| {
         solve_frequency_point(
             deck,
@@ -979,6 +983,7 @@ fn main() -> ExitCode {
             &laplace_loads,
             solve_session::GeometryCaveats::PerPoint,
             tables,
+            device_origin,
         )
     };
 
@@ -2086,6 +2091,7 @@ mod tests {
                 &[],
                 GeometryCaveats::PerPoint,
                 tables,
+                crate::warnings::DeviceOrigin::ExplicitGpu,
             )
             .expect("solves")
             .diag_line
