@@ -17,6 +17,19 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A `GM` or `GR` with a huge count before any wire no longer spins an empty loop**
+  (FND-340, #698). `GM 0 2147483647 …` ahead of the first `GW` took 4.9 s (`GM 0
+  4294967295` 9.7 s, three such cards 14 s) and `GR 0 2147483647` 32.5 s on this
+  host, once per run and not per frequency, because the segment budget multiplies the
+  count by the zero segments there are and passes; the count's passes were the whole
+  cost. `GR 5 2147483647` before the wire also ended in a tag-overflow refusal about
+  a structure that has no tags. Both cards now copy nothing when there is nothing to
+  copy, as nec2c does (it solves each in a millisecond; 79.004 + j41.448 on a 5 m,
+  21-segment dipole), through one helper that bounds the copy count for both. The
+  budget refusal after a real wire, and a real tag overflow, are unchanged. (The
+  ledger's 2.07 s for `GR` was another host's figure; no build before the
+  tagged-wire change of FND-335 was timed, so this entry does not say what slowed it.)
+
 - **An integer field that would saturate or truncate is refused, by name and line**
   (FND-337, #684). `GM`'s ITGI read `GM 1.5 1 …` as 1 and solved a two-wire array nec2c
   stops on (exit 255); a negative `GW` tag, `GM` NRPT or ITS and `NE`/`NH` I1-I4
