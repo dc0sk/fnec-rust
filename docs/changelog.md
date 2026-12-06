@@ -17,6 +17,21 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The 4nec2 kernel's docs say what it does: always `--exec cpu`, and slower than a
+  NEC-2 kernel on a large deck** (FND-348, FND-404, #702). `docs/par011-dropin-contract.md`
+  marked P3 "in place … defaulting to `--exec cpu` unless the host has been
+  calibrated", which the code never implemented; `docs/4nec2-drop-in.md` said "CPU
+  only" with no cost. Both now say the kernel always runs `--exec cpu`, that a
+  calibrated default needs FND-357 (a device solve with a CPU pattern) and the
+  drop-in profile joining the automatic pick (since #675 the NEC-2D bar and the
+  profile both keep the device out, so dropping the flag would change nothing), and
+  what it costs on a 1201-segment dipole (2.90 s against nec2c's 0.58 s and 0.50 s
+  for the device; nec2c is a stand-in, the only 4nec2 measurement is the audit's
+  2.270 s against 12.893 s). The kernel's arguments are one constant, `KERNEL_ARGS`,
+  and a unit test reads both docs and fails if the constant or either doc changes
+  alone. No behaviour changes. Files FND-404: the CPU route uses one core and is
+  about 5× nec2c's serial time at 1201 segments (two facts, the stage unmeasured).
+
 - **`--hosts` says which of a deck's `RP`/`NE`/`NH` cards it does not compute**
   (FND-360, FND-403, #700). A distributed run of a deck with an `RP` card returned
   the feedpoint impedances, exit 0, and dropped the pattern without a word: a

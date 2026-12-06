@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/par011-dropin-contract.md
 status: living
-last_updated: 2026-10-16
+last_updated: 2026-12-05
 ---
 
 # PAR-011 4nec2 Drop-In Contract
@@ -343,7 +343,10 @@ in two (output format first, kernel mode second).
    chosen for it, surface patches, and NEC-4 mode. The filename-steered `--exec
    hybrid` scaffold is retired in the same change.
 3. **P3: Windows build** (in place 2026-10-16: `scripts/build-windows-kernel.sh`, `scripts/par011-wine-e2e.sh`, `docs/4nec2-drop-in.md`; tested under Wine only). An x86_64 Windows build (the observed prefix is win64),
-   shipped under the six `nec2dxs*` names and defaulting to `--exec cpu` unless the
-   host has been calibrated. It is installed into this host's 4nec2 by the
+   shipped under the six `nec2dxs*` names and **always running `--exec cpu`**: a
+   calibrated default is not implemented. It needs FND-357 (a device solve with a CPU
+   pattern, lifting the NEC-2D bar on the device) and the drop-in profile joining the
+   automatic pick, which today runs for the native profile only (`main.rs`; FND-348).
+   It is installed into this host's 4nec2 by the
    documented backup procedure and checked end to end. The Wine harness is a manual
    check, self-tested by feeding it nec2c's output, which 4nec2 must reject.
