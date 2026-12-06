@@ -491,7 +491,13 @@ pub enum GeometryError {
     /// fnec used to match nothing, move nothing, and solve the unmoved structure
     /// at exit 0 — a deck asking to move a wire it had mistyped got a confident
     /// answer about a different antenna (FND-119).
-    StartTagNotFound { tag: u32 },
+    ///
+    /// `empty` is a card above every wire. nec2c does not stop there: it ignores
+    /// the card and solves the wires after it unmoved, even one carrying the tag
+    /// (measured 2026-12-06; why its check does not fire is not known without its
+    /// source). fnec refuses it all the same, a stated difference (FND-374,
+    /// rejected as a defect), and says that no wire is defined yet.
+    StartTagNotFound { tag: u32, empty: bool },
     /// The deck asks for more segments than [`MAX_SEGMENTS`].
     ///
     /// Refused rather than truncated: a silently shortened antenna is a wrong
@@ -598,10 +604,16 @@ impl std::fmt::Display for GeometryError {
                  16*N^2 bytes and its factorisation O(N^3), so the cap is already \
                  about 1.6 GB of matrix"
             ),
-            GeometryError::StartTagNotFound { tag } => write!(
+            GeometryError::StartTagNotFound { tag, empty: false } => write!(
                 f,
                 "GM card: no segment has tag {tag}, so there is nothing to move \
                  from there"
+            ),
+            GeometryError::StartTagNotFound { tag, empty: true } => write!(
+                f,
+                "GM card: no wire is defined before this card, so tag {tag} names \
+                 nothing; a GM moves only the wires above it (nec2c ignores the card \
+                 here and solves the wires after it unmoved)"
             ),
             GeometryError::CurvedForHallen { card, .. } => write!(
                 f,
@@ -2407,7 +2419,10 @@ fn apply_gm(
     } else {
         segs.iter()
             .position(|s| s.tag == gm.start_tag)
-            .ok_or(GeometryError::StartTagNotFound { tag: gm.start_tag })?
+            .ok_or(GeometryError::StartTagNotFound {
+                tag: gm.start_tag,
+                empty: segs.is_empty(),
+            })?
     };
     let suffix_len = segs.len() - start_idx;
 
@@ -3194,7 +3209,7 @@ mod tests {
         )
         .expect_err("ITS names no wire");
         assert!(
-            matches!(err, GeometryError::StartTagNotFound { tag: 5 }),
+            matches!(err, GeometryError::StartTagNotFound { tag: 5, empty: true }),
             "{err:?}"
         );
     }

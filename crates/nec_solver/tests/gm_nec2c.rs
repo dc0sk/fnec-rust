@@ -125,7 +125,7 @@ fn an_its_naming_no_wire_is_refused() {
         .deck;
     let err = build_geometry(&deck).expect_err("tag 7 does not exist");
     assert!(
-        matches!(err, GeometryError::StartTagNotFound { tag: 7 }),
+        matches!(err, GeometryError::StartTagNotFound { tag: 7, empty: false }),
         "{err:?}"
     );
 }
