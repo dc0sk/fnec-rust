@@ -127,7 +127,7 @@ An f32 solve that has not converged must not be reported as a result.
 |:--|:-----|:--------|:---------|
 | 1 | `solve_hallen_gpu_resident` | yes | `gpu_resident_never_reports_a_diverged_solve` |
 | 2 | resident currents vs the f64 problem | yes | `device_residual_f64.rs` (FND-307): the CLI's residual is against the CPU's f64 fill and declines above `DEVICE_REL_RESIDUAL_MAX`; the worker the same (`worker_device_residual.rs`). `fill_zmatrix_wgpu` no longer feeds a solve |
-| 3 | RP far-field kernels | n/a | no linear solve involved |
+| 3 | RP far-field kernels | yes | no linear solve, but an f32 kernel: the device pattern is recentred before the cast and spot-checked in f64 (FND-346) — `device_pattern::tests` (the check and its wiring, adapter-free), `pack_tests` (the recentring), `gpu_rp_exec.rs` (a deck 1e6 m out, a bound no f32 pattern meets). What it does not see: directions the sample does not name, and errors below `DEVICE_PATTERN_MAX_DB_DEFAULT` |
 
 Single seam: every GPU-resident solve returns through one function, and the gate is
 in it. There is no second way to reach that kernel.
@@ -229,7 +229,7 @@ reads it, and none counts or iterates cards to decide a drive.
 | 7 | PEC-contact image deck (cards copied in order) | yes | `every_route_applies_the_rule` (image) |
 | 8 | CLI feedpoint rows (`build_feedpoint_rows`, `feedpoint_abs_segments`) | yes | `the_last_type0_card_drives_the_segment_as_nec2c` |
 | 9 | Input power (`feedpoint_input_power`) for gain and POWER BUDGET | yes | `power_and_gain_follow_the_applied_drive_not_the_cards`; GUI `two_ex_cards_on_one_segment_drive_it_with_the_last_on_both_gui_paths` |
-| 10 | Worker, GUI, bindings single-feed pricing (`v_vec` at the first card's segment) | yes | `a_worker_feed_row_is_priced_from_the_drive_the_solve_applied`; bindings `two_ex_cards_on_one_segment_are_one_row_with_a_warning` |
+| 10 | Feedpoint pricing — the CLI rows, `fnec_py`, the GUI, the worker and the gain correction's input power, all through `nec_solver::price_feedpoints` / `feed_drives` and `accepted_power_w` (FND-380) | yes | `two_delta_gaps_are_two_feeds_in_deck_order`, `a_tag_0_card_is_named_by_its_resolved_segment`, `a_current_source_needs_its_port_voltage` (`feedpoint.rs`); `a_worker_feed_row_is_priced_from_the_drive_the_solve_applied`; bindings `two_ex_cards_on_one_segment_are_one_row_with_a_warning` |
 | 11 | Sommerfeld one-feed test (`correction_verdict`, FND-325) | yes | `a_doubly_fed_single_feed_still_takes_the_sommerfeld_correction` |
 | 12 | `--hosts` multi-feed refusal (`more_than_one_feedpoint`) | yes | `a_doubly_fed_single_feed_is_one_distributed_feedpoint_with_its_warning`; `more_than_one_feedpoint_counts_the_feedpoint_rows` |
 | 13 | FND-309 source lookup (`source_abs_seg`) | yes | `the_input_impedance_print_finds_the_source_by_its_segment` |

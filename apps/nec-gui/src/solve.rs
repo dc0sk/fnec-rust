@@ -683,56 +683,18 @@ fn feedpoint_impedance(
     // only `V` there is (FND-045).
     port_voltage: Option<Complex64>,
 ) -> Result<(Complex64, usize, usize), String> {
-    // A current-driven deck is priced from the solved port voltage, not V/I: its
-    // excitation vector is all zeros, so there is no V to divide (FND-045). The
-    // source current is the one the `EX 4` card impressed.
-    if let Some(v_port) = port_voltage {
-        let (ex, _) = nec_solver::feedpoints(deck)
-            .find(|(_, role)| *role == nec_model::card::FeedpointRole::CurrentSource)
-            .ok_or("a current-source solve without a current source")?;
-        let i0 = Complex64::new(ex.voltage_real, ex.voltage_imag);
-        // The resolved segment's own `(tag, index)`: a tag-0 card names an absolute
-        // segment number (FND-282).
-        let (tag, seg) = nec_solver::find_deck_segment(segs, ex.tag, ex.segment)
-            .map(|i| (segs[i].tag, segs[i].tag_index))
-            .unwrap_or((ex.tag, ex.segment));
-        let z_in = nec_solver::feedpoint_impedance(v_port, i0, tag as usize, seg as usize)
-            .map_err(|e| e.to_string())?;
-        return Ok((z_in, tag as usize, seg as usize));
-    }
-
-    // Through the shared seam (FND-031). This loop took the first `EX` of any
-    // type, so a deck with a plane wave ahead of its voltage source reported the
-    // plane wave's NTHETA/NPHI as a feedpoint tag and segment.
-    if let Some(ex) = nec_solver::first_delta_gap_feedpoint(deck) {
-        let Some((idx, seg)) =
-            nec_solver::find_deck_segment(segs, ex.tag, ex.segment).map(|i| (i, &segs[i]))
-        else {
-            // Unreachable today: `build_excitation` rejects an EX naming an absent
-            // segment before this runs. Kept defensive, but saying what would
-            // actually be true here — the deck HAS an EX; its segment is missing.
-            return Err(format!(
-                "EX on tag {} segment {} names a segment the geometry does not contain",
-                ex.tag, ex.segment
-            ));
-        };
-        let current = i_vec[idx];
-        // Through the shared seam the CLI and the worker price through (FND-297 d).
-        let v_source = nec_solver::feedpoint_drive_voltage(
-            nec_model::card::FeedpointRole::DeltaGap,
-            seg.length,
-            v_vec[idx],
-            None,
-        )
-        .ok_or("internal: a delta gap without a drive")?;
-        let z_in = nec_solver::feedpoint_impedance(
-            v_source,
-            current,
-            ex.tag as usize,
-            ex.segment as usize,
-        )
+    // The first driven segment, through the shared seam the CLI, the bindings and
+    // the worker price through (FND-297 d, FND-336): a current-driven deck from its
+    // solved port voltage over the held current (its excitation vector is all
+    // zeros, so there is no V to divide, FND-045), a delta gap from the applied
+    // field over the source current. The resolved segment's own `(tag, index)`
+    // names it (FND-282), and a plane wave ahead of the source is not a feedpoint
+    // (FND-031).
+    let drives = nec_solver::feed_drives(deck, segs, v_vec, i_vec, port_voltage)
         .map_err(|e| e.to_string())?;
-        return Ok((z_in, seg.tag as usize, seg.tag_index as usize));
+    if let Some(first) = drives.first() {
+        let feed = nec_solver::price_feed(first, |_| None)?;
+        return Ok((feed.z, feed.tag, feed.seg));
     }
     // Reached only when the deck has no driven feedpoint at all — a plane-wave
     // receive deck. The Currents tab solves one, so the refusal points there

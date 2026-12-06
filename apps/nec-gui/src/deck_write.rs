@@ -105,6 +105,17 @@ pub fn write_card(card: &Card) -> String {
             // NEC-2's positional `GN I1 NRADL I3 I4 EPSE SIG F3 F4 F5 F6`, trailing
             // zero fields dropped (the parser reads a missing field as zero), so a
             // bare `GN 1` stays bare.
+            // A finite ground with no medium is average ground, as the solve reads
+            // it (a parsed card carries it already, FND-338); over a perfect ground
+            // or free space there is none to write.
+            let (default_eps, default_sigma) = if matches!(c.ground_type, 0 | 2) {
+                (
+                    nec_model::card::AVERAGE_GROUND_EPS_R,
+                    nec_model::card::AVERAGE_GROUND_SIGMA,
+                )
+            } else {
+                (0.0, 0.0)
+            };
             let (f3, f4, f5, f6) = match (c.screen, c.medium2) {
                 (Some((r, a)), _) => (r, a, 0.0, 0.0),
                 (None, Some([a, b, c, d])) => (a, b, c, d),
@@ -117,8 +128,8 @@ pub fn write_card(card: &Card) -> String {
                     i(c.radials),
                     "0".into(),
                     "0".into(),
-                    f(c.eps_r.unwrap_or(0.0)),
-                    f(c.sigma.unwrap_or(0.0)),
+                    f(c.eps_r.unwrap_or(default_eps)),
+                    f(c.sigma.unwrap_or(default_sigma)),
                     f(f3),
                     f(f4),
                     f(f5),
@@ -369,6 +380,28 @@ mod tests {
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .filter(|n| n.ends_with(".tmp"))
             .collect()
+    }
+
+    /// FND-338: a finite `GN` carrying no medium (a hand-built card; the parser
+    /// writes one onto every card it reads) is written as the average ground the
+    /// solve reads it as, not as `0 0`, which would read back as a default with a
+    /// warning each time. A perfect ground has none to write.
+    #[test]
+    fn a_finite_ground_without_a_medium_is_written_as_average_ground() {
+        use nec_model::card::{Card, GnCard};
+        let gn = |ground_type| {
+            write_card(&Card::Gn(GnCard {
+                ground_type,
+                eps_r: None,
+                sigma: None,
+                radials: 0,
+                screen: None,
+                medium2: None,
+            }))
+        };
+        assert_eq!(gn(0), "GN 0 0 0 0 13 0.005");
+        assert_eq!(gn(2), "GN 2 0 0 0 13 0.005");
+        assert_eq!(gn(1), "GN 1");
     }
 
     /// FND-152: the save replaces the deck whole, keeps its permissions, and

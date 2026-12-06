@@ -420,11 +420,37 @@ pub struct Impedance {
     pub im_ohm: f64,
 }
 
-/// The `task_id` a worker answers with when it could not read the task at all:
-/// a task line it could not decode (FND-060), one past [`MAX_LINE_BYTES`]
-/// (FND-096), or a result it could not serialise. One task is in flight per
-/// worker, so the controller takes such an answer as the waiting task's (FND-326).
+/// The `task_id` a worker answers with when it could not read the task's **id**:
+/// a task line that is not JSON, or has no string `task_id` (FND-060), or one
+/// past [`MAX_LINE_BYTES`] (FND-096), or a result it could not serialise. A line
+/// whose id is readable is answered with that id even when the rest of it cannot
+/// be decoded (FND-355). One task is in flight per worker, so the controller
+/// takes an `"unknown"` answer as the waiting task's (FND-326).
 pub const UNKNOWN_TASK_ID: &str = "unknown";
+
+/// The `task_id` of a line, read by itself: `Some` only when the line is a JSON
+/// object whose `task_id` is a string, whatever else is wrong with it (a `null`
+/// frequency, a missing field). The one reader of that rule, shared by the
+/// worker's three answers and the controller's matcher (FND-355) — two copies of
+/// a lenient reader would diverge.
+///
+/// A line that names `task_id` twice is not readable: the struct decode refuses
+/// a duplicate field, where a `serde_json::Value` would keep the last and let a
+/// corrupted line name another task. The answer is `"unknown"`, which the
+/// controller takes as the task in flight's.
+pub fn readable_task_id(line: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct IdOnly {
+        task_id: serde_json::Value,
+    }
+    // A derived struct also decodes from a JSON array (`["t1"]`), so an object is
+    // required first.
+    if !line.trim_start().starts_with('{') {
+        return None;
+    }
+    let id: IdOnly = serde_json::from_str(line).ok()?;
+    id.task_id.as_str().map(str::to_owned)
+}
 
 /// Machine-readable error codes (see design doc §3.2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/json-output-schema.md
 status: living
-last_updated: 2026-11-15
+last_updated: 2026-12-05
 ---
 
 # fnec JSON Output Schema (v1)
@@ -239,7 +239,7 @@ not contract) is `null`.
 | `rows[]` | `object[]` | One per (frequency, source) feedpoint row of the deck, in the main report's order. |
 | `rows[].freq_mhz`, `tag`, `seg` | `number`, `integer` | The row's frequency and the deck's own feedpoint segment. |
 | `rows[].refs[]` | `object[]` | Every segment reference the refinement mapped (`EX`, `LD`, `NT`, `TL`): the deck's `tag`/`seg`, whether it is a wire's first or last segment (`touches_end`), and its segment at each factor (`mapped`, in `factors` order). |
-| `rows[].meshes[]` | `object[]` | Per factor: the structure's segment count, the impedance, and the `route=` the solve took (its `diag:` line). |
+| `rows[].meshes[]` | `object[]` | Per factor: the structure's segment count, the impedance, and the `route=` the solve took (its `diag:` line): `plain`, `paths`, `graph` (the section graph, FND-363), `unsupported`, `mpie` or `pulse`. |
 | `rows[].steps` | `object` | `r`, `x`: the absolute step between consecutive meshes. |
 | `rows[].tail` | `object \| null` | `r`, `x`: the geometric tail of the last two steps (`null` per axis when they do not contract). `null` with two meshes. |
 | `rows[].class` | `string \| null` | `"settling"`, `"diverging"` or `"log-drift"` (four meshes or more); `null` with two. |

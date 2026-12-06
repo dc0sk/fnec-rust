@@ -155,7 +155,10 @@ fn a_wire_tagged_zero_does_not_capture_a_tag_zero_reference() {
 /// type-5 range, and the controls NEC-2 refuses. nec2c: `LD 4 0 11 11 0 1000`
 /// 22.282 + j1060.1; `LD 4 0 32 32 0 1000` 79.088 + j44.105; `LD 4 0 20 24 10 0`
 /// 24.030 + j59.051 (= its `LD 4 1 20 21` + `LD 4 2 1 3`); `LD 5 0 20 24 1e4`
-/// 23.462 + j60.407; `LD 4 1 0 5 10 0` is all of tag 1, 134.81 + j53.094.
+/// 23.462 + j60.407 (quoted, not compared: σ = 1e4 on a 1 mm wire at 29.9 MHz is
+/// δ/a = 0.92, where nec2c's surface-form `LD 5` and fnec's exact one part — FND-347,
+/// `ld5_reference_limit.rs`; the tag-zero mapping is what the equal-to-tagged `same`
+/// assertions below pin); `LD 4 1 0 5 10 0` is all of tag 1, 134.81 + j53.094.
 #[test]
 fn ld_tag_zero_loads_absolute_segments() {
     let fed = |ld: &str| two(&format!("EX 0 1 11 0 1 0\n{ld}\n"));

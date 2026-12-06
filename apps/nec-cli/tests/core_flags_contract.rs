@@ -1,6 +1,10 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+mod common;
+
+use common::{TempDeck, TempDir};
+
 fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -242,9 +246,13 @@ fn missing_hosts_value_reports_contract_error() {
 #[test]
 fn hosts_nonexistent_file_reports_error() {
     let deck = fixture_deck("dipole-freesp-51seg.nec");
+    let missing = TempDir::new("no-hosts");
     let output = run_fnec(&[
         "--hosts",
-        "/tmp/definitely-does-not-exist.toml",
+        missing
+            .join("definitely-does-not-exist.toml")
+            .to_str()
+            .unwrap(),
         deck.to_str().unwrap(),
     ]);
     assert_eq!(output.status.code(), Some(1));
@@ -265,19 +273,19 @@ fn hosts_nonexistent_file_reports_error() {
 /// it used to be skipped by the frequency refusal and never mentioned.
 #[test]
 fn a_bad_hosts_path_is_reported_even_when_the_deck_is_refused() {
-    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
-    let deck = dir.join(format!("no-fr-{}.nec", std::process::id()));
-    std::fs::write(
-        &deck,
+    let deck = TempDeck::new(
+        "no-fr.nec",
         "CE\nGW 1 21 0 0 -5 0 0 5 0.001\nGE 0\nEX 0 1 11 0 1 0\nEN\n",
-    )
-    .expect("write deck");
+    );
+    let missing = TempDir::new("no-hosts");
     let output = run_fnec(&[
         "--hosts",
-        "/tmp/definitely-does-not-exist.toml",
+        missing
+            .join("definitely-does-not-exist.toml")
+            .to_str()
+            .unwrap(),
         deck.to_str().unwrap(),
     ]);
-    let _ = std::fs::remove_file(&deck);
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -291,19 +299,19 @@ fn a_bad_hosts_path_is_reported_even_when_the_deck_is_refused() {
 /// the comment at that read.
 #[test]
 fn a_bad_hosts_path_is_reported_even_for_an_undriven_deck() {
-    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
-    let deck = dir.join(format!("no-ex-{}.nec", std::process::id()));
-    std::fs::write(
-        &deck,
+    let deck = TempDeck::new(
+        "no-ex.nec",
         "CE\nGW 1 21 0 0 -5 0 0 5 0.001\nGE 0\nFR 0 1 0 0 14.2 0\nEN\n",
-    )
-    .expect("write deck");
+    );
+    let missing = TempDir::new("no-hosts");
     let output = run_fnec(&[
         "--hosts",
-        "/tmp/definitely-does-not-exist.toml",
+        missing
+            .join("definitely-does-not-exist.toml")
+            .to_str()
+            .unwrap(),
         deck.to_str().unwrap(),
     ]);
-    let _ = std::fs::remove_file(&deck);
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(

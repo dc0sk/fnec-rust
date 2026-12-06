@@ -148,7 +148,11 @@ valid edit **previews live** in the 3-D viewport.
 **Sources & environment (EX / GN / LD / FR).** An editor per control card in the
 deck; the enumerated fields (ground type, load type, frequency step type) are
 pick-lists. Use **+ Ground / + Load / + Source** to insert a card a deck doesn't
-have yet, and each row's **Del** to remove one.
+have yet, and each row's **Del** to remove one. A finite-ground `GN 0` or `GN 2`
+that names no medium (ε_r and σ both zero or blank) is average ground, 13 and 0.005
+S/m: the parse says so in the deck's warnings, and the ground's fields show 13 and
+0.005 from then on, so **Save as** writes `GN 2 0 0 0 13 0.005` where the file said
+`GN 2` (nec2c computes NAN for the bare card).
 
 **Actions.**
 

@@ -79,6 +79,12 @@ pub struct HallenRoute {
     /// basis with pairwise junction rows, which are not KCL at a degree-3 node
     /// (FND-162); the CPU path warns about it, and the device must not take it.
     pub unsupported_topology: bool,
+    /// True when the solve is the section graph (a junction, a loop, a radius step,
+    /// or the doubled image problem of such a deck over PEC ground), which is a
+    /// path-basis solve in every other respect: `paths` stays true, so the device
+    /// and the sinusoidal fallback decline it as before (FND-363). Kept apart so the
+    /// label `diag:` prints can tell the two solves it used to call both `paths`.
+    pub graph: bool,
 }
 
 impl HallenRoute {
@@ -93,6 +99,21 @@ impl HallenRoute {
     /// conditions, since only they hold those facts.
     pub fn gpu_resident_supported(&self) -> bool {
         self.drive == HallenDrive::DeltaGap && !self.paths && !self.unsupported_topology
+    }
+    /// The basis label the `diag:` record's `route=` names (FND-363): `unsupported`
+    /// for a topology the solve refuses, `graph` for a section-graph solve,
+    /// `paths` for the conductor-path basis, `plain` for the merged straight
+    /// basis. The one copy, so the CLI holds no label of its own.
+    pub fn basis_label(&self) -> &'static str {
+        if self.unsupported_topology {
+            "unsupported"
+        } else if self.graph {
+            "graph"
+        } else if self.paths {
+            "paths"
+        } else {
+            "plain"
+        }
     }
     /// The `SOLVER_MODE` label this route reports.
     pub fn mode_label(&self) -> &'static str {
@@ -365,6 +386,7 @@ pub fn hallen_route(deck: &NecDeck, segs: &[Segment]) -> HallenRoute {
         drive,
         paths: matches!(class, PathRoute::NonTrivial(_)) || graph,
         unsupported_topology: matches!(class, PathRoute::Unsupported) && !graph,
+        graph,
     }
 }
 
