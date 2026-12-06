@@ -56,7 +56,10 @@ Controls above the view:
 ## Solve tab
 
 Click **Solve** to run a single-frequency solve of the deck; the feedpoint
-frequency, resistance, reactance, and |Z| are shown.
+frequency, resistance, reactance, and |Z| are shown. A deck with several sources
+lists every feedpoint, in deck order, each named by its wire tag and segment, with
+the net input power; the negative-resistance caveat is decided on that net power,
+so a phased array's absorbing port is shown, not flagged.
 
 > **Solver note.** The **Solver** picker above the tabs chooses between:
 >
@@ -117,7 +120,11 @@ at the same one), so a deck whose own `FR` is unusable shows the same cautions
 here that the command line prints for it. A sweep that is refused leaves the strip
 empty. The strip describes the last action until the next one refreshes it.
 
-- **Chart** — SWR or |Z| against frequency, with a red **frequency cursor**.
+- **Chart** — SWR or |Z| against frequency, with a red **frequency cursor**. With
+  several sources the chart, the table and the cursor follow the FIRST feedpoint,
+  and the status line says which ("plotting feed tag T segment S (1 of N
+  feedpoints)"); every point still carries all of them, and the negative-resistance
+  caveat for the sweep is decided on the net input power, as the single solve's is.
 - **SWR / |Z|** picker — choose the plotted quantity.
 - **Frequency slider** — scrub the cursor across the swept range; the readout
   shows the exact frequency, Z, |Z|, and SWR at the nearest point.

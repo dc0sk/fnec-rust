@@ -17,6 +17,31 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The GUI shows every feedpoint of a multi-source deck, names each by tag and
+  segment, and its sweep decides the negative-resistance caveat on net power**
+  (FND-336, FND-381, #703). `feedpoint_impedance` priced the first `EX` card and
+  carried one `z`; the Solve panel showed it unnamed and a sweep point held
+  `freq`, `Re Z` and `Im Z` and nothing else. Two 10 m dipoles 2.5 m apart at
+  14.2 MHz driven in quadrature (nec2c 1.3.1: 30.707 − j24.471 and −24.104 − j56.066 Ω,
+  6.7226e-3 W) showed 31.530 − j26.134 and no sign of the second; with the cards the
+  other way round the one number was a bare negative resistance. Solve now lists
+  every feed ("Feed 2 (tag 2 segment 11): Z = −25.628 − j59.769 Ω"), the net input
+  power and the count; the sweep's chart, table and cursor follow the first feed and
+  the status line says so ("plotting feed tag 1 segment 11 (1 of 2 feedpoints)"),
+  while every point carries all of them. FND-381: #676 made the sweep return no
+  negative-resistance aggregate for any deck with several sources, which is the
+  rejected "suppress on two or more sources" option alive in one path — the
+  corpus U that solves to a wrong −2.117 − j444.861 Ω (nec2c +2.354 − j461.67 Ω)
+  beside a 1 µV dipole 500 m away earned the CLI's "3 of 3 sweep points report
+  negative feedpoint resistance" and the GUI's single solve's net-power line, and
+  the GUI sweep said nothing. Every point is judged on its feeds now (the lowest
+  port's resistance only when the ports together deliver negative power), so a
+  phased array's absorbing port still earns nothing. The single-solve warning is
+  handed every port, so it names the negative one when it is not the first.
+  **Behaviour change:** a deck whose second source carries no current
+  (a feed with no current) is now refused by name, as the CLI refuses it; the GUI
+  solved it and showed feed 1.
+
 - **The GUI's deck-caveat strip is asked of the frequencies the run solves: a sweep
   of a deck whose own `FR` is unusable shows the deck's caveats** (FND-344, #701).
   The strip asked `diagnose`, which reads the deck's `FR`, while `SweepJob::prepare`

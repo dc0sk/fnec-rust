@@ -532,6 +532,12 @@ pub fn persists_to_session(message: &Message) -> bool {
     )
 }
 
+/// ` | plotting feed tag T segment S (1 of N feedpoints)` for a sweep whose points
+/// carry several feeds, else nothing (FND-336).
+fn shown_feed_suffix(points: &[SweepPoint]) -> String {
+    crate::solve::shown_feed_note(points).map_or_else(String::new, |n| format!(" | {n}"))
+}
+
 /// Whether this message should recompute the deck-caveat strip.
 ///
 /// The caveats are solver-dependent, so a solver change earns a refresh just as
@@ -1363,10 +1369,18 @@ impl AppState {
         match &self.sweep_phase {
             SweepPhase::Idle => String::from("Enter a frequency range and click Run Sweep."),
             SweepPhase::Running(_) => String::from("Sweeping…"),
-            SweepPhase::Streaming(_, pts) => format!("Sweeping… {} points", pts.len()),
-            SweepPhase::Done(pts) => format!("Done — {} points", pts.len()),
+            SweepPhase::Streaming(_, pts) => {
+                format!("Sweeping… {} points{}", pts.len(), shown_feed_suffix(pts))
+            }
+            SweepPhase::Done(pts) => {
+                format!("Done — {} points{}", pts.len(), shown_feed_suffix(pts))
+            }
             SweepPhase::Failed(e, pts) if !pts.is_empty() => {
-                format!("Error after {} point(s): {e}", pts.len())
+                format!(
+                    "Error after {} point(s){}: {e}",
+                    pts.len(),
+                    shown_feed_suffix(pts)
+                )
             }
             SweepPhase::Failed(e, _) => format!("Error: {e}"),
         }

@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Simon Keimer (DC0SK)
 
 //! Single-frequency Hallen solve — thin wrapper around `nec_solver` for use
-//! by the GUI.  Returns the first feedpoint impedance found in the deck.
+//! by the GUI.  Returns every feedpoint's impedance, in deck order, the first of
+//! which is the one the chart and the headline fields show (FND-336).
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -125,14 +126,26 @@ fn gui_ctx(solver: SolverKind) -> nec_solver::validate::SolverContext<'static> {
     }
 }
 
+/// One feedpoint's impedance, named by the segment it is measured at.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct FeedRow {
+    /// Wire tag of the driven segment.
+    pub tag: usize,
+    /// Segment index within that tag.
+    pub seg: usize,
+    pub z_re: f64,
+    pub z_im: f64,
+}
+
 /// Result of a successful single-frequency solve.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SolveResult {
     /// Frequency in MHz.
     pub freq_mhz: f64,
-    /// Feedpoint resistance (Ω).
+    /// The SHOWN feed's resistance (Ω): the first feedpoint's. With several
+    /// sources [`SolveResult::feeds`] lists them all, in deck order (FND-336).
     pub z_re: f64,
-    /// Feedpoint reactance (Ω).
+    /// The shown feed's reactance (Ω).
     pub z_im: f64,
     /// Caveats for this deck on the solver that produced it (unreliable
     /// topology, deferred ground, unsupported loads). They are solver-dependent:
@@ -147,14 +160,88 @@ pub struct SolveResult {
     /// test can check that the GUI resolved the right `EX` card rather than
     /// asking the seam directly and proving nothing about the GUI (FND-031).
     pub feed_seg: usize,
+    /// Every feedpoint, in deck order (one entry per driven segment, FND-305):
+    /// the first is the one `z_re`/`z_im`/`feed_tag`/`feed_seg` describe. A deck
+    /// with several sources used to show the first and say nothing of the rest
+    /// (FND-336).
+    pub feeds: Vec<FeedRow>,
+    /// `Σ ½Re(V·I*)` over the feeds: the net power the driven ports accept, which
+    /// is what passivity constrains (FND-330).
+    pub net_power_w: f64,
 }
 
 /// One row in the sweep result table.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct SweepPoint {
     pub freq_mhz: f64,
+    /// The SHOWN feed's impedance (the first feedpoint's): what the chart, the
+    /// table and the cursor plot. [`SweepPoint::feeds`] carries every feed.
     pub z_re: f64,
     pub z_im: f64,
+    /// Every feedpoint at this frequency, in deck order; the first is the one
+    /// plotted. A sweep point used to carry one feed's `Re Z` only, so a second
+    /// source of any size silenced the negative-resistance tripwire (FND-336).
+    pub feeds: Vec<FeedRow>,
+    /// `Σ ½Re(V·I*)` at this point, what the aggregate decides on (FND-330).
+    pub net_power_w: f64,
+}
+
+/// The feeds of a priced deck as the GUI carries them.
+fn feed_rows(priced: &[nec_solver::PricedFeed]) -> Vec<FeedRow> {
+    priced
+        .iter()
+        .map(|f| FeedRow {
+            tag: f.tag,
+            seg: f.seg,
+            z_re: f.z.re,
+            z_im: f.z.im,
+        })
+        .collect()
+}
+
+/// The result panel's lines. One feed reads as it always did; several name each
+/// feed by its tag and segment and give the net input power, so a number is never
+/// shown without saying which port it belongs to (FND-336).
+pub fn impedance_lines(r: &SolveResult) -> Vec<String> {
+    let mut lines = vec![format!("Frequency  : {:.3} MHz", r.freq_mhz)];
+    if r.feeds.len() > 1 {
+        lines.push(format!(
+            "{} feedpoints, net input power {:.4e} W:",
+            r.feeds.len(),
+            r.net_power_w
+        ));
+        for (i, f) in r.feeds.iter().enumerate() {
+            lines.push(format!(
+                "Feed {} (tag {} segment {}): Z = {:.3} {} j{:.3} Ω, |Z| = {:.3} Ω",
+                i + 1,
+                f.tag,
+                f.seg,
+                f.z_re,
+                if f.z_im.is_sign_negative() { "-" } else { "+" },
+                f.z_im.abs(),
+                f.z_re.hypot(f.z_im),
+            ));
+        }
+        return lines;
+    }
+    lines.push(format!("Z_re       : {:.3} Ω", r.z_re));
+    lines.push(format!("Z_im       : {:+.3} Ω", r.z_im));
+    lines.push(format!("|Z|        : {:.3} Ω", r.z_re.hypot(r.z_im)));
+    lines
+}
+
+/// What the Sweep tab plots when its points carry several feeds, or `None` for one
+/// (FND-336): the chart, the table and the cursor follow the first feed, and the
+/// tab says so rather than leaving the reader to assume it is the only one.
+pub fn shown_feed_note(points: &[SweepPoint]) -> Option<String> {
+    let p = points.iter().find(|p| p.feeds.len() > 1)?;
+    let f = p.feeds[0];
+    Some(format!(
+        "plotting feed tag {} segment {} (1 of {} feedpoints)",
+        f.tag,
+        f.seg,
+        p.feeds.len()
+    ))
 }
 
 /// Run a Hallen solve on the NEC deck at `path` and return the feedpoint
@@ -525,29 +612,30 @@ pub(crate) fn solve_deck_str_at(
     } = solve_currents(deck, &segs, &mut z_mat, freq_hz, &ground, solver)?;
 
     // --- feedpoint impedance --------------------------------------------
-    let (z, tag, seg) =
-        feedpoint_impedance(deck, &segs, &v_vec, &source_currents, freq_hz, port_voltage)?;
+    let priced = price_deck_feeds(deck, &segs, &v_vec, &source_currents, port_voltage)?;
+    let (z, tag, seg) = (priced[0].z, priced[0].tag, priced[0].seg);
+    let feeds = feed_rows(&priced);
+    let net_power_w = nec_solver::net_input_power_w(&priced);
 
     // FND-014: physically impossible results were reported here without a caveat.
     // `warnings` is already rendered by `impedance_view`, so this needs no new
     // display path — only the check that was missing.
     let mut warnings = warnings;
     // FND-330: decided on net input power when several feedpoints drive the deck —
-    // the first feed's own `Re Z` may be negative on a passive phased array. The
-    // GUI still shows the first feed only (FND-336), so it names only that port.
-    let feeds = nec_solver::driven_segments(deck, &segs).map_or(1, |d| d.len().max(1));
-    let net_power_w = if feeds > 1 {
-        nec_solver::feedpoint_input_power(deck, &segs, &v_vec, &source_currents, port_voltage)
-    } else {
-        0.0
-    };
+    // the first feed's own `Re Z` may be negative on a passive phased array. Every
+    // port is handed over (FND-336), so the line names each one whose own
+    // resistance is negative, as the CLI's does for the same deck.
+    let ports: Vec<nec_solver::validate::FeedPort> = priced
+        .iter()
+        .map(|f| nec_solver::validate::FeedPort {
+            tag: f.tag,
+            seg: f.seg,
+            z_re: f.z.re,
+        })
+        .collect();
     if let Some(w) = nec_solver::validate::feed_passivity_warning(
-        &[nec_solver::validate::FeedPort {
-            tag,
-            seg,
-            z_re: z.re,
-        }],
-        feeds,
+        &ports,
+        ports.len(),
         net_power_w,
         deck,
         &segs,
@@ -574,6 +662,8 @@ pub(crate) fn solve_deck_str_at(
         warnings,
         feed_tag: tag,
         feed_seg: seg,
+        feeds,
+        net_power_w,
     })
 }
 
@@ -670,40 +760,34 @@ struct SolvedCurrents {
     residual_rel: Option<f64>,
 }
 
-/// Compute feedpoint impedance Z = V/I for the first EX card, with the tag and
-/// segment it resolved to — a caveat about the result has to name where it is.
-fn feedpoint_impedance(
+/// Price every driven segment, in deck order, through the shared seam the CLI, the
+/// bindings and the worker price through (FND-297 d, FND-336): a current-driven
+/// deck from its solved port voltage over the held current (its excitation vector
+/// is all zeros, so there is no V to divide, FND-045), a delta gap from the applied
+/// field over the source current. Each feed is named by the resolved segment's own
+/// `(tag, index)` (FND-282), and a plane wave ahead of the source is not a
+/// feedpoint (FND-031). A feed with no current refuses the solve by name, as the
+/// CLI's does.
+fn price_deck_feeds(
     deck: &nec_model::deck::NecDeck,
     segs: &[nec_solver::Segment],
     v_vec: &[Complex64],
     i_vec: &[Complex64],
-    _freq_hz: f64,
-    // `Some` when the deck is current-driven: its excitation vector is all zeros,
-    // so `V/I` has nothing to work with and the port voltage from the solve is the
-    // only `V` there is (FND-045).
+    // `Some` when the deck is current-driven (FND-045).
     port_voltage: Option<Complex64>,
-) -> Result<(Complex64, usize, usize), String> {
-    // The first driven segment, through the shared seam the CLI, the bindings and
-    // the worker price through (FND-297 d, FND-336): a current-driven deck from its
-    // solved port voltage over the held current (its excitation vector is all
-    // zeros, so there is no V to divide, FND-045), a delta gap from the applied
-    // field over the source current. The resolved segment's own `(tag, index)`
-    // names it (FND-282), and a plane wave ahead of the source is not a feedpoint
-    // (FND-031).
-    let drives = nec_solver::feed_drives(deck, segs, v_vec, i_vec, port_voltage)
-        .map_err(|e| e.to_string())?;
-    if let Some(first) = drives.first() {
-        let feed = nec_solver::price_feed(first, |_| None)?;
-        return Ok((feed.z, feed.tag, feed.seg));
+) -> Result<Vec<nec_solver::PricedFeed>, String> {
+    let priced = nec_solver::price_feedpoints(deck, segs, v_vec, i_vec, port_voltage, |_| None)?;
+    if priced.is_empty() {
+        // Reached only when the deck has no driven feedpoint at all — a plane-wave
+        // receive deck. The Currents tab solves one, so the refusal points there
+        // rather than at another program (FND-108). Not the Pattern tab: that draws
+        // the induced current's re-radiation, which is not a receive pattern.
+        return Err(nec_solver::validate::unpriceable_feedpoint_error(
+            deck,
+            "the Currents tab solves a receive deck for its induced currents",
+        ));
     }
-    // Reached only when the deck has no driven feedpoint at all — a plane-wave
-    // receive deck. The Currents tab solves one, so the refusal points there
-    // rather than at another program (FND-108). Not the Pattern tab: that draws
-    // the induced current's re-radiation, which is not a receive pattern.
-    Err(nec_solver::validate::unpriceable_feedpoint_error(
-        deck,
-        "the Currents tab solves a receive deck for its induced currents",
-    ))
+    Ok(priced)
 }
 
 /// Run a sweep on the selected solver for a deck given as a string.
@@ -945,19 +1029,20 @@ impl SweepJob {
             self.solver,
         )?;
 
-        let (z, _tag, _seg) = feedpoint_impedance(
+        let priced = price_deck_feeds(
             &self.deck,
             &self.segs,
             &self.v_vec,
             &source_currents,
-            freq_hz,
             port_voltage,
         )?;
         Ok((
             SweepPoint {
                 freq_mhz,
-                z_re: z.re,
-                z_im: z.im,
+                z_re: priced[0].z.re,
+                z_im: priced[0].z.im,
+                feeds: feed_rows(&priced),
+                net_power_w: nec_solver::net_input_power_w(&priced),
             },
             residual_rel,
         ))
@@ -975,16 +1060,20 @@ impl SweepJob {
         // Through the shared producer: `fnec_py` needs the same sentence, and a
         // second copy is how the GUI's fix stayed local (FND-032).
         //
-        // FND-330: a sweep point carries the FIRST feed's resistance only
-        // (FND-336), and with several sources that one port's sign says nothing
-        // about passivity — a phased array's absorbing port is negative on a
-        // correct result. Net input power is the test and the point does not carry
-        // it, so a several-source sweep gets no aggregate here; the single solve
-        // and the CLI/Python sweeps decide on net power.
-        if nec_solver::more_than_one_feedpoint(&self.deck, &self.segs).is_some() {
-            return None;
-        }
-        let z_res: Vec<f64> = points.iter().map(|p| p.z_re).collect();
+        // FND-330/336: each point is judged on its feeds, as the CLI's and the
+        // bindings' sweeps judge theirs. One source: its own `Re Z`. Several: the
+        // net input power decides, and the witness is the lowest port's resistance
+        // only when the ports together deliver negative power — a phased array's
+        // absorbing port is negative on a correct result and earns nothing, while a
+        // second source of any size no longer silences a wrong solve.
+        let z_res: Vec<f64> = points
+            .iter()
+            .map(|p| {
+                let z: Vec<f64> = p.feeds.iter().map(|f| f.z_re).collect();
+                nec_solver::validate::passivity_witness_re(&z, p.net_power_w)
+                    .unwrap_or(f64::INFINITY)
+            })
+            .collect();
         nec_solver::validate::swept_negative_resistance_caveat(
             &z_res,
             &self.deck,
@@ -1314,7 +1403,9 @@ mod tests {
             "a passive array earned a negative-resistance caveat: {:?}",
             r.warnings
         );
-        // And its sweep: the point carries one feed only, so no aggregate.
+        // And its sweep: every point carries both feeds, the net power is
+        // positive, and the witness is the net power's, not the first feed's sign
+        // (FND-336).
         let job = SweepJob::prepare(
             PHASED_PAIR_ABSORBING_FIRST,
             29.5,
@@ -1333,6 +1424,214 @@ mod tests {
             "fixture: a negative first feed"
         );
         assert_eq!(job.negative_resistance_caveat(&pts), None);
+    }
+
+    // --- FND-336: every feed, named; the sweep decides on net power ------------
+
+    /// Two 10 m dipoles 2.5 m apart at 14.2 MHz, driven in quadrature, 21 segments.
+    /// nec2c 1.3.1: feed 1 (tag 1 segment 11) 30.707 − j24.471 Ω, +9.9586e-3 W;
+    /// feed 2 (tag 2 segment 11) −24.104 − j56.066 Ω, −3.2360e-3 W; INPUT POWER =
+    /// RADIATED = 6.7226e-3 W. fnec's CLI (Hallén): 31.530048 − j26.134489 and
+    /// −25.628318 − j59.769311, inside the inherited band (R 2 Ω, X 8 Ω).
+    const PP: &str = "CE\nGW 1 21 0 0 -5 0 0 5 0.001\nGW 2 21 2.5 0 -5 2.5 0 5 0.001\nGE 0\nEX 0 1 11 0 1 0\nEX 0 2 11 0 0 1\nFR 0 1 0 0 14.2 0\nXQ\nEN\n";
+    /// [`PP`] with the two `EX` cards the other way round.
+    const PP_SWAPPED: &str = "CE\nGW 1 21 0 0 -5 0 0 5 0.001\nGW 2 21 2.5 0 -5 2.5 0 5 0.001\nGE 0\nEX 0 2 11 0 0 1\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nXQ\nEN\n";
+    /// The corpus U that solves to a wrong negative R plus a 1 µV dipole 500 m away
+    /// (`fixtures/fnd330/loophole.nec`). nec2c: feed 1 +2.354 − j461.67 Ω, INPUT
+    /// POWER +5.52e-6 W; fnec's Hallén −2.117 − j444.861 Ω, −5.35e-6 W.
+    const LOOPHOLE: &str = "CE\nGW 1 10 0 0 3.52 0 0 0 .00704\nGW 2 1 0 0 0 0.704 0 0 .00704\nGW 3 10 0.704 0 0 0.704 0 3.52 .00704\nGW 4 21 500 0 -5 500 0 5 .001\nGE 0\nEX 0 1 5 0 1 0\nEX 0 4 11 0 1e-6 0\nFR 0 1 0 0 14.2 0\nEN\n";
+
+    fn near(z: (f64, f64), want: (f64, f64), tol: (f64, f64)) -> bool {
+        (z.0 - want.0).abs() <= tol.0 && (z.1 - want.1).abs() <= tol.1
+    }
+
+    #[test]
+    fn a_two_source_solve_returns_both_feeds_in_deck_order() {
+        let r = solve_deck_str(PP, SolverKind::Hallen).expect("solve");
+        assert_eq!(r.feeds.len(), 2, "{:?}", r.feeds);
+        let tags: Vec<_> = r.feeds.iter().map(|f| (f.tag, f.seg)).collect();
+        assert_eq!(tags, [(1, 11), (2, 11)]);
+        // nec2c, in the inherited band.
+        assert!(near(
+            (r.feeds[0].z_re, r.feeds[0].z_im),
+            (30.707, -24.471),
+            (2.0, 8.0)
+        ));
+        assert!(near(
+            (r.feeds[1].z_re, r.feeds[1].z_im),
+            (-24.104, -56.066),
+            (2.0, 8.0)
+        ));
+        // And the CLI's own digits for the same deck, which the GUI must reproduce.
+        assert!(near(
+            (r.feeds[0].z_re, r.feeds[0].z_im),
+            (31.530048, -26.134489),
+            (5e-3, 5e-3)
+        ));
+        assert!(near(
+            (r.feeds[1].z_re, r.feeds[1].z_im),
+            (-25.628318, -59.769311),
+            (5e-3, 5e-3)
+        ));
+        // The shown feed is the first, named, and the net power closes against
+        // nec2c's 6.7226e-3 W to within the same inherited error.
+        assert_eq!((r.feed_tag, r.feed_seg), (1, 11));
+        assert_eq!((r.z_re, r.z_im), (r.feeds[0].z_re, r.feeds[0].z_im));
+        assert!(
+            (r.net_power_w - 6.7226e-3).abs() < 0.1 * 6.7226e-3,
+            "{}",
+            r.net_power_w
+        );
+        // A correct array: the absorbing port is not a defect.
+        assert!(
+            r.warnings.iter().all(|w| !w.contains("negative")),
+            "{:?}",
+            r.warnings
+        );
+    }
+
+    #[test]
+    fn the_swapped_deck_returns_the_same_two_feeds_swapped() {
+        let r = solve_deck_str(PP_SWAPPED, SolverKind::Hallen).expect("solve");
+        let tags: Vec<_> = r.feeds.iter().map(|f| (f.tag, f.seg)).collect();
+        assert_eq!(tags, [(2, 11), (1, 11)]);
+        // The shown feed is the negative-resistance one, and the result says
+        // which port it is.
+        assert_eq!((r.feed_tag, r.feed_seg), (2, 11));
+        assert!(r.z_re < 0.0);
+        assert!(near(
+            (r.feeds[0].z_re, r.feeds[0].z_im),
+            (-25.628318, -59.769311),
+            (5e-3, 5e-3)
+        ));
+        assert!(
+            r.warnings.iter().all(|w| !w.contains("negative")),
+            "{:?}",
+            r.warnings
+        );
+        let lines = impedance_lines(&r);
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("Feed 1 (tag 2 segment 11)")),
+            "{lines:?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("Feed 2 (tag 1 segment 11)")),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn a_single_source_result_reads_as_it_always_did() {
+        let r = solve_deck_str(CLEAN_DIPOLE, SolverKind::Hallen).expect("solve");
+        assert_eq!(r.feeds.len(), 1);
+        let lines = impedance_lines(&r);
+        assert_eq!(lines.len(), 4, "{lines:?}");
+        assert!(lines[1].starts_with("Z_re       : "), "{lines:?}");
+        assert!(lines.iter().all(|l| !l.contains("feedpoints")), "{lines:?}");
+        // Two cards on one segment are one feed (FND-305), not two.
+        let two_cards = CLEAN_DIPOLE.replace(
+            "EX 0 1 11 0 1.0 0.0\n",
+            "EX 0 1 11 0 1.0 0.0\nEX 0 1 11 0 0.5 0.0\n",
+        );
+        let r = solve_deck_str(&two_cards, SolverKind::Hallen).expect("solve");
+        assert_eq!(r.feeds.len(), 1, "{:?}", r.feeds);
+    }
+
+    /// Every sweep point carries every feed and the shown one is named.
+    #[test]
+    fn each_sweep_point_carries_every_feed_and_names_the_shown_one() {
+        let job = SweepJob::prepare(PP, 14.0, 14.4, 0.2, SolverKind::Hallen).expect("prepare");
+        let pts: Vec<SweepPoint> = job
+            .freqs_mhz()
+            .iter()
+            .map(|&f| job.solve_at(f).expect("solve"))
+            .collect();
+        for p in &pts {
+            assert_eq!(p.feeds.len(), 2);
+            assert_eq!((p.z_re, p.z_im), (p.feeds[0].z_re, p.feeds[0].z_im));
+            assert!(p.net_power_w > 0.0, "{}", p.net_power_w);
+        }
+        // At 14.2 MHz the point is the single solve's, to the digit.
+        let single = solve_deck_str(PP, SolverKind::Hallen).expect("solve");
+        assert_eq!(pts[1].feeds, single.feeds);
+        let note = shown_feed_note(&pts).expect("a note");
+        assert!(
+            note.contains("tag 1 segment 11") && note.contains("1 of 2 feedpoints"),
+            "{note}"
+        );
+        // The mirror: one source says nothing.
+        let one =
+            SweepJob::prepare(CLEAN_DIPOLE, 14.0, 14.2, 0.2, SolverKind::Hallen).expect("prepare");
+        let pts1: Vec<_> = one
+            .freqs_mhz()
+            .iter()
+            .map(|&f| one.solve_at(f).expect("solve"))
+            .collect();
+        assert_eq!(shown_feed_note(&pts1), None);
+    }
+
+    /// FND-330's loophole, closed: a second source of any size no longer silences
+    /// the tripwire. The U solves to a wrong negative R (nec2c +2.354 − j461.67 Ω)
+    /// and the pair delivers negative net power; the sweep earns the aggregate, as
+    /// the single solve and the CLI's `--sweep-config` do.
+    #[test]
+    fn a_several_source_sweep_that_delivers_negative_power_earns_the_aggregate() {
+        let r = solve_deck_str(LOOPHOLE, SolverKind::Hallen).expect("solve");
+        assert!(r.net_power_w < 0.0, "{}", r.net_power_w);
+        assert!(
+            r.warnings.iter().any(|w| w.contains("negative power")),
+            "the single solve names it: {:?}",
+            r.warnings
+        );
+        // Every port is handed to the warning, so it names the negative one even
+        // though two are listed (the CLI's wording for the same deck).
+        assert!(
+            r.warnings.iter().any(|w| w.contains("tag 1 segment 5")),
+            "{:?}",
+            r.warnings
+        );
+        let job =
+            SweepJob::prepare(LOOPHOLE, 14.0, 14.4, 0.2, SolverKind::Hallen).expect("prepare");
+        let pts: Vec<SweepPoint> = job
+            .freqs_mhz()
+            .iter()
+            .map(|&f| job.solve_at(f).expect("solve"))
+            .collect();
+        assert_eq!(pts.len(), 3);
+        assert!(pts.iter().all(|p| p.net_power_w < 0.0), "fixture");
+        let caveat = job
+            .negative_resistance_caveat(&pts)
+            .expect("the aggregate must fire");
+        assert!(caveat.contains("3 of 3"), "{caveat}");
+        assert!(!job.run_caveats(&pts, None).is_empty());
+    }
+
+    /// Pricing every feed refuses a deck whose second source carries no current,
+    /// as the CLI does; the GUI used to show feed 1 and say nothing (FND-336).
+    #[test]
+    fn a_second_source_with_no_current_is_refused_by_name_as_the_cli_does() {
+        // A deck cannot make one feed's current vanish (the other feed couples
+        // into it), so the refusal is pinned where the GUI prices: zero currents.
+        let deck = parse(PP).expect("parse").deck;
+        let segs = nec_solver::geometry_for(&deck, SolverKind::Hallen).expect("geometry");
+        let zero = vec![Complex64::new(0.0, 0.0); segs.len()];
+        let e = price_deck_feeds(&deck, &segs, &zero, &zero, None).expect_err("refused");
+        assert!(
+            e.contains("no current flows at the feedpoint (tag 1, segment 11)"),
+            "{e}"
+        );
+        // Second source dead, first alive: refused by the second's name.
+        let i1 = nec_solver::find_deck_segment(&segs, 1, 11).expect("feed 1");
+        let mut i = zero.clone();
+        i[i1] = Complex64::new(0.01, 0.0);
+        let mut v = zero.clone();
+        v[i1] = Complex64::new(1.0, 0.0) / segs[i1].length;
+        let e = price_deck_feeds(&deck, &segs, &v, &i, None).expect_err("refused");
+        assert!(e.contains("tag 2, segment 11"), "{e}");
     }
 
     #[test]
@@ -1719,6 +2018,7 @@ mod tests {
         // Flip all but two to a physically sound resistance.
         for p in pts.iter_mut().skip(2) {
             p.z_re = 50.0;
+            p.feeds[0].z_re = 50.0;
         }
         let caveat = job.negative_resistance_caveat(&pts).expect("caveat");
         assert!(

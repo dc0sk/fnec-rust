@@ -62,6 +62,7 @@ fn solve_complete_ok_transitions_to_done() {
         warnings: Vec::new(),
         feed_tag: 1,
         feed_seg: 26,
+        ..Default::default()
     };
     deliver_solve(&mut state, Ok(result.clone()));
     assert_eq!(state.phase, SolvePhase::Done(result));
@@ -136,6 +137,7 @@ fn status_text_done_contains_impedance() {
             warnings: Vec::new(),
             feed_tag: 1,
             feed_seg: 26,
+            ..Default::default()
         }),
     );
     let s = state.status_text();
@@ -290,16 +292,19 @@ fn sweep_complete_ok_transitions_to_done() {
             freq_mhz: 14.0,
             z_re: 70.0,
             z_im: -2.0,
+            ..Default::default()
         },
         SweepPoint {
             freq_mhz: 15.0,
             z_re: 75.0,
             z_im: 5.0,
+            ..Default::default()
         },
         SweepPoint {
             freq_mhz: 16.0,
             z_re: 80.0,
             z_im: 12.0,
+            ..Default::default()
         },
     ];
     deliver_sweep(&mut state, Ok(pts.clone()));
@@ -545,16 +550,19 @@ fn sorted_sweep_rows_zmag_descending() {
             freq_mhz: 14.0,
             z_re: 3.0,
             z_im: 4.0,
+            ..Default::default()
         }, // |Z|=5
         SweepPoint {
             freq_mhz: 15.0,
             z_re: 6.0,
             z_im: 8.0,
+            ..Default::default()
         }, // |Z|=10
         SweepPoint {
             freq_mhz: 16.0,
             z_re: 0.0,
             z_im: 1.0,
+            ..Default::default()
         }, // |Z|=1
     ];
     deliver_sweep(&mut state, Ok(pts));
@@ -1293,6 +1301,7 @@ fn editor_apply_solve_enters_solving_then_done() {
             warnings: Vec::new(),
             feed_tag: 1,
             feed_seg: 26,
+            ..Default::default()
         }),
     );
     assert!(matches!(state.phase, SolvePhase::Done(_)));
@@ -1531,16 +1540,19 @@ fn done_sweep() -> AppState {
             freq_mhz: 14.0,
             z_re: 60.0,
             z_im: -20.0,
+            ..Default::default()
         },
         SweepPoint {
             freq_mhz: 15.0,
             z_re: 72.0,
             z_im: 0.0,
+            ..Default::default()
         },
         SweepPoint {
             freq_mhz: 16.0,
             z_re: 90.0,
             z_im: 30.0,
+            ..Default::default()
         },
     ];
     deliver_sweep(&mut state, Ok(pts));
@@ -1600,6 +1612,7 @@ fn streaming_sweep_accumulates_points_then_finalizes() {
             freq_mhz: 14.0,
             z_re: 60.0,
             z_im: -10.0,
+            ..Default::default()
         },
     );
     assert!(matches!(state.sweep_phase, SweepPhase::Streaming(_, ref p) if p.len() == 1));
@@ -1613,6 +1626,7 @@ fn streaming_sweep_accumulates_points_then_finalizes() {
             freq_mhz: 15.0,
             z_re: 72.0,
             z_im: 0.0,
+            ..Default::default()
         },
     );
     assert!(state.sweep_status_text().contains('2'));
@@ -1634,6 +1648,7 @@ fn streaming_sweep_empty_stream_is_a_failure() {
             freq_mhz: 14.0,
             z_re: 1.0,
             z_im: 0.0,
+            ..Default::default()
         },
     );
     if let SweepPhase::Streaming(_, pts) = &mut state.sweep_phase {
@@ -1665,6 +1680,7 @@ fn a_new_sweep_clears_the_previous_sweeps_caveat() {
             freq_mhz: 14.0,
             z_re: -6.0,
             z_im: -1100.0,
+            ..Default::default()
         },
     );
     deliver_sweep_caveats(
@@ -1702,6 +1718,7 @@ fn a_sweep_that_fails_partway_still_carries_the_caveat_for_what_it_showed() {
             freq_mhz: 14.0,
             z_re: -6.0,
             z_im: -1100.0,
+            ..Default::default()
         },
     );
     deliver_sweep_caveats(
@@ -2227,6 +2244,7 @@ fn solved_on_hallen() -> AppState {
             warnings: vec![],
             feed_tag: 1,
             feed_seg: 10,
+            ..Default::default()
         }),
     );
     st
@@ -2246,6 +2264,7 @@ fn switching_solver_clears_every_solved_view() {
             warnings: vec![],
             feed_tag: 1,
             feed_seg: 10,
+            ..Default::default()
         }),
     );
     st.apply(&Message::RunPattern);
@@ -2305,6 +2324,7 @@ fn an_in_flight_result_does_not_survive_a_solver_switch() {
             warnings: vec![],
             feed_tag: 1,
             feed_seg: 10,
+            ..Default::default()
         }),
     );
     assert!(
@@ -2327,6 +2347,7 @@ fn an_in_flight_sweep_does_not_refill_a_discarded_chart() {
             freq_mhz: 14.2,
             z_re: 8.0,
             z_im: -960.0,
+            ..Default::default()
         },
     );
     assert!(
@@ -2346,6 +2367,7 @@ fn an_in_flight_sweep_does_not_refill_a_discarded_chart() {
             freq_mhz: 14.3,
             z_re: 8.0,
             z_im: -960.0,
+            ..Default::default()
         },
     );
     deliver_sweep_caveats_as(&mut st, stale, vec!["a Hallén-era sweep caveat".into()]);
@@ -2780,6 +2802,7 @@ fn a_failed_sweep_keeps_the_points_it_computed() {
                 freq_mhz: f,
                 z_re: 70.0,
                 z_im: 0.0,
+                ..Default::default()
             },
         );
     }
@@ -2845,6 +2868,7 @@ fn a_superseded_same_solver_solve_does_not_win() {
         warnings: vec![],
         feed_tag: 1,
         feed_seg: 26,
+        ..Default::default()
     };
     // The superseded task finishes last, which is the case that used to win.
     deliver_solve_as(&mut st, second, Ok(result(74.0)));
@@ -2871,6 +2895,7 @@ fn a_superseded_sweep_stream_cannot_mix_into_the_current_one() {
         freq_mhz,
         z_re: 50.0,
         z_im: 0.0,
+        ..Default::default()
     };
     let mut st = AppState::default();
     st.apply(&Message::RunSweep);
@@ -3613,6 +3638,7 @@ fn a_failed_sweep_still_lists_the_points_it_computed() {
                 freq_mhz,
                 z_re,
                 z_im,
+                ..Default::default()
             },
         );
     }

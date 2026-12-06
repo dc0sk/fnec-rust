@@ -967,8 +967,7 @@ pub fn passivity_witness_re(z_res: &[f64], net_power_w: f64) -> Option<f64> {
 /// unless the ports together deliver negative power, then ONE line naming the net
 /// power and the ports whose own resistance is negative — "physically impossible"
 /// is true of the sum, not of a row. `ports` may list fewer ports than `feeds`
-/// (the GUI shows the first feed only, FND-336); `net_power_w` is the whole
-/// point's.
+/// (a frontend that lists a subset); `net_power_w` is the whole point's.
 pub fn feed_passivity_warning(
     ports: &[FeedPort],
     feeds: usize,
