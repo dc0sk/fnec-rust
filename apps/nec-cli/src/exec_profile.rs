@@ -155,6 +155,7 @@ pub(super) fn auto_select_execution_mode(
 /// warning both read it, so the sentence cannot quote a crossover the pick would
 /// not apply. The host-key check is not here: the pick asks the device last, so
 /// that a small deck never touches it, and the warning runs with the device up.
+/// `fnec calibrate`'s summary reads it too (FND-411).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Crossover {
     /// The device is faster from this many solved segments.
@@ -177,17 +178,31 @@ pub(super) fn crossover(
             cal.sweep_threads
         ));
     }
-    let threshold = if sweep {
-        cal.sweep_min_segs
+    use super::exec_calibration::{ONE_POINT, SWEEP};
+    let (threshold, kind) = if sweep {
+        (cal.sweep_min_segs, SWEEP)
     } else {
-        cal.one_point_min_segs
+        (cal.one_point_min_segs, ONE_POINT)
     };
-    threshold.map_or(
-        Crossover::Never {
-            up_to: cal.measured_up_to,
+    threshold.map_or_else(
+        || Crossover::Never {
+            up_to: measured_up_to(cal, kind),
         },
         Crossover::At,
     )
+}
+
+/// The largest size `kind` was measured at: its own last sample, since each kind
+/// stops on its own rule. The stored `measured_up_to` is the smaller of the two
+/// kinds', so a "never, up to N" read from it named the other kind's size where
+/// that was smaller (FND-411); it is the answer only for a file with no samples of
+/// `kind`, where it is still true, as a lower bound.
+fn measured_up_to(cal: &super::exec_calibration::Calibration, kind: &str) -> usize {
+    cal.samples
+        .iter()
+        .rev()
+        .find(|s| s.kind == kind)
+        .map_or(cal.measured_up_to, |s| s.segments)
 }
 
 pub(super) fn detect_compatibility_profile(argv0: &str) -> CompatibilityProfile {
@@ -204,5 +219,77 @@ pub(super) fn detect_compatibility_profile(argv0: &str) -> CompatibilityProfile 
         CompatibilityProfile::FourNec2DropIn
     } else {
         CompatibilityProfile::Native
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::exec_calibration::{Calibration, Sample, ONE_POINT, SWEEP};
+
+    /// `kind`'s samples at `sizes`; the GPU wins from `wins_from` on (never if `None`).
+    fn samples(kind: &str, sizes: &[usize], wins_from: Option<usize>) -> Vec<Sample> {
+        sizes
+            .iter()
+            .map(|&n| {
+                let win = wins_from.is_some_and(|w| n >= w);
+                let (cpu, gpu) = if win { (500.0, 100.0) } else { (100.0, 500.0) };
+                Sample {
+                    kind: kind.to_string(),
+                    segments: n,
+                    cpu_ms: [cpu - 5.0, cpu, cpu + 5.0],
+                    gpu_ms: [gpu - 5.0, gpu, gpu + 5.0],
+                }
+            })
+            .collect()
+    }
+
+    /// A calibration with no samples, both thresholds as given.
+    fn bare(one_point: Option<usize>, sweep: Option<usize>, measured_up_to: usize) -> Calibration {
+        let mut c: Calibration = toml::from_str(
+            "schema = 1\nepoch = 1\nsweep_threads = 4\nmeasured_up_to = 0\n\n[key]\n\
+             adapter = \"A GPU\"\nbackend = \"Vulkan\"\ndevice_type = \"DiscreteGpu\"\n\
+             driver = \"0\"\ncpu = \"A CPU\"\n",
+        )
+        .expect("the calibration parses");
+        c.one_point_min_segs = one_point;
+        c.sweep_min_segs = sweep;
+        c.measured_up_to = measured_up_to;
+        c
+    }
+
+    /// FND-411: a kind that never won says so up to its OWN largest size, not the
+    /// smaller of the two kinds' (`measured_up_to`), in both directions.
+    #[test]
+    fn never_names_the_kinds_own_largest_size() {
+        // One point wins from 500 and stops at 700 (three wins); the sweep loses
+        // everywhere up to 1000, where the CPU budget stops it.
+        let mut cal = bare(Some(500), None, 700);
+        cal.samples = samples(ONE_POINT, &[100, 300, 500, 600, 700], Some(500));
+        cal.samples
+            .extend(samples(SWEEP, &[100, 400, 800, 1000], None));
+        assert_eq!(crossover(&cal, true, 4), Crossover::Never { up_to: 1000 });
+        assert_eq!(crossover(&cal, false, 4), Crossover::At(500));
+
+        // The converse: one point never wins up to 1500; the sweep stops at 1000.
+        let mut cal = bare(None, Some(800), 1000);
+        cal.samples = samples(ONE_POINT, &[100, 700, 1500], None);
+        cal.samples
+            .extend(samples(SWEEP, &[100, 800, 1000], Some(800)));
+        assert_eq!(crossover(&cal, false, 4), Crossover::Never { up_to: 1500 });
+    }
+
+    /// A file with no samples of a kind (none written, or hand-made) falls back to
+    /// the stored `measured_up_to`, which is true of both kinds as a lower bound.
+    #[test]
+    fn a_file_without_samples_falls_back_to_measured_up_to() {
+        let cal = bare(None, None, 700);
+        assert_eq!(crossover(&cal, false, 4), Crossover::Never { up_to: 700 });
+        assert_eq!(crossover(&cal, true, 4), Crossover::Never { up_to: 700 });
+        // Samples of the other kind only: this kind still falls back.
+        let mut cal = bare(None, None, 700);
+        cal.samples = samples(ONE_POINT, &[100, 1200], None);
+        assert_eq!(crossover(&cal, true, 4), Crossover::Never { up_to: 700 });
+        assert_eq!(crossover(&cal, false, 4), Crossover::Never { up_to: 1200 });
     }
 }
