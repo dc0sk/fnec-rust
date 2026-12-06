@@ -63,7 +63,7 @@ fn stepped(no: u32, nc: u32, r_out: f64, r_in: f64) -> String {
     format!(
         "CE\nGW 1 {no} 0 -2.5 0 0 -1.25 0 {r_out}\nGW 2 {nc} 0 -1.25 0 0 1.25 0 {r_in}\n\
          GW 3 {no} 0 1.25 0 0 2.5 0 {r_out}\nGE 0\nEX 0 2 {} 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n",
-        (nc + 1) / 2
+        nc.div_ceil(2)
     )
 }
 
