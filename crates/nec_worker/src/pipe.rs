@@ -43,7 +43,7 @@
 //! strays — skipped, warned about once per connection, and capped. A worker's
 //! `"unknown"` ([`UNKNOWN_TASK_ID`]) answers the waiting task, because one task
 //! is in flight per worker and that is the protocol's word for "I could not read
-//! it". A solved result must also carry the task's `frequency_hz`: the id names
+//! its id" (a line whose id is readable is answered with that id, FND-355). A solved result must also carry the task's `frequency_hz`: the id names
 //! the task, the frequency is the number the user reads beside it.
 //!
 //! **And a writer thread (FND-244).** A child that stops draining stdin blocked
@@ -74,7 +74,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::protocol::{
-    read_bounded_line, BoundedRead, TaskMessage, TaskResult, MAX_LINE_BYTES, UNKNOWN_TASK_ID,
+    read_bounded_line, readable_task_id, BoundedRead, TaskMessage, TaskResult, MAX_LINE_BYTES,
+    UNKNOWN_TASK_ID,
 };
 use crate::DispatchError;
 
@@ -227,9 +228,7 @@ fn classify(line: Line, task: &TaskMessage) -> Reading {
         Line::Text(t) => t,
     };
     let text = text.trim();
-    let named = serde_json::from_str::<serde_json::Value>(text)
-        .ok()
-        .and_then(|v| v.get("task_id")?.as_str().map(str::to_owned));
+    let named = readable_task_id(text);
     let Some(id) = named else {
         return Reading::Stray(quote(text));
     };

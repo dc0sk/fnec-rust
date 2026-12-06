@@ -139,6 +139,7 @@ fn error_card(e: &ParseError) -> Option<&str> {
         | ParseError::TabLedLine { .. }
         | ParseError::DefaultVoltage { .. }
         | ParseError::Ex5AsEx0 { .. }
+        | ParseError::DefaultGround { .. }
         | ParseError::GroupRestart { .. } => None,
     }
 }

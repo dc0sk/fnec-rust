@@ -627,7 +627,7 @@ fn solve_inner(
                 .residual(&z_mat, currents);
                 let max = nec_solver::validate::device_residual_max()
                     .map_err(SolveError::UnsupportedConfig)?;
-                match nec_solver::validate::device_residual_decline(rel, max) {
+                match nec_solver::validate::device_residual_decline("--exec gpu", rel, max) {
                     Some(w) => {
                         warnings.push(w);
                         None
@@ -864,6 +864,19 @@ mod wire_frequency_gate_tests {
         }
     }
 
+    /// FND-345: the worker refuses what the parser refuses, and an ignored card's
+    /// unreadable field is the parser's to refuse: `KH 0.5` solved here, with no
+    /// word, before.
+    #[test]
+    fn a_task_with_an_unreadable_field_on_an_ignored_card_is_refused() {
+        let deck = DIPOLE.replace("EN\n", "KH 0.5\nEN\n");
+        let err = solve_deck_at_frequency(&deck, 14.2e6, "hallen").expect_err("must be refused");
+        assert!(
+            matches!(&err, SolveError::ParseError(m) if m.contains("KH field 1 = '0.5'")),
+            "{err:?}"
+        );
+    }
+
     /// FND-290 moved the wire-frequency check from before the parse into the
     /// shared gate, which runs after geometry: a task whose deck and frequency
     /// are both bad now reports the deck. Pinned so the order is a decision,
@@ -871,7 +884,9 @@ mod wire_frequency_gate_tests {
     #[test]
     fn a_task_with_a_broken_deck_and_a_bad_frequency_reports_the_deck() {
         let err = solve_deck_at_frequency(
-            "GW 1 0 0 0 0 0 0 1 0.001
+            // A fault only the geometry builder sees: a wire of zero length (the
+            // parser refuses NS < 1 since FND-337, so that no longer proves the order).
+            "GW 1 5 0 0 0 0 0 0 0.001
 GE
 EN
 ",
