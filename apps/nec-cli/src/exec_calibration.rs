@@ -28,7 +28,13 @@ pub(crate) const SCHEMA: u32 = 1;
 /// Bumped by hand when a solver change moves the crossover, so stale calibrations
 /// stop applying. Not the fnec version: that would drop every user back to the CPU
 /// at each release until they re-ran `fnec calibrate`.
-pub(crate) const CALIBRATION_EPOCH: u32 = 1;
+///
+/// 2: the dense CPU route runs on every thread and forms its normal matrix about
+/// 6x faster (FND-404): 2.86 s → 0.235 s for a 1201-segment point on a 32-thread
+/// host, where the device takes 0.41 to 0.51 s. A crossover measured against the
+/// old CPU route (500 segments on that host) would send such a deck to the slower
+/// backend.
+pub(crate) const CALIBRATION_EPOCH: u32 = 2;
 
 /// What a calibration was measured on. A different adapter, driver or CPU moves
 /// the crossover, so a calibration applies only where all of these match.
@@ -39,8 +45,8 @@ pub(crate) struct HostKey {
     pub(crate) backend: String,
     pub(crate) device_type: String,
     pub(crate) driver: String,
-    /// The CPU model: the one-point solve is single-threaded, so the same card
-    /// beside a different CPU has a different crossover.
+    /// The CPU model: the CPU solve's speed is the CPU's, so the same card beside
+    /// a different CPU has a different crossover.
     pub(crate) cpu: String,
 }
 
@@ -105,7 +111,12 @@ pub(crate) fn load() -> Result<Option<Calibration>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("{}: {e}", p.display())),
     };
-    let cal: Calibration = toml::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
+    parse(&text, &p).map(Some)
+}
+
+/// A calibration file's text, refused when another schema or epoch wrote it.
+fn parse(text: &str, p: &Path) -> Result<Calibration, String> {
+    let cal: Calibration = toml::from_str(text).map_err(|e| format!("{}: {e}", p.display()))?;
     if cal.schema != SCHEMA || cal.epoch != CALIBRATION_EPOCH {
         return Err(format!(
             "{} was written by another fnec (schema {} epoch {}, this one {SCHEMA} / \
@@ -115,7 +126,7 @@ pub(crate) fn load() -> Result<Option<Calibration>, String> {
             cal.epoch
         ));
     }
-    Ok(Some(cal))
+    Ok(cal)
 }
 
 /// [`load`], once per process.
@@ -682,6 +693,29 @@ mod tests {
         assert_eq!(offer(&Ok(None), &here, Some(&old)), Some(Offer::Calibrate));
         // An unreadable calibration is named by the pick, not offered over.
         assert_eq!(offer(&Err("bad".into()), &here, None), None);
+    }
+
+    /// FND-404: a calibration measured before the CPU route was threaded is
+    /// refused and the user told to measure again, rather than sending a deck to
+    /// the device where the CPU is now faster. The current epoch is read.
+    #[test]
+    fn a_calibration_from_epoch_1_is_refused() {
+        let text = |epoch: u32| {
+            format!(
+                "schema = {SCHEMA}\nepoch = {epoch}\none_point_min_segs = 500\n\
+                 sweep_threads = 32\nmeasured_up_to = 2000\n\n[key]\n\
+                 adapter = \"GPU\"\nbackend = \"Vulkan\"\ndevice_type = \"DiscreteGpu\"\n\
+                 driver = \"1\"\ncpu = \"CPU\"\n"
+            )
+        };
+        let p = Path::new("exec-calibration.toml");
+        let err = parse(&text(1), p).expect_err("an epoch-1 calibration must be refused");
+        assert!(
+            err.contains("epoch 1") && err.contains("run `fnec calibrate` again"),
+            "{err}"
+        );
+        let cal = parse(&text(CALIBRATION_EPOCH), p).expect("the current epoch is read");
+        assert_eq!(cal.one_point_min_segs, Some(500));
     }
 
     /// The file round-trips, and an absent threshold stays absent (it means

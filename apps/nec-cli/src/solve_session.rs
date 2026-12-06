@@ -2449,6 +2449,14 @@ impl LaneResult for Result<FrequencySolveResult, String> {
 /// over GN 2 4.06, hallen with the Sommerfeld correction 4.02, sinusoidal 6.54
 /// (it keeps a Hallén system for its residual fallback), continuity 3.89, pulse
 /// 3.03, mpie 3.03, mpie over GN 2 3.07. The worst case, rounded up.
+///
+/// Re-measured 2026-12-06 after FND-404 threaded the fill, normal matrix and LU
+/// and gave the normal matrix a column-major copy (N = 1001 written, 1005 solved,
+/// max RSS of 3 runs less 9 MB, default threads / one thread): hallen 4.09 /
+/// 4.05 (4.09 before), hallen over GN 2 4.10 / 4.08, Sommerfeld 4.07 / 4.05,
+/// sinusoidal 6.55 / 6.54 (6.60 before), continuity 3.85, pulse 2.99, mpie 3.05,
+/// mpie over GN 2 5.77 (5.77 before). The copy does not raise the peak, which is
+/// reached elsewhere, and the threads hold no extra matrix, so 7 stands.
 const POINT_MATRICES: u64 = 7;
 /// What the process holds besides its points (measured ~9 MB).
 const PROCESS_FIXED_BYTES: u64 = 10_000_000;
@@ -2923,6 +2931,49 @@ mod sweep_tests {
         let (met, points) = sweep_within(ExecutionMode::Cpu, false, &FREQS, true, 2);
         assert!(met, "two slots, yet the points ran one at a time");
         assert_each_point_once(&FREQS, points);
+    }
+
+    /// FND-404: a point's own kernels (fill, normal matrix, LU rows) run on the
+    /// same pool as the sweep. A worker waiting on a kernel may pick up another
+    /// loop task, but each loop task holds one point at a time, so the points in
+    /// flight — and the memory the budget priced — stay within `max_parallel`.
+    /// The stand-in kernel forks across the pool and waits, as a real one does.
+    #[test]
+    fn a_sweep_holds_no_more_points_in_flight_than_its_budget() {
+        use rayon::prelude::*;
+        let freqs: Vec<f64> = (0..24).map(|i| 1e6 * f64::from(i + 1)).collect();
+        for max_parallel in [1, 2, 3] {
+            let now = AtomicUsize::new(0);
+            let peak = AtomicUsize::new(0);
+            let solved = in_pool(|| {
+                execute_frequency_sweep(
+                    &freqs,
+                    ExecutionMode::Cpu,
+                    false,
+                    max_parallel,
+                    &AtomicBool::new(true),
+                    |freq, mode| {
+                        let k = now.fetch_add(1, Ordering::SeqCst) + 1;
+                        peak.fetch_max(k, Ordering::SeqCst);
+                        (0..16)
+                            .into_par_iter()
+                            .for_each(|_| std::thread::sleep(Duration::from_millis(2)));
+                        now.fetch_sub(1, Ordering::SeqCst);
+                        Point {
+                            freq,
+                            mode,
+                            on_gpu: false,
+                        }
+                    },
+                )
+            });
+            assert_each_point_once(&freqs, solved.into_iter().map(|(i, p, _)| (i, p)).collect());
+            let peak = peak.load(Ordering::SeqCst);
+            assert!(
+                peak <= max_parallel,
+                "{peak} points in flight at once with a budget of {max_parallel}"
+            );
+        }
     }
 
     /// A hybrid sweep with one slot keeps a CPU worker: a GPU lane that retires on

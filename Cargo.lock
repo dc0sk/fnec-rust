@@ -2420,6 +2420,7 @@ dependencies = [
  "nec_parser",
  "num-complex",
  "proptest",
+ "rayon",
 ]
 
 [[package]]

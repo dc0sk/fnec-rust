@@ -69,7 +69,7 @@ fn calibration(name: &str, key: Option<&str>) -> common::TempDeck {
         "adapter = \"Another GPU\"\nbackend = \"Vulkan\"\ndevice_type = \"DiscreteGpu\"\ndriver = \"0\"\ncpu = \"Another CPU\"\n".to_string()
     });
     let text = format!(
-        "schema = 1\nepoch = 1\none_point_min_segs = 550\nsweep_min_segs = 550\nsweep_threads = 4\nmeasured_up_to = 2000\n\n[key]\n{key}"
+        "schema = 1\nepoch = 2\none_point_min_segs = 550\nsweep_min_segs = 550\nsweep_threads = 4\nmeasured_up_to = 2000\n\n[key]\n{key}"
     );
     common::TempDeck::new(&format!("exec-auto-{name}.toml"), &text)
 }
