@@ -33,7 +33,7 @@ a degenerate segment, a wire reaching an active ground) and collects the caveats
 |:--|:-----|:------------|:--------|:---------|
 | 1 | CLI, local solve | `nec-cli/src/main.rs` `main()` | yes | `apps/nec-cli/tests/geometry_diagnostics.rs` |
 | 2 | GUI, impedance | `nec-gui` `solve_deck_str` | yes | `gui_refuses_the_geometry_the_cli_refuses` |
-| 3 | GUI, sweep | `nec-gui` `SweepJob::prepare` | yes | `every_gui_solve_path_applies_the_same_rejection` |
+| 3 | GUI, sweep | `nec-gui` `SweepJob::prepare`; its strip is `validate::diagnose_at` over the swept list, sent as `DeckWarnings` by `sweep_stream` (FND-344) | yes | `every_gui_solve_path_applies_the_same_rejection`; `a_sweep_of_a_deck_whose_own_fr_is_unusable_shows_the_deck_caveats`; `the_strip_for_a_run_is_empty_when_the_run_is_refused`; `the_deck_strip_arrives_before_the_first_point` |
 | 4 | GUI, currents + pattern | `nec-gui` `solve_for_currents` | yes | `every_gui_solve_path_applies_the_same_rejection` |
 | 5 | Python bindings | `fnec_py.solve_deck_str` / `sweep_deck_str` | yes | `bindings/fnec_py/tests/test_smoke.py` |
 | 6 | CLI, distributed | `nec-cli/src/main.rs`, above the `--hosts` branch | yes | `distributed_run_refuses_geometry_before_contacting_any_host`; `the_distributed_caveats_come_from_the_shared_producer`; `a_non_hallen_distributed_run_gets_no_hallen_caveats` |
@@ -127,7 +127,7 @@ An f32 solve that has not converged must not be reported as a result.
 |:--|:-----|:--------|:---------|
 | 1 | `solve_hallen_gpu_resident` | yes | `gpu_resident_never_reports_a_diverged_solve` |
 | 2 | resident currents vs the f64 problem | yes | `device_residual_f64.rs` (FND-307): the CLI's residual is against the CPU's f64 fill and declines above `DEVICE_REL_RESIDUAL_MAX`; the worker the same (`worker_device_residual.rs`). `fill_zmatrix_wgpu` no longer feeds a solve |
-| 3 | RP far-field kernels | n/a | no linear solve involved |
+| 3 | RP far-field kernels | yes | no linear solve, but an f32 kernel: the device pattern is recentred before the cast and spot-checked in f64 (FND-346) — `device_pattern::tests` (the check and its wiring, adapter-free), `pack_tests` (the recentring), `gpu_rp_exec.rs` (a deck 1e6 m out, a bound no f32 pattern meets). What it does not see: directions the sample does not name, and errors below `DEVICE_PATTERN_MAX_DB_DEFAULT` |
 
 Single seam: every GPU-resident solve returns through one function, and the gate is
 in it. There is no second way to reach that kernel.
@@ -139,7 +139,7 @@ in it. There is no second way to reach that kernel.
 | 1 | CLI low-antenna-over-finite-ground | yes | `apps/nec-cli/tests/sommerfeld_ground_cli.rs` |
 | 2 | CLI declined Sommerfeld request | yes | `declined_sommerfeld_geometry_is_reported_not_silent` |
 | 3 | GUI / Python **single solve** low-ground | yes | carried by `validate::diagnose`. Since #415 it is raised only on the Hallén arm — the MPIE carries the Sommerfeld surface wave in its Z-matrix, so the caveat describes a limitation it does not have |
-| 4 | GUI **sweep** low-ground | yes | `a_sweep_earns_the_caveats_its_range_deserves_not_the_fr_cards`, with `a_sweep_that_stays_high_earns_no_low_ground_caveat` as its mirror. The send is pinned by `the_geometry_caveats_arrive_before_the_first_point` |
+| 4 | GUI **sweep** low-ground | yes | `a_sweep_earns_the_caveats_its_range_deserves_not_the_fr_cards`, with `a_sweep_that_stays_high_earns_no_low_ground_caveat` as its mirror. The send is pinned by `the_deck_strip_arrives_before_the_first_point` |
 | 5 | CLI distributed low-ground | yes | `the_low_ground_check_uses_the_worst_case_frequency_not_the_first` |
 | 6 | GUI / Python declined Sommerfeld | n/a | neither exposes `--ground-solver`, so the request cannot be made. The GUI's MPIE path reaches the surface wave through the solver picker instead (#415) |
 | 7 | The caveat's **remedy** (FND-217) | yes | named only on the CLI's main command, only on a deck `sommerfeld::correction_verdict` accepts (the same test the solve gates on), and only to a run that has not asked: parity sweep `R-remedy` (`low-dipole-gn2`, with `low-inverted-v-gn2` and `low-two-fed-gn2` for the two halves). Not named by `--hosts` (`the_distributed_caveats_do_not_name_the_sommerfeld_remedy`), `sweep --resonance` (no such flag there), the GUI (`gui_surfaces_the_warnings_the_cli_surfaces`) or the bindings (no such option). Every CLI path's remedies are rerun by the parity sweep's `R-remedy/<path>/…` cells (FND-221) |

@@ -11,19 +11,20 @@
 
 use std::process::{Command, Output};
 
+mod common;
+
+use common::TempDeck;
+
 const DIPOLE: &str =
     "CE\nGW 1 51 0 0 -5.282 0 0 5.282 0.001\nGE\nEX 0 1 26 0 1.0 0.0\nFR 0 2 0 0 14.0 0.2\nEN\n";
 
 fn run(args: &[&str], tag: &str) -> Output {
-    let path = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("exp-gate-{tag}-{}.nec", std::process::id()));
-    std::fs::write(&path, DIPOLE).expect("write deck");
+    let path = TempDeck::new(&format!("exp-gate-{tag}.nec"), DIPOLE);
     let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
         .args(args)
         .arg(&path)
         .output()
         .expect("run fnec");
-    let _ = std::fs::remove_file(&path);
     out
 }
 

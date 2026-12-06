@@ -88,6 +88,11 @@ fn exec_gpu_rp_output_matches_cpu_or_falls_back_gracefully() {
     // One re-run where a GPU is expected and the device missed (FND-215).
     let attempt = nec_accel::gpu_test::gpu_attempt("G4 RP", || {
         let (stdout, stderr) = run_fnec(&["--exec", "gpu"]);
+        // A spot-check decline is deterministic, never a driver miss: fail by name.
+        assert!(
+            !stderr.contains(common::DEVICE_PATTERN_DECLINE),
+            "the device pattern missed the f64 pattern on the corpus dipole:\n{stderr}"
+        );
         match common::classify_gpu_stderr(&stderr) {
             common::GpuRun::Missed(why) => Err(common::GpuMiss {
                 why,
@@ -286,5 +291,119 @@ fn exec_gpu_axial_ratio_is_the_cpus() {
     assert!(
         saw_circular,
         "the turnstile must show a near-circular direction"
+    );
+}
+
+// --- FND-346: the device pattern far from the origin, and its f64 spot check ---
+
+/// The finding's end-fire pair (21 segments each, 5.28 m apart, 90 degrees phased,
+/// 14.2 MHz, a 24-point phi cut) translated by `x` metres along X.
+fn end_fire_pair(x: f64) -> String {
+    format!(
+        "CE end-fire pair offset X\nGW 1 21 {x:.1} 0 -5.2 {x:.1} 0 5.2 0.001\nGW 2 21 {:.2} 0 -5.2 {:.2} 0 5.2 0.001\nGE 0\nEX 0 1 11 0 1 0\nEX 0 2 11 0 0 -1\nFR 0 1 0 0 14.2 0\nRP 0 1 24 1000 90 0 0 15\nEN\n",
+        x + 5.28,
+        x + 5.28
+    )
+}
+
+/// `fnec --exec <exec>` on `deck` with `env`, whatever its status: (stdout, stderr).
+fn run_deck(name: &str, deck: &str, exec: &str, env: &[(&str, &str)]) -> (String, String) {
+    let path = common::TempDeck::new(name, deck);
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_fnec"));
+    cmd.args(["--exec", exec])
+        .envs(env.iter().copied())
+        .arg(&path);
+    let out = cmd.output().expect("run fnec");
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(out.status.success(), "{name} --exec {exec}: {stderr}");
+    (String::from_utf8_lossy(&out.stdout).into_owned(), stderr)
+}
+
+/// FND-346: a deck 1e5 and 1e6 m from the origin has the CPU's pattern under
+/// `--exec gpu`. The f32 phase `k * (mid . r)` held the midpoints to 0.0078 m at
+/// 1e5 and 0.0625 m at 1e6; the device's rows were 0.0074 dB (phi 210) and 0.0869
+/// dB (phi 195) off the CPU's, with the CPU rows and nec2c 1.3.1's identical at
+/// every X (a far-field gain is translation-invariant: CPU against nec2c 0.133 dB
+/// at phi 255 at X = 0 and at 1e6). The device must also have computed the pattern
+/// (`rp_exec=gpu`, no fallback line), or a spot-check decline back to the CPU
+/// would pass this on CPU rows; and at 1e5 the device solve must have been kept
+/// (`solve_exec=gpu`), which the same cast declined on its residual before.
+/// GPU hosts only; without an adapter the run is skipped.
+#[test]
+fn a_deck_far_from_the_origin_has_the_cpu_pattern_on_the_device() {
+    let cpu_ref = run_deck("fnd346-cpu-0", &end_fire_pair(0.0), "cpu", &[]).0;
+    let want = parse_gain_total_column(&cpu_ref);
+    assert_eq!(want.len(), 24, "{cpu_ref}");
+    for x in [0.0, 1e3, 1e5, 1e6] {
+        let deck = end_fire_pair(x);
+        let cpu = parse_gain_total_column(&run_deck("fnd346-cpu", &deck, "cpu", &[]).0);
+        let attempt = nec_accel::gpu_test::gpu_attempt("FND-346 pair", || {
+            let run = run_deck("fnd346-gpu", &deck, "gpu", &[]);
+            match common::classify_gpu_stderr(&run.1) {
+                common::GpuRun::Missed(why) => Err(why),
+                _ => Ok(run),
+            }
+        });
+        let Ok((stdout, stderr)) = attempt else {
+            eprintln!("SKIP: no wgpu adapter on this host - the device pattern was not computed");
+            return;
+        };
+        assert!(
+            !stderr.contains("falling back to CPU RP"),
+            "X = {x}: the device pattern fell back:\n{stderr}"
+        );
+        common::assert_diag_field(&stderr, "rp_exec", "gpu");
+        if x == 1e5 {
+            common::assert_diag_field(&stderr, "solve_exec", "gpu");
+        }
+        let dev = parse_gain_total_column(&stdout);
+        assert_eq!(dev.len(), cpu.len());
+        for (i, (c, d)) in cpu.iter().zip(&dev).enumerate() {
+            assert!(
+                (c - d).abs() <= 0.001,
+                "X = {x}, row {i}: CPU {c:.4} dBi, device {d:.4} dBi, |diff| {:.4} dB (limit 0.001)",
+                (c - d).abs()
+            );
+        }
+        // The CPU pattern does not move with X: the comparison is not against a
+        // reference that moved with the deck.
+        for (w, c) in want.iter().zip(&cpu) {
+            assert!((w - c).abs() <= 0.0002, "CPU pattern moved at X = {x}");
+        }
+    }
+}
+
+/// FND-346: the spot check is wired. A bound no f32 pattern can meet
+/// (`FNEC_DEVICE_PATTERN_MAX_DB=1e-9`) makes a healthy device pattern decline: the
+/// run says so in the spot-check's words and prints the CPU's rows to the digit,
+/// with `rp_exec=cpu`. Deleting the call turns this red on a GPU host; the
+/// adapter-free half of the proof is the unit test of `device_pattern_or_cpu`.
+#[test]
+fn an_unmeetable_pattern_bound_sends_the_pattern_to_the_cpu() {
+    let deck = end_fire_pair(0.0);
+    let (cpu_out, _) = run_deck("fnd346-bound-cpu", &deck, "cpu", &[]);
+    let attempt = nec_accel::gpu_test::gpu_attempt("FND-346 bound", || {
+        let run = run_deck(
+            "fnd346-bound-gpu",
+            &deck,
+            "gpu",
+            &[("FNEC_DEVICE_PATTERN_MAX_DB", "1e-9")],
+        );
+        match common::classify_gpu_stderr(&run.1) {
+            common::GpuRun::Missed(why) => Err(why),
+            _ => Ok(run),
+        }
+    });
+    let Ok((stdout, stderr)) = attempt else {
+        eprintln!("SKIP: no wgpu adapter on this host - the spot check never ran");
+        return;
+    };
+    assert!(stderr.contains(common::DEVICE_PATTERN_DECLINE), "{stderr}");
+    assert!(stderr.contains("falling back to CPU RP"), "{stderr}");
+    common::assert_diag_field(&stderr, "rp_exec", "cpu");
+    assert_eq!(
+        parse_gain_total_column(&stdout),
+        parse_gain_total_column(&cpu_out),
+        "the declined pattern is the CPU's"
     );
 }

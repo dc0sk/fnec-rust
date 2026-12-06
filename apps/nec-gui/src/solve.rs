@@ -449,8 +449,45 @@ fn validate_deck(
     parse_warnings: &[nec_parser::ParseError],
     solver: SolverKind,
 ) -> Result<Vec<String>, String> {
+    validate_deck_at(
+        deck,
+        segs,
+        ground,
+        validate::RunFrequencies::Deck,
+        freq_hz,
+        parse_warnings,
+        solver,
+    )
+}
+
+/// [`validate_deck`] for a run whose frequencies may not be the deck's `FR`
+/// (FND-344): the diagnostics are [`validate::diagnose_at`]'s, so the refusal and
+/// the caveats are asked of the frequencies the run solves, and the load and
+/// network notes are read at one of them — the lowest usable, as the joined-gap
+/// and low-ground caveats are, since the deck's `FR` is not a frequency this run
+/// has. `deck_freq_hz` is the deck's governing `FR` (`0.0` for none), used only
+/// for [`validate::RunFrequencies::Deck`].
+fn validate_deck_at(
+    deck: &NecDeck,
+    segs: &[Segment],
+    ground: &GroundModel,
+    frequencies: validate::RunFrequencies<'_>,
+    deck_freq_hz: f64,
+    parse_warnings: &[nec_parser::ParseError],
+    solver: SolverKind,
+) -> Result<Vec<String>, String> {
     let mut warnings: Vec<String> = parse_warnings.iter().map(ToString::to_string).collect();
-    for d in validate::diagnose(deck, segs, ground, freq_hz, gui_ctx(solver)) {
+    let (diags, stamps_hz) = match frequencies {
+        validate::RunFrequencies::Deck => (
+            validate::diagnose(deck, segs, ground, deck_freq_hz, gui_ctx(solver)),
+            deck_freq_hz,
+        ),
+        validate::RunFrequencies::Given { hz, .. } => (
+            validate::diagnose_at(deck, segs, ground, frequencies, gui_ctx(solver)),
+            nec_solver::lowest_usable_hz(hz).unwrap_or(0.0),
+        ),
+    };
+    for d in diags {
         match d.level {
             nec_model::DiagnosticLevel::Error => return Err(d.message),
             nec_model::DiagnosticLevel::Warning => warnings.push(d.message),
@@ -459,7 +496,7 @@ fn validate_deck(
     // Warnings only — no matrix here. The same seam the solve paths use, so the
     // caveats shown and the stamps applied cannot describe different card sets;
     // this used to rebuild loads and TL by hand and miss NT entirely.
-    warnings.extend(nec_solver::build_deck_stamps(deck, segs, freq_hz).warnings);
+    warnings.extend(nec_solver::build_deck_stamps(deck, segs, stamps_hz).warnings);
     Ok(warnings)
 }
 
@@ -474,6 +511,18 @@ fn validate_deck(
 /// list, because the action the user actually ran reports that failure itself and
 /// repeating it in a caveats strip would be noise.
 pub fn deck_warnings(deck_text: &str, solver: SolverKind) -> Vec<String> {
+    deck_warnings_at(deck_text, solver, validate::RunFrequencies::Deck)
+}
+
+/// [`deck_warnings`] for the run the user is about to start: with
+/// [`validate::RunFrequencies::Given`] the strip is the deck's caveats at those
+/// frequencies and is empty exactly when the run's own refusal would refuse them
+/// (FND-344) — it used to ask the deck's `FR` for a sweep that never reads it.
+pub fn deck_warnings_at(
+    deck_text: &str,
+    solver: SolverKind,
+    frequencies: validate::RunFrequencies<'_>,
+) -> Vec<String> {
     let Ok(parsed) = parse(deck_text) else {
         return Vec::new();
     };
@@ -492,7 +541,16 @@ pub fn deck_warnings(deck_text: &str, solver: SolverKind) -> Vec<String> {
         .copied()
         .unwrap_or(0.0);
     // A hard rejection is surfaced by the action itself; keep only the caveats.
-    validate_deck(deck, &segs, &ground, freq_hz, &parsed.warnings, solver).unwrap_or_default()
+    validate_deck_at(
+        deck,
+        &segs,
+        &ground,
+        frequencies,
+        freq_hz,
+        &parsed.warnings,
+        solver,
+    )
+    .unwrap_or_default()
 }
 
 pub fn solve_deck_str(deck_text: &str, solver: SolverKind) -> Result<SolveResult, String> {
@@ -819,6 +877,9 @@ pub struct SweepJob {
     solver: SolverKind,
     /// The FND-302 caveat's threshold for [`SweepJob::run_caveats`].
     caveat_threshold: f64,
+    /// The deck-caveat strip for THIS run: the deck's caveats at the frequencies
+    /// the sweep solves (FND-344). See [`SweepJob::deck_warnings`].
+    deck_warnings: Vec<String>,
 }
 
 impl SweepJob {
@@ -872,6 +933,23 @@ impl SweepJob {
                 return Err(e.to_string());
             }
         }
+        // The strip is asked of the frequencies the run just passed its refusals
+        // at: the deck's `FR` is not one of them. `unwrap_or_default` is for a
+        // refusal this point cannot reach — the run was accepted above — and a
+        // refused run has no numbers to qualify.
+        let deck_warnings = validate_deck_at(
+            &deck,
+            &segs,
+            &ground,
+            validate::RunFrequencies::Given {
+                hz: &hz,
+                source: "the sweep",
+            },
+            0.0,
+            &parsed.warnings,
+            solver,
+        )
+        .unwrap_or_default();
         Ok(Self {
             deck,
             segs,
@@ -880,7 +958,20 @@ impl SweepJob {
             freqs_mhz,
             solver,
             caveat_threshold: nec_solver::validate::residual_caveat_threshold()?,
+            deck_warnings,
         })
+    }
+
+    /// The deck-caveat strip for this run, in the order the strip shows them.
+    ///
+    /// The strip and the refusal ask one question of one frequency list. The strip
+    /// used to ask [`deck_warnings`], which reads the deck's `FR`, while
+    /// [`SweepJob::prepare`] asks the sweep's range: a deck whose own `FR` is
+    /// unusable (`FR … -14.2`) was swept, and its three numbers carried none of
+    /// the deck's caveats (FND-344). The low-ground caveat, which this job used to
+    /// add itself, is in this list now — one producer, one place on screen.
+    pub fn deck_warnings(&self) -> &[String] {
+        &self.deck_warnings
     }
 
     /// This job with the FND-302 caveat judged at `threshold` instead of the
@@ -955,50 +1046,6 @@ impl SweepJob {
             },
             residual_rel,
         ))
-    }
-
-    /// The deck's geometry and ground caveats, evaluated for the frequency range
-    /// this sweep will actually run (FND-042).
-    ///
-    /// The caveat panel gets these from `deck_warnings`, which reads the deck's
-    /// `FR` card — the right frequency for a single solve and the wrong one for a
-    /// sweep, whose range the user types into the UI. A deck whose `FR` says
-    /// 30 MHz, swept from 5 MHz, dipped far below 0.1 λ with nothing said.
-    ///
-    /// The low-ground check trips below 0.1 λ, so the **lowest** swept frequency
-    /// is the worst case: if it does not trip there it trips nowhere. Same choice
-    /// the distributed path makes, from the same shared producer, so the two
-    /// cannot drift.
-    pub fn geometry_caveats(&self) -> Vec<String> {
-        // Only the frequency-dependent caveat. The deck-caveat strip above the tab
-        // already renders the topology and junction ones from `diagnose`, and they
-        // do not vary with frequency — including them here printed the same
-        // sentence twice on one screen for a junction-fed deck, which is the normal
-        // case for a sweep that earns caveats at all.
-        // The MPIE carries the Sommerfeld surface wave in its Z-matrix, so on that
-        // solver the low-ground caveat does not apply — it describes a Hallén
-        // limitation. This used to pass a hardcoded `false` under a comment saying
-        // "the GUI is Hallén-only", which stopped being true the moment the picker
-        // landed.
-        if self.solver == SolverKind::Mpie {
-            return Vec::new();
-        }
-        // Through the producer the single solve's `diagnose` uses, with the same
-        // remedies, so the two GUI paths phrase one deck the same.
-        nec_solver::validate::low_ground_caveat_swept(
-            &self.deck,
-            &self.segs,
-            &self.ground,
-            &self
-                .freqs_mhz
-                .iter()
-                .map(|f| f * 1_000_000.0)
-                .collect::<Vec<_>>(),
-            false,
-            gui_ctx(self.solver).remedies(),
-        )
-        .into_iter()
-        .collect()
     }
 
     /// The one caveat a swept negative resistance deserves, or `None`.
@@ -1755,7 +1802,7 @@ mod tests {
 
         let job = SweepJob::prepare(LOW_ONLY_WHEN_SWEPT, 14.2, 60.0, 5.0, SolverKind::Hallen)
             .expect("prepare");
-        let caveats = job.geometry_caveats();
+        let caveats = job.deck_warnings();
         assert!(
             caveats.iter().any(|w| w.contains("above finite ground")),
             "the swept range goes far below 0.1 lambda: {caveats:?}"
@@ -1789,24 +1836,156 @@ mod tests {
         // without one and prove nothing. (A T with a one-segment stem served here,
         // for its topology caveat, until FND-251 made Hallén refuse it.)
         const LOW_BENT: &str = "CM slanted arms meeting a one-segment top run, low over ground\nCE\nGW 1 13 -1.5 0 0.634 0 0 2.134 0.001\nGW 2 1 0 0 2.134 0.3 0 2.134 0.001\nGW 3 13 0.3 0 2.134 1.8 0 0.634 0.001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 5 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nEN\n";
+        let range = [13.8e6, 14.0e6, 14.2e6, 14.4e6, 14.6e6];
+        let strip = deck_warnings_at(
+            LOW_BENT,
+            SolverKind::Hallen,
+            validate::RunFrequencies::Given {
+                hz: &range,
+                source: "the sweep",
+            },
+        );
+        // The run's strip is the job's, byte for byte: the strip and the panel are
+        // one list now (FND-344), so no line can be said twice, in either place.
         let job =
             SweepJob::prepare(LOW_BENT, 13.8, 14.6, 0.2, SolverKind::Hallen).expect("prepare");
-        let strip = deck_warnings(LOW_BENT, SolverKind::Hallen);
-        let panel = job.geometry_caveats();
-        assert!(
-            !strip.is_empty(),
-            "fixture must earn strip caveats or this proves nothing"
-        );
+        assert_eq!(job.deck_warnings(), strip.as_slice());
         assert!(
             strip.iter().any(|w| w.contains("bent conductor")),
             "strip must carry the frequency-independent caveats: {strip:?}"
         );
-        for w in &panel {
-            assert!(
-                !strip.contains(w),
-                "sweep panel repeats a caveat the strip already shows: {w}"
-            );
+        assert!(
+            strip.iter().any(|w| w.contains("above finite ground")),
+            "and the swept low-ground one: {strip:?}"
+        );
+        let mut seen = std::collections::HashSet::new();
+        for w in &strip {
+            assert!(seen.insert(w), "a caveat said twice on one screen: {w}");
         }
+    }
+
+    // --- FND-344: the strip and the refusal ask one list of frequencies --------
+
+    /// An end-fed 5 m wire (FND-294's free-end feed) whose own `FR` is unusable.
+    /// The sweep replaces the card, so `SweepJob::prepare` accepts it; the strip
+    /// above the tab asked the card and was empty (FND-344).
+    fn end_fed(fr: &str) -> String {
+        format!("CM end-fed\nCE\nGW 1 11 0 0 0 0 0 5 .001\nGE 0\nEX 0 1 1 0 1 0\n{fr}EN\n")
+    }
+
+    fn given(hz: &[f64]) -> validate::RunFrequencies<'_> {
+        validate::RunFrequencies::Given {
+            hz,
+            source: "the sweep",
+        }
+    }
+
+    const END_FED_RANGE_HZ: [f64; 3] = [10e6, 11e6, 12e6];
+
+    /// FND-344, the finding: a deck whose own `FR` is `-14.2` is swept over
+    /// 10-12 MHz and solves three points; the CLI prints the free-end feed caveat
+    /// at each, and the strip was empty. nec2c is no oracle for this deck (it does
+    /// not terminate on a negative `FR`); the reference is the same deck with a
+    /// usable `FR`, whose strip carries the line.
+    #[test]
+    fn a_sweep_of_a_deck_whose_own_fr_is_unusable_shows_the_deck_caveats() {
+        let bad = end_fed("FR 0 1 0 0 -14.2 0\n");
+        let good = end_fed("FR 0 1 0 0 14.2 0\n");
+        let at_deck = deck_warnings(&bad, SolverKind::Hallen);
+        assert!(
+            at_deck.is_empty(),
+            "the Deck form is refused whole, as every action on the deck is: {at_deck:?}"
+        );
+        let swept = deck_warnings_at(&bad, SolverKind::Hallen, given(&END_FED_RANGE_HZ));
+        assert!(
+            swept.iter().any(|w| w.contains("at a free wire end")),
+            "{swept:?}"
+        );
+        // The strip for the run is the strip of the same deck with a usable FR.
+        assert_eq!(swept, deck_warnings(&good, SolverKind::Hallen));
+        // And it is the job's own: the sweep that solves three points says it.
+        let job = SweepJob::prepare(&bad, 10.0, 12.0, 1.0, SolverKind::Hallen).expect("prepares");
+        assert_eq!(job.freqs_mhz().len(), 3);
+        assert_eq!(job.deck_warnings(), swept.as_slice());
+        job.solve_at(10.0).expect("solves");
+    }
+
+    /// The strip for a run is empty when the run is refused (Hallén), both ways
+    /// round: a bad `FR` the range replaces (not refused, caveats shown), a good
+    /// `FR` and a range that reaches a frequency the deck cannot be solved at
+    /// (refused, none), and wires that cross (refused, none). Every fixture earns a
+    /// line when it is NOT refused, so an empty strip is the refusal's doing.
+    #[test]
+    fn the_strip_for_a_run_is_empty_when_the_run_is_refused() {
+        const TL_HALF_WAVE_AT_30: &str = "XQ\nCE\nGW 1 21 0 0 -2.5 0 0 2.5 0.001\n\
+            GW 2 21 1 0 -2.5 1 0 2.5 0.001\nGE 0\nEX 0 1 11 0 1.0 0.0\n\
+            TL 1 11 2 11 50 4.996540966666667 0 0 0 0\nFR 0 1 0 0 29.9 0\nEN\n";
+        const CROSSING: &str = "XQ\nCE\nGW 1 11 -5 0 0 5 0 0 0.001\nGW 2 11 0 -5 0 0 5 0 0.001\n\
+            GE 0\nEX 0 1 6 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nEN\n";
+        let bad_fr = end_fed("FR 0 1 0 0 -14.2 0\n");
+        // (deck, range in MHz, refused?)
+        let rows: [(&str, (f64, f64, f64), bool); 5] = [
+            (&bad_fr, (10.0, 12.0, 1.0), false),
+            (TL_HALF_WAVE_AT_30, (29.9, 29.9, 0.1), false),
+            (TL_HALF_WAVE_AT_30, (29.9, 30.0, 0.1), true),
+            (CROSSING, (14.0, 14.4, 0.2), true),
+            (&end_fed("FR 0 1 0 0 14.2 0\n"), (10.0, 12.0, 1.0), false),
+        ];
+        for (deck, (start, end, step), refused) in rows {
+            let hz: Vec<f64> = nec_solver::linear_range_mhz(start, end, step)
+                .expect("range")
+                .iter()
+                .map(|f| f * 1e6)
+                .collect();
+            let prepared = SweepJob::prepare(deck, start, end, step, SolverKind::Hallen);
+            assert_eq!(prepared.is_err(), refused, "{deck:?} {start}-{end}");
+            let strip = deck_warnings_at(deck, SolverKind::Hallen, given(&hz));
+            if refused {
+                assert!(strip.is_empty(), "a refused run has no strip: {strip:?}");
+            } else {
+                assert!(
+                    !strip.is_empty(),
+                    "fixture must earn a line unrefused, or emptiness proves nothing: {deck:?}"
+                );
+                assert_eq!(
+                    prepared.expect("prepared").deck_warnings(),
+                    strip.as_slice()
+                );
+            }
+        }
+    }
+
+    /// The mirror of FND-344: a line exactly half a wave long at the deck's `FR`
+    /// only is refused by the Deck form and runs on a range that avoids it.
+    #[test]
+    fn a_strip_for_a_sweep_is_not_refused_for_a_frequency_the_sweep_never_runs() {
+        const TL_HALF_WAVE_AT_30: &str = "XQ\nCE\nGW 1 21 0 0 -2.5 0 0 2.5 0.001\n\
+            GW 2 21 1 0 -2.5 1 0 2.5 0.001\nGE 0\nEX 0 1 11 0 1.0 0.0\n\
+            TL 1 11 2 11 50 4.996540966666667 0 0 0 0\nFR 0 1 0 0 30.0 0\nEN\n";
+        assert!(deck_warnings(TL_HALF_WAVE_AT_30, SolverKind::Hallen).is_empty());
+        let swept = deck_warnings_at(TL_HALF_WAVE_AT_30, SolverKind::Hallen, given(&[29.9e6]));
+        assert!(!swept.is_empty(), "{swept:?}");
+    }
+
+    /// A swept strip is a function of the sweep, not of the deck's `FR` card
+    /// (FND-344): the same deck with two different `FR` cards, over one range,
+    /// has one strip. The load and network notes (`build_deck_stamps`) are read at
+    /// the lowest usable swept frequency — a note about the run has to name a
+    /// frequency the run has. No card's note varies with frequency today, so this
+    /// pins the dependence on the `FR` card and not the choice of swept point; the
+    /// choice is documented at `validate_deck_at`.
+    #[test]
+    fn the_swept_strip_does_not_move_with_the_decks_fr_card() {
+        let freq_of_deck = |fr: &str, hz: &[f64]| {
+            let deck = format!(
+                "CE\nGW 1 21 0 0 -5 0 0 5 0.001\nGE 0\nLD 5 1 1 21 3.0e7 0 0\nEX 0 1 11 0 1 0\n{fr}EN\n"
+            );
+            deck_warnings_at(&deck, SolverKind::Hallen, given(hz))
+        };
+        // Same deck, two ranges: the notes track the range, not the `FR` card.
+        let a = freq_of_deck("FR 0 1 0 0 14.2 0\n", &[7e6]);
+        let b = freq_of_deck("FR 0 1 0 0 28.4 0\n", &[7e6]);
+        assert_eq!(a, b, "the deck's FR must not move a swept strip");
     }
 
     #[test]
@@ -1816,7 +1995,7 @@ mod tests {
         // fires.
         let job = SweepJob::prepare(LOW_ONLY_WHEN_SWEPT, 60.0, 80.0, 5.0, SolverKind::Hallen)
             .expect("prepare");
-        let caveats = job.geometry_caveats();
+        let caveats = job.deck_warnings();
         assert!(
             !caveats.iter().any(|w| w.contains("above finite ground")),
             "0.127 lambda and up is not low: {caveats:?}"

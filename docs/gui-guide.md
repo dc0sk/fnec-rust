@@ -112,7 +112,13 @@ the grid; Start = End is a single point; at most 100 000 points; a step below th
 range's resolution, about 1.8e-12 MHz at 1000 MHz, is refused). The deck is
 checked at the swept frequencies before the first one solves — a deck whose own
 `FR` is unusable still sweeps, and a transmission line that cannot be built at one
-swept frequency is refused up front, naming that frequency.
+swept frequency is refused up front, naming that frequency. The **Deck caveats**
+strip above the tabs is asked of the same frequencies: after a sweep it reads "for
+the swept range a-b MHz" and describes the sweep (the low-ground and joined-gap
+cautions are judged at the lowest swept frequency, load and transmission-line notes
+at the same one), so a deck whose own `FR` is unusable shows the same cautions
+here that the command line prints for it. A sweep that is refused leaves the strip
+empty. The strip describes the last action until the next one refreshes it.
 
 - **Chart** — SWR or |Z| against frequency, with a red **frequency cursor**. With
   several sources the chart, the table and the cursor follow the FIRST feedpoint,
@@ -149,7 +155,11 @@ valid edit **previews live** in the 3-D viewport.
 **Sources & environment (EX / GN / LD / FR).** An editor per control card in the
 deck; the enumerated fields (ground type, load type, frequency step type) are
 pick-lists. Use **+ Ground / + Load / + Source** to insert a card a deck doesn't
-have yet, and each row's **Del** to remove one.
+have yet, and each row's **Del** to remove one. A finite-ground `GN 0` or `GN 2`
+that names no medium (ε_r and σ both zero or blank) is average ground, 13 and 0.005
+S/m: the parse says so in the deck's warnings, and the ground's fields show 13 and
+0.005 from then on, so **Save as** writes `GN 2 0 0 0 13 0.005` where the file said
+`GN 2` (nec2c computes NAN for the bare card).
 
 **Actions.**
 

@@ -51,7 +51,7 @@ pub use feedpoint::{
 };
 pub use frequency::{
     fr_sweeps, frequencies_hz, governing_fr_sweep, is_usable_frequency_mhz, linear_range_len,
-    linear_range_mhz, superseded_fr_warnings, FrSweep, RangeError, MAX_FR_POINTS,
+    linear_range_mhz, lowest_usable_hz, superseded_fr_warnings, FrSweep, RangeError, MAX_FR_POINTS,
 };
 pub use geometry::{
     build_conductor_paths, build_deck_geometry, build_geometry, classify_unsupported_topology,

@@ -785,7 +785,7 @@ fn ex_type4_current_source_solves_without_legacy_warning() {
 }
 
 #[test]
-fn ex_type5_runs_with_portability_warning_without_unsupported_error() {
+fn ex_type5_runs_with_the_solved_as_ex0_warning_without_unsupported_error() {
     // Phase-1: EX type 5 is not yet supported; deck fails.
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let deck = "GW 1 51 0 0 -5.282 0 0 5.282 0.001\nEX 5 1 26 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";
@@ -813,7 +813,14 @@ fn ex_type5_runs_with_portability_warning_without_unsupported_error() {
     );
     assert!(
         !stderr.contains("EX type 5 is currently treated like EX type 0"),
-        "must not emit old portability warning, got stderr:\n{stderr}"
+        "must not emit the old portability warning, got stderr:\n{stderr}"
+    );
+    // FND-339 reverses PH8-CHK-003's "no portability warning": the new one says,
+    // in other words, what the old one said, so the string check above would pass
+    // while the decision it guarded is reversed. This is the decision.
+    assert!(
+        stderr.contains("line 2: EX 5 is solved as an EX 0 applied-field voltage source"),
+        "an EX 5 deck says it is solved as EX 0:\n{stderr}"
     );
 }
 

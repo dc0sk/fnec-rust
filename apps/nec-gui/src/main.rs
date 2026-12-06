@@ -236,19 +236,17 @@ impl FnecGui {
                         .expect("sweep was just armed");
                     match read_deck_text(&path, vars.as_deref()) {
                         Ok(deck_text) => {
-                            let warn = match warn_run {
-                                Some(w) => {
-                                    warnings_spawned = true;
-                                    deck_warnings_for_text(deck_text.clone(), solver, w)
-                                }
-                                None => Task::none(),
-                            };
-                            let stream = Task::run(
+                            // The strip for a sweep is the JOB's, asked of the swept
+                            // frequencies and sent by the stream (FND-344), not a
+                            // second read of the deck's `FR` spawned beside it.
+                            warnings_spawned = warn_run.is_some();
+                            Task::run(
                                 iced::stream::channel(64, move |mut output| async move {
                                     // The body lives in `sweep_stream` so its messages
                                     // can be asserted: inline here, deleting any of its
                                     // sends left the whole suite green (FND-034).
                                     nec_gui::sweep_stream::run_sweep_stream(
+                                        warn_run,
                                         run,
                                         deck_text,
                                         start,
@@ -260,8 +258,7 @@ impl FnecGui {
                                     .await;
                                 }),
                                 |m| m,
-                            );
-                            Task::batch([stream, warn])
+                            )
                         }
                         Err(e) => {
                             self.state.apply(&Message::SweepComplete(run, Err(e)));
@@ -638,7 +635,7 @@ impl FnecGui {
         // what the shipped font actually covers rather than trusting symbol support.
         let mut caveats = column![].spacing(2);
         if !self.state.deck_warnings.is_empty() {
-            caveats = caveats.push(text("─── Deck caveats ───"));
+            caveats = caveats.push(text(self.state.deck_warnings_heading()));
             for w in &self.state.deck_warnings {
                 caveats = caveats.push(text(format!("warning: {w}")).width(Length::Fill));
             }

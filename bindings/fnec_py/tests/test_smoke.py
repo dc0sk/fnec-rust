@@ -253,6 +253,12 @@ def test_a_clean_deck_solves_with_no_warnings():
         (END_FED, "at a free wire end"),
         # FND-311: a network port at a free end that the network drives.
         (END_FED_THROUGH_A_LINE, "carries the drive from feedpoint"),
+        # FND-339: an EX 5 is solved as an EX 0, and says so.
+        (
+            "CE\nGW 1 51 0 0 -5.282 0 0 5.282 0.001\nGE 0\nEX 5 1 26 0 1.0 0.0\n"
+            "FR 0 1 0 0 14.2 0\nEN\n",
+            "EX 5 is solved as an EX 0",
+        ),
     ],
 )
 def test_solvable_but_caveated_decks_emit_a_user_warning(deck, fragment):
