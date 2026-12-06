@@ -229,7 +229,7 @@ reads it, and none counts or iterates cards to decide a drive.
 | 7 | PEC-contact image deck (cards copied in order) | yes | `every_route_applies_the_rule` (image) |
 | 8 | CLI feedpoint rows (`build_feedpoint_rows`, `feedpoint_abs_segments`) | yes | `the_last_type0_card_drives_the_segment_as_nec2c` |
 | 9 | Input power (`feedpoint_input_power`) for gain and POWER BUDGET | yes | `power_and_gain_follow_the_applied_drive_not_the_cards`; GUI `two_ex_cards_on_one_segment_drive_it_with_the_last_on_both_gui_paths` |
-| 10 | Worker, GUI, bindings single-feed pricing (`v_vec` at the first card's segment) | yes | `a_worker_feed_row_is_priced_from_the_drive_the_solve_applied`; bindings `two_ex_cards_on_one_segment_are_one_row_with_a_warning` |
+| 10 | Feedpoint pricing — the CLI rows, `fnec_py`, the GUI, the worker and the gain correction's input power, all through `nec_solver::price_feedpoints` / `feed_drives` and `accepted_power_w` (FND-380) | yes | `two_delta_gaps_are_two_feeds_in_deck_order`, `a_tag_0_card_is_named_by_its_resolved_segment`, `a_current_source_needs_its_port_voltage` (`feedpoint.rs`); `a_worker_feed_row_is_priced_from_the_drive_the_solve_applied`; bindings `two_ex_cards_on_one_segment_are_one_row_with_a_warning` |
 | 11 | Sommerfeld one-feed test (`correction_verdict`, FND-325) | yes | `a_doubly_fed_single_feed_still_takes_the_sommerfeld_correction` |
 | 12 | `--hosts` multi-feed refusal (`more_than_one_feedpoint`) | yes | `a_doubly_fed_single_feed_is_one_distributed_feedpoint_with_its_warning`; `more_than_one_feedpoint_counts_the_feedpoint_rows` |
 | 13 | FND-309 source lookup (`source_abs_seg`) | yes | `the_input_impedance_print_finds_the_source_by_its_segment` |

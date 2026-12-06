@@ -693,70 +693,32 @@ fn solve_inner(
     // been in `nec_solver` since #412, and `FeedpointResult` already carries
     // impedance and current, so nothing about the wire format had to change — the
     // port voltage never crosses it.
-    if let Some(v_port) = current_source_port {
-        let (ex, _) = nec_solver::feedpoints(&deck)
-            .find(|(_, role)| *role == nec_model::card::FeedpointRole::CurrentSource)
-            .ok_or_else(|| {
-                SolveError::UnsupportedConfig(
-                    "a current-source solve without a current source".to_string(),
-                )
-            })?;
-        let i0 = Complex64::new(ex.voltage_real, ex.voltage_imag);
-        let z_in =
-            nec_solver::feedpoint_impedance(v_port, i0, ex.tag as usize, ex.segment as usize)
-                .map_err(|e| SolveError::UnsupportedConfig(e.to_string()))?;
-        return Ok(FeedpointResult {
-            warnings: warnings.clone(),
-            impedance_re: z_in.re,
-            impedance_im: z_in.im,
-            current_mag: i0.norm(),
-            current_phase_deg: i0.im.atan2(i0.re).to_degrees(),
-            exec_used: exec_used.to_string(),
-        });
-    }
-    if let Some(ex) = nec_solver::first_delta_gap_feedpoint(&deck) {
-        // Unreachable today: `build_hallen_rhs` refuses an EX naming an absent
-        // segment first. Kept defensive, saying what would be true — the deck
-        // HAS a feedpoint; its segment is missing.
-        let Some(idx) = nec_solver::find_deck_segment(&segs, ex.tag, ex.segment) else {
-            return Err(SolveError::UnsupportedConfig(format!(
-                "EX on tag {} segment {} names a segment the geometry does not contain",
-                ex.tag, ex.segment
-            )));
-        };
-        let current = currents[idx];
-        // The drive the solve applied at this segment, through the shared seam the
-        // CLI, GUI and bindings price through (FND-297 d). This read the card's own
-        // voltage, so with two EX cards on one segment — which the solve then
-        // summed — it priced the summed drive's current with one card's voltage:
-        // 52.57 + j25.89 where the CLI said 78.86 + j38.83. The solve now applies
-        // the last type-0 card, as NEC-2 does (FND-305), and `v_vec` carries that.
-        let v_vec = nec_solver::build_excitation(&deck, &segs)
-            .map_err(|e| SolveError::UnsupportedConfig(e.to_string()))?;
-        let v_source = nec_solver::feedpoint_drive_voltage(
-            nec_model::card::FeedpointRole::DeltaGap,
-            segs[idx].length,
-            v_vec[idx],
-            None,
-        )
-        .ok_or_else(|| {
-            SolveError::UnsupportedConfig("internal: a delta gap without a drive".to_string())
-        })?;
-        let z_in = nec_solver::feedpoint_impedance(
-            v_source,
-            current,
-            ex.tag as usize,
-            ex.segment as usize,
-        )
+    //
+    // The first driven segment, priced through the shared seam the CLI, GUI and
+    // bindings price through (FND-297 d). The worker returns one feedpoint; a deck
+    // with several is refused upstream, by the CLI's controller
+    // (`more_than_one_feedpoint`, FND-304) — not here — so `[0]` is the only one a
+    // deck that reaches this point has.
+    //
+    // The drive is the one the solve applied at the segment, from `build_excitation`
+    // — the last type-0 card, as NEC-2 does (FND-305): this once read the card's own
+    // voltage and priced the summed drive's current with one card's voltage,
+    // 52.57 + j25.89 where the CLI said 78.86 + j38.83.
+    let v_vec = nec_solver::build_excitation(&deck, &segs)
         .map_err(|e| SolveError::UnsupportedConfig(e.to_string()))?;
+    let drives = nec_solver::feed_drives(&deck, &segs, &v_vec, &currents, current_source_port)
+        .map_err(|e| SolveError::UnsupportedConfig(e.to_string()))?;
+    if let Some(first) = drives.first() {
+        let feed =
+            nec_solver::price_feed(first, |_| None).map_err(SolveError::UnsupportedConfig)?;
         return Ok(FeedpointResult {
             // Parse caveats first: they describe the deck the rest was derived
             // from, so they read before the matrix-fill ones.
             warnings: warnings.clone(),
-            impedance_re: z_in.re,
-            impedance_im: z_in.im,
-            current_mag: current.norm(),
-            current_phase_deg: current.im.atan2(current.re).to_degrees(),
+            impedance_re: feed.z.re,
+            impedance_im: feed.z.im,
+            current_mag: feed.current.norm(),
+            current_phase_deg: feed.current.im.atan2(feed.current.re).to_degrees(),
             exec_used: exec_used.to_string(),
         });
     }

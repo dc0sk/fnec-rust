@@ -218,6 +218,19 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Changed
 
+- **One pricing for every feedpoint: the CLI, `fnec_py`, the GUI, the worker and the
+  gain correction price through `nec_solver::price_feedpoints`** (FND-380, #695).
+  Five frontends each walked the driven segments, resolved the drive voltage and
+  divided it by the current, and three more copies of `Σ ½Re(V·I*)` sat beside
+  them. Two differences between the copies were pinned and decided: a zero current
+  at a tag-0 `EX` card named the card's own `tag 0, segment 32` in the CLI and the
+  resolved `tag 2, segment 11` in `fnec_py`; it now names the resolved segment
+  everywhere (FND-282). A current source is priced from the current the solve
+  holds at its segment in every frontend, where `fnec_py`, the GUI and the worker
+  used the card's `i0` — the same number to the printed digit, because the
+  constraint holds the current at `i0` (a `TL`/`NT` at a current source is
+  refused). Corpus digits, the GUI and the Python bindings are unchanged.
+
 - **A worker names the task it could not decode when it can read the task's id**
   (FND-355, #696). `fnec worker --stdio` answered a task line it could not fully
   decode (a `null` or missing `frequency_hz`, a wrong-typed field) with
