@@ -3109,10 +3109,12 @@ mod tests {
         let threads =
             auto_select_execution_mode(2000, 2002, 24, 4, Ok(()), Ok(Some(&c)), false, no_device);
         assert_eq!(threads.mode, ExecutionMode::Cpu);
-        assert!(
-            threads.reason.contains("8 CPU threads"),
-            "{}",
-            threads.reason
+        // The whole sentence, so a literal broken over a line without its `\`
+        // continuation (FND-400: "this run has              4") fails here.
+        assert_eq!(
+            threads.reason,
+            "this host's sweep calibration was measured with 8 CPU threads, this run has 4 \
+             — run `fnec calibrate` again"
         );
 
         // A host that declined the offer is told so, not asked to run calibrate as if new.
