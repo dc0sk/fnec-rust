@@ -18,7 +18,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Fixed
 
 - **A calibration's "never beat the CPU, up to N" names that kind's own largest
-  size** (FND-411). `fnec calibrate` stores one `measured_up_to`, the smaller of
+  size** (FND-411, #711). `fnec calibrate` stores one `measured_up_to`, the smaller of
   the single point's and the sweep's last size, and the pick's reason, the
   `--exec gpu` warning and `fnec calibrate`'s own summary quoted it for either
   kind: a sweep measured to 1000 segments beside a single point stopped at 700 was
