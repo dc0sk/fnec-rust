@@ -18,7 +18,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Fixed
 
 - **An `NE`/`NH` card with a count of 0, or a coordinate type other than 0 or 1, is
-  refused** (FND-373, #NNN). nec2c 1.3.1 prints the near-field table's header and
+  refused** (FND-373, #721). nec2c 1.3.1 prints the near-field table's header and
   no rows for a 0 in `I2`, `I3` or `I4`; fnec read it as 1 — `RP`'s rule, which is
   nec2c's for `RP` only — and printed one point (`NE 0 0 1 1 …`), or NX·NZ points
   with NY = 0. The card is now refused by card, field and line, as a `GW` segment
