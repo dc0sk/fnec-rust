@@ -359,7 +359,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 - **The far-field power integral runs on every thread: a 1201-segment point with an
   `RP` card solves in 0.30 s where it took 4.25 s, with the same digits** (FND-412,
-  #PR3). With an `RP` card every frequency point integrates the radiated power
+  #712). With an `RP` card every frequency point integrates the radiated power
   over the sphere (181 × 360 directions × N segments), twice — once to normalise
   the pattern and once for the gain correction — in two copies of the loop, one
   thread each: 1.2 s of a 1201-segment point. There is now one copy; its terms
@@ -374,7 +374,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   bit-identical (FND-412 stays open for that).
 
 - **The dense CPU route uses every thread: a 1201-segment point solves in 0.21 s
-  where it took 3.0 s, with the same digits** (FND-404, #PR2). From 128 segments
+  where it took 3.0 s, with the same digits** (FND-404, #710). From 128 segments
   the Z-matrix fill and the normal matrix's rows run across the rayon pool, and the
   LU updates the rows below each pivot concurrently while 64 or more remain; below
   those sizes each runs on one thread, so a sweep of small decks (its points
@@ -622,7 +622,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Docs
 
 - **The 4nec2 kernel's cost is re-measured after FND-404, and three findings from
-  measuring it are filed** (FND-348, FND-404, #PR4). `docs/4nec2-drop-in.md`,
+  measuring it are filed** (FND-348, FND-404). `docs/4nec2-drop-in.md`,
   contract P3 and `docs/backlog.md` said the kernel (always `--exec cpu`) is
   slower than a NEC-2 kernel on a large deck; on the same 1201-segment dipole it
   now takes 0.224 s on 32 threads and 0.286 s on 4 against nec2c's 0.60 s, and
