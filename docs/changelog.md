@@ -17,7 +17,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
-- **A finite `GN` with a negative relative permittivity is refused** (FND-375, #NNN).
+- **A finite `GN` with a negative relative permittivity is refused** (FND-375, #718).
   `GN 0 0 0 0 -13 0.005` was solved as ε_r = 0 without a word — the permittivity's
   division guard clamped it — so a 5 m vertical dipole 5 m up read
   79.486665 + j38.155650, digit-identical to the ε_r = 0 card. nec2c 1.3.1 is no
