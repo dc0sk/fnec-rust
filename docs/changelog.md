@@ -18,7 +18,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Fixed
 
 - **The card matrix says what nec2c does with a field that is not a number**
-  (FND-376, #NNN). fnec refuses such a field on every card, on purpose; nec2c
+  (FND-376, #719). fnec refuses such a field on every card, on purpose; nec2c
   1.3.1 does not read it as 0, as this changelog and the findings ledger said: it
   skips a token that starts with a letter and reads the next number in its place,
   so later fields move left (`EX 0 1 11 x 2 3` is `EX 0 1 11 2 3.0` to it). A
