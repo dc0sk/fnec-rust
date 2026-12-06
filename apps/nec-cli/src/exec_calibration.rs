@@ -182,7 +182,7 @@ const GRID: [usize; 12] = [
 const RUNS: usize = 5;
 
 /// Stop once the GPU has won this many sizes in a row.
-const WINS_TO_STOP: usize = 3;
+pub(crate) const WINS_TO_STOP: usize = 3;
 
 /// Stop once a CPU run's median exceeds this.
 const CPU_BUDGET_MS: f64 = 4000.0;
@@ -238,9 +238,12 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
 /// What a calibration found, one line each: [`crate::exec_profile::crossover`]'s
 /// answer for each kind, the rule the pick applies, not a copy of it (FND-411).
 fn summary(cal: &Calibration) -> [String; 2] {
-    use crate::exec_profile::{crossover, Crossover};
+    use crate::exec_profile::{crossover, thin_evidence, Crossover};
     let say = |sweep: bool| match crossover(cal, sweep, cal.sweep_threads) {
-        Crossover::At(n) => format!("from {n} solved segments"),
+        Crossover::At { from, closing_wins } => match thin_evidence(closing_wins) {
+            Some(thin) => format!("from {from} solved segments ({thin})"),
+            None => format!("from {from} solved segments"),
+        },
         Crossover::Never { up_to } => format!("never, up to {up_to} solved segments"),
         // Not reached: asked with the calibration's own thread count.
         Crossover::Stale(why) => why,
@@ -610,7 +613,7 @@ fn write_atomically(target: &Path, cal: &Calibration) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn s(n: usize, cpu: f64, gpu: f64) -> Sample {
@@ -787,6 +790,166 @@ mod tests {
         let last = |v: &[Sample]| v.last().map(|x| x.segments).unwrap();
         assert_eq!(cal.measured_up_to, last(&one).min(last(&sweep)));
         assert_eq!(cal.sweep_threads, 32);
+    }
+
+    /// This workstation's calibration as written 2026-12-02 (its quartiles, to the
+    /// millisecond): one point wins at 500, 600 and 700 and stops on three wins;
+    /// the sweep wins at 1000 only, where the CPU budget stopped it (FND-411).
+    pub(crate) fn workstation() -> Calibration {
+        let x = |kind: &str, n: usize, cpu_ms: [f64; 3], gpu_ms: [f64; 3]| Sample {
+            kind: kind.into(),
+            segments: n,
+            cpu_ms,
+            gpu_ms,
+        };
+        let one = vec![
+            x(
+                ONE_POINT,
+                100,
+                [4.690, 4.843, 4.850],
+                [49.396, 49.448, 49.902],
+            ),
+            x(
+                ONE_POINT,
+                200,
+                [13.622, 13.643, 13.678],
+                [52.875, 53.650, 53.766],
+            ),
+            x(
+                ONE_POINT,
+                300,
+                [40.674, 40.810, 41.014],
+                [78.398, 78.778, 79.696],
+            ),
+            x(
+                ONE_POINT,
+                400,
+                [95.678, 95.834, 95.916],
+                [106.012, 106.265, 106.268],
+            ),
+            x(
+                ONE_POINT,
+                500,
+                [176.994, 177.625, 177.705],
+                [140.053, 140.586, 141.312],
+            ),
+            x(
+                ONE_POINT,
+                600,
+                [293.498, 296.953, 299.505],
+                [183.355, 184.324, 185.825],
+            ),
+            x(
+                ONE_POINT,
+                700,
+                [453.898, 455.111, 457.107],
+                [238.356, 238.373, 238.779],
+            ),
+        ];
+        let sweep = vec![
+            x(
+                SWEEP,
+                100,
+                [11.739, 12.157, 12.343],
+                [335.021, 335.459, 365.350],
+            ),
+            x(
+                SWEEP,
+                200,
+                [45.461, 45.728, 46.650],
+                [703.476, 704.847, 707.023],
+            ),
+            x(
+                SWEEP,
+                300,
+                [116.644, 118.512, 118.734],
+                [1210.778, 1211.822, 1218.563],
+            ),
+            x(
+                SWEEP,
+                400,
+                [273.566, 282.820, 286.720],
+                [2042.142, 2085.451, 2087.190],
+            ),
+            x(
+                SWEEP,
+                500,
+                [577.105, 583.418, 592.697],
+                [2904.896, 2982.052, 3140.095],
+            ),
+            x(
+                SWEEP,
+                600,
+                [1140.416, 1142.225, 1143.548],
+                [3972.436, 3972.584, 3982.862],
+            ),
+            x(
+                SWEEP,
+                700,
+                [2092.432, 2151.940, 2162.189],
+                [4924.617, 4993.523, 5187.184],
+            ),
+            x(
+                SWEEP,
+                800,
+                [3563.165, 3703.021, 3810.403],
+                [5799.153, 5919.928, 6069.622],
+            ),
+            x(
+                SWEEP,
+                1000,
+                [8701.687, 8708.617, 12405.081],
+                [7292.451, 7618.858, 7658.061],
+            ),
+        ];
+        from_samples(key("RX 9070 XT", "Mesa 26.2.8"), 32, one, sweep)
+    }
+
+    /// FND-411 part B: a threshold resting on fewer winning sizes than a run stops
+    /// at says so in the summary; one resting on the full count does not.
+    #[test]
+    fn the_summary_says_when_a_threshold_rests_on_one_winning_size() {
+        let cal = workstation();
+        assert_eq!(
+            (
+                cal.one_point_min_segs,
+                cal.sweep_min_segs,
+                cal.measured_up_to
+            ),
+            (Some(500), Some(1000), 700),
+            "the file as stored"
+        );
+        assert_eq!(
+            summary(&cal),
+            [
+                "one frequency point: the GPU from 500 solved segments".to_string(),
+                "a sweep (32 points): the GPU from 1000 solved segments (the GPU won at only \
+                 the largest size measured)"
+                    .to_string(),
+            ]
+        );
+        // Two closing wins are said as two: the sweep's 800 made a win as well.
+        let mut two = cal.clone();
+        for x in two.samples.iter_mut() {
+            if x.kind == SWEEP && x.segments == 800 {
+                x.cpu_ms = [9000.0, 9100.0, 9200.0];
+            }
+        }
+        let sweep: Vec<Sample> = two
+            .samples
+            .iter()
+            .filter(|x| x.kind == SWEEP)
+            .cloned()
+            .collect();
+        two.sweep_min_segs = threshold(&sweep);
+        assert_eq!(two.sweep_min_segs, Some(800));
+        assert!(
+            summary(&two)[1].ends_with(
+                "from 800 solved segments (the GPU won at only the 2 largest sizes measured)"
+            ),
+            "{:?}",
+            summary(&two)
+        );
     }
 
     /// FND-401: a calibration records the segments its dipole solves, the count

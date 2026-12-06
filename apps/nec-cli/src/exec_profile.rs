@@ -109,7 +109,7 @@ pub(super) fn auto_select_execution_mode(
     };
     let sweep = freq_points > 1;
     let what = if sweep { "a sweep" } else { "one point" };
-    let threshold = match crossover(cal, sweep, threads) {
+    let (threshold, thin) = match crossover(cal, sweep, threads) {
         Crossover::Stale(why) => return cpu(why),
         Crossover::Never { up_to } => {
             return cpu(format!(
@@ -117,12 +117,15 @@ pub(super) fn auto_select_execution_mode(
                  segments (`fnec calibrate`)"
             ))
         }
-        Crossover::At(t) => t,
+        Crossover::At { from, closing_wins } => (from, thin_evidence(closing_wins)),
     };
+    // The threshold as the reason quotes it: with what it rests on, when that is
+    // fewer winning sizes than `fnec calibrate` stops at (FND-411).
+    let quoted = thin.map_or(threshold.to_string(), |t| format!("{threshold}; {t}"));
     if segments < threshold {
         return cpu(format!(
             "this deck solves {segments} segments, below this host's GPU crossover for \
-             {what} ({threshold})"
+             {what} ({quoted})"
         ));
     }
     match device() {
@@ -139,7 +142,7 @@ pub(super) fn auto_select_execution_mode(
             mode: ExecutionMode::Gpu,
             reason: format!(
                 "this deck solves {segments} segments, at or above this host's GPU crossover \
-                 for {what} ({threshold}); the device solve is f32, residual-checked, and within 2 Ω of \
+                 for {what} ({quoted}); the device solve is f32, residual-checked, and within 2 Ω of \
                  the CPU — pass --exec cpu for the CPU's digits"
             ),
         },
@@ -158,8 +161,13 @@ pub(super) fn auto_select_execution_mode(
 /// `fnec calibrate`'s summary reads it too (FND-411).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Crossover {
-    /// The device is faster from this many solved segments.
-    At(usize),
+    /// The device is faster from `from` solved segments. `closing_wins` is how
+    /// many sizes it won from there to the end of what was measured, all of them by
+    /// the threshold's rule; `None` for a file with no samples of the kind.
+    At {
+        from: usize,
+        closing_wins: Option<usize>,
+    },
     /// The device beat the CPU nowhere up to this many solved segments.
     Never { up_to: usize },
     /// The calibration says nothing about this run; why, as a sentence.
@@ -184,12 +192,39 @@ pub(super) fn crossover(
     } else {
         (cal.one_point_min_segs, ONE_POINT)
     };
-    threshold.map_or_else(
-        || Crossover::Never {
+    match threshold {
+        None => Crossover::Never {
             up_to: measured_up_to(cal, kind),
         },
-        Crossover::At,
-    )
+        Some(from) => {
+            let wins = cal
+                .samples
+                .iter()
+                .filter(|s| s.kind == kind && s.segments >= from)
+                .count();
+            Crossover::At {
+                from,
+                closing_wins: (wins > 0).then_some(wins),
+            }
+        }
+    }
+}
+
+/// What a threshold rests on, when that is less than `fnec calibrate` asks for:
+/// a run stops after [`WINS_TO_STOP`] winning sizes in a row, or earlier when a
+/// CPU run passes its budget, and then the threshold may rest on one size at the
+/// edge of what was measured (FND-411: this workstation's sweep, 1000, won there
+/// only). `None` when it rests on the full count, or when nothing says.
+///
+/// [`WINS_TO_STOP`]: super::exec_calibration::WINS_TO_STOP
+pub(super) fn thin_evidence(closing_wins: Option<usize>) -> Option<String> {
+    match closing_wins? {
+        w if w >= super::exec_calibration::WINS_TO_STOP => None,
+        1 => Some("the GPU won at only the largest size measured".to_string()),
+        w => Some(format!(
+            "the GPU won at only the {w} largest sizes measured"
+        )),
+    }
 }
 
 /// The largest size `kind` was measured at: its own last sample, since each kind
@@ -269,7 +304,13 @@ mod tests {
         cal.samples
             .extend(samples(SWEEP, &[100, 400, 800, 1000], None));
         assert_eq!(crossover(&cal, true, 4), Crossover::Never { up_to: 1000 });
-        assert_eq!(crossover(&cal, false, 4), Crossover::At(500));
+        assert_eq!(
+            crossover(&cal, false, 4),
+            Crossover::At {
+                from: 500,
+                closing_wins: Some(3)
+            }
+        );
 
         // The converse: one point never wins up to 1500; the sweep stops at 1000.
         let mut cal = bare(None, Some(800), 1000);
@@ -277,6 +318,61 @@ mod tests {
         cal.samples
             .extend(samples(SWEEP, &[100, 800, 1000], Some(800)));
         assert_eq!(crossover(&cal, false, 4), Crossover::Never { up_to: 1500 });
+    }
+
+    /// FND-411 part B: the pick's reason carries what the threshold rests on when
+    /// that is one winning size (this workstation's sweep), on both sides of it,
+    /// and nothing for a threshold that rests on three (its single point).
+    #[test]
+    fn the_pick_says_when_its_threshold_rests_on_one_winning_size() {
+        let cal = crate::exec_calibration::tests::workstation();
+        let pick = |segments: usize, points: usize| {
+            auto_select_execution_mode(
+                segments,
+                segments,
+                points,
+                32,
+                Ok(()),
+                Ok(Some(&cal)),
+                false,
+                || Some((100_000, cal.key.clone())),
+            )
+        };
+        let thin = "the GPU won at only the largest size measured";
+        let below = pick(900, 2);
+        assert_eq!(below.mode, ExecutionMode::Cpu);
+        assert!(
+            below
+                .reason
+                .contains(&format!("crossover for a sweep (1000; {thin})")),
+            "{}",
+            below.reason
+        );
+        let above = pick(1200, 2);
+        assert_eq!(above.mode, ExecutionMode::Gpu);
+        assert!(
+            above
+                .reason
+                .contains(&format!("crossover for a sweep (1000; {thin})")),
+            "{}",
+            above.reason
+        );
+        // The single point rests on three wins: no qualifier, either side.
+        for segments in [400, 600] {
+            let one = pick(segments, 1);
+            assert!(one.reason.contains("for one point (500)"), "{}", one.reason);
+            assert!(!one.reason.contains("won at only"), "{}", one.reason);
+        }
+        // A file with no samples says nothing it does not know.
+        let mut bare = cal.clone();
+        bare.samples.clear();
+        assert_eq!(
+            crossover(&bare, true, 32),
+            Crossover::At {
+                from: 1000,
+                closing_wins: None
+            }
+        );
     }
 
     /// A file with no samples of a kind (none written, or hand-made) falls back to
