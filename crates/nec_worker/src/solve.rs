@@ -618,7 +618,7 @@ fn solve_inner(
                 .residual(&z_mat, currents);
                 let max = nec_solver::validate::device_residual_max()
                     .map_err(SolveError::UnsupportedConfig)?;
-                match nec_solver::validate::device_residual_decline(rel, max) {
+                match nec_solver::validate::device_residual_decline("--exec gpu", rel, max) {
                     Some(w) => {
                         warnings.push(w);
                         None

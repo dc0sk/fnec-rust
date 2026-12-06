@@ -1194,10 +1194,14 @@ pub fn device_residual_max() -> Result<f64, String> {
 /// The warning that declines a GPU-resident solve whose relative residual `rel`
 /// against the f64 problem is above `max` ([`ResidualKind::DeviceSolveF64`]), or
 /// `None`. `NaN` declines. The caller then runs the routed f64 CPU solve.
-pub fn device_residual_decline(rel: f64, max: f64) -> Option<String> {
+///
+/// `origin` names the request that put the point on the device (`--exec gpu`,
+/// `--exec hybrid (GPU lane)`, `exec auto`), so the sentence does not name a flag
+/// the user never typed (FND-358).
+pub fn device_residual_decline(origin: &str, rel: f64, max: f64) -> Option<String> {
     (rel.is_nan() || rel > max).then(|| {
         format!(
-            "--exec gpu: the device's currents miss the f64 problem (relative residual \
+            "{origin}: the device's currents miss the f64 problem (relative residual \
              {rel:.3e} > {max:.1e}, FND-307); solving this point on the CPU in f64 — if it \
              recurs on healthy decks, the bound needs re-measuring at this size"
         )
@@ -4433,18 +4437,37 @@ mod residual_caveat_tests {
     /// FND-307: the decline fires above the bound and on NaN, not at or below it.
     #[test]
     fn a_device_residual_above_the_bound_declines() {
-        let w = device_residual_decline(3.4e-4, DEVICE_REL_RESIDUAL_MAX).expect("declines");
+        let w = device_residual_decline("--exec gpu", 3.4e-4, DEVICE_REL_RESIDUAL_MAX)
+            .expect("declines");
         assert!(w.contains("3.400e-4") && w.contains("FND-307"), "{w}");
-        assert!(device_residual_decline(f64::NAN, DEVICE_REL_RESIDUAL_MAX).is_some());
+        assert!(w.starts_with("--exec gpu: the device's currents miss the f64 problem"));
+        assert!(device_residual_decline("--exec gpu", f64::NAN, DEVICE_REL_RESIDUAL_MAX).is_some());
         assert_eq!(
-            device_residual_decline(DEVICE_REL_RESIDUAL_MAX, DEVICE_REL_RESIDUAL_MAX),
+            device_residual_decline(
+                "--exec gpu",
+                DEVICE_REL_RESIDUAL_MAX,
+                DEVICE_REL_RESIDUAL_MAX
+            ),
             None
         );
         assert_eq!(
-            device_residual_decline(3.11e-5, DEVICE_REL_RESIDUAL_MAX),
+            device_residual_decline("--exec gpu", 3.11e-5, DEVICE_REL_RESIDUAL_MAX),
             None
         );
-        assert!(device_residual_decline(2e-30, 1e-30).is_some());
+        assert!(device_residual_decline("--exec gpu", 2e-30, 1e-30).is_some());
+    }
+
+    /// FND-358: the sentence names the origin it is given, not a hard-coded flag.
+    #[test]
+    fn a_device_residual_decline_carries_the_label_it_is_given() {
+        for label in ["--exec hybrid (GPU lane)", "exec auto"] {
+            let w = device_residual_decline(label, 3.4e-4, DEVICE_REL_RESIDUAL_MAX).unwrap();
+            assert!(
+                w.starts_with(&format!("{label}: the device's currents miss")),
+                "{w}"
+            );
+            assert!(!w.contains("--exec gpu"), "{w}");
+        }
     }
 
     #[test]
