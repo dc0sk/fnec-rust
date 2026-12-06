@@ -341,7 +341,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Changed
 
 - **The CPU route forms its normal matrix about 6× faster, with the same bits**
-  (FND-404, #PR1). The Hallén least-squares solve formed `MᴴM` with a triple loop
+  (FND-404, #709). The Hallén least-squares solve formed `MᴴM` with a triple loop
   that read two entries one heap row apart for every term and computed both
   triangles of a Hermitian matrix: 2.24 s of a 2.86 s point on a 1201-segment
   dipole (78 %; the fill is 3 %, the LU 15 %). The sums now run over a
