@@ -3209,7 +3209,13 @@ mod tests {
         )
         .expect_err("ITS names no wire");
         assert!(
-            matches!(err, GeometryError::StartTagNotFound { tag: 5, empty: true }),
+            matches!(
+                err,
+                GeometryError::StartTagNotFound {
+                    tag: 5,
+                    empty: true
+                }
+            ),
             "{err:?}"
         );
     }
