@@ -929,20 +929,38 @@ fn main() -> ExitCode {
         }
     };
 
-    let pattern_points: Vec<FarFieldPoint> = deck
-        .cards
-        .iter()
-        .filter_map(|c| {
-            if let Card::Rp(rp) = c {
-                Some(rp_card_points(
-                    rp.n_theta, rp.n_phi, rp.theta0, rp.phi0, rp.d_theta, rp.d_phi,
-                ))
-            } else {
-                None
+    // What this format prints decides what a point builds (FND-359): JSON carries
+    // feedpoint impedances only, and says once what the deck asked for and it did
+    // not compute. Worded by the cards and the work, not by a flag, since
+    // `fnec match` shows this run's stderr to a user who typed none.
+    let tables = output_format.point_tables();
+    if tables == solve_session::PointTables::FeedpointsOnly {
+        if let Some(grids) = nec_solver::validate::unprinted_grid_cards(deck) {
+            if let Some(what) = grids.describe_unprinted(freqs_hz.len()) {
+                eprintln!(
+                    "info: this run prints feedpoint impedances only; not computed: {what}. \
+                     The text report carries them"
+                );
             }
-        })
-        .flatten()
-        .collect();
+        }
+    }
+    let pattern_points: Vec<FarFieldPoint> = if tables == solve_session::PointTables::All {
+        deck.cards
+            .iter()
+            .filter_map(|c| {
+                if let Card::Rp(rp) = c {
+                    Some(rp_card_points(
+                        rp.n_theta, rp.n_phi, rp.theta0, rp.phi0, rp.d_theta, rp.d_phi,
+                    ))
+                } else {
+                    None
+                }
+            })
+            .flatten()
+            .collect()
+    } else {
+        Vec::new()
+    };
 
     // Who asked for the device, for every sentence about it a point prints
     // (FND-358): two run-level values, so a function of nothing the point knows.
@@ -964,6 +982,7 @@ fn main() -> ExitCode {
             ground_solver,
             &laplace_loads,
             solve_session::GeometryCaveats::PerPoint,
+            tables,
             device_origin,
         )
     };
@@ -973,14 +992,7 @@ fn main() -> ExitCode {
     // no points-in-flight budget. FND-332: a sweep also keeps its finished points'
     // tables only a batch at a time, so the budget is read for the device too.
     let sweeping = freqs_hz.len() > 1;
-    let grid = {
-        let far = pattern_points.len() as u64;
-        let (all, _) = nec_solver::validate::deck_grid_points(deck);
-        solve_session::GridPoints {
-            far,
-            near: all.saturating_sub(far),
-        }
-    };
+    let grid = solve_session::grid_points_for(deck, tables);
     let mut max_parallel = usize::MAX;
     let mut chunk = usize::MAX;
     if sweeping {
@@ -1984,7 +1996,7 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::solve_session::{
-        negative_resistance_warnings, run_negative_resistance_warnings, SolverMode,
+        negative_resistance_warnings, run_negative_resistance_warnings, GroundSolver, SolverMode,
     };
     use super::{
         auto_select_execution_mode, detect_compatibility_profile, distributed_feedpoint,
@@ -2004,6 +2016,120 @@ mod tests {
         let deck = nec_parser::parse(src).expect("parse").deck;
         let segs = nec_solver::build_geometry(&deck).expect("geometry");
         (deck, segs)
+    }
+
+    /// FND-359: a probe (`sweep --resonance`, `converge`, `match`) prints an
+    /// impedance and builds no pattern or near-field table: the `diag:` line says
+    /// `skipped` for the cards the deck has and `none` for the one it has not. A
+    /// `NE 100 100 100` card cost `sweep --resonance` 17.5 s and 121 MB against
+    /// 0.00 s without it, identical stdout, a million rows rebuilt at every
+    /// bisection step.
+    #[test]
+    fn a_probe_builds_no_grid_table() {
+        let deck = nec_parser::parse(
+            "CE\nGW 1 21 0 0 -5.282 0 0 5.282 0.001\nGE 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\n\
+             RP 0 7 7 1000 0 0 5 5\nNE 0 4 4 4 0 0 0 1 1 1\nEN\n",
+        )
+        .expect("parse")
+        .deck;
+        let cfg = super::solve_session::ProbeConfig {
+            solver_mode: SolverMode::Hallen,
+            ground_solver: GroundSolver::Rcm,
+            execution_mode: ExecutionMode::Cpu,
+            refusal_mpie_remedy: "",
+            remedies: nec_solver::validate::Remedies {
+                mpie: None,
+                mpie_low_ground: None,
+                sommerfeld: None,
+            },
+            no_frequency_remedy: "",
+            stderr_prefix: "",
+        };
+        let points = super::solve_session::probe_feedpoints(
+            &deck,
+            &cfg,
+            super::solve_session::ProbeFrequencies::First,
+            false,
+        )
+        .expect("probe solves");
+        let diag = &points[0].diag_line;
+        assert!(diag.contains("rp_exec=skipped nf_exec=skipped"), "{diag}");
+    }
+
+    /// FND-359: `FeedpointsOnly` is the point's own rule, not only its callers'
+    /// habit: handed a pattern grid, it still builds no pattern; `All` builds it.
+    #[test]
+    fn a_feedpoints_only_point_builds_no_pattern_it_is_handed() {
+        use super::solve_session::{solve_frequency_point, GeometryCaveats, PointTables};
+        let (deck, segs) = deck_and_segs(
+            "CE\nGW 1 21 0 0 -5.282 0 0 5.282 0.001\nGE 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\n\
+             RP 0 3 3 1000 0 0 45 45\nEN\n",
+        );
+        let v_vec = nec_solver::build_excitation(&deck, &segs).expect("excitation");
+        let ends = nec_solver::wire_endpoints_from_segs(&segs);
+        let grid: Vec<nec_solver::FarFieldPoint> = (0..9)
+            .map(|i| nec_solver::FarFieldPoint {
+                theta_deg: 30.0 + 10.0 * i as f64,
+                phi_deg: 0.0,
+            })
+            .collect();
+        let diag = |tables| {
+            solve_frequency_point(
+                &deck,
+                &segs,
+                &ends,
+                true,
+                &v_vec,
+                &nec_solver::GroundModel::FreeSpace,
+                &grid,
+                SolverMode::Hallen,
+                super::solve_session::PulseRhsMode::Nec2,
+                ExecutionMode::Cpu,
+                1e-2,
+                14.2e6,
+                GroundSolver::Rcm,
+                &[],
+                GeometryCaveats::PerPoint,
+                tables,
+                crate::warnings::DeviceOrigin::ExplicitGpu,
+            )
+            .expect("solves")
+            .diag_line
+        };
+        assert!(diag(PointTables::All).contains("rp_exec=cpu"));
+        assert!(diag(PointTables::FeedpointsOnly).contains("rp_exec=skipped"));
+    }
+
+    /// FND-359: the sweep's memory budget counts what a point builds. A JSON run
+    /// builds nothing, so its grid is empty; the text run's is the cards'.
+    #[test]
+    fn the_budget_counts_the_tables_the_format_builds() {
+        use super::solve_session::{grid_points_for, GridPoints, PointTables};
+        let deck = nec_parser::parse(
+            "CE\nGW 1 21 0 0 -5 0 0 5 0.001\nGE 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\n\
+             RP 0 37 73 1000 0 0 5 5\nNE 0 10 10 10 0 0 0 1 1 1\nNH 0 2 2 2 0 0 0 1 1 1\nEN\n",
+        )
+        .expect("parse")
+        .deck;
+        assert_eq!(
+            grid_points_for(&deck, PointTables::All),
+            GridPoints {
+                far: 2701,
+                near: 1008
+            }
+        );
+        assert_eq!(
+            grid_points_for(&deck, PointTables::FeedpointsOnly),
+            GridPoints::default()
+        );
+        // The wiring: which format asks for which.
+        use super::cli_args::OutputFormat;
+        assert_eq!(
+            OutputFormat::Json.point_tables(),
+            PointTables::FeedpointsOnly
+        );
+        assert_eq!(OutputFormat::Text.point_tables(), PointTables::All);
+        assert_eq!(OutputFormat::Nec2d.point_tables(), PointTables::All);
     }
 
     const BENT: &str = "GW 1 21 -5.0 0 0.0 0.0 0 3.0 0.001\nGW 2 21 0.0 0 3.0 5.0 0 0.0 0.001\nGE 0\nEX 0 1 5 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";

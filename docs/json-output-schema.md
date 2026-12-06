@@ -18,6 +18,20 @@ fnec --output-format json --solver hallen <deck.nec>
 fnec --output-format json --sweep-config sweep.toml <deck.nec>
 ```
 
+## Grid cards are not computed
+
+JSON carries feedpoint impedances only. A deck's `RP`, `NE` and `NH` cards are
+**not computed** in this format (FND-359): building their tables cost time and
+memory for rows the document never held — a four-frequency sweep of a 1e6-point
+`RP` card held 744 MB for 1 130 bytes of output. The run says so once on stderr, in
+an `info:` line that names the cards and the work (`info: this run prints feedpoint
+impedances only; not computed: the deck's RP card (2701 points × 4 frequencies). The
+text report carries them`), and each point's `diag:` line reads `rp_exec=skipped` /
+`nf_exec=skipped` for a card the deck has (`none` still means the deck has none).
+The document is byte-identical to the one the same deck gives without the cards. The
+text and NEC-2D reports compute every card as before; the deck's cap on grid points
+(FND-332) still applies to a JSON run.
+
 ## Top-level structure
 
 The output is a JSON **array** — one element per frequency point solved, in
