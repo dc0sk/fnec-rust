@@ -607,7 +607,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Docs
 
 - **The 4nec2 kernel's cost is re-measured after FND-404, and three findings from
-  measuring it are filed** (FND-348, FND-404). `docs/4nec2-drop-in.md`,
+  measuring it are filed** (FND-348, FND-404, #715). `docs/4nec2-drop-in.md`,
   contract P3 and `docs/backlog.md` said the kernel (always `--exec cpu`) is
   slower than a NEC-2 kernel on a large deck; on the same 1201-segment dipole it
   now takes 0.224 s on 32 threads and 0.286 s on 4 against nec2c's 0.60 s, and
