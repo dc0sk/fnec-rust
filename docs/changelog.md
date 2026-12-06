@@ -352,7 +352,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   `RAYON_NUM_THREADS=1` and at the default). Measured 2026-12-06 on a shared
   32-thread Ryzen 9 9950X3D, median of 5, load average 5 to 9: 1201 segments, no
   pattern, 2.98 s → 0.214 s (4 threads 0.281 s, 1 thread 0.879 s; nec2c 1.3.1
-  takes 0.59 s); with an `RP` card 4.11 s → 1.46 s, the rest being the far-field
+  takes 0.60 s); with an `RP` card 4.11 s → 1.46 s, the rest being the far-field
   power integral (FND-412); a 64-point, 301-segment sweep 0.229 s → 0.136 s.
   `RAYON_NUM_THREADS` now bounds the threads inside a point as well, and a sweep
   point's printed time is wall time that can include another point's work. **Run
