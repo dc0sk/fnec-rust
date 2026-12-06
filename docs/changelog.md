@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 ---
 
 # Changelog
@@ -17,6 +17,10 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The sweep-calibration `info:` line no longer prints a run of spaces** (FND-400,
+  #704): "this run has              32 — run `fnec calibrate` again" is now "this
+  run has 32 — …". The message literal was broken over a line without its `\`
+  continuation; the unit test now pins the whole sentence.
 - **The 4nec2 kernel's docs say what it does: always `--exec cpu`, and slower than a
   NEC-2 kernel on a large deck** (FND-348, FND-404, #702). `docs/par011-dropin-contract.md`
   marked P3 "in place … defaulting to `--exec cpu` unless the host has been

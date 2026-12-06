@@ -111,7 +111,8 @@ pub(super) fn auto_select_execution_mode(
     let what = if sweep { "a sweep" } else { "one point" };
     if sweep && cal.sweep_threads != threads {
         return cpu(format!(
-            "this host's sweep calibration was measured with {} CPU threads, this run has              {threads} — run `fnec calibrate` again",
+            "this host's sweep calibration was measured with {} CPU threads, this run has \
+             {threads} — run `fnec calibrate` again",
             cal.sweep_threads
         ));
     }
