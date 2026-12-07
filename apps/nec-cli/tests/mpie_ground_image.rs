@@ -167,6 +167,12 @@ fn near_finite_ground_bends_junctions_and_ends_converge_to_nec2c() {
 /// independent formulation: the potential-form (G_A, G_Φ) path this fill replaced
 /// for horizontal wires, resolved at 0.1 m, read 22.164 + j31.366 at 3× where this
 /// reads 22.157 + j31.364 (nec2c: 17.24 + j46.95).
+///
+/// To 0.05 Ω absolute (FND-366): a wire with a vertical part kept a floor of
+/// tenths of an ohm here — the L 0.13, the four radials 0.15 — from the remainder
+/// integrals' uniform end samples at grazing incidence, under the old tolerance of
+/// 1 % of `|Z|`. The horizontal dipole's 0.028 is the true `1/√σ` term 0.1 m up,
+/// so 0.05 is as tight as this ground allows.
 #[test]
 fn a_conductive_ground_tends_to_the_perfect_one() {
     fn dipole(s: u32, ground: &str) -> String {
@@ -178,21 +184,67 @@ fn a_conductive_ground_tends_to_the_perfect_one() {
     fn four(s: u32, ground: &str) -> String {
         radials_deck(0.1, s, &FOUR, ground)
     }
+    fn vertical(s: u32, ground: &str) -> String {
+        dipole_deck([0.0, 0.0, 0.05], [0.0, 0.0, 10.61], s, ground)
+    }
     let (sea, _) = mpie(&dipole(3, "GN 2 0 0 0 81 5"));
     assert!(dist(sea, (22.164, 31.366)) < 0.05, "sea water: {sea:?}");
-    let decks: [(&str, GroundedDeck); 3] = [
+    let decks: [(&str, GroundedDeck); 4] = [
         ("horizontal dipole 0.1 m", dipole),
         ("L 0.05 m", l),
         ("four radials 0.1 m", four),
+        ("vertical dipole 0.05 m", vertical),
     ];
     for (name, deck) in decks {
         let (pec, _) = mpie(&deck(1, "GN 1"));
         let (metal, _) = mpie(&deck(1, "GN 2 0 0 0 1 1e7"));
-        let scale = pec.0.hypot(pec.1);
+        eprintln!(
+            "{name}: GN 1 {pec:?}, σ = 10⁷ {metal:?}, {:.4} apart",
+            dist(pec, metal)
+        );
         assert!(
-            dist(pec, metal) < 0.01 * scale.max(5.0),
+            dist(pec, metal) < 0.05,
             "{name}: σ = 10⁷ {metal:?} vs GN 1 {pec:?}"
         );
-        eprintln!("{name}: GN 1 {pec:?}, σ = 10⁷ {metal:?}");
+    }
+}
+
+/// Two λ/2 dipoles side by side `spacing` λ apart (0 = the driven one alone),
+/// 0.06 λ over `GN 2` 13 / 0.005 at 29.9 MHz, 35 segments each, the first fed.
+fn two_dipoles(spacing: f64) -> String {
+    let lam = 299.792458 / 29.9;
+    let (half, h) = (lam / 4.0, 0.06 * lam);
+    let mut wires = format!("GW 1 35 {} 0 {h} {half} 0 {h} .001\n", -half);
+    if spacing > 0.0 {
+        let y = spacing * lam;
+        wires += &format!("GW 2 35 {} {y} {h} {half} {y} {h} .001\n", -half);
+    }
+    format!("CE\n{wires}GE 0\n{GN2}\nEX 0 1 18 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n")
+}
+
+/// FND-367: the change a parasite makes to the feed, `ΔZ`, must fall smoothly as it
+/// moves away — across ρ = 1 λ, where nec2c's `GN 2` breaks (+68.7 − j75.3 Ω at
+/// 0.90 λ, +142 − j1868 at 1.00 λ, where the largest segment-pair separation
+/// crosses one wavelength) and the MPIE does not. Measured 2026-12-07:
+/// abs(ΔZ) 0.0617 / 0.0397 / 0.0257 / 0.0130 Ω at 0.8 / 0.9 / 1.0 / 1.2 λ, each
+/// held to 20 %; goes red if fnec ever acquires a seam at one wavelength. Tiers:
+/// self-consistency, except at 0.8 λ, where every pair is inside a wavelength
+/// and nec2c 1.3.1 is a reference (FND-367's rule:
+/// `docs/corpus-validation-strategy.md`): +0.005 + j0.062 (validation, to 0.003 Ω).
+#[test]
+fn a_parasite_beyond_a_wavelength_changes_the_feed_as_little_as_one_just_inside() {
+    let (alone, _) = mpie(&two_dipoles(0.0));
+    for (spacing, want) in [(0.8, 0.062), (0.9, 0.040), (1.0, 0.026), (1.2, 0.013)] {
+        let (z, _) = mpie(&two_dipoles(spacing));
+        let dz = (z.0 - alone.0, z.1 - alone.1);
+        let mag = dz.0.hypot(dz.1);
+        eprintln!("S {spacing} λ: ΔZ {dz:?}, abs {mag:.4}");
+        assert!(
+            (mag - want).abs() < 0.2 * want,
+            "S {spacing} λ: abs(ΔZ) {mag:.4} against {want} (ΔZ {dz:?})"
+        );
+        if spacing == 0.8 {
+            assert!(dist(dz, (0.005, 0.062)) < 0.003, "against nec2c: ΔZ {dz:?}");
+        }
     }
 }

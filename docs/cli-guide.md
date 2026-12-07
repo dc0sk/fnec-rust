@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/cli-guide.md
 status: living
-last_updated: 2026-12-06
+last_updated: 2026-12-07
 ---
 
 # CLI Guide — fnec (v0.26.0)
@@ -177,6 +177,11 @@ then `Z_EXTRAPOLATED` is the finest mesh plus the tail. `CLASS` is `settling`,
 means the remaining drift is within the tolerance, not that a limit was reached:
 a delta-gap feed's reactance drifts slowly with the mesh in every code, nec2c's
 included (FND-232).
+
+The deck's own warnings are printed once per mesh, under that mesh's prefix: a
+superseded `FR` card, an `FR` card asking for more than 100 000 points (only the
+first 100 000 are solved, as in the main command), a doubly fed segment (FND-390).
+`fnec sweep --resonance` prints them once, on its first probe.
 
 **Output** (stdout; each mesh's caveats, warnings and `diag:` line go to stderr
 prefixed `mesh 3x: `):
@@ -723,7 +728,13 @@ against `--exec gpu`, five alternating runs per size — on generated λ/2 dipol
 written with 100 to 2000 segments, for one frequency point and for a sweep of one
 full wave of CPU threads, and keeps the first size from which the GPU's slowest
 quartile beats the CPU's fastest at every larger size measured. GPU runs that fell
-back to the CPU are dropped. Sizes are the segments a deck **solves** — its own
+back to the CPU are dropped. Each kind stops on its own, after three winning sizes
+in a row or once a CPU run's median passes 4 s, so the two kinds can end at
+different sizes; a kind the GPU never beat is reported as "never, up to N" with N
+that kind's own largest size measured (FND-411). A crossover that rests on fewer
+winning sizes than three (the budget stopped the run first) is quoted with "the
+GPU won at only the largest size measured", in the summary and in the pick's
+`info: exec auto` reason; recalibrating on a quiet host is how to firm it up. Sizes are the segments a deck **solves** — its own
 plus two per free wire end (FND-227), so a dipole written with 100 solves 104 —
 which is the count the pick compares a deck by (FND-401); a file written before
 that holds the written count, 4 fewer, inside the 100-segment step.
@@ -799,9 +810,13 @@ its height leaves the correction's midpoint reaction sum unresolved — a horizo
 (`gsolver=sommerfeld-declined-resolution`), and keeps the `rcm` result; re-meshing
 finer is not offered, because a resolved mesh at that height falls in the next
 regime. Below 0.01 λ the correction applies but is first-order in the current and
-reads R 5–20 % low (0.002–0.01 λ, against nec2c on a λ/2 dipole and a 1.5 λ wire):
-the `info:` line says so, and the low-height warning names only the MPIE, which is
-within 1–3 % there. The low-height warning names the correction only where it
+reads R 6–23 % low at 0.002–0.01 λ on a λ/2 dipole (measured against nec2c), and
+further off on a longer wire: the `info:` line says so, and the low-height warning
+names only the MPIE, which is within 1–3 % of nec2c there on the λ/2 dipole. On a
+1.5 λ wire the only comparison is fnec's own MPIE (nec2c's `GN 2` is not a reference
+once two segments are about a wavelength apart below 0.25 λ, FND-367): against
+it the correction reads R 15–59 % low below 0.01 λ and is still 13 % / 6 % / 4 % off
+in abs(Z) at 0.012 / 0.02 / 0.03 λ (FND-415). The low-height warning names the correction only where it
 applies inside both bounds.
 
 The correction is a feedpoint-impedance delta only: currents and patterns are
