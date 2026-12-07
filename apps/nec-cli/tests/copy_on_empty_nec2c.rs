@@ -73,3 +73,34 @@ fn the_same_count_after_the_wire_still_fails_the_budget() {
     let err = z(d).expect_err("the budget refuses it");
     assert!(err.contains("GM"), "{err}");
 }
+
+/// FND-374, rejected as a defect: a `GM` whose ITS names a tag, above every wire,
+/// is refused, and the message says no wire is defined before the card. nec2c
+/// 1.3.1 (measured 2026-12-06) ignores the card and solves the wire after it
+/// unmoved, 79.004 + j41.448 at exit 0 for each deck below — even when the wire
+/// carries the named tag (the last deck), which is the "confident answer about a
+/// different antenna" `crates/nec_solver/tests/gm_nec2c.rs` exists to prevent. A
+/// documented difference; `ITS = 0` names nothing and stays a no-op (FND-340).
+#[test]
+fn a_move_naming_a_tag_above_every_wire_is_refused_and_says_so() {
+    for before in [
+        "GM 0 3 0 0 0 0 0 1 5\n",
+        "GM 0 0 0 0 0 0 0 1 5\n",
+        "GM 2 3 0 0 0 0 0 1 5\n",
+        "GM 0 0 0 0 0 0 0 1 1\n",
+    ] {
+        let err = match z(&deck(before)) {
+            Ok(got) => panic!("{before:?} solved to {got:?} (nec2c: {NEC2C_Z:?}, unmoved)"),
+            Err(e) => e,
+        };
+        assert!(
+            err.contains("GM card: no wire is defined before this card"),
+            "{before:?}: {err}"
+        );
+    }
+    // A move naming a missing tag after the wire keeps nec2c's own refusal.
+    let d = "CE\nGW 1 21 0 0 -2.5 0 0 2.5 0.001\nGM 0 0 0 0 0 0 0 1 7\nGE 0\n\
+             EX 0 1 11 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n";
+    let err = z(d).expect_err("tag 7 names no wire");
+    assert!(err.contains("GM card: no segment has tag 7"), "{err}");
+}
