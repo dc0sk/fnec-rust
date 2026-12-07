@@ -14,6 +14,7 @@
 //! replace this path later via the `nec_accel` crate.
 
 use num_complex::Complex64;
+use rayon::prelude::*;
 
 use crate::basis::{ContinuityTransform, SinusoidalTransform};
 use crate::matrix::ZMatrix;
@@ -1060,12 +1061,23 @@ pub(crate) fn solve_normal_equations(
     Ok(scaled.iter().zip(&d).map(|(v, s)| v * s).collect())
 }
 
+/// Below this many unknowns [`normal_matrix`] forms its rows on one thread, and
+/// below this many rows still to eliminate [`solve_square_in_place`] updates them
+/// on one thread. A pure scheduling choice: both arms give the same bits. Without
+/// a threshold, a 200-point sweep of a 51-segment deck (every core already busy
+/// with its own point) was measured 20 % slower, 14.2 → 17.3 ms median of 15 runs
+/// (2026-12-06, 32-thread Ryzen 9 9950X3D): forking a few hundred tiny rows costs
+/// more than it saves. 128 and 64 are the values of the measured prototype.
+const NORMAL_MATRIX_PARALLEL_MIN_COLS: usize = 128;
+const LU_PARALLEL_MIN_ROWS: usize = 64;
+
 /// The normal matrix `MᴴM` and right-hand side `Mᴴy` of [`solve_normal_equations`],
 /// bit for bit what the plain triple loop gives (FND-404).
 ///
 /// Every entry is `Σ_r conj(m[r][i])·m[r][j]`, summed over `r` ascending from
 /// `+0.0`, exactly as before; only the memory order and the amount of work
-/// change. Measured at 1201 segments (a 1207 x 1207 system) the plain loop was
+/// change, and the rows are formed in parallel above
+/// [`NORMAL_MATRIX_PARALLEL_MIN_COLS`]. Measured at 1201 segments (a 1207 x 1207 system) the plain loop was
 /// 2.24 s of a 2.86 s point, 78 %: it read `row[i]` and `row[j]` one heap row
 /// apart for each of 1.76·10⁹ terms, in one dependent add chain, and formed both
 /// triangles of a Hermitian matrix. Here:
@@ -1095,8 +1107,21 @@ fn normal_matrix(
     }
     let mut ata = vec![vec![zero; cols]; cols];
     let mut aty = vec![zero; cols];
-    for (i, (row, rhs)) in ata.iter_mut().zip(aty.iter_mut()).enumerate() {
+    // Rows are independent: each reads `colm` and writes only itself. Which
+    // thread forms a row does not enter its bits.
+    let form = |(i, (row, rhs)): (usize, (&mut Vec<Complex64>, &mut Complex64))| {
         *rhs = normal_matrix_row(&colm, rows, y, i, row);
+    };
+    if cols >= NORMAL_MATRIX_PARALLEL_MIN_COLS {
+        ata.par_iter_mut()
+            .zip(aty.par_iter_mut())
+            .enumerate()
+            .for_each(form);
+    } else {
+        ata.iter_mut()
+            .zip(aty.iter_mut())
+            .enumerate()
+            .for_each(form);
     }
     mirror_upper_triangle(&mut ata);
     (ata, aty)
@@ -1550,13 +1575,19 @@ pub(crate) fn solve_square_in_place(
         aug.swap(col, pivot);
 
         let diag = aug[col][col];
-        // Eliminate rows below.
-        for row in (col + 1)..n {
-            let factor = aug[row][col] / diag;
-            for k in col..=n {
-                // =n because of the augmented column
-                let sub = factor * aug[col][k];
-                aug[row][k] -= sub;
+        // Eliminate rows below. Each row's update reads only itself and the pivot
+        // row, so the rows run concurrently with no operation or order changed
+        // within a row (FND-404); pivot search, swap and back-substitution stay
+        // serial.
+        let (head, tail) = aug.split_at_mut(col + 1);
+        let prow = &head[col];
+        if tail.len() >= LU_PARALLEL_MIN_ROWS {
+            tail.par_iter_mut()
+                .with_min_len(8)
+                .for_each(|r| eliminate_row(r, prow, col, diag));
+        } else {
+            for r in tail {
+                eliminate_row(r, prow, col, diag);
             }
         }
     }
@@ -1572,6 +1603,16 @@ pub(crate) fn solve_square_in_place(
     }
 
     Ok(x)
+}
+
+/// One row's update for pivot column `col`: `row[k] -= (row[col] / diag) ·
+/// prow[k]` for `k = col ..` the end of `row` (the augmented column included).
+fn eliminate_row(row: &mut [Complex64], prow: &[Complex64], col: usize, diag: Complex64) {
+    let factor = row[col] / diag;
+    for (x, p) in row[col..].iter_mut().zip(&prow[col..]) {
+        let sub = factor * *p;
+        *x -= sub;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1668,6 +1709,10 @@ mod tests {
         let mut sizes: Vec<(usize, usize)> = (1..=9).map(|c| (c, c)).collect();
         sizes.extend((1..=9).map(|c| (c + 5, c)));
         sizes.extend([(0, 3), (3, 0), (40, 33), (47, 38)]);
+        // Either side of the parallel threshold: from 128 columns the rows are
+        // formed across the pool.
+        let t = NORMAL_MATRIX_PARALLEL_MIN_COLS;
+        sizes.extend([(t + 2, t - 1), (t, t), (t + 7, t + 1)]);
         for (seed, &(rows, cols)) in sizes.iter().enumerate() {
             let (mat, y) = test_matrix(rows, cols, 0x9e37_79b9 + seed as u64);
             let (ata, aty) = normal_matrix(&mat, &y, cols);
@@ -1682,6 +1727,76 @@ mod tests {
                 bad, 0,
                 "{rows} x {cols}: {bad} words differ from the reference"
             );
+        }
+    }
+
+    /// Gaussian elimination as it was before FND-404, one row after another: the
+    /// reference the parallel row updates must match bit for bit.
+    fn solve_square_reference(a: &[Vec<Complex64>], b: &[Complex64]) -> Vec<Complex64> {
+        let n = a.len();
+        let mut aug: Vec<Vec<Complex64>> = (0..n)
+            .map(|i| {
+                let mut row = a[i].clone();
+                row.push(b[i]);
+                row
+            })
+            .collect();
+        for col in 0..n {
+            let pivot = (col..n)
+                .max_by(|&r1, &r2| {
+                    aug[r1][col]
+                        .norm()
+                        .partial_cmp(&aug[r2][col].norm())
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .unwrap();
+            aug.swap(col, pivot);
+            let diag = aug[col][col];
+            for row in (col + 1)..n {
+                let factor = aug[row][col] / diag;
+                for k in col..=n {
+                    let sub = factor * aug[col][k];
+                    aug[row][k] -= sub;
+                }
+            }
+        }
+        let mut x = vec![Complex64::new(0.0, 0.0); n];
+        for i in (0..n).rev() {
+            let mut sum = aug[i][n];
+            for j in (i + 1)..n {
+                sum -= aug[i][j] * x[j];
+            }
+            x[i] = sum / aug[i][i];
+        }
+        x
+    }
+
+    /// FND-404: the LU with its rows updated across the pool is the serial one,
+    /// bit for bit, either side of the row threshold. Row 0's diagonal is small, so
+    /// the first pivot is a swap: the update must read the pivot row after it.
+    #[test]
+    fn parallel_lu_is_bit_identical_to_serial() {
+        let t = LU_PARALLEL_MIN_ROWS;
+        for (seed, n) in [5, t - 1, t, t + 1, 2 * t + 3].into_iter().enumerate() {
+            let (mut a, _) = test_matrix(n, n, 0x51ed + seed as u64);
+            // Diagonally weighted so it is well posed; no zero column here.
+            for (i, row) in a.iter_mut().enumerate() {
+                for v in row.iter_mut() {
+                    if *v == Complex64::new(0.0, 0.0) {
+                        *v = Complex64::new(0.25, -0.5);
+                    }
+                }
+                row[i] += Complex64::new(n as f64 * 0.1, 0.0);
+            }
+            a[0][0] = Complex64::new(1e-3, 0.0);
+            let b: Vec<Complex64> = (0..n)
+                .map(|i| Complex64::new(1.0 + i as f64, -0.5 * i as f64))
+                .collect();
+            let reference = solve_square_reference(&a, &b);
+            let (mut a2, mut b2) = (a.clone(), b.clone());
+            let x = solve_square_in_place(&mut a2, &mut b2).expect("solves");
+            let bad = bit_mismatches(&x, &reference);
+            assert_eq!(bad, 0, "n = {n}: {bad} words differ from the serial LU");
         }
     }
 

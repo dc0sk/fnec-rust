@@ -210,31 +210,64 @@ pub fn assemble_z_matrix_with_ground(
     freq_hz: f64,
     ground: &GroundModel,
 ) -> ZMatrix {
+    assemble_z_matrix_with_ground_from(segs, freq_hz, ground, FILL_PARALLEL_MIN_SEGS)
+}
+
+/// Below this many segments [`assemble_z_matrix_with_ground`] fills on one
+/// thread; from it, the rows across the pool (FND-404). A pure scheduling choice:
+/// every element is the same `elem` call either way. The same measured reason
+/// and value as the normal matrix's threshold (`linear.rs`).
+const FILL_PARALLEL_MIN_SEGS: usize = 128;
+
+/// [`assemble_z_matrix_with_ground`], parallel from `par_min` segments (a test
+/// forces either arm).
+fn assemble_z_matrix_with_ground_from(
+    segs: &[Segment],
+    freq_hz: f64,
+    ground: &GroundModel,
+    par_min: usize,
+) -> ZMatrix {
+    use rayon::prelude::*;
     let n = segs.len();
     let mut z = ZMatrix::new(n);
     z.set_segments(segs);
+    if n == 0 {
+        return z;
+    }
 
     let k = 2.0 * std::f64::consts::PI * freq_hz / C0;
 
-    for i in 0..n {
-        for j in 0..n {
-            let direct = elem(&segs[i], &segs[j], k, i == j);
-            let image_contrib = match ground {
-                GroundModel::FreeSpace => Complex64::new(0.0, 0.0),
-                GroundModel::PerfectConductor => {
-                    let img = image_segment(&segs[j]);
-                    // Image is always at a different location than the
-                    // observation segment, so never treat as self-element.
-                    elem(&segs[i], &img, k, false)
-                }
-                GroundModel::SimpleFiniteGround { eps_r, sigma } => {
-                    let img = image_segment(&segs[j]);
-                    let gamma = fresnel_reflection_scalar(freq_hz, *eps_r, *sigma);
-                    gamma * elem(&segs[i], &img, k, false)
-                }
-            };
-            z.set(i, j, direct + image_contrib);
-        }
+    let entry = |i: usize, j: usize| {
+        let direct = elem(&segs[i], &segs[j], k, i == j);
+        let image_contrib = match ground {
+            GroundModel::FreeSpace => Complex64::new(0.0, 0.0),
+            GroundModel::PerfectConductor => {
+                let img = image_segment(&segs[j]);
+                // Image is always at a different location than the
+                // observation segment, so never treat as self-element.
+                elem(&segs[i], &img, k, false)
+            }
+            GroundModel::SimpleFiniteGround { eps_r, sigma } => {
+                let img = image_segment(&segs[j]);
+                let gamma = fresnel_reflection_scalar(freq_hz, *eps_r, *sigma);
+                gamma * elem(&segs[i], &img, k, false)
+            }
+        };
+        direct + image_contrib
+    };
+    // Row-major storage: chunk `i` of length `n` is row `i`.
+    if n >= par_min {
+        z.data.par_chunks_mut(n).enumerate().for_each(|(i, row)| {
+            for (j, x) in row.iter_mut().enumerate() {
+                *x = entry(i, j);
+            }
+        });
+    } else {
+        z.data.chunks_mut(n).enumerate().for_each(|(i, row)| {
+            for (j, x) in row.iter_mut().enumerate() {
+                *x = entry(i, j);
+            }
+        });
     }
 
     z
@@ -497,6 +530,42 @@ mod tests {
     const SEG_LEN: f64 = 5.354 / 11.0; // ~0.487 m
     const RADIUS: f64 = 0.001;
     const DIR_Z: [f64; 3] = [0.0, 0.0, 1.0];
+
+    /// FND-404: the parallel fill gives the serial fill's bits, in free space,
+    /// over a perfect ground and over a finite one (the image term is where the
+    /// two arms could differ). A slanted wire above ground, 30 segments, filled
+    /// with each arm forced.
+    #[test]
+    fn parallel_fill_is_bit_identical_to_serial() {
+        let dir = [0.6, 0.0, 0.8];
+        let segs: Vec<Segment> = (0..30)
+            .map(|m| {
+                let t = (m as f64 + 0.5) * SEG_LEN - 15.0 * SEG_LEN;
+                let mid = [dir[0] * t, 0.3 * t, 8.0 + dir[2] * t];
+                make_seg(1, m as u32 + 1, m, mid, dir, SEG_LEN, RADIUS)
+            })
+            .collect();
+        for ground in [
+            GroundModel::FreeSpace,
+            GroundModel::PerfectConductor,
+            GroundModel::SimpleFiniteGround {
+                eps_r: 13.0,
+                sigma: 0.005,
+            },
+        ] {
+            let serial = assemble_z_matrix_with_ground_from(&segs, FREQ, &ground, usize::MAX);
+            let parallel = assemble_z_matrix_with_ground_from(&segs, FREQ, &ground, 0);
+            let bad = serial
+                .data
+                .iter()
+                .zip(&parallel.data)
+                .filter(|(a, b)| {
+                    a.re.to_bits() != b.re.to_bits() || a.im.to_bits() != b.im.to_bits()
+                })
+                .count();
+            assert_eq!(bad, 0, "{ground:?}: {bad} elements differ between the arms");
+        }
+    }
 
     /// Self element: finite, positive real part (dominated by ln(L/a) ≈ 12).
     #[test]
