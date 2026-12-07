@@ -42,6 +42,24 @@ program cards and the `CM`/`CE` block alike:
 
 Pinned against nec2c 1.3.1 in `apps/nec-cli/tests/line_comments_nec2c.rs`.
 
+### A field that is not a number
+
+- fnec refuses it on every card — program cards, ignored cards, `EN` and every
+  geometry card's nine fields (FND-345, FND-370) — by card, field and line.
+- nec2c 1.3.1 does not read it as 0: it **skips** a token that starts with a
+  letter and reads the next number in its place, so every later field moves one
+  place left (FND-376, measured with its `DATA CARD` echo). `EX 0 1 11 x 2 3` is
+  read as `EX 0 1 11 2 3.0` — an impedance print normalised to 3 Ω — and
+  `LD 4 x 1 11 11 50 0` as `LD 4 1 11 11 50.0`, which applies the load. Only
+  when nothing, or only zeros, follow the token does the skip look like a 0.
+- nec2c stops (exit 255) on a token that starts numeric and then carries a stray
+  character (`11x`, `0.5` in an integer field, `1d-3`).
+- Consequence: a deck with a trailing comment or a unit after a card
+  (`FR 0 1 0 0 29.9 0 MHz`, `XQ 'text`, `GE 0 end of geometry`) solves in nec2c
+  and is refused by fnec — delete the text, or move it to a `CM` or `#` line.
+
+Pinned in `apps/nec-cli/tests/nondigit_fields_nec2c.rs`.
+
 ## Geometry cards
 
 | Card | Support | Notes |
