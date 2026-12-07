@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/applied-math.md
 status: living
-last_updated: 2026-12-06
+last_updated: 2026-12-07
 ---
 
 # Applied Math Reference
