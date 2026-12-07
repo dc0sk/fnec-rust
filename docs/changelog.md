@@ -17,6 +17,58 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A calibration's "never beat the CPU, up to N" names that kind's own largest
+  size** (FND-411, #711). `fnec calibrate` stores one `measured_up_to`, the smaller of
+  the single point's and the sweep's last size, and the pick's reason, the
+  `--exec gpu` warning and `fnec calibrate`'s own summary quoted it for either
+  kind: a sweep measured to 1000 segments beside a single point stopped at 700 was
+  said to have lost "up to 700". Each kind's limit is now read from its own
+  samples, which every calibration file already holds; a file without samples of
+  a kind keeps the stored number, still true as a lower bound. No schema change,
+  no recalibration needed. The summary now asks the pick's rule instead of
+  carrying its own copy of it.
+- **`fnec converge` and `fnec sweep --resonance` print the deck's `FR` warnings,
+  and the GUI's sweep strip stops naming a card its range replaced** (FND-390,
+  FND-418, #708). A deck with two `FR` cards was told its first card is superseded by
+  the main command and by nothing else on the CLI: `converge` solved the last card
+  in silence on every solver, and a 100 001-point `FR` was studied at 100 000
+  frequencies without the main command's "only the first 100000 are solved".
+  The `FR` warnings are now part of the one list of what holds whatever the
+  solver, printed by every route; `converge` prints them once per mesh
+  (`mesh 3x: warning: …`), `sweep --resonance` once. The list leaves them out
+  for a run whose frequencies replace the deck's `FR`, the CLI's `--sweep-config`
+  as before and now the GUI's sweep too. The main command prints the warning
+  after the deck's refusals instead of before them, so a refused deck prints its
+  error alone, as the GUI and `fnec_py` do.
+- **Hallén converges across a radius step: its kernel reads the observer segment's
+  radius** (FND-362, #720). The mutual element and the corner term took the source
+  segment's radius, so on a conductor whose radius changes the series diverged once
+  segments were shorter than about 10 radii of the thicker wire, silently (exit 0, no
+  caveat; `fnec converge` printed `CLASS diverging`): a 5 m element with 3 mm arms on a
+  6 mm centre read X −2.8 Ω at 21 centre segments and +9.8 Ω at 201, where the MPIE
+  settles near −1 Ω. With the observer's radius the series settles within 0.04 Ω of the
+  MPIE's extrapolated value. Hallén answers on conductors whose radius changes move: by
+  under 0.5 Ω where segments are over 10 radii long, by up to several ohms on finer
+  meshes (toward the MPIE); a bend between unequal radii moves in R (1.6 Ω at the
+  2-radii floor). Decks of one radius are unchanged bit for bit. The GPU fill follows
+  the same rule and a new CPU/GPU parity test holds it on unequal radii.
+- **The MPIE's answer no longer depends on the order a deck's cards are written**
+  (FND-369, #706). Between two near segments of unequal length the near-pair
+  integral treated the observer and the source leg differently, and the fill keeps
+  one triangle of the matrix, so the impedance followed the order of the segments:
+  an L of 7 + 11 segments read 138.396 + j14.036 ohm written one way and
+  138.471 + j14.343 written the other (0.32 ohm), a `GC` taper and its mirror image
+  0.016 ohm apart. A near pair is now integrated both ways round and averaged; far
+  pairs, and meshes of equal segments, are unchanged to the printed digit. Values on
+  decks with unequal neighbouring segments move by up to a few tenths of an ohm
+  (0.16 ohm on the L, toward the value a finer quadrature converges on).
+- **The card matrix says what nec2c does with a field that is not a number**
+  (FND-376, #719). fnec refuses such a field on every card, on purpose; nec2c
+  1.3.1 does not read it as 0, as this changelog and the findings ledger said: it
+  skips a token that starts with a letter and reads the next number in its place,
+  so later fields move left (`EX 0 1 11 x 2 3` is `EX 0 1 11 2 3.0` to it). A
+  trailing comment or unit after a card (`FR … 29.9 0 MHz`) therefore solves in
+  nec2c and is refused by fnec. Documentation and a pinning test only.
 - **Every geometry card's nine fields are read and checked, as nec2c reads them**
   (FND-370, #717). A position a card does not use was never read, so `GS 0.5 0 1`,
   `GC 0 0.5 1 .001 .001`, `GE 0 0.5`, `GR 0 1 0 0.5x` or `GX 0 0 1x` solved to the
@@ -269,7 +321,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   refused by its message; `ProgramCard.fields` is no longer an `Option`, and NEC-2D's
   generic refusal is gone. **Breaking for a deck that ran:** this reverses the tested
   decision that "a card fnec ignores is not checked", and is stricter than nec2c on a
-  field that starts with a non-digit (`PQ x`, `EN x`: nec2c reads 0), as typed cards
+  field that starts with a non-digit (`PQ x`, `EN x`: nec2c skips the token and
+  reads the next number in its place, FND-376), as typed cards
   already are. The case that will actually meet it is **a trailing comment**: `XQ
   'comment` and `EK ! x` solve in nec2c and are now refused, with a message that says a
   card takes no trailing text (a typed card, short of ten fields, already refused the
@@ -389,6 +442,14 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   shared 32-thread host). The column-major copy costs one more `16·N²` bytes while
   the matrix is formed.
 
+- **A GPU crossover that rests on fewer winning sizes than `fnec calibrate` stops
+  at says so** (FND-411, #713). A calibration stops after three winning sizes in a row,
+  or earlier once a CPU run passes 4 s, so a threshold can rest on one win at the
+  edge of what was measured: this workstation's sweep crossover (1000 segments)
+  does. `fnec calibrate`'s summary and the automatic pick's reason now add "the
+  GPU won at only the largest size measured" (or "the 2 largest sizes") in that
+  case. The pick itself and what is measured are unchanged; recalibrating on a
+  quiet host is how to firm such a threshold up.
 - **One pricing for every feedpoint: the CLI, `fnec_py`, the GUI, the worker and the
   gain correction price through `nec_solver::price_feedpoints`** (FND-380, #695).
   Five frontends each walked the driven segments, resolved the drive voltage and

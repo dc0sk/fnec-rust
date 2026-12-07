@@ -571,3 +571,40 @@ fn an_apex_fed_inverted_v_converges_to_nec2c() {
     assert!(dist(fine) < 0.012 * scale, "3x {fine:?} vs {reference:?}");
     assert!(dist(fine) < dist(coarse), "refining moved away from nec2c");
 }
+
+/// FND-369: the same L written in either order reads the same impedance. Arm 1
+/// is 7 segments along x, arm 2 is 11 up z, fed on arm 1's third segment; the
+/// reversed deck writes arm 2 first, top down, then arm 1 from the bend out.
+/// The two orders read 138.396238 + j14.035589 and 138.471424 + j14.343288
+/// (0.32 ohm apart): the near-pair integral treated observer and source legs
+/// differently, and the fill keeps one triangle. With the near pairs averaged
+/// both ways round they agree, and lie within 0.01 ohm of 138.4339 + j14.1883,
+/// the value the shipped rule converged on as its observer panels went from 8 to
+/// 64 (both orders were 0.16 ohm from it). nec2c 139.06 + j19.06.
+#[test]
+fn mpie_answer_does_not_depend_on_the_order_the_cards_are_written() {
+    let forward = write_deck(
+        "l_forward",
+        "CE\nGW 1 7 0 0 0 2.5 0 0 .002\nGW 2 11 2.5 0 0 2.5 0 2.5 .002\nGE 0\n\
+         EX 0 1 3 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n",
+    );
+    let reversed = write_deck(
+        "l_reversed",
+        "CE\nGW 1 11 2.5 0 2.5 2.5 0 0 .002\nGW 2 7 2.5 0 0 0 0 0 .002\nGE 0\n\
+         EX 0 2 5 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n",
+    );
+    let z = |deck: &common::TempDeck| {
+        let out = run_fnec(&["--solver", "mpie", deck.to_str().unwrap()]);
+        assert!(out.status.success(), "{out:?}");
+        feedpoint_z(&String::from_utf8_lossy(&out.stdout))
+    };
+    let (a, b) = (z(&forward), z(&reversed));
+    let d = (a.0 - b.0).hypot(a.1 - b.1);
+    assert!(
+        d <= 1e-9 * a.0.hypot(a.1),
+        "forward {a:?} vs reversed {b:?}"
+    );
+    let converged = (138.4339, 14.1883);
+    let off = (a.0 - converged.0).hypot(a.1 - converged.1);
+    assert!(off <= 0.01, "{a:?} is {off} ohm from {converged:?}");
+}

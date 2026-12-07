@@ -420,3 +420,46 @@ fn what_nec2c_stops_on_or_builds_wrong_is_refused_by_name() {
         solve(&fed(geometry), HALLEN);
     }
 }
+
+/// FND-369: a taper and its mirror image are the same antenna and must read the
+/// same impedance. RDEL 1/1.1 fed on segment 6 is the mirror of RDEL 1.1 fed on
+/// segment 16 (the two segment tables agree to 1e-15 m). The MPIE read the pair
+/// 1.6e-2 ohm apart at 21 segments (1.7e-4 of abs Z) and 9.4e-3 at 63: its
+/// near-pair integral treated the observer and source legs differently and the
+/// fill keeps one triangle, so the answer followed the order of the segments.
+/// Hallén is the control (it read both alike already). nec2c 80.491 + j42.637
+/// for both at 21.
+#[test]
+fn a_taper_and_its_mirror_image_read_the_same() {
+    let r = 1.1f64.powf(1.0 / 3.0);
+    for (ns, rdel, feed_a, feed_b) in [(21, 1.1, 6, 16), (63, r, 17, 47)] {
+        for args in [HALLEN, MPIE] {
+            same(
+                solve(&deck(&gc(ns, 1.0 / rdel, 0.002, 0.002), feed_a), args),
+                solve(&deck(&gc(ns, rdel, 0.002, 0.002), feed_b), args),
+                &format!("{ns} segments, RDEL 1/{rdel} vs {rdel}, {args:?}"),
+            );
+        }
+    }
+}
+
+/// FND-369 over a perfect ground: the image term goes through the same
+/// reaction, so the mirror pair must agree there too. The 21-segment taper
+/// horizontal 0.05 m over `GN 1`: the MPIE read 0.059796 + j1.002134 and
+/// 0.059798 + j1.016279 for the two orders (1.4e-2 apart on abs Z near 1).
+#[test]
+fn a_taper_and_its_mirror_image_read_the_same_over_a_perfect_ground() {
+    let ground = |rdel: f64, feed: u32| {
+        format!(
+            "CE\nGW 1 21 -2.5 0 .05 2.5 0 .05 0\nGC 0 0 {rdel} .002 .002\nGE 1\nGN 1\n\
+             EX 0 1 {feed} 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n"
+        )
+    };
+    for args in [HALLEN, MPIE] {
+        same(
+            solve(&ground(1.0 / 1.1, 6), args),
+            solve(&ground(1.1, 16), args),
+            &format!("0.05 m over GN 1, {args:?}"),
+        );
+    }
+}

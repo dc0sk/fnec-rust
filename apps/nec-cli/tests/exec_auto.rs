@@ -229,6 +229,43 @@ fn a_sweep_below_its_crossover_stays_on_the_cpu() {
     assert!(err.contains("crossover for a sweep (550)"), "{err}");
 }
 
+/// FND-411: a sweep that never beat the CPU is said to have lost up to the
+/// sweep's own largest size (1000), not the smaller of the two kinds' that the file
+/// stores as `measured_up_to` (700, where the single point stopped). The `Never`
+/// arm returns before any device is asked, so this holds on a host with no GPU.
+#[test]
+fn a_sweep_that_never_won_names_its_own_largest_size() {
+    let sample = |kind: &str, n: usize, cpu: f64, gpu: f64| {
+        format!(
+            "[[samples]]\nkind = \"{kind}\"\nsegments = {n}\ncpu_ms = [{}, {cpu}, {}]\n\
+             gpu_ms = [{}, {gpu}, {}]\n\n",
+            cpu - 1.0,
+            cpu + 1.0,
+            gpu - 1.0,
+            gpu + 1.0
+        )
+    };
+    let mut text = "schema = 1\nepoch = 1\none_point_min_segs = 500\nsweep_threads = 4\n\
+                    measured_up_to = 700\n\n[key]\nadapter = \"Another GPU\"\n\
+                    backend = \"Vulkan\"\ndevice_type = \"DiscreteGpu\"\ndriver = \"0\"\n\
+                    cpu = \"Another CPU\"\n\n"
+        .to_string();
+    for n in [100, 300, 500, 600, 700] {
+        let gpu = if n >= 500 { 100.0 } else { 900.0 };
+        text.push_str(&sample("one point", n, 300.0, gpu));
+    }
+    for n in [100, 400, 800, 1000] {
+        text.push_str(&sample("sweep", n, 300.0, 900.0));
+    }
+    let cal = common::TempDeck::new("exec-auto-sweep-never.toml", &text);
+    let (_, err) = run_with("sweep-never", &dipole(101, 2), &[], &cal);
+    assert_eq!(selected(&err), "cpu", "{err}");
+    assert!(
+        err.contains("did not beat the CPU for a sweep on this host up to 1000 solved segments"),
+        "{err}"
+    );
+}
+
 /// Past the sweep crossover, every point goes to the device, and the run says
 /// how many did.
 #[test]

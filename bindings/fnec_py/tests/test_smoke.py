@@ -271,6 +271,21 @@ def test_solvable_but_caveated_decks_emit_a_user_warning(deck, fragment):
     assert any(fragment in m for m in messages), f"missing {fragment!r} in {messages}"
 
 
+def test_a_superseded_fr_card_is_named_once():
+    """FND-390: the superseded-`FR` caveat moved into the one solver-neutral list,
+    which `diagnose` returns; the bindings must still say it. A control: this
+    frontend drops a repeated message (`emit_warnings`), so it cannot see a
+    second copy; the library test in `validate.rs` pins that."""
+    deck = DIPOLE_14MHZ.replace(
+        "FR 0 1 0 0 14.0 0.0", "FR 0 1 0 0 28.0 0.0\nFR 0 1 0 0 14.0 0.0"
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        fnec_py.solve_deck_str(deck)
+    messages = [str(w.message) for w in caught]
+    assert sum("is superseded by" in m for m in messages) == 1, messages
+
+
 def test_sweep_does_not_repeat_the_same_caveat_per_frequency():
     """A geometry caveat is about the geometry, not about one frequency point."""
     deck = LOW_OVER_GROUND.replace(
