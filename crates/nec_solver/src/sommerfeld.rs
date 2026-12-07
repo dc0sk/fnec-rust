@@ -222,8 +222,13 @@ pub const MAX_SEGMENT_TO_HEIGHT: f64 = 1.0;
 /// Below this height in wavelengths the correction applies but is outside the band
 /// it is measured accurate in (FND-325, M3): it is a first-order reaction over the
 /// uncorrected currents, and with every quadrature resolved it reads the
-/// resistance 5–20 % low at 0.002–0.01 λ against nec2c on a λ/2 dipole and a
-/// 1.5 λ wire. The MPIE is within 1–3 % there.
+/// resistance 6–23 % low at 0.002–0.01 λ against nec2c on a λ/2 dipole, and
+/// further off on a longer wire; `--solver mpie` is within 1–3 % of nec2c there on
+/// the λ/2 dipole. On a 1.5 λ wire the only comparison is fnec's own MPIE (nec2c's
+/// `GN 2` is not a reference once two segments are about a wavelength apart
+/// below 0.25 λ, FND-367): against it the correction reads R 15–59 % low below
+/// 0.01 λ and is still 13 % / 6 % / 4 % off in abs(Z) at 0.012 / 0.02 / 0.03 λ
+/// (FND-415).
 pub const MEASURED_BAND_WAVELENGTHS: f64 = 0.01;
 
 /// Whether, and how, `--ground-solver sommerfeld` corrects this deck's feedpoint
@@ -358,8 +363,9 @@ pub fn below_measured_band_caveat(height_wavelengths: f64) -> String {
     format!(
         "the antenna is {height_wavelengths:.4} λ above ground, below the {MEASURED_BAND_WAVELENGTHS} λ \
          the correction is measured accurate to: it is first-order in the current and reads \
-         R 5–20 % low at 0.002–0.01 λ (measured against nec2c on a λ/2 dipole and a 1.5 λ \
-         wire); `--solver mpie` is within 1–3 % there (FND-325)"
+         R 6–23 % low at 0.002–0.01 λ on a λ/2 dipole (measured against nec2c), and further \
+         off on a longer wire; `--solver mpie` is within 1–3 % of nec2c there on the λ/2 \
+         dipole (FND-325, FND-367)"
     )
 }
 
@@ -1963,6 +1969,21 @@ mod tests {
         }
     }
 
+    /// FND-367: the below-band caveat names only the measurement that reproduces —
+    /// the λ/2 dipole against nec2c (R 6–23 % low) — and not the 1.5 λ wire, where
+    /// nec2c's `GN 2` is not a reference and the only comparison is fnec's MPIE.
+    #[test]
+    fn the_below_band_caveat_names_only_the_measurement_that_reproduces() {
+        let c = below_measured_band_caveat(0.005);
+        assert!(
+            c.contains("R 6–23 % low at 0.002–0.01 λ on a λ/2 dipole"),
+            "{c}"
+        );
+        assert!(c.contains("further off on a longer wire"), "{c}");
+        assert!(!c.contains("1.5 λ"), "{c}");
+        assert!(c.contains("FND-367"), "{c}");
+    }
+
     /// FND-366: the vertical wire's correction falls as `1/√σ`, as the horizontal
     /// one's does — a hundredfold in `σ` is tenfold in `|ΔZ|`. With the floor it
     /// was flat (ratio 1).
@@ -2157,18 +2178,9 @@ mod remainder_tests {
         ] {
             let eps_c = complex_permittivity(f, 13.0, sigma);
             let six = remainder_integrals(rho, d, k0, eps_c);
-            let kk = (eps_c - 1.0) / (eps_c + 1.0);
-            let ke = kk * eps_c / (eps_c + 1.0);
-            let j = Complex64::new(0.0, 1.0);
-            let c_inf = [kk, kk, -ke, -ke, -j * ke, ke];
-            let r = rho.hypot(d);
-            let laplace = [
-                1.0 / r,
-                rho / (r * (r + d)),
-                rho * rho / (r * (r + d) * (r + d)),
-            ];
-            let scale = (0..6)
-                .map(|i| (six[i] - j * c_inf[i] * laplace[SIX_ORDER[i]]).norm())
+            let scale = before_add_back(&six, rho, d, eps_c)
+                .iter()
+                .map(|v| v.norm())
                 .fold(0.0, f64::max);
             let err = (six[5] - want).norm();
             eprintln!(
@@ -2182,6 +2194,106 @@ mod remainder_tests {
                 six[5],
                 err / scale
             );
+        }
+    }
+
+    /// The six as [`remainder_integrals`] holds them before it adds the closed-form
+    /// tail `j·c∞·∫e^{−λd}J_n` back: what the independent quadrature integrates.
+    fn before_add_back(six: &[Complex64; 6], rho: f64, d: f64, eps_c: Complex64) -> [Complex64; 6] {
+        let kk = (eps_c - 1.0) / (eps_c + 1.0);
+        let ke = kk * eps_c / (eps_c + 1.0);
+        let j = Complex64::new(0.0, 1.0);
+        let c_inf = [kk, kk, -ke, -ke, -j * ke, ke];
+        let r = rho.hypot(d);
+        let laplace = [
+            1.0 / r,
+            rho / (r * (r + d)),
+            rho * rho / (r * (r + d) * (r + d)),
+        ];
+        std::array::from_fn(|i| six[i] - j * c_inf[i] * laplace[SIX_ORDER[i]])
+    }
+
+    /// FND-367, independent-quadrature tier: all six remainder integrals at ρ of one
+    /// and one and a half wavelengths, where nec2c's `GN 2` stops being a reference,
+    /// against scipy (`studies/sommerfeld-ground/remainder_oracle.py`,
+    /// `six_pre_add_back`, on panels of under 1.5 rad of `λρ`): 29.9 MHz, εr 13 /
+    /// 0.005, `d` 0.31 and 1.2 m. Tolerance 1e-4 of the largest of the six. Nothing
+    /// in the kernel changes at one wavelength; this pins that, the `J0`/`J1`/`J2`
+    /// orders of the horizontal integrals included. Validates the integration of
+    /// the formula, not the formula.
+    #[test]
+    fn the_remainder_integrals_match_an_independent_quadrature_beyond_a_wavelength() {
+        let f = 29.9e6;
+        let k0 = 2.0 * std::f64::consts::PI * f / C0;
+        let eps_c = complex_permittivity(f, 13.0, 0.005);
+        let c = Complex64::new;
+        let cases: [(f64, f64, [Complex64; 6]); 4] = [
+            (
+                10.0265,
+                0.31,
+                [
+                    c(2.869558e-3, -9.791354e-2),
+                    c(4.220427e-3, -6.892235e-2),
+                    c(3.780016e-3, 8.650919e-2),
+                    c(-6.999873e-3, 7.047957e-2),
+                    c(-5.035366e-2, -1.494093e-2),
+                    c(5.216446e-2, -1.682443e-1),
+                ],
+            ),
+            (
+                10.0265,
+                1.2,
+                [
+                    c(2.340904e-3, -9.249127e-2),
+                    c(1.586569e-3, -6.514989e-2),
+                    c(3.019235e-3, 8.163907e-2),
+                    c(-3.391564e-3, 6.672175e-2),
+                    c(-4.349739e-2, -1.242720e-2),
+                    c(3.706153e-2, -1.571904e-1),
+                ],
+            ),
+            (
+                15.0398,
+                0.31,
+                [
+                    c(-4.957118e-3, -4.922848e-2),
+                    c(3.496955e-3, -6.454116e-2),
+                    c(1.719354e-3, 4.976418e-2),
+                    c(1.631690e-4, 5.547609e-2),
+                    c(-6.750671e-2, 1.417586e-2),
+                    c(-4.048069e-2, 1.669640e-2),
+                ],
+            ),
+            (
+                15.0398,
+                1.2,
+                [
+                    c(-4.735789e-3, -5.118914e-2),
+                    c(2.964027e-3, -5.808241e-2),
+                    c(2.225652e-3, 5.141479e-2),
+                    c(-4.984083e-5, 4.992641e-2),
+                    c(-6.493004e-2, 1.239236e-2),
+                    c(-3.195351e-2, 1.047858e-2),
+                ],
+            ),
+        ];
+        for (rho, d, want) in cases {
+            let got = before_add_back(&remainder_integrals(rho, d, k0, eps_c), rho, d, eps_c);
+            let scale = want.iter().map(|v| v.norm()).fold(0.0, f64::max);
+            for i in 0..6 {
+                let err = (got[i] - want[i]).norm();
+                eprintln!(
+                    "ρ {rho} d {d} six[{i}]: off {:.2e} of the largest",
+                    err / scale
+                );
+                assert!(
+                    err < 1e-4 * scale,
+                    "ρ {rho} d {d} six[{i}]: {:.6e} against {:.6e} ({:.2e} of the largest)",
+                    got[i],
+                    want[i],
+                    err / scale
+                );
+            }
         }
     }
 

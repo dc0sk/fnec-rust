@@ -17,6 +17,21 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The below-0.01 λ caveat of `--ground-solver sommerfeld` names only the
+  measurement that reproduces, and the docs say where nec2c's `GN 2` is not a
+  reference** (FND-367, #723). The caveat said "R 5–20 % low (measured against nec2c on a
+  λ/2 dipole and a 1.5 λ wire)"; the λ/2 dipole reproduces (6–23 %), the 1.5 λ wire
+  cannot have been measured against nec2c, whose `GN 2` breaks — by hundreds of
+  ohms, a negative input resistance included — once two points of a deck are about
+  a wavelength apart below 0.25 λ. It now reads "R 6–23 % low … on a λ/2 dipole
+  (measured against nec2c), and further off on a longer wire". The rule, measured
+  with two dipoles and no second reference, is in
+  `docs/corpus-validation-strategy.md`, with a reproduction script
+  (`scripts/nec2c-gn2-separation-limit.py`); the cause inside nec2c is not
+  attributed. "Within ~3 %" is scoped to the λ/2 dipole wherever it was quoted:
+  on a 1.5 λ wire the correction is 13 % / 6 % / 4 % from the MPIE at 0.012 /
+  0.02 / 0.03 λ (FND-415, open). Also filed: FND-416 (`--ground-solver sommerfeld`
+  at an absurd σ prints NaN with exit 0).
 - **A wire with a vertical part over a highly conductive `GN 2` reads the perfect
   ground's impedance in the limit, on both the MPIE and `--ground-solver sommerfeld`**
   (FND-366, #722). The remainder integrals both paths share sampled the turn of the

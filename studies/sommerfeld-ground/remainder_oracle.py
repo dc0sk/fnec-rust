@@ -17,8 +17,13 @@ Rust: the value it prints is what `remainder_integrals(ρ, d)[5]` must return, a
 the unit test `the_vertical_remainder_integral_matches_an_independent_quadrature`
 carries these constants.
 
+`six_pre_add_back` integrates all six with the tail subtracted, the form the Rust
+holds before its add-back, for ρ of a wavelength and more (FND-367): the constants
+of `the_remainder_integrals_match_an_independent_quadrature_beyond_a_wavelength`.
+
 Run: python3 studies/sommerfeld-ground/remainder_oracle.py
-Output: one line per (σ, ρ, d) with the constant the test carries.
+Output: one line per (σ, ρ, d) with the constant the test carries, then one line
+per far point with the six.
 """
 import numpy as np
 from scipy import integrate, special
@@ -66,6 +71,73 @@ def six5(rho, d, f, er, sig):
     return q(fp, 0, 1, pts) + q(fe, 0, vmax, pts + [1, 10])
 
 
+# The c∞ tail of each integral: K, K, −Kε/(ε+1), −Kε/(ε+1), −jKε/(ε+1), Kε/(ε+1).
+SIX_ORDER = [0, 2, 0, 2, 1, 0]
+
+
+def six_pre_add_back(rho, d, f, er, sig):
+    """All six remainder integrals as `remainder_integrals` holds them before the
+    closed-form tail is added back: each integrand minus j·c∞·e^{−λd}·J_n, so the
+    tail's oscillation out to λ ≈ 45/d is gone and ρ of a wavelength and more
+    integrates on panels no longer than 1.5 rad of λρ (FND-367's far-ρ check).
+    The propagating branch is taken in θ (u = cos θ) to tame the square-root end."""
+    k0 = 2 * np.pi * f / C0
+    eps = eps_c(f, er, sig)
+    K = (eps - 1) / (eps + 1)
+    ke = K * eps / (eps + 1)
+    dl = 1 / np.sqrt(abs(eps))
+    cinf = [K, K, -ke, -ke, -1j * ke, ke]
+
+    def sq(z):
+        s = np.sqrt(z + 0j)
+        return -s if s.imag > 0 else s
+
+    def coef(i, kz0, lam):
+        kz1 = sq(k0 * k0 * eps - lam * lam)
+        rte = (kz0 - kz1) / (kz0 + kz1) + K
+        rtm = (eps * kz0 - kz1) / (eps * kz0 + kz1) - K
+        p, q = kz0 / k0, lam / k0
+        return [rte, rte, rtm * p * p, rtm * p * p, rtm * p * q, rtm * q * q][i]
+
+    def panels(fn, a, b, pts):
+        edges = sorted(set([a, b] + [p for p in pts if a < p < b]))
+        tot = 0j
+        for lo, hi in zip(edges[:-1], edges[1:]):
+            n = max(1, int(np.ceil((hi - lo) * k0 * max(rho, d, 1e-9) / 1.5)))
+            xs = np.linspace(lo, hi, n + 1)
+            for x0, x1 in zip(xs[:-1], xs[1:]):
+                kw = dict(limit=200, epsabs=1e-14, epsrel=1e-10)
+                tot += integrate.quad(lambda x: fn(x).real, x0, x1, **kw)[0]
+                tot += 1j * integrate.quad(lambda x: fn(x).imag, x0, x1, **kw)[0]
+        return tot
+
+    out = []
+    for i in range(6):
+        jn = lambda x, n=SIX_ORDER[i]: special.jv(n, x)
+
+        def fth(th, i=i, jn=jn):  # propagating, u = cos θ
+            u = np.cos(th)
+            lam = k0 * np.sin(th)
+            v = k0 * np.exp(-1j * k0 * u * d) * coef(i, k0 * u, lam)
+            tail = 1j * np.exp(-lam * d) * cinf[i] * k0 * u / max(np.sin(th), 1e-300)
+            return (v - tail) * jn(lam * rho) * np.sin(th)
+
+        def fe(v, i=i, jn=jn):  # evanescent, v = abs(kz0)/k0
+            lam = k0 * np.sqrt(1 + v * v)
+            val = 1j * k0 * np.exp(-k0 * v * d) * coef(i, -1j * k0 * v, lam)
+            tail = 1j * np.exp(-lam * d) * cinf[i] * k0 * v / np.sqrt(1 + v * v)
+            return (val - tail) * jn(lam * rho)
+
+        pts = [dl * m for m in (1e-2, 1e-1, 1, 10, 100)]
+        out.append(panels(fth, 0, np.pi / 2, [np.pi / 2 - p for p in pts])
+                   + panels(fe, 0, 60 / (k0 * d), pts + [1, 3, 10, 30, 100, 300]))
+    return out
+
+
+# FND-367: ρ of one and one and a half wavelengths at 29.9 MHz over εr 13 / 0.005,
+# where nec2c's `GN 2` stops being a reference; (ρ, d).
+FAR_POINTS = [(10.0265, 0.31), (10.0265, 1.2), (15.0398, 0.31), (15.0398, 1.2)]
+
 # (σ, ρ, d) at 29.9 MHz over εr 13 — the points of the unit test.
 POINTS = [
     (1e7, 0.0, 1.457),
@@ -80,3 +152,7 @@ if __name__ == "__main__":
     for sig, rho, d in POINTS:
         v = six5(rho, d, 29.9e6, 13.0, sig)
         print(f"σ {sig:g}  ρ {rho}  d {d}:  {v.real:+.6e} {v.imag:+.6e}j")
+    print("FND-367: the six before the tail is added back, εr 13 / 0.005, 29.9 MHz")
+    for rho, d in FAR_POINTS:
+        six = six_pre_add_back(rho, d, 29.9e6, 13.0, 0.005)
+        print(f"ρ {rho}  d {d}:  " + ", ".join(f"({v.real:+.6e}, {v.imag:+.6e})" for v in six))
