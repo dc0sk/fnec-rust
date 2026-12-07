@@ -1744,20 +1744,12 @@ pub fn grid_budget_error(deck: &NecDeck) -> Option<String> {
             ),
             Card::Ne(ne) => (
                 "NE",
-                vec![
-                    u64::from(ne.nx.max(1)),
-                    u64::from(ne.ny.max(1)),
-                    u64::from(ne.nz.max(1)),
-                ],
+                vec![u64::from(ne.nx), u64::from(ne.ny), u64::from(ne.nz)],
                 MAX_GRID_POINTS,
             ),
             Card::Nh(nh) => (
                 "NH",
-                vec![
-                    u64::from(nh.nx.max(1)),
-                    u64::from(nh.ny.max(1)),
-                    u64::from(nh.nz.max(1)),
-                ],
+                vec![u64::from(nh.nx), u64::from(nh.ny), u64::from(nh.nz)],
                 MAX_GRID_POINTS,
             ),
             // A plane-wave EX carries NTHETA and NPHI in its tag and segment
@@ -1824,15 +1816,15 @@ pub fn grid_cards(deck: &NecDeck) -> GridCards {
             ),
             Card::Ne(ne) => (
                 &mut g.ne,
-                u64::from(ne.nx.max(1))
-                    .saturating_mul(u64::from(ne.ny.max(1)))
-                    .saturating_mul(u64::from(ne.nz.max(1))),
+                u64::from(ne.nx)
+                    .saturating_mul(u64::from(ne.ny))
+                    .saturating_mul(u64::from(ne.nz)),
             ),
             Card::Nh(nh) => (
                 &mut g.nh,
-                u64::from(nh.nx.max(1))
-                    .saturating_mul(u64::from(nh.ny.max(1)))
-                    .saturating_mul(u64::from(nh.nz.max(1))),
+                u64::from(nh.nx)
+                    .saturating_mul(u64::from(nh.ny))
+                    .saturating_mul(u64::from(nh.nz)),
             ),
             _ => continue,
         };
