@@ -1323,9 +1323,15 @@ pub(crate) fn probe_feedpoints(
     // What holds whatever the solver is printed on every solver (FND-341): the
     // list sat inside the Hallén-only arm above, so `converge --solver mpie` dropped
     // the close-parallel and overridden-source warnings the main command prints
-    // unconditionally (`main.rs`, beside `solver_neutral_warnings`).
+    // unconditionally (`main.rs`, beside `solver_neutral_warnings`). The list holds
+    // the deck's `FR` caveats too (a probe solves the deck's own `FR`): the probe
+    // never printed them while they were a second list (FND-390).
     if print_caveats {
-        for w in nec_solver::validate::solver_neutral_warnings(deck, &segs) {
+        for w in nec_solver::validate::solver_neutral_warnings(
+            deck,
+            &segs,
+            nec_solver::validate::RunFrequencies::Deck,
+        ) {
             eprintln!("{}warning: {w}", cfg.stderr_prefix);
         }
     }
