@@ -839,6 +839,19 @@ mod wire_frequency_gate_tests {
         );
     }
 
+    /// FND-370: a geometry card's field its arm does not use is the parser's to
+    /// refuse too: `GS 0.5 0 1` solved here, as in every frontend, where nec2c stops.
+    #[test]
+    fn a_task_with_an_unreadable_geometry_field_is_refused() {
+        let deck = DIPOLE.replace("GE\n", "GS 0.5 0 1\nGE\n");
+        assert_ne!(deck, DIPOLE);
+        let err = solve_deck_at_frequency(&deck, 14.2e6, "hallen").expect_err("must be refused");
+        assert!(
+            matches!(&err, SolveError::ParseError(m) if m.contains("GS field 1 = '0.5'")),
+            "{err:?}"
+        );
+    }
+
     /// FND-290 moved the wire-frequency check from before the parse into the
     /// shared gate, which runs after geometry: a task whose deck and frequency
     /// are both bad now reports the deck. Pinned so the order is a decision,
