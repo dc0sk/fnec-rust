@@ -33,7 +33,10 @@
 //! them: a program card's I1–I4 then F1–F6 (fields 1–10), a geometry card's I1,
 //! I2 then F1–F7 (fields 1–9), and TL's fnec extensions F7/F8 as fields 11 and
 //! 12. Every card has all twelve, so a position cannot be left out: the array's
-//! length is the type's.
+//! length is the type's. A geometry card's position inside its nine that the
+//! card's arm does not use is read all the same (FND-370) and is [`Disposition::Silent`]
+//! with a refused probe, not [`Disposition::Unused`]; its tenth to twelfth are
+//! unread, as nec2c leaves them.
 
 /// What fnec does with one value at one field position of a card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,7 +55,10 @@ pub enum Disposition {
     /// it is written back out — and not read by any solve in this case: the report
     /// is unchanged. `warned` says whether the parse warns, with `why`.
     Kept { why: &'static str, warned: bool },
-    /// No field of NEC-2's card format: nothing is read here.
+    /// No field of the card's format in this case: a value here changes nothing
+    /// and is not warned about. A program card's such position is still read for
+    /// a number by the positional reader (FND-345); a geometry card's position
+    /// past its ninth is not read at all, as nec2c leaves it (FND-370).
     Unused,
 }
 
@@ -133,6 +139,16 @@ use Disposition::{Consumed as C, Ignored, Refused, Silent, Unused};
 
 const UNUSED: &[Probe] = &[p("1", Unused)];
 
+/// A geometry card's position its arm does not use, inside the nine nec2c reads:
+/// read by the parser's geometry reader and dropped (FND-370). A fraction in I1/I2
+/// or a stray character anywhere is refused, as nec2c stops on it.
+const GEOMETRY_BLANK: &str = "NEC-2 leaves it blank; read and dropped, as nec2c drops it";
+const BLANK_INT: &[Probe] = &[p("1", Silent(GEOMETRY_BLANK)), p("0.5", Refused)];
+const BLANK_REAL: &[Probe] = &[p("1", Silent(GEOMETRY_BLANK)), p("1x", Refused)];
+/// `GE` I2, which nec2c 1.3.1 crashes on (SIGSEGV for 1, 5 and -1): no reference,
+/// so read, dropped and said (FND-370). The parser's warning carries these words.
+const GE_I2: &str = "GE I2 is not a NEC-2 field; nec2c 1.3.1 crashes on a non-zero value";
+
 // The decks. Each solves on main; the probed card goes at `{card}`.
 const DIPOLE_WITH: &str = "CM probe\nCE\nGW 1 11 0 0 -2.5 0 0 2.5 0.001\nGE 0\n{card}\n\
                            EX 0 1 6 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n";
@@ -209,15 +225,15 @@ pub const FIELD_DISPOSITION: &[FieldCase] = &[
         line: "GC 0 0 1 0.001 0.002",
         fnec_args: &[],
         fields: [
-            UNUSED,
-            UNUSED,
+            BLANK_INT,
+            BLANK_INT,
             &[p("1.05", C)],
             &[p("0.0015", C)],
             &[p("0.003", C)],
-            UNUSED,
-            UNUSED,
-            UNUSED,
-            UNUSED,
+            BLANK_REAL,
+            BLANK_REAL,
+            BLANK_REAL,
+            BLANK_REAL,
             UNUSED,
             UNUSED,
             UNUSED,
@@ -232,14 +248,14 @@ pub const FIELD_DISPOSITION: &[FieldCase] = &[
         fnec_args: &[],
         fields: [
             &[p("0", C)],
-            UNUSED,
-            UNUSED,
-            UNUSED,
-            UNUSED,
-            UNUSED,
-            UNUSED,
-            UNUSED,
-            UNUSED,
+            &[p("1", Ignored(GE_I2)), p("0.5", Refused)],
+            BLANK_REAL,
+            BLANK_REAL,
+            BLANK_REAL,
+            BLANK_REAL,
+            BLANK_REAL,
+            BLANK_REAL,
+            BLANK_REAL,
             UNUSED,
             UNUSED,
             UNUSED,
@@ -280,12 +296,12 @@ pub const FIELD_DISPOSITION: &[FieldCase] = &[
             // NEC-2's GR has no angle: 360/I2 means the same either way, any other
             // value is fnec's pre-0.23 reading, refused (FND-247).
             &[p("17", Refused), p("180", Unused)],
-            UNUSED,
-            UNUSED,
-            UNUSED,
-            UNUSED,
-            UNUSED,
-            UNUSED,
+            BLANK_REAL,
+            BLANK_REAL,
+            BLANK_REAL,
+            BLANK_REAL,
+            BLANK_REAL,
+            BLANK_REAL,
             UNUSED,
             UNUSED,
             UNUSED,
@@ -298,15 +314,15 @@ pub const FIELD_DISPOSITION: &[FieldCase] = &[
         line: "GS 0 0 1.1",
         fnec_args: &[],
         fields: [
-            UNUSED,
-            UNUSED,
+            BLANK_INT,
+            BLANK_INT,
             &[p("1.2", C)],
-            UNUSED,
-            UNUSED,
-            UNUSED,
-            UNUSED,
-            UNUSED,
-            UNUSED,
+            BLANK_REAL,
+            BLANK_REAL,
+            BLANK_REAL,
+            BLANK_REAL,
+            BLANK_REAL,
+            BLANK_REAL,
             UNUSED,
             UNUSED,
             UNUSED,
@@ -322,13 +338,13 @@ pub const FIELD_DISPOSITION: &[FieldCase] = &[
         fields: [
             &[p("20", C)],
             &[p("10", C), p("110", C)],
-            UNUSED,
-            UNUSED,
-            UNUSED,
-            UNUSED,
-            UNUSED,
-            UNUSED,
-            UNUSED,
+            BLANK_REAL,
+            BLANK_REAL,
+            BLANK_REAL,
+            BLANK_REAL,
+            BLANK_REAL,
+            BLANK_REAL,
+            BLANK_REAL,
             UNUSED,
             UNUSED,
             UNUSED,
@@ -347,9 +363,9 @@ pub const FIELD_DISPOSITION: &[FieldCase] = &[
             &[p("10", C)],
             &[p("170", C)],
             &[p("0.002", C)],
-            UNUSED,
-            UNUSED,
-            UNUSED,
+            BLANK_REAL,
+            BLANK_REAL,
+            BLANK_REAL,
             UNUSED,
             UNUSED,
             UNUSED,
