@@ -29,6 +29,14 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   accepted it: one rule for every card — move the text to a `CM` line. A non-zero
   `GE` I2, which NEC-2 does not define and nec2c 1.3.1 crashes on, is ignored with a
   warning.
+- **An `NE`/`NH` card with a count of 0, or a coordinate type other than 0 or 1, is
+  refused** (FND-373, #721). nec2c 1.3.1 prints the near-field table's header and
+  no rows for a 0 in `I2`, `I3` or `I4`; fnec read it as 1 — `RP`'s rule, which is
+  nec2c's for `RP` only — and printed one point (`NE 0 0 1 1 …`), or NX·NZ points
+  with NY = 0. The card is now refused by card, field and line, as a `GW` segment
+  count of 0 is, and the grid itself gives no points for 0. nec2c reads any
+  non-zero `I1` as spherical (`NE 2` and `NE 7` print the `NE 1` table); NEC-2
+  defines 0 and 1, so another value is refused, as `GE`'s and `GN`'s were (FND-241).
 - **A finite `GN` with a negative relative permittivity is refused** (FND-375, #718).
   `GN 0 0 0 0 -13 0.005` was solved as ε_r = 0 without a word — the permittivity's
   division guard clamped it — so a 5 m vertical dipole 5 m up read
