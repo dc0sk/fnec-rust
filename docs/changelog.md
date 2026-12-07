@@ -429,6 +429,14 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Changed
 
+- **A GPU crossover that rests on fewer winning sizes than `fnec calibrate` stops
+  at says so** (FND-411, #713). A calibration stops after three winning sizes in a row,
+  or earlier once a CPU run passes 4 s, so a threshold can rest on one win at the
+  edge of what was measured: this workstation's sweep crossover (1000 segments)
+  does. `fnec calibrate`'s summary and the automatic pick's reason now add "the
+  GPU won at only the largest size measured" (or "the 2 largest sizes") in that
+  case. The pick itself and what is measured are unchanged; recalibrating on a
+  quiet host is how to firm such a threshold up.
 - **One pricing for every feedpoint: the CLI, `fnec_py`, the GUI, the worker and the
   gain correction price through `nec_solver::price_feedpoints`** (FND-380, #695).
   Five frontends each walked the driven segments, resolved the drive voltage and
