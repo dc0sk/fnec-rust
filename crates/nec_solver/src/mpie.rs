@@ -474,7 +474,20 @@ fn reaction(segs: &[SegGeom], bm: &[Leg], bn: &[Leg], freq_hz: f64) -> Complex64
             let sn = &segs[ln.seg];
             let tt = dot(tm, ln.flow_tangent(segs));
             let cc = cm * ln.charge(segs);
-            let (a, p) = leg_pair_integrals(sm, lm, sn, ln, k);
+            // A near pair is integrated both ways round and averaged (FND-369):
+            // `leg_pair_integrals` treats its observer and source legs
+            // differently there, so one order alone made `reaction(m, n)` differ
+            // from `reaction(n, m)` by up to 5e-5 between unequal segments, and the
+            // fill, which keeps one triangle, then answered by the order the deck's
+            // cards were written (0.32 ohm on a 7 + 11 segment L). Far pairs use a
+            // product rule that is already symmetric.
+            let (a, p) = if near_pair(sm, sn) {
+                let (a1, p1) = leg_pair_integrals(sm, lm, sn, ln, k);
+                let (a2, p2) = leg_pair_integrals(sn, ln, sm, lm, k);
+                (0.5 * (a1 + a2), 0.5 * (p1 + p2))
+            } else {
+                leg_pair_integrals(sm, lm, sn, ln, k)
+            };
             za += tt * a;
             zp += cc * p;
         }
@@ -1309,6 +1322,49 @@ mod tests {
                     (mn - nm).norm() <= 1e-9 * mn.norm(),
                     "bases {m}, {n}: {mn} vs {nm}"
                 );
+            }
+        }
+    }
+
+    /// FND-369: `reaction` is symmetric between segments of **unequal** length.
+    /// The test above cannot see it: its six segments are equal, so the two
+    /// orders are images of each other. On a `GC`-like geometric mesh (5 m, 21
+    /// segments, each 1/1.1 of the one before) and on an L of 7 + 11 segments,
+    /// integrating a near pair one way round only left 37 of 190 pairs asymmetric,
+    /// the worst by 4.9e-5 relative, and the fill, which keeps one triangle, then
+    /// answered by the order the deck was written in.
+    #[test]
+    fn the_reaction_is_symmetric_between_unequal_segments() {
+        const F: f64 = 29.9e6;
+        // 5 m on z, 21 segments in geometric progression (ratio 1/1.1), 2 mm.
+        let ratio: f64 = 1.0 / 1.1;
+        let first = 5.0 * (1.0 - ratio) / (1.0 - ratio.powi(21));
+        let mut z = -2.5;
+        let mut gc_nodes = vec![[0.0, 0.0, z]];
+        for i in 0..21 {
+            z += first * ratio.powi(i);
+            gc_nodes.push([0.0, 0.0, z]);
+        }
+        let gc_segments = (0..21).map(|i| [i, i + 1]).collect();
+        let gc = MpieGeometry::uniform(gc_nodes, gc_segments, 0.002);
+        // An L: 7 segments along x to (2.5, 0, 0), then 11 up z to (2.5, 0, 2.5).
+        let mut l_nodes: Vec<[f64; 3]> =
+            (0..=7).map(|i| [2.5 * i as f64 / 7.0, 0.0, 0.0]).collect();
+        l_nodes.extend((1..=11).map(|i| [2.5, 0.0, 2.5 * i as f64 / 11.0]));
+        let l_segments = (0..18).map(|i| [i, i + 1]).collect();
+        let l = MpieGeometry::uniform(l_nodes, l_segments, 0.002);
+        for (name, geom) in [("GC", gc), ("L 7 + 11", l)] {
+            let segs = seg_geom(&geom).expect("valid geometry");
+            let (bases, _) = build_bases(geom.nodes.len(), &geom.segments);
+            for m in 0..bases.len() {
+                for n in m + 1..bases.len() {
+                    let mn = reaction(&segs, &bases[m], &bases[n], F);
+                    let nm = reaction(&segs, &bases[n], &bases[m], F);
+                    assert!(
+                        (mn - nm).norm() <= 1e-12 * mn.norm(),
+                        "{name}, bases {m}, {n}: {mn} vs {nm}"
+                    );
+                }
             }
         }
     }
