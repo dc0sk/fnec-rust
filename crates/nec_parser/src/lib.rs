@@ -26,6 +26,7 @@
 
 pub mod template;
 
+use nec_model::card::GEOMETRY_CARDS;
 use nec_model::card::{
     Card, CommentCard, EnCard, ExCard, FrCard, GaCard, GcCard, GeCard, GhCard, GmCard, GnCard,
     GrCard, GsCard, GwCard, GxCard, LdCard, NearFieldCard, NtCard, PtCard, RpCard, TlCard,
@@ -646,6 +647,14 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
             });
         }
 
+        // Every geometry card is read once too, its nine fields by position
+        // (FND-370): I1 and I2 whole numbers, F1–F7 numbers, a missing field 0, the
+        // tenth on unread, as nec2c reads them. The arms still take the fields they
+        // use; this reader checks the ones they leave, after the arm has had its say.
+        let geometry = GEOMETRY_CARDS
+            .contains(&upper.as_str())
+            .then(|| read_geometry(lineno, &upper, rest));
+
         groups.see(&upper, lineno, line, &mut deck, &mut warnings);
 
         match upper.as_str() {
@@ -761,6 +770,19 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
                 }
                 if ground_reflection_flag == 1 {
                     ge_one_line = Some(lineno);
+                }
+                // NEC-2's GE has no I2, and nec2c 1.3.1 crashes on a non-zero one
+                // (SIGSEGV for 1, 5 and -1), so it is no reference: read, dropped,
+                // and said (FND-370).
+                if let Some(Ok(g)) = &geometry {
+                    if g.ints[1] != 0 {
+                        warnings.push(ParseError::IgnoredField {
+                            line: lineno,
+                            card: "GE".to_string(),
+                            field: 2,
+                            why: GE_I2_WHY.to_string(),
+                        });
+                    }
                 }
                 deck.cards.push(Card::Ge(GeCard {
                     ground_reflection_flag,
@@ -1253,11 +1275,47 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
                         Ok(0.0)
                     }
                 };
+                // FND-373: NEC-2 defines I1 = 0 (rectangular) and 1 (spherical);
+                // nec2c reads any non-zero value as spherical, which is its code,
+                // not the format, so another value is refused, as FND-241 refused
+                // GE's and GN's.
+                let coord_type = parse_count(lineno, m, 1, fields[0])?;
+                if coord_type > 1 {
+                    return Err(ParseError::UnsupportedValue {
+                        line: lineno,
+                        card: m.to_string(),
+                        field: 1,
+                        raw: fields[0].to_string(),
+                        reason: "not a NEC-2 coordinate type (0 = rectangular, 1 = \
+                                 spherical); nec2c reads any non-zero value as spherical, \
+                                 which NEC-2 does not define, so the deck is refused"
+                            .to_string(),
+                    });
+                }
+                // A count of 0 prints nec2c's table header and no rows; fnec printed
+                // one point (the `.max(1)` it copied from RP, where nec2c does read
+                // 0 as 1). A card that computes nothing is almost always a blank
+                // field written for 1, so it is refused, as a GW count of 0 is.
+                let points = |field: usize| -> Result<u32, ParseError> {
+                    let n = parse_count(lineno, m, field, fields[field - 1])?;
+                    if n < 1 {
+                        return Err(ParseError::UnsupportedValue {
+                            line: lineno,
+                            card: m.to_string(),
+                            field,
+                            raw: fields[field - 1].to_string(),
+                            reason: "the number of points must be at least 1; nec2c prints \
+                                     an empty table for 0"
+                                .to_string(),
+                        });
+                    }
+                    Ok(n)
+                };
                 let card = NearFieldCard {
-                    coord_type: parse_count(lineno, m, 1, fields[0])?,
-                    nx: parse_count(lineno, m, 2, fields[1])?,
-                    ny: parse_count(lineno, m, 3, fields[2])?,
-                    nz: parse_count(lineno, m, 4, fields[3])?,
+                    coord_type,
+                    nx: points(2)?,
+                    ny: points(3)?,
+                    nz: points(4)?,
                     x0: f(4)?,
                     y0: f(5)?,
                     z0: f(6)?,
@@ -1416,6 +1474,7 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
         }
 
         refuse_unread_fields(positional)?;
+        refuse_unread_fields(geometry)?;
         groups.stored(deck.cards.len());
     }
 
@@ -1479,8 +1538,8 @@ fn parse_radius(line: usize, card: &str, field: usize, raw: &str) -> Result<f64,
 /// writes them), as nec2c needs: it stops on a fractional value where fnec used
 /// to truncate it, so `FR 0 1 29.9 0` read I3 as 29 without a word (FND-300).
 /// Shared by every integer field fnec reads, so they cannot word or test it
-/// differently. A geometry card's integer fields that fnec never reads (`GS` I1/I2,
-/// `GC` I1/I2, `GE` I2) are not read at all, and so not checked (FND-370).
+/// differently, and every geometry card's I1 and I2 go through it, the ones fnec
+/// does not use too ([`read_geometry`], FND-370).
 fn parse_whole(line: usize, card: &str, field: usize, raw: &str) -> Result<f64, ParseError> {
     let v = parse_finite_f64_field(line, card, field, raw)?;
     if v.fract() != 0.0 {
@@ -1574,14 +1633,14 @@ fn is_program_card(mnemonic: &str) -> bool {
     )
 }
 
-/// The refusal of a program card whose own arm did not already refuse it: a
-/// field the one positional reader could not read, on a card fnec ignores or on
-/// `EN` (FND-345). nec2c stops on a fraction or a stray character in an integer
-/// field of any card, so a deck that solved here ran where nec2c stops.
-fn refuse_unread_fields(
-    positional: Option<Result<Positional<'_>, ParseError>>,
-) -> Result<(), ParseError> {
-    match positional {
+/// The refusal of a card whose own arm did not already refuse it: a field the
+/// program cards' positional reader could not read, on a card fnec ignores or on
+/// `EN` (FND-345), or one the geometry reader could not read, in a position the
+/// card's arm does not use (FND-370). nec2c stops on a fraction or a stray
+/// character in an integer field of any card, so a deck that solved here ran
+/// where nec2c stops. One function for both readers, so the sentence is one.
+fn refuse_unread_fields<T>(read: Option<Result<T, ParseError>>) -> Result<(), ParseError> {
+    match read {
         Some(Err(ParseError::BadField {
             line,
             card,
@@ -1592,9 +1651,9 @@ fn refuse_unread_fields(
             card,
             field,
             raw,
-            reason: "not a number: every field of a card is read, ignored cards too, and a \
-                     card takes no trailing text, so a comment after it is refused (as after \
-                     a card fnec solves)"
+            reason: "not a number: every field of a card is read, ignored cards and \
+                     geometry fields fnec does not use too, and a card takes no trailing \
+                     text, so a comment after it is refused (as after a card fnec solves)"
                 .to_string(),
         }),
         Some(Err(e)) => Err(e),
@@ -1675,6 +1734,32 @@ impl Positional<'_> {
             .map(|s| parse_f64(self.line, self.card, field, s))
             .transpose()
     }
+}
+
+/// The text of [`ParseError::IgnoredField`] for a non-zero `GE` I2, the same
+/// words as `nec_model::card::FIELD_DISPOSITION`'s row (FND-370).
+const GE_I2_WHY: &str = "GE I2 is not a NEC-2 field; nec2c 1.3.1 crashes on a non-zero value";
+
+/// A geometry card's fields read by position, as nec2c's `readgm` reads them: I1
+/// and I2 whole numbers inside `i32`, then F1–F7 numbers, a missing field zero,
+/// anything after the ninth unread. The twin of [`Positional`] for the cards in
+/// `nec_model::card::GEOMETRY_CARDS` (FND-370): before it, a position a card's
+/// arm does not use (`GS` I1/I2 and F2–F7, `GE` I2, …) was never read, so
+/// `GS 0.5 0 1` solved where nec2c stops on the `.`.
+struct GeometryFields {
+    ints: [i32; 2],
+}
+
+fn read_geometry(line: usize, card: &str, rest: &str) -> Result<GeometryFields, ParseError> {
+    let mut ints = [0_i32; 2];
+    for (i, field) in parse_fields(rest).iter().take(9).enumerate() {
+        if i < 2 {
+            ints[i] = parse_whole_i32(line, card, i + 1, field)?;
+        } else {
+            parse_f64(line, card, i + 1, field)?;
+        }
+    }
+    Ok(GeometryFields { ints })
 }
 
 /// Whether a field is written as a plain integer (digits, an optional sign).
