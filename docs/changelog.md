@@ -19,7 +19,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 - **The below-0.01 λ caveat of `--ground-solver sommerfeld` names only the
   measurement that reproduces, and the docs say where nec2c's `GN 2` is not a
-  reference** (FND-367). The caveat said "R 5–20 % low (measured against nec2c on a
+  reference** (FND-367, #723). The caveat said "R 5–20 % low (measured against nec2c on a
   λ/2 dipole and a 1.5 λ wire)"; the λ/2 dipole reproduces (6–23 %), the 1.5 λ wire
   cannot have been measured against nec2c, whose `GN 2` breaks — by hundreds of
   ohms, a negative input resistance included — once two points of a deck are about
