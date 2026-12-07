@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/project/test-catalog.md
 status: living
-last_updated: 2026-12-06
+last_updated: 2026-12-07
 ---
 
 # Test catalog
@@ -66,7 +66,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `apps/nec-cli/tests/ignored_card_fields.rs` | 2 | FND-345 — an unreadable field on a card fnec ignores (`KH 0.5`, `CP 99999999999 …`, `XQ 'comment`) or on `EN` refuses the deck, with the same sentence, line and card in the text, JSON and NEC-2D outputs; the controls still solve with the ignored warning |
 | `apps/nec-cli/tests/default_ground.rs` | 3 | FND-338, FND-371 — a finite `GN 0`/`GN 2` that names no medium warns once and solves to the explicit 13 / 0.005 card's digits (anchored on nec2c's explicit-card impedance; nec2c prints NAN for the bare card), a named medium (σ = 0, ε_r = 0, `GN 1`, `GN -1`) is silent, and the NEC-2D report prints the medium the solve used |
 | `apps/nec-cli/tests/integer_fields_nec2c.rs` | 2 | FND-337 — an integer field that saturated or truncated (`GM` ITGI fraction, a negative `GW` tag or segment count, `GM` NRPT/ITS, `NE` I1-I4, a tag past `i32`) is refused by card, field and line, and the controls (whole reals, `GM 0 0`, a bare `GM`) solve as the plain dipole and approach nec2c |
-| `apps/nec-cli/tests/copy_on_empty_nec2c.rs` | 2 | FND-340 — a `GM`/`GR` with a huge count before any wire repeats nothing, and the wire after it solves as the plain dipole (nec2c solves each in a millisecond; `GR 5 2147483647` was refused with a tag overflow after 6 s); the same count after the wire still fails the segment budget |
+| `apps/nec-cli/tests/copy_on_empty_nec2c.rs` | 3 | FND-340 — a `GM`/`GR` with a huge count before any wire repeats nothing, and the wire after it solves as the plain dipole (nec2c solves each in a millisecond; `GR 5 2147483647` was refused with a tag overflow after 6 s); the same count after the wire still fails the segment budget. FND-374 (rejected as a defect) — a `GM` whose ITS names a tag above every wire is refused with "no wire is defined before this card" (nec2c solves the wire after it unmoved, even one carrying the tag) |
 | `apps/nec-cli/tests/input_impedance.rs` | 13 | FND-309 — `EX` I4's input-impedance print (`INPUT_IMPEDANCE`) against nec2c 1.3.1: the fixed-factor and largest-\|Z\| tables within 1.5 % of nec2c's \|Z\| plus the identity (normalized = FEEDPOINTS Z / printed factor, phase unnormalized); the source is the last `EX 5`, else the last `EX 0`, found by card (a tag-0 card included) on a two-wire deck whose candidates differ; no table for one frequency or when the last voltage-source card cancels it (each beside a success check); units 2–9 and a negative F3 refused, a plane wave's I4 not; NEC-2D refuses. FND-314: JSON's `input_impedance` on every record, its normalized Z the chosen feedpoint over the factor exactly, the largest-\|Z\| factor and 28 MHz value against nec2c, the row named by index and tag/seg/absolute segment on two wires, none for units digit 0, one point or a partial sweep (which warns), each beside a run that carries it | FND-309, FND-314 |
 | `apps/nec-cli/tests/joined_gaps_node.rs` | 6 | FND-278 — a feed and a lumped load on the two segments either side of a node: the joined (A-continuity) row is the straight solve at a vanishing bend on the conductor paths and the section graph (the graph's radius step linear, zero intercept); the fine-mesh 9× bend ratio stays on nec2c EK; the node-adjacent bend-ratio error halves from 1× to 3×; a real bend carries the caveat naming the MPIE, the straight, vanishing-bend, one-gap and unloaded decks none. FND-288: the load given as a `--loads-config` Laplace load carries the same caveat, in free space and over PEC ground (the image route), its solve identical to the `LD` deck's; the load moved off the node, a zero-valued one and no config carry none | FND-288 |
 | `apps/nec-cli/tests/json_output_contract.rs` | 9 | JSON output valid/stable, required fields, sweep records; every feedpoint in `feedpoints` (two-source deck: both rows, the text report's, the first identical to the top level, the pair within 3.5 % of nec2c), with controls (one source, a sweep, a receive deck's bare `[]`, the caveat on the record) (FND-291); FND-359: a JSON run computes no pattern or near-field table (`rp_exec`/`nf_exec` read `skipped`, `none` for a deck with no such card), says once which cards it did not compute, and prints the bytes of the deck without them; the text run of the same deck still prints every section | FR-008, PH4-CHK-003, FND-291 |
@@ -197,7 +197,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/interior_joins.rs` | 4 | FND-192: a T drawn with its stem on a bar joint is the T (equal to the T drawn as halves, against nec2c), an X crossing at a shared joint is four arms, the merged wire list sees the junction, a plane wave on it is received exactly as on the T drawn as halves | FND-192 |
 | `crates/nec_worker/tests/gpu_exec.rs` | 2 | Worker-level GPU execution vs CPU parity | PH7-CHK-004 |
 
-Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1085 --> **1085** test
+Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1086 --> **1086** test
 functions across the `tests/` binaries listed above.
 
 ## Unit tests (in `src/`)
@@ -222,7 +222,7 @@ Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=867 --> **867** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1959 --> **1959** = 867 unit + 1085 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1960 --> **1960** = 867 unit + 1086 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 
