@@ -25,6 +25,14 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   count of 0 is, and the grid itself gives no points for 0. nec2c reads any
   non-zero `I1` as spherical (`NE 2` and `NE 7` print the `NE 1` table); NEC-2
   defines 0 and 1, so another value is refused, as `GE`'s and `GN`'s were (FND-241).
+- **A `GM` whose ITS names a tag above every wire now says that no wire is defined
+  before it** (FND-374, rejected as a defect, #714). The deck is still refused, on
+  purpose: nec2c 1.3.1 ignores such a card and solves the wires after it unmoved,
+  even a wire carrying the named tag, which would be an answer for a different
+  antenna. The message read "no segment has tag 5, so there is nothing to move from
+  there"; it now says the card moves only the wires above it, and what nec2c does
+  instead. A `GM` with ITS = 0 before any wire names nothing and stays a no-op
+  (FND-340).
 - **An explicit `--exec gpu` sweep is warned by the sweep's crossover, as the
   automatic pick judges it, and the `--exec` sentences count the segments a deck
   solves** (FND-401, FND-402, #705). The small-deck warning always quoted the
