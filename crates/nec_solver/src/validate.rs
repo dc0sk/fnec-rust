@@ -79,21 +79,36 @@ pub fn close_parallel_wire_warning(segs: &[Segment]) -> Option<String> {
     ))
 }
 
-/// The geometry caveats that hold whatever the solver: the one list the CLI
-/// prints and [`diagnose`] returns, so a frontend cannot miss one (FND-274; the
-/// superseded-`FR` warning, which needs no geometry, is read separately).
+/// The geometry caveats that hold whatever the solver (FND-274): part of
+/// [`solver_neutral_warnings`], the one list every frontend prints.
 pub fn solver_neutral_geometry_warnings(segs: &[Segment]) -> Vec<String> {
     close_parallel_wire_warning(segs).into_iter().collect()
 }
 
-/// Every caveat that holds whatever the solver: [`solver_neutral_geometry_warnings`]
-/// and the warning for each `EX` card NEC-2 overrides
-/// ([`overridden_source_warnings`], FND-305), which describes the drive every
-/// solver applies. The one list the CLI prints once per run (above `--hosts`, so a
-/// distributed run carries it) and [`diagnose`] returns for the GUI and the
-/// bindings, on Hallén and the MPIE alike.
-pub fn solver_neutral_warnings(deck: &NecDeck, segs: &[Segment]) -> Vec<String> {
-    let mut out = solver_neutral_geometry_warnings(segs);
+/// Every caveat that holds whatever the solver, and the only list of them: the
+/// `FR` caveats (`superseded_frequency_warnings`) when the run solves the
+/// deck's own `FR` cards, then [`solver_neutral_geometry_warnings`] and the
+/// warning for each `EX` card NEC-2 overrides ([`overridden_source_warnings`],
+/// FND-305), which describes the drive every solver applies. The CLI prints it
+/// once per run (above `--hosts`, so a distributed run carries it), the probe
+/// behind `converge` and `sweep --resonance` prints it, and [`diagnose`] returns
+/// it for the GUI and the bindings, on Hallén and the MPIE alike.
+///
+/// With [`RunFrequencies::Given`] the `FR` caveats are left out: a list that
+/// replaces every `FR` card (`--sweep-config`, the GUI's sweep range) makes a
+/// sentence about which card governs name frequencies that never run (FND-210).
+/// They were once read separately, beside this list, and the probe that asked
+/// for this list alone never printed them (FND-390).
+pub fn solver_neutral_warnings(
+    deck: &NecDeck,
+    segs: &[Segment],
+    frequencies: RunFrequencies<'_>,
+) -> Vec<String> {
+    let mut out = match frequencies {
+        RunFrequencies::Deck => superseded_frequency_warnings(deck),
+        RunFrequencies::Given { .. } => Vec::new(),
+    };
+    out.extend(solver_neutral_geometry_warnings(segs));
     out.extend(overridden_source_warnings(deck, segs));
     out
 }
@@ -1642,7 +1657,7 @@ fn fr_field_hint(deck: &NecDeck) -> String {
 /// degenerate. A degenerate card that never runs is not grounds to refuse a deck
 /// the reference answers — but it is almost certainly a typo, so it is said out
 /// loud.
-pub fn superseded_frequency_warnings(deck: &NecDeck) -> Vec<String> {
+fn superseded_frequency_warnings(deck: &NecDeck) -> Vec<String> {
     let mut out = crate::frequency::superseded_fr_warnings(deck);
     let sweeps = crate::frequency::fr_sweeps(deck);
     if sweeps.len() > 1 {
@@ -1730,20 +1745,12 @@ pub fn grid_budget_error(deck: &NecDeck) -> Option<String> {
             ),
             Card::Ne(ne) => (
                 "NE",
-                vec![
-                    u64::from(ne.nx.max(1)),
-                    u64::from(ne.ny.max(1)),
-                    u64::from(ne.nz.max(1)),
-                ],
+                vec![u64::from(ne.nx), u64::from(ne.ny), u64::from(ne.nz)],
                 MAX_GRID_POINTS,
             ),
             Card::Nh(nh) => (
                 "NH",
-                vec![
-                    u64::from(nh.nx.max(1)),
-                    u64::from(nh.ny.max(1)),
-                    u64::from(nh.nz.max(1)),
-                ],
+                vec![u64::from(nh.nx), u64::from(nh.ny), u64::from(nh.nz)],
                 MAX_GRID_POINTS,
             ),
             // A plane-wave EX carries NTHETA and NPHI in its tag and segment
@@ -1810,15 +1817,15 @@ pub fn grid_cards(deck: &NecDeck) -> GridCards {
             ),
             Card::Ne(ne) => (
                 &mut g.ne,
-                u64::from(ne.nx.max(1))
-                    .saturating_mul(u64::from(ne.ny.max(1)))
-                    .saturating_mul(u64::from(ne.nz.max(1))),
+                u64::from(ne.nx)
+                    .saturating_mul(u64::from(ne.ny))
+                    .saturating_mul(u64::from(ne.nz)),
             ),
             Card::Nh(nh) => (
                 &mut g.nh,
-                u64::from(nh.nx.max(1))
-                    .saturating_mul(u64::from(nh.ny.max(1)))
-                    .saturating_mul(u64::from(nh.nz.max(1))),
+                u64::from(nh.nx)
+                    .saturating_mul(u64::from(nh.ny))
+                    .saturating_mul(u64::from(nh.nz)),
             ),
             _ => continue,
         };
@@ -2827,10 +2834,7 @@ fn diagnose_run(
     for w in unrecognised_excitation_warnings(deck) {
         out.push(ValidationDiagnostic::warning(w));
     }
-    for w in superseded_frequency_warnings(deck) {
-        out.push(ValidationDiagnostic::warning(w));
-    }
-    for w in solver_neutral_warnings(deck, segs) {
+    for w in solver_neutral_warnings(deck, segs, frequencies) {
         out.push(ValidationDiagnostic::warning(w));
     }
 
@@ -2907,6 +2911,75 @@ mod tests {
         );
         assert!(diags.is_empty(), "unexpected diagnostics: {diags:?}");
         assert!(!has_error(&diags));
+    }
+
+    // --- the FR caveats: one list, gated on the run's frequencies (FND-390) ------
+
+    const TWO_FR: &str = "GW 1 21 -5.278 0 0 5.278 0 0 0.001\nGE\nEX 0 1 11 0 1.0 0.0\n\
+                          FR 0 1 0 0 28.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";
+
+    fn superseded_lines(ws: &[String]) -> usize {
+        ws.iter().filter(|w| w.contains("is superseded by")).count()
+    }
+
+    /// `solver_neutral_warnings` carries the deck's `FR` caveats for a run of the
+    /// deck's own `FR`, the truncation sentence among them (no solve, so a
+    /// 100 001-point card is cheap here), and none for a list that replaces them.
+    #[test]
+    fn the_neutral_list_carries_the_fr_caveats_for_a_run_of_the_decks_fr_only() {
+        let given = [14.0e6];
+        let replaced = RunFrequencies::Given {
+            hz: &given,
+            source: "--sweep-config",
+        };
+        let (deck, segs) = deck_and_segs(TWO_FR);
+        let ws = solver_neutral_warnings(&deck, &segs, RunFrequencies::Deck);
+        assert_eq!(superseded_lines(&ws), 1, "{ws:?}");
+        let ws = solver_neutral_warnings(&deck, &segs, replaced);
+        assert_eq!(superseded_lines(&ws), 0, "{ws:?}");
+
+        let (deck, segs) = deck_and_segs(
+            "GW 1 5 -5.278 0 0 5.278 0 0 0.001\nGE\nEX 0 1 3 0 1.0 0.0\n\
+             FR 0 100001 0 0 28.0 0.00001\nEN\n",
+        );
+        let truncated = |ws: &[String]| ws.iter().filter(|w| w.contains("only the first")).count();
+        let ws = solver_neutral_warnings(&deck, &segs, RunFrequencies::Deck);
+        assert_eq!(truncated(&ws), 1, "{ws:?}");
+        let ws = solver_neutral_warnings(&deck, &segs, replaced);
+        assert_eq!(truncated(&ws), 0, "{ws:?}");
+
+        // Control: one FR card, nothing.
+        let (deck, segs) = deck_and_segs(CLEAN_DIPOLE);
+        assert!(solver_neutral_warnings(&deck, &segs, RunFrequencies::Deck).is_empty());
+    }
+
+    /// The GUI's sweep (`diagnose_at` with the tab's range) replaces every `FR`
+    /// card, so it must not say which card governs (FND-418, FND-210's rule for
+    /// the GUI); `diagnose`, a run of the deck's `FR`, says it exactly once.
+    #[test]
+    fn a_gui_sweep_does_not_name_the_superseded_fr_card_and_diagnose_names_it_once() {
+        let (deck, segs) = deck_and_segs(TWO_FR);
+        let ctx = || SolverContext::cli_hallen();
+        let count = |ds: &[ValidationDiagnostic]| {
+            ds.iter()
+                .filter(|d| d.message.contains("is superseded by"))
+                .count()
+        };
+        let solve = diagnose(&deck, &segs, &GroundModel::FreeSpace, 14.2e6, ctx());
+        assert_eq!(count(&solve), 1, "{solve:?}");
+        let hz = [10e6, 11e6];
+        let sweep = diagnose_at(
+            &deck,
+            &segs,
+            &GroundModel::FreeSpace,
+            RunFrequencies::Given {
+                hz: &hz,
+                source: "the sweep",
+            },
+            ctx(),
+        );
+        assert!(!has_error(&sweep), "{sweep:?}");
+        assert_eq!(count(&sweep), 0, "FND-418: {sweep:?}");
     }
 
     // --- diagnose_at: the run's frequencies, not the deck's (FND-344) -----------

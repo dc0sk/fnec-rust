@@ -101,7 +101,7 @@ pub(super) fn small_deck_warning(
     }
     let what = if run.sweep { "a sweep" } else { "one point" };
     match super::exec_profile::crossover(cal, run.sweep, threads) {
-        super::exec_profile::Crossover::At(t) if segments < t => Some(format!(
+        super::exec_profile::Crossover::At { from: t, .. } if segments < t => Some(format!(
             "warning: --exec gpu on a deck that solves {segments} segments: on this host the \
              GPU-resident dense solve is slower than the CPU for {what} below {t} segments \
              (`fnec calibrate`). Without --exec, fnec picks the faster one"
@@ -111,7 +111,9 @@ pub(super) fn small_deck_warning(
              CPU for {what} at any size measured (up to {up_to} solved segments, `fnec \
              calibrate`)"
         )),
-        super::exec_profile::Crossover::At(_) | super::exec_profile::Crossover::Stale(_) => None,
+        super::exec_profile::Crossover::At { .. } | super::exec_profile::Crossover::Stale(_) => {
+            None
+        }
     }
 }
 
