@@ -456,6 +456,19 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Changed
 
+- **The CPU route forms its normal matrix about 6× faster, with the same bits**
+  (FND-404, #709). The Hallén least-squares solve formed `MᴴM` with a triple loop
+  that read two entries one heap row apart for every term and computed both
+  triangles of a Hermitian matrix: 2.24 s of a 2.86 s point on a 1201-segment
+  dipole (78 %; the fill is 3 %, the LU 15 %). The sums now run over a
+  column-major copy, upper triangle only, four columns at a time, and the lower
+  triangle is the exact mirror. Every entry is the same terms added in the same
+  order, so the matrix is bit-identical (a unit test compares every word with the
+  old loop) and every printed digit is unchanged. Still one thread: the 1201-segment
+  point takes 1.15 s where it took 3.55 s (median of 5, load average 6 to 14 on a
+  shared 32-thread host). The column-major copy costs one more `16·N²` bytes while
+  the matrix is formed.
+
 - **A GPU crossover that rests on fewer winning sizes than `fnec calibrate` stops
   at says so** (FND-411, #713). A calibration stops after three winning sizes in a row,
   or earlier once a CPU run passes 4 s, so a threshold can rest on one win at the
