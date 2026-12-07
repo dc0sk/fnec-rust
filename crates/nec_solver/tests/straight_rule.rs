@@ -58,18 +58,23 @@ fn a_wire_split_with_rounded_coordinates_is_one_wire() {
 
 /// A stepped-radius collinear element (4 mm / 8 mm / 4 mm), fed in the thick
 /// middle. The merge refuses unequal radii, so it is a conductor path, not one
-/// wire; it was −7.35 − j1181 on the plain junction rows. Two meshes, converging.
+/// wire; it was −7.35 − j1181 on the plain junction rows. Three meshes, converging.
 ///
 /// Against the MPIE, not nec2c: at a radius step nec2c is no reference (FND-252).
 /// This test pinned Hallén within 5 % of nec2c (76.865 + j39.710 on a 3× mesh),
 /// and both were wrong the same way: one homogeneous solution across each step
 /// made the current jump there, carrying a tenth of the step's reactance or less.
 /// The thick centre shortens the element electrically — the first-order closed
-/// form puts it about 32 Ω of reactance below the uniform 4 mm wire — and on the
-/// section graph Hallén reads 78.082 + j11.178 and 78.299 + j12.230, the MPIE
-/// 78.151 + j12.144 and 78.345 + j12.499. The finer mesh is the finest whose
-/// thick segments stay over 8 radii long; at twice it they are 4.6, and both
-/// solvers drift apart as the thin-wire kernel breaks down.
+/// form puts it about 32 Ω of reactance below the uniform 4 mm wire.
+///
+/// A series, 13 / 21 / 13, 26 / 41 / 26 and 76 / 121 / 76 segments (the finest
+/// 3.1 radii of the thick wire per segment): Hallén's distance from the MPIE
+/// shrinks at every step, 1.42, 0.95 and 0.40 %. This test used to pin 0.45 % at
+/// 30 / 41 / 30 alone, and that was met by a cancellation: with the Hallén kernel
+/// on the SOURCE's radius the distance fell to 0.41 % at 61 centre segments and
+/// then grew, 1.40 % at 81 and 8.07 % at 181, one solver drifting while the other
+/// settled (FND-362; the comment here called it both solvers drifting apart as the
+/// thin-wire kernel broke down, which was never ablated).
 #[test]
 fn a_stepped_radius_element_tracks_the_mpie() {
     let element = |a: u32, b: u32| {
@@ -93,13 +98,31 @@ fn a_stepped_radius_element_tracks_the_mpie() {
             .expect("feed");
         Complex64::new(1.0, 0.0) / i[idx]
     };
-    let coarse = rel(z_in(&element(15, 21), (2, 11)), mpie(15, 21, 11));
-    let fine = rel(z_in(&element(30, 41), (2, 21)), mpie(30, 41, 21));
+    let gaps: Vec<f64> = [(13u32, 21u32), (26, 41), (76, 121)]
+        .iter()
+        .map(|&(a, b)| {
+            let feed = b.div_ceil(2);
+            rel(z_in(&element(a, b), (2, feed)), mpie(a, b, feed))
+        })
+        .collect();
     println!(
-        "stepped radius: {:.2} % -> {:.2} % from the MPIE",
-        coarse * 100.0,
-        fine * 100.0
+        "stepped radius: {:.2} % -> {:.2} % -> {:.2} % from the MPIE",
+        gaps[0] * 100.0,
+        gaps[1] * 100.0,
+        gaps[2] * 100.0
     );
-    assert!(fine < 0.005, "{:.2} % from the MPIE", fine * 100.0);
-    assert!(fine < coarse, "the gap must shrink with refinement");
+    assert!(
+        gaps[0] > gaps[1] && gaps[1] > gaps[2],
+        "the gap must shrink at every step: {gaps:?}"
+    );
+    assert!(
+        gaps[1] < 0.01,
+        "{:.2} % from the MPIE at 41",
+        gaps[1] * 100.0
+    );
+    assert!(
+        gaps[2] < 0.005,
+        "{:.2} % from the MPIE at 121",
+        gaps[2] * 100.0
+    );
 }
