@@ -6,9 +6,10 @@
 //! JSON and NEC-2D outputs refuse it with the same sentence, line and card
 //! included. nec2c 1.3.1 (2026-12-05) stops with exit 255 ("NON-NUMERICAL
 //! CHARACTER '.' IN INTEGER FIELD") on each fractional case below; on `EN 0.5` it
-//! stops after it has printed the result. It reads `PQ x` and a trailing comment
-//! as zero or text and solves them; typed cards are already stricter than nec2c
-//! there, and fnec refuses these for the same reason.
+//! stops after it has printed the result. It solves `PQ x` and a trailing
+//! comment, skipping a token that starts with a letter and reading the next
+//! number in its place (not a 0; FND-376); typed cards are already stricter than
+//! nec2c there, and fnec refuses these for the same reason.
 use std::process::Command;
 
 mod common;

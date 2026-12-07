@@ -1012,3 +1012,122 @@ fn moving_the_neutral_warnings_out_prints_nothing_else() {
     let (stdout, err) = text(&out);
     assert_eq!(marked(&err, "FND-305"), mesh_lines(&stdout).len(), "{err}");
 }
+
+// ---------------------------------------------------------------------------
+// FND-390: the deck's `FR` caveats are printed on every route. They were a
+// second list beside `solver_neutral_warnings`, which the main command asked for
+// and the probe behind `converge` and `sweep --resonance` did not. Measured at
+// 6d4e801 (lines naming `FR card 1`, stderr):
+//
+//   deck                main (hallen, sinusoidal, mpie)  converge  sweep --resonance
+//   two FR cards           1                               0          0
+//   degenerate first FR    2                               0          -
+// ---------------------------------------------------------------------------
+
+const TWO_FR: &str = "CE\nGW 1 21 0 0 -2.5 0 0 2.5 0.001\nGE 0\nEX 0 1 11 0 1 0\n\
+                      FR 0 1 0 0 28.0 0\nFR 0 1 0 0 29.9 0\nEN\n";
+const DEGENERATE_FIRST_FR: &str = "CE\nGW 1 21 0 0 -2.5 0 0 2.5 0.001\nGE 0\nEX 0 1 11 0 1 0\n\
+                                   FR 0 1 0 0 0.0 0\nFR 0 1 0 0 29.9 0\nEN\n";
+const ONE_FR: &str =
+    "CE\nGW 1 21 0 0 -2.5 0 0 2.5 0.001\nGE 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n";
+
+/// The `mesh Nx` names of a run's `MESH` rows, in order.
+fn mesh_names(stdout: &str) -> Vec<String> {
+    mesh_lines(stdout)
+        .iter()
+        .map(|(factor, _, _)| format!("mesh {factor}x: warning: "))
+        .collect()
+}
+
+#[test]
+fn the_fr_warnings_are_printed_on_every_route() {
+    for (name, body, per_run) in [
+        ("two-fr", TWO_FR, 1),
+        ("degenerate", DEGENERATE_FIRST_FR, 2),
+    ] {
+        let deck = temp_deck(&format!("fnd390-{name}"), body);
+        let path = deck.path().to_str().expect("utf-8 path");
+        for solver in ["hallen", "sinusoidal", "mpie"] {
+            let main = fnec(&["--solver", solver, path]);
+            let (_, main_err) = text(&main);
+            assert!(main.status.success(), "{name} {solver}: {main_err}");
+            assert_eq!(
+                marked(&main_err, "FR card 1"),
+                per_run,
+                "{name}, main command, {solver}: {main_err}"
+            );
+
+            let out = converge(deck.path(), &["--solver", solver]);
+            let (stdout, err) = text(&out);
+            assert!(out.status.success(), "{name} converge {solver}: {err}");
+            let names = mesh_names(&stdout);
+            assert!(names.len() >= 3, "{name} converge {solver}: {stdout}");
+            let lines: Vec<&str> = err.lines().filter(|l| l.contains("FR card 1")).collect();
+            assert_eq!(
+                lines.len(),
+                per_run * names.len(),
+                "FND-390: {name}, converge --solver {solver}: {per_run} per mesh: {err}"
+            );
+            // Each mesh says it under its own name, as FND-305's line is (#686).
+            for mesh in &names {
+                assert_eq!(
+                    lines
+                        .iter()
+                        .filter(|l| l.starts_with(mesh.as_str()))
+                        .count(),
+                    per_run,
+                    "{name}, converge --solver {solver}, `{mesh}`: {err}"
+                );
+            }
+        }
+    }
+}
+
+/// A resonance template with the given `FR` cards (the FND-341 dipole).
+fn resonance_template(tag: &str, fr: &str) -> common::TempDeck {
+    common::TempDeck::new(
+        &format!("fnec-fnd390-res-{tag}-{}.nec.toml", std::process::id()),
+        &format!(
+            "[search]\nvar = \"HALF_LEN\"\nlo = 4.5\nhi = 6.0\ntarget_reactance_ohm = 0.0\n\
+             tolerance_ohm = 0.5\nmax_iter = 50\n\n[deck]\ntemplate = \"\"\"\n\
+             GW 1 51 0 0 -$HALF_LEN 0 0 $HALF_LEN 0.001\nGE\nEX 0 1 26 0 1.0 0.0\n\
+             {fr}EN\n\"\"\"\n"
+        ),
+    )
+}
+
+#[test]
+fn sweep_resonance_names_a_superseded_fr_card_once() {
+    let two = resonance_template("two", "FR 0 1 0 0 28.0 0.0\nFR 0 1 0 0 14.2 0.0\n");
+    let out = fnec(&["sweep", "--resonance", two.path().to_str().expect("utf-8")]);
+    let (_, err) = text(&out);
+    assert!(out.status.success(), "{err}");
+    assert_eq!(
+        marked(&err, "is superseded by the last FR card"),
+        1,
+        "FND-390: once, on the first probe: {err}"
+    );
+    // Control: one FR card, no such line.
+    let one = resonance_template("one", "FR 0 1 0 0 14.2 0.0\n");
+    let out = fnec(&["sweep", "--resonance", one.path().to_str().expect("utf-8")]);
+    let (_, err) = text(&out);
+    assert!(out.status.success(), "{err}");
+    assert!(!err.contains("FR card"), "{err}");
+}
+
+/// Controls: a deck with one `FR` card earns no `FR` line on any route.
+#[test]
+fn one_fr_card_is_silent_on_every_route() {
+    let deck = temp_deck("fnd390-one", ONE_FR);
+    let path = deck.path().to_str().expect("utf-8 path");
+    for solver in ["hallen", "mpie"] {
+        let main = fnec(&["--solver", solver, path]);
+        let (_, main_err) = text(&main);
+        assert!(main.status.success(), "{main_err}");
+        assert!(!main_err.contains("FR "), "main {solver}: {main_err}");
+        let out = converge(deck.path(), &["--solver", solver, "--factors", "1,3"]);
+        let (_, err) = text(&out);
+        assert!(out.status.success(), "{err}");
+        assert!(!err.contains("FR "), "converge {solver}: {err}");
+    }
+}

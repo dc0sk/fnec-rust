@@ -592,8 +592,12 @@ impl GraphSystem {
                         .collect();
                 for (i, &r) in sec.segs.iter().enumerate() {
                     let sm = sec.s_mid[i];
+                    // The kernel reads the observing segment's radius (FND-362);
+                    // the grading stays on the source's, whose end it resolves.
+                    let obs_radius = segs[r].radius;
                     let v = crate::corner::graded_breaks(s0, sm, src.seg.radius, &breaks, |s| {
-                        crate::corner::f_n(at_s(s), tan, &src.seg, k) * (k * (sm - s)).cos()
+                        crate::corner::f_n(at_s(s), tan, &src.seg, k, obs_radius)
+                            * (k * (sm - s)).cos()
                     });
                     m[r][src.col] += v * src.weight * sec.signs[i];
                 }
@@ -613,6 +617,13 @@ impl GraphSystem {
                 }
                 let sec = &graph.sections[j];
                 let sigma = if at_end { sec.length } else { 0.0 };
+                // The observer is the section's end segment at this node (FND-362).
+                let end_seg = if at_end {
+                    sec.segs[sec.segs.len() - 1]
+                } else {
+                    sec.segs[0]
+                };
+                let obs_radius = segs[end_seg].radius;
                 let (s0, p0, tan) = (ref_s(j), ref_pt(j), sec.tangent);
                 let at_s = |s: f64| {
                     [
@@ -631,7 +642,8 @@ impl GraphSystem {
                             .flatten()
                             .collect();
                     let v = crate::corner::graded_breaks(s0, sigma, src.seg.radius, &breaks, |s| {
-                        crate::corner::f_n(at_s(s), tan, &src.seg, k) * kernel(k * (sigma - s))
+                        crate::corner::f_n(at_s(s), tan, &src.seg, k, obs_radius)
+                            * kernel(k * (sigma - s))
                     });
                     row[src.col] += v * src.weight;
                 }
