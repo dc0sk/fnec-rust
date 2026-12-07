@@ -121,7 +121,9 @@ fn cs_zmatrix_fill(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_w
                   + obs.dir_z * src.dir_z;
 
     let half = src.length * 0.5f;
-    let a    = src.radius;
+    // The observer's radius, as the CPU element (`matrix.rs::elem`) takes it
+    // (FND-362): row i is the potential on segment i's surface.
+    let a    = obs.radius;
 
     var int_re: f32 = 0.0f;
     var int_im: f32 = 0.0f;
