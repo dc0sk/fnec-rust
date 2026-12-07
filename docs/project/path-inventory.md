@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/project/path-inventory.md
 status: living
-last_updated: 2026-12-06
+last_updated: 2026-12-07
 ---
 
 # Path inventory for cross-cutting concerns
