@@ -61,8 +61,10 @@ fn a_current_source_on_a_stepped_wire_prices_as_the_voltage_source() {
         (v - i).norm() < 1e-9 * v.norm(),
         "EX 0 {v:.9} vs EX 4 {i:.9}"
     );
-    // 78.552 + j37.405 on the graph; 78.59 + j28.10 on one (C, D) across the step.
-    assert!((v.im - 37.405).abs() < 0.01, "{v:.4}");
+    // 78.528 + j37.567 on the graph, the Hallén kernel on the observer's radius
+    // (FND-362; 78.552 + j37.405 on the source's); 78.59 + j28.10 on one (C, D)
+    // across the step.
+    assert!((v.im - 37.5665).abs() < 0.01, "{v:.4}");
     let deck = nec_parser::parse(&stepped("", "EX 4 2 23 0 1 0"))
         .expect("parses")
         .deck;
