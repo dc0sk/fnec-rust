@@ -541,9 +541,14 @@ fn bracket(
     r_te * (j0 + j2) - r_tm * kz0_rel2 * (j0 - j2)
 }
 
-/// Number of quadrature points per branch (propagating / evanescent). The integrand
-/// is smooth under the sin/cosh substitution, so a few thousand points give
-/// machine-precision (validated in `studies/sommerfeld-ground/`).
+/// Number of uniform quadrature steps per branch (propagating / evanescent). The
+/// integrand is smooth under the sin/cosh substitution except within
+/// `1/√abs(εc)` of grazing incidence (`kz0 = 0`), where `R_TM` turns over: there a
+/// uniform step is not precise to any number of digits once that width is below
+/// it (abs(εc) of order 1/h², 6.5e6 at 4000 steps), and the vertical–vertical term kept an error
+/// that did not vanish with `σ` (FND-366). [`reflected_e_projected_fast`] grades
+/// that end ([`graded_trapezoid`]); [`reflected_ex_horizontal`] does not need to —
+/// its `R_TM` term carries `kz0²`, which vanishes there.
 const N_QUAD: usize = 4000;
 
 /// Reflected `E_x` of an x-directed Hertzian element (unit current moment `I·dl = 1`)
@@ -625,6 +630,13 @@ const NR_DYAD: usize = 800;
 /// forces the perfect-conductor limit. This is the shared foundation of the
 /// arbitrary-orientation feedpoint correction (Level 1) and the DCIM Z-matrix kernel
 /// (Level 2).
+///
+/// **Limit (FND-366):** its radial steps are uniform (`NR_DYAD`), so above
+/// abs(εc) ≈ 1e5 the turn of `R_TM` within `1/√abs(εc)` of grazing incidence is
+/// narrower than a step, and a vertical source or observation keeps an error that
+/// does not vanish as `σ` grows. This is the slow 2-D test oracle, and resolving
+/// that end here would cost about 96× its samples; [`reflected_e_projected_fast`]
+/// and the remainder integrals grade it instead.
 #[allow(clippy::too_many_arguments)]
 pub fn reflected_e_projected(
     src_dir: [f64; 3],
@@ -765,20 +777,19 @@ pub fn reflected_e_projected_fast(
     };
 
     // Radial substitution (propagating θ + evanescent t); (λ/kz0) dλ is the weight.
+    // Both branches are graded toward grazing incidence as the remainder
+    // integrals are ([`graded_trapezoid`], FND-366).
+    let x0 = grazing_offset(eps_c);
     let mut ip = Complex64::new(0.0, 0.0);
     let th_lo = 1e-9;
     let th_hi = std::f64::consts::FRAC_PI_2 - 1e-9;
-    let h0 = (th_hi - th_lo) / N_QUAD as f64;
-    for i in 0..=N_QUAD {
-        let theta = th_lo + h0 * i as f64;
+    graded_trapezoid(th_hi - th_lo, N_QUAD, x0, &mut |x, w| {
+        let theta = th_hi - x;
         let lambda = k0 * theta.sin();
         let a = Complex64::new(k0 * theta.cos(), 0.0);
         let phase = (Complex64::new(0.0, -1.0) * a * d).exp();
-        let f = Complex64::new(k0 * theta.sin(), 0.0) * phase * b_of(lambda, a);
-        let wgt = if i == 0 || i == N_QUAD { 0.5 } else { 1.0 };
-        ip += wgt * f;
-    }
-    ip *= h0;
+        ip += w * Complex64::new(k0 * theta.sin(), 0.0) * phase * b_of(lambda, a);
+    });
 
     let t_max = if d > 0.0 {
         (45.0 / (k0 * d)).asinh()
@@ -786,17 +797,13 @@ pub fn reflected_e_projected_fast(
         8.0
     };
     let mut ie = Complex64::new(0.0, 0.0);
-    let h1 = (t_max - 1e-9) / N_QUAD as f64;
-    for i in 0..=N_QUAD {
-        let t = 1e-9 + h1 * i as f64;
+    graded_trapezoid(t_max - 1e-9, N_QUAD, x0, &mut |x, w| {
+        let t = 1e-9 + x;
         let lambda = k0 * t.cosh();
         let a = Complex64::new(0.0, -k0 * t.sinh());
         let phase = (Complex64::new(0.0, -1.0) * a * d).exp();
-        let f = Complex64::new(0.0, k0 * t.cosh()) * phase * b_of(lambda, a);
-        let wgt = if i == 0 || i == N_QUAD { 0.5 } else { 1.0 };
-        ie += wgt * f;
-    }
-    ie *= h1;
+        ie += w * Complex64::new(0.0, k0 * t.cosh()) * phase * b_of(lambda, a);
+    });
 
     Complex64::new(k0 * ETA0 / (8.0 * pi * pi), 0.0) * (ip + ie)
 }
@@ -861,32 +868,23 @@ fn remainder_integrals(rho: f64, d: f64, k0: f64, eps_c: Complex64) -> [Complex6
             out[i] += (phase * c[i] - tail * c_inf[i]) * jn[SIX_ORDER[i]];
         }
     };
-    // Trapezoid over [lo, hi] in n steps of a substitution `at(s) -> (λ, kz0,
-    // (λ/kz0)dλ/ds, dλ/ds)`.
-    let mut trapezoid =
-        |lo: f64, hi: f64, n: usize, at: &dyn Fn(f64) -> (f64, Complex64, Complex64, f64)| {
-            let h = (hi - lo) / n as f64;
-            for i in 0..=n {
-                let w = if i == 0 || i == n { 0.5 * h } else { h };
-                let (lambda, kz0, m, dl) = at(lo + h * i as f64);
-                sample(lambda, kz0, m * w, dl * w);
-            }
-        };
-    // Propagating: λ = k0 sinθ, kz0 = k0 cosθ, (λ/kz0)dλ = k0 sinθ dθ.
+    // Both branches meet at grazing incidence (kz0 = 0), where `R_TM − K` turns
+    // over within 1/√abs(εc) of it: their pieces that touch it are graded there
+    // (FND-366, [`graded_trapezoid`]).
+    let x0 = grazing_offset(eps_c);
+    // Propagating: λ = k0 sinθ, kz0 = k0 cosθ, (λ/kz0)dλ = k0 sinθ dθ; grazing at
+    // the upper end, so θ = θ_hi − x.
     let n_prop = 1000.max((8.0 * k0 * rho).ceil() as usize);
-    trapezoid(
-        1e-9,
-        std::f64::consts::FRAC_PI_2 - 1e-9,
-        n_prop,
-        &|th: f64| {
-            (
-                k0 * th.sin(),
-                Complex64::new(k0 * th.cos(), 0.0),
-                Complex64::new(k0 * th.sin(), 0.0),
-                k0 * th.cos(),
-            )
-        },
-    );
+    let (th_lo, th_hi) = (1e-9, std::f64::consts::FRAC_PI_2 - 1e-9);
+    graded_trapezoid(th_hi - th_lo, n_prop, x0, &mut |x, w| {
+        let th = th_hi - x;
+        sample(
+            k0 * th.sin(),
+            Complex64::new(k0 * th.cos(), 0.0),
+            Complex64::new(k0 * th.sin() * w, 0.0),
+            k0 * th.cos() * w,
+        );
+    });
     // Evanescent: λ = k0 cosh t, kz0 = −j k0 sinh t, (λ/kz0)dλ = j k0 cosh t dt.
     let evanescent = |t: f64| {
         (
@@ -901,7 +899,27 @@ fn remainder_integrals(rho: f64, d: f64, k0: f64, eps_c: Complex64) -> [Complex6
     let lambda_cap = (45.0 / d).min(4.0 * scale);
     let t_cap = (lambda_cap / k0).max(1.0).acosh().clamp(1e-6, t_max);
     let n_cap = 1000.max((t_cap * rho * lambda_cap / 0.5).ceil() as usize);
-    trapezoid(1e-9, t_cap, n_cap.min(MAX_REMAINDER_SAMPLES), &evanescent);
+    // Grazing at the lower end, so t = 1e-9 + x.
+    graded_trapezoid(
+        t_cap - 1e-9,
+        n_cap.min(MAX_REMAINDER_SAMPLES),
+        x0,
+        &mut |x, w| {
+            let (lambda, kz0, m, dl) = evanescent(1e-9 + x);
+            sample(lambda, kz0, m * w, dl * w);
+        },
+    );
+    // Trapezoid over [lo, hi] in n steps of a substitution `at(s) -> (λ, kz0,
+    // (λ/kz0)dλ/ds, dλ/ds)`, for the pieces away from grazing incidence.
+    let mut trapezoid =
+        |lo: f64, hi: f64, n: usize, at: &dyn Fn(f64) -> (f64, Complex64, Complex64, f64)| {
+            let h = (hi - lo) / n as f64;
+            for i in 0..=n {
+                let w = if i == 0 || i == n { 0.5 * h } else { h };
+                let (lambda, kz0, m, dl) = at(lo + h * i as f64);
+                sample(lambda, kz0, m * w, dl * w);
+            }
+        };
     // Beyond λ_cap the integrand decays as (|kg|/λ)² but still oscillates as λρ:
     // uniform in λ at under half a radian per step out to 30·(|kg| + k0), then the
     // t-substitution's geometric steps to e^{−45}. Measured: 300 in place of 30
@@ -943,6 +961,72 @@ fn remainder_integrals(rho: f64, d: f64, k0: f64, eps_c: Complex64) -> [Complex6
 /// A bound on one remainder integral's sampling below `λ_cap` (a ground far
 /// more conductive than sea water at a long distance would ask for more).
 const MAX_REMAINDER_SAMPLES: usize = 400_000;
+
+/// Growth of the quadrature step away from grazing incidence: a step is at most
+/// `GRAZING_GRADE` of its distance from it (plus [`grazing_offset`]), FND-366.
+const GRAZING_GRADE: f64 = 0.025;
+
+/// The innermost scale of the grading at grazing incidence, as a fraction of the
+/// width `abs(δ) = 1/√abs(εc)` over which `R_TM − K` turns over there.
+const GRAZING_OFFSET_FRACTION: f64 = 0.125;
+
+/// The least grading offset: an `εc` so large its magnitude overflows (an absurd
+/// `σ`) would give 0, and a step of `GRAZING_GRADE · x` never leaves `x = 0`. Ten
+/// times the `1e-9` the branches stop short of grazing incidence by.
+const GRAZING_OFFSET_MIN: f64 = 1e-10;
+
+/// The grading offset `X0 = abs(δ)/8`, `δ = 1/√εc`, clamped to
+/// [`GRAZING_OFFSET_MIN`]: finite and positive for every `εc`, an overflowed or
+/// NaN one included.
+fn grazing_offset(eps_c: Complex64) -> f64 {
+    (GRAZING_OFFSET_FRACTION / eps_c.norm().sqrt()).max(GRAZING_OFFSET_MIN)
+}
+
+/// Nodes `0 = x_0 < x_1 < … = len` of a quadrature whose step grows away from
+/// grazing incidence at `x = 0`: `step(x) = min(h, GRAZING_GRADE·(x + x0))`, so
+/// far from it the nodes are `h` apart and near it they resolve `x0`
+/// geometrically. The last interval is between half a step and one and a half.
+/// While the node count is under [`MAX_REMAINDER_SAMPLES`] the steps are graded;
+/// beyond it they are `h`, so the count is bounded by that plus `len/h` whatever
+/// `x0` is.
+fn grazing_nodes(len: f64, h: f64, x0: f64) -> Vec<f64> {
+    let mut xs = vec![0.0];
+    let mut x = 0.0f64;
+    loop {
+        let step = if xs.len() < MAX_REMAINDER_SAMPLES {
+            h.min(GRAZING_GRADE * (x + x0))
+        } else {
+            h
+        };
+        if x + 1.5 * step >= len {
+            xs.push(len);
+            return xs;
+        }
+        x += step;
+        xs.push(x);
+    }
+}
+
+/// The trapezoid rule over `[0, len]` on [`grazing_nodes`] with the uniform step
+/// `len/n`: `f(x, weight)` at each node (FND-366).
+///
+/// Both branches of a Sommerfeld integral end at grazing incidence (`kz0 = 0`),
+/// where `R_TM − K ≈ −2δ/(u + δ)` (`u = kz0/k0`, `δ = 1/√εc`) changes by order one
+/// over a width `abs(δ)` on either side. A uniform step wider than that turns each
+/// branch's end sample into a whole half step's error, `≈ −k0·(h_prop + j·h_evan)·J0(k0ρ)`
+/// in the vertical–vertical integral, independent of the height and of `σ` once
+/// `abs(δ)` is below the step: the floor a wire with a vertical part kept as the
+/// ground tended to a perfect one. Over soil `GRAZING_GRADE·x0 > h` and the rule is
+/// the uniform one.
+fn graded_trapezoid(len: f64, n: usize, x0: f64, f: &mut dyn FnMut(f64, f64)) {
+    let xs = grazing_nodes(len, len / n as f64, x0);
+    let last = xs.len() - 1;
+    for i in 0..=last {
+        let lo = xs[i.saturating_sub(1)];
+        let hi = xs[(i + 1).min(last)];
+        f(xs[i], 0.5 * (hi - lo));
+    }
+}
 
 /// The reflected field projected on `obs_dir` from a unit moment along `src_dir`
 /// given the six radial integrals at that `(ρ, d)` — the combination of
@@ -1849,11 +1933,51 @@ mod tests {
     /// Toward a perfect ground the correction vanishes (the scalar-Γ image is then
     /// exact): on a horizontal wire at σ = 1e7 S/m it is 0.005 Ω. An absolute control
     /// on the image split — a `K − Γ` that did not cancel would leave volts here.
-    /// (A wire with a vertical part keeps a floor of tenths of an ohm, FND-366.)
+    /// [`a_vertical_wire_over_a_near_perfect_ground_needs_no_correction`] is its twin.
     #[test]
     fn a_horizontal_wire_over_a_near_perfect_ground_needs_no_correction() {
         let (_, got, _) = correction_error(5.0, 0.3, 0.0, 21, 13.0, 1.0e7);
         assert!(got.norm() < 0.02, "ΔZ {got:.5}");
+    }
+
+    /// The correction of a straight wire `tilt_deg` from horizontal, 5 m long, its
+    /// centre 3 m up, 21 segments, over εr 13 and `sigma`.
+    fn upright_correction(tilt_deg: f64, sigma: f64) -> Complex64 {
+        let n = 21;
+        let (mids, dirs, lens, curr, _) = tilted_wire(5.0, 3.0, tilt_deg, n);
+        ground_z_correction(&mids, &dirs, &lens, &curr, n / 2, FREQ, 13.0, sigma)
+            .expect("a straight wire above ground qualifies")
+    }
+
+    /// FND-366, limit tier: a wire with a vertical part over a near-perfect ground
+    /// needs no correction either. The remainder integrals' uniform end samples at
+    /// grazing incidence left a floor that did not fall with `σ` — tenths of an ohm
+    /// in the vertical–vertical term, about half that at 45° — until both branches
+    /// were graded there.
+    #[test]
+    fn a_vertical_wire_over_a_near_perfect_ground_needs_no_correction() {
+        for tilt in [90.0, 45.0] {
+            let got = upright_correction(tilt, 1.0e7);
+            eprintln!("{tilt}°: ΔZ {got:.5}");
+            assert!(got.norm() < 0.02, "{tilt}°: ΔZ {got:.5}");
+        }
+    }
+
+    /// FND-366: the vertical wire's correction falls as `1/√σ`, as the horizontal
+    /// one's does — a hundredfold in `σ` is tenfold in `|ΔZ|`. With the floor it
+    /// was flat (ratio 1).
+    #[test]
+    fn the_vertical_correction_falls_as_the_root_of_the_conductivity() {
+        let (a, b) = (
+            upright_correction(90.0, 1.0e4),
+            upright_correction(90.0, 1.0e6),
+        );
+        let ratio = a.norm() / b.norm();
+        eprintln!("|ΔZ(1e4)| / |ΔZ(1e6)| = {ratio:.3} ({a:.5} / {b:.5})");
+        assert!(
+            (ratio - 10.0).abs() < 1.5,
+            "|ΔZ(1e4)| / |ΔZ(1e6)| = {ratio:.3} ({a:.5} / {b:.5})"
+        );
     }
 
     /// A tilted wire whose lower end rests on the ground plane has every midpoint
@@ -1919,6 +2043,8 @@ mod remainder_tests {
 
     const FREQ: f64 = 14.2e6;
     const GROUNDS: [(f64, f64); 2] = [(13.0, 0.005), (81.0, 5.0)];
+    /// The split's tolerance over σ = 1e7 (FND-366).
+    const SPLIT_TOL_METAL: f64 = 5e-4;
     const DIRS: [[f64; 3]; 4] = [
         [1.0, 0.0, 0.0],
         [0.0, 0.0, 1.0],
@@ -1932,7 +2058,8 @@ mod remainder_tests {
     /// where the full kernel's own quadrature converges (`ρ/d ≤ 10`).
     #[test]
     fn the_full_kernel_is_k_times_the_image_plus_the_remainder() {
-        for (eps_r, sigma) in GROUNDS {
+        let mut worst = [0.0f64; 2];
+        for (g, (eps_r, sigma)) in GROUNDS.into_iter().enumerate() {
             let k = ground_image_factor(FREQ, eps_r, sigma);
             for (dx, dy, d) in [
                 (0.0, 0.0, 0.1),
@@ -1949,8 +2076,11 @@ mod remainder_tests {
                         let pec =
                             reflected_e_projected_fast(s, o, dx, dy, d, FREQ, eps_r, sigma, true);
                         let rem = reflected_remainder_direct(s, o, dx, dy, d, FREQ, eps_r, sigma);
-                        // Measured: ≤ 2.4e-5 (εr 13) and ≤ 1.5e-3 (sea water)
-                        // absolute, against |remainder| ≥ 0.1 at these points.
+                        worst[g] = worst[g].max((full - k * pec - rem).norm());
+                        // Measured (2026-12-06, graded ends): ≤ 7.2e-5 (εr 13)
+                        // and ≤ 1.4e-5 (sea water) absolute, against |remainder|
+                        // ≥ 0.1 at these points; sea water read 1.5e-3 before
+                        // FND-366, the ungraded ends'.
                         assert!(
                             (full - k * pec - rem).norm() < 5e-3,
                             "εr {eps_r} σ {sigma} {s:?}→{o:?} at ({dx}, {dy}, {d}): \
@@ -1961,6 +2091,117 @@ mod remainder_tests {
                 }
             }
         }
+        eprintln!(
+            "worst split residual: εr 13 {:.2e}, sea water {:.2e}",
+            worst[0], worst[1]
+        );
+    }
+
+    /// FND-366: the same identity over a near-perfect ground, where `R_TM` turns
+    /// over within `1/√abs(εc) ≈ 1e-4` of grazing incidence — narrower than either
+    /// quadrature's uniform step. Both grade that end through one helper; the oracle
+    /// left uniform there reads the vertical–vertical term off by its end samples.
+    #[test]
+    fn the_full_kernel_splits_over_a_near_perfect_ground_too() {
+        let (eps_r, sigma) = (13.0, 1.0e7);
+        let k = ground_image_factor(FREQ, eps_r, sigma);
+        let mut worst = 0.0f64;
+        for (dx, dy, d) in [(0.0, 0.0, 0.1), (0.3, 0.0, 0.1), (1.0, 0.5, 0.2)] {
+            for s in DIRS {
+                for o in DIRS {
+                    let full =
+                        reflected_e_projected_fast(s, o, dx, dy, d, FREQ, eps_r, sigma, false);
+                    let pec = reflected_e_projected_fast(s, o, dx, dy, d, FREQ, eps_r, sigma, true);
+                    let rem = reflected_remainder_direct(s, o, dx, dy, d, FREQ, eps_r, sigma);
+                    worst = worst.max((full - k * pec - rem).norm());
+                    assert!(
+                        (full - k * pec - rem).norm() < SPLIT_TOL_METAL,
+                        "{s:?}→{o:?} at ({dx}, {dy}, {d}): full − K·image {}, remainder {rem}",
+                        full - k * pec
+                    );
+                }
+            }
+        }
+        eprintln!("worst split residual over σ = 1e7: {worst:.3e}");
+    }
+
+    /// FND-366, independent-quadrature tier: `remainder_integrals(ρ, d)[5]`, the
+    /// vertical–vertical integral, against scipy's adaptive quadrature of the same
+    /// formula (`studies/sommerfeld-ground/remainder_oracle.py`, which regenerates
+    /// these constants), at 29.9 MHz over εr 13: from soil through the transition
+    /// to a near-perfect ground. Tolerance 1e-4 of the largest of the six as they are
+    /// integrated, before the closed-form tail `j·c∞·∫e^{−λd}J_n` is added back (at
+    /// ρ = 0 over a near-perfect ground the sum is tiny, the parts are not).
+    /// Validates the integration of the formula, not the formula.
+    #[test]
+    fn the_vertical_remainder_integral_matches_an_independent_quadrature() {
+        let f = 29.9e6;
+        let k0 = 2.0 * std::f64::consts::PI * f / C0;
+        for (sigma, rho, d, want) in [
+            (1e7, 0.0, 1.457, Complex64::new(2.621804e-5, 3.845245e-6)),
+            (
+                1e7,
+                2.4536,
+                2.5206,
+                Complex64::new(-8.678293e-7, -5.751032e-6),
+            ),
+            (1e3, 0.0, 3.5836, Complex64::new(1.831595e-4, -5.006800e-4)),
+            (
+                1e2,
+                2.4536,
+                2.5206,
+                Complex64::new(-2.802539e-4, -1.811174e-3),
+            ),
+            (5.0, 0.0, 1.457, Complex64::new(3.571008e-2, 5.235802e-3)),
+            (0.005, 0.0, 1.457, Complex64::new(2.763244e-1, -5.773626e-2)),
+        ] {
+            let eps_c = complex_permittivity(f, 13.0, sigma);
+            let six = remainder_integrals(rho, d, k0, eps_c);
+            let kk = (eps_c - 1.0) / (eps_c + 1.0);
+            let ke = kk * eps_c / (eps_c + 1.0);
+            let j = Complex64::new(0.0, 1.0);
+            let c_inf = [kk, kk, -ke, -ke, -j * ke, ke];
+            let r = rho.hypot(d);
+            let laplace = [
+                1.0 / r,
+                rho / (r * (r + d)),
+                rho * rho / (r * (r + d) * (r + d)),
+            ];
+            let scale = (0..6)
+                .map(|i| (six[i] - j * c_inf[i] * laplace[SIX_ORDER[i]]).norm())
+                .fold(0.0, f64::max);
+            let err = (six[5] - want).norm();
+            eprintln!(
+                "σ {sigma} ρ {rho} d {d}: off {:.2e} of the largest",
+                err / scale
+            );
+            assert!(
+                err < 1e-4 * scale,
+                "σ {sigma} ρ {rho} d {d}: six[5] {:.6e} against {want:.6e}, off {err:.3e} \
+                 ({:.2e} of the largest, {scale:.3e})",
+                six[5],
+                err / scale
+            );
+        }
+    }
+
+    /// FND-366: an absurd `σ` — `abs(εc)` 6e31, 6e301, and overflowed to infinity —
+    /// grades the grazing end in a bounded number of nodes: the offset is clamped
+    /// finite and positive, and the table builds.
+    #[test]
+    fn an_absurd_conductivity_grades_the_grazing_end_in_bounded_samples() {
+        let len = std::f64::consts::FRAC_PI_2;
+        let n = 1000;
+        for sigma in [1e30, 1e300, f64::MAX] {
+            let eps_c = complex_permittivity(FREQ, 13.0, sigma);
+            let x0 = grazing_offset(eps_c);
+            assert!(x0.is_finite() && x0 > 0.0, "σ {sigma}: X0 {x0}");
+            let nodes = grazing_nodes(len, len / n as f64, x0).len();
+            assert!(nodes < n + 1500, "σ {sigma}: {nodes} nodes for {n} steps");
+        }
+        let table = ReflectedRemainder::new(FREQ, 13.0, 1e30, 0.2, 6.0, 0.0);
+        let v = table.kernel([0.0, 0.0, 1.0], [0.0, 0.0, 1.0], 0.0, 0.0, 1.0);
+        assert!(v.re.is_finite() && v.im.is_finite(), "{v}");
     }
 
     /// The table reproduces the direct remainder to 2e-3 of the reflected field at
