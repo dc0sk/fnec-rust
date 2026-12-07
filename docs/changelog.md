@@ -573,6 +573,15 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   In `docs/json-output-schema.md` the `fnec converge` example closes its fence
   and its field table is back under its own heading, not under `fnec match`.
 
+### Security
+
+- **serde_json 1.0.149 → 1.0.157** (RUSTSEC-2026-0649, RUSTSEC-2026-0650). The two
+  advisories, published 2026-12-06, failed `cargo audit` on main and every open PR:
+  a `RawValue` deserialised from a map skipped JSON validation, and parsing a
+  `Value` from untrusted input could overflow the stack. fnec parses JSON in the CLI,
+  `fnec match`, the GUI and the worker protocol. Lockfile-only bump; the bindings'
+  lockfile has no serde_json.
+
 ## [0.26.0] — 2026-11-01 — As NEC-2 reads it
 
 ### Added
