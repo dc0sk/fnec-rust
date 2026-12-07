@@ -426,7 +426,8 @@ pub const FIELD_DISPOSITION: &[FieldCase] = &[
             &[p("16", Refused)],
             &[p("1", Ignored(GN_FINITE_I34))],
             &[p("1", Ignored(GN_FINITE_I34))],
-            &[p("20", C)],
+            // A negative ε_r is refused (FND-375); it was solved as ε_r = 0.
+            &[p("20", C), p("-13", Refused)],
             &[p("0.05", C)],
             &[p("5", kept_warned(GN_FINITE_F36))],
             &[p("0.01", kept_warned(GN_FINITE_F36))],
@@ -447,7 +448,8 @@ pub const FIELD_DISPOSITION: &[FieldCase] = &[
             &[p("16", Refused)],
             &[p("1", Ignored(GN_FINITE_I34))],
             &[p("1", Ignored(GN_FINITE_I34))],
-            &[p("20", C)],
+            // A negative ε_r is refused (FND-375); it was solved as ε_r = 0.
+            &[p("20", C), p("-13", Refused)],
             &[p("0.05", C)],
             &[p("5", kept_warned(GN_FINITE_F36))],
             &[p("0.01", kept_warned(GN_FINITE_F36))],
@@ -468,7 +470,8 @@ pub const FIELD_DISPOSITION: &[FieldCase] = &[
             &[p("16", Refused)],
             &[p("1", Ignored(GN_FINITE_I34))],
             &[p("1", Ignored(GN_FINITE_I34))],
-            &[p("20", C)],
+            // A negative ε_r is refused (FND-375); it was solved as ε_r = 0.
+            &[p("20", C), p("-13", Refused)],
             &[p("0.05", C)],
             &[p("5", kept_warned(GN_FINITE_F36))],
             &[p("0.01", kept_warned(GN_FINITE_F36))],
@@ -489,7 +492,8 @@ pub const FIELD_DISPOSITION: &[FieldCase] = &[
             &[p("16", Refused)],
             &[p("1", Ignored(GN_FINITE_I34))],
             &[p("1", Ignored(GN_FINITE_I34))],
-            &[p("20", C)],
+            // A negative ε_r is refused (FND-375); it was solved as ε_r = 0.
+            &[p("20", C), p("-13", Refused)],
             &[p("0.05", C)],
             &[p("5", kept_warned(GN_FINITE_F36))],
             &[p("0.01", kept_warned(GN_FINITE_F36))],
@@ -1008,11 +1012,13 @@ pub const FIELD_DISPOSITION: &[FieldCase] = &[
     },
 ];
 
+// A count of 0 and an I1 NEC-2 does not define are refused (FND-373): nec2c
+// prints no rows for 0 and reads any non-zero I1 as spherical.
 const NEAR_FIELDS: [&[Probe]; 12] = [
-    &[p("1", C), p("-1", Refused)],
-    &[p("3", C), p("-1", Refused)],
-    &[p("3", C), p("-1", Refused)],
-    &[p("3", C), p("-1", Refused)],
+    &[p("1", C), p("-1", Refused), p("2", Refused)],
+    &[p("3", C), p("-1", Refused), p("0", Refused)],
+    &[p("3", C), p("-1", Refused), p("0", Refused)],
+    &[p("3", C), p("-1", Refused), p("0", Refused)],
     &[p("2", C)],
     &[p("0.5", C)],
     &[p("0.5", C)],

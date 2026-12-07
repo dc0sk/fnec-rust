@@ -1275,11 +1275,47 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
                         Ok(0.0)
                     }
                 };
+                // FND-373: NEC-2 defines I1 = 0 (rectangular) and 1 (spherical);
+                // nec2c reads any non-zero value as spherical, which is its code,
+                // not the format, so another value is refused, as FND-241 refused
+                // GE's and GN's.
+                let coord_type = parse_count(lineno, m, 1, fields[0])?;
+                if coord_type > 1 {
+                    return Err(ParseError::UnsupportedValue {
+                        line: lineno,
+                        card: m.to_string(),
+                        field: 1,
+                        raw: fields[0].to_string(),
+                        reason: "not a NEC-2 coordinate type (0 = rectangular, 1 = \
+                                 spherical); nec2c reads any non-zero value as spherical, \
+                                 which NEC-2 does not define, so the deck is refused"
+                            .to_string(),
+                    });
+                }
+                // A count of 0 prints nec2c's table header and no rows; fnec printed
+                // one point (the `.max(1)` it copied from RP, where nec2c does read
+                // 0 as 1). A card that computes nothing is almost always a blank
+                // field written for 1, so it is refused, as a GW count of 0 is.
+                let points = |field: usize| -> Result<u32, ParseError> {
+                    let n = parse_count(lineno, m, field, fields[field - 1])?;
+                    if n < 1 {
+                        return Err(ParseError::UnsupportedValue {
+                            line: lineno,
+                            card: m.to_string(),
+                            field,
+                            raw: fields[field - 1].to_string(),
+                            reason: "the number of points must be at least 1; nec2c prints \
+                                     an empty table for 0"
+                                .to_string(),
+                        });
+                    }
+                    Ok(n)
+                };
                 let card = NearFieldCard {
-                    coord_type: parse_count(lineno, m, 1, fields[0])?,
-                    nx: parse_count(lineno, m, 2, fields[1])?,
-                    ny: parse_count(lineno, m, 3, fields[2])?,
-                    nz: parse_count(lineno, m, 4, fields[3])?,
+                    coord_type,
+                    nx: points(2)?,
+                    ny: points(3)?,
+                    nz: points(4)?,
                     x0: f(4)?,
                     y0: f(5)?,
                     z0: f(6)?,
@@ -1870,6 +1906,24 @@ fn gn_card(p: &Positional, warnings: &mut Vec<ParseError>) -> Result<GnCard, Par
     // Over a perfect ground or free space there is no medium to name. σ = 0 with
     // ε_r given is a real lossless ground, and is not touched.
     let medium_given = p.float(1) != 0.0 || p.float(2) != 0.0;
+    // A negative ε_r was solved as ε_r = 0 with no word (the permittivity's
+    // division guard clamped it), digit-identical to the ε_r = 0 card (FND-375).
+    // nec2c is no reference: it gives NaN at exit 0 over `GN 2` for -13 and -80,
+    // and finite numbers for -1 and -0.5. A negative σ is the card's other form of
+    // the loss (FND-194) and is read; `GN 1`/`GN -1` ignore F1 as nec2c does.
+    if finite && p.float(1) < 0.0 {
+        return Err(ParseError::UnsupportedValue {
+            line,
+            card: "GN".to_string(),
+            field: 5,
+            raw: p.raw(5).to_string(),
+            reason: "a relative permittivity cannot be negative; nec2c computes NaN for it \
+                     over a Sommerfeld ground and continues a reflection-coefficient formula \
+                     NEC-2 does not define; write the ε_r you mean (a negative σ is NEC's \
+                     other form of the loss, F2, and is read)"
+                .to_string(),
+        });
+    }
     let default_ground = finite && !medium_given;
     if default_ground {
         warnings.push(ParseError::DefaultGround { line, ground_type });
@@ -3082,6 +3136,32 @@ EN
         );
         let err = gn("GN 2 16 0 0 13 .005 20 .001").unwrap_err();
         assert!(err.to_string().contains("RADIAL WIRE G.S."), "{err}");
+    }
+
+    /// FND-375: a negative ε_r on a finite ground is refused (it was solved as
+    /// ε_r = 0); ε_r = 0 with σ given, a negative σ, and `GN 1`'s ignored F1 are not.
+    #[test]
+    fn a_negative_permittivity_on_a_finite_ground_is_refused() {
+        for card in [
+            "GN 0 0 0 0 -13 .005",
+            "GN 2 0 0 0 -0.5 .005",
+            "GN 0 0 0 0 -1e-6",
+        ] {
+            let err = gn(card).unwrap_err();
+            assert!(
+                matches!(&err, ParseError::UnsupportedValue { field: 5, card: c, .. } if c == "GN")
+                    && err.to_string().contains("cannot be negative"),
+                "{card}: {err}"
+            );
+        }
+        for card in [
+            "GN 0 0 0 0 0 .005",
+            "GN 2 0 0 0 13 -5",
+            "GN 1 0 0 0 -13 .005",
+            "GN -1 0 0 0 -13",
+        ] {
+            assert!(gn(card).is_ok(), "{card}: {:?}", gn(card).err());
+        }
     }
 
     /// D3: what nec2c ignores, fnec ignores with a warning; the 4nec2/xnec2c
