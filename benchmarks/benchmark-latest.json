@@ -1,7 +1,7 @@
 {
   "schema_version": "1",
-  "generated_at": "2026-12-06T15:12:56Z",
-  "git_sha": "6d4e801",
+  "generated_at": "2026-12-07T13:27:40Z",
+  "git_sha": "fde993a",
   "runner_nproc": 4,
   "runs": [
     {
@@ -44,7 +44,7 @@
       "deck": "dipole-freesp-51seg",
       "solver": "hallen",
       "exec_mode": "gpu",
-      "elapsed_ms": 8
+      "elapsed_ms": 10
     },
     {
       "deck": "dipole-freesp-51seg",
@@ -245,9 +245,9 @@
       "solver": "hallen",
       "exec_mode": "gpu",
       "n_runs": 3,
-      "avg_ms": 6,
+      "avg_ms": 7,
       "min_ms": 6,
-      "max_ms": 8
+      "max_ms": 10
     },
     {
       "deck": "dipole-freesp-51seg",
