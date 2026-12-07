@@ -29,6 +29,26 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   meshes (toward the MPIE); a bend between unequal radii moves in R (1.6 Ω at the
   2-radii floor). Decks of one radius are unchanged bit for bit. The GPU fill follows
   the same rule and a new CPU/GPU parity test holds it on unequal radii.
+- **Every geometry card's nine fields are read and checked, as nec2c reads them**
+  (FND-370, #717). A position a card does not use was never read, so `GS 0.5 0 1`,
+  `GC 0 0.5 1 .001 .001`, `GE 0 0.5`, `GR 0 1 0 0.5x` or `GX 0 0 1x` solved to the
+  plain dipole where nec2c 1.3.1 stops on the `.` or the `x` (exit 255). Now `I1`
+  and `I2` must be whole numbers and `F1`–`F7` numbers on every geometry card, the
+  ones fnec ignores too, and a field that is not refuses the deck by card, field and
+  line, as FND-345 did for program cards; the tenth field on is still unread, as
+  nec2c leaves it. **Trailing text inside a geometry card's nine fields is now
+  refused** (`GE 0 end of geometry`, `GS 0 0 1 scale`), where nec2c and fnec both
+  accepted it: one rule for every card — move the text to a `CM` line. A non-zero
+  `GE` I2, which NEC-2 does not define and nec2c 1.3.1 crashes on, is ignored with a
+  warning.
+- **An `NE`/`NH` card with a count of 0, or a coordinate type other than 0 or 1, is
+  refused** (FND-373, #721). nec2c 1.3.1 prints the near-field table's header and
+  no rows for a 0 in `I2`, `I3` or `I4`; fnec read it as 1 — `RP`'s rule, which is
+  nec2c's for `RP` only — and printed one point (`NE 0 0 1 1 …`), or NX·NZ points
+  with NY = 0. The card is now refused by card, field and line, as a `GW` segment
+  count of 0 is, and the grid itself gives no points for 0. nec2c reads any
+  non-zero `I1` as spherical (`NE 2` and `NE 7` print the `NE 1` table); NEC-2
+  defines 0 and 1, so another value is refused, as `GE`'s and `GN`'s were (FND-241).
 - **A finite `GN` with a negative relative permittivity is refused** (FND-375, #718).
   `GN 0 0 0 0 -13 0.005` was solved as ε_r = 0 without a word — the permittivity's
   division guard clamped it — so a 5 m vertical dipole 5 m up read
@@ -212,7 +232,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   tag exactly** (nec2c reads a C `int` and wraps it). Whole numbers written as reals
   (`GW 1. 21. …`, `GM 1.0 …`), tag 0, `GM 0 0` and a bare `GM` are unchanged. The
   geometry cards' own integer fields that fnec never reads (`GS`, `GC`, `GE`'s second
-  field) are still not checked: FND-370.
+  field) were left unchecked here; FND-370, above, now reads and checks them.
 
 - **A finite `GN 0` or `GN 2` that names no medium now says so, and the NEC-2D report
   prints the medium the solve used** (FND-338, FND-371, #694). With ε_r and σ both zero or
