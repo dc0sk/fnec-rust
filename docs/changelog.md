@@ -17,6 +17,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A calibration's "never beat the CPU, up to N" names that kind's own largest
+  size** (FND-411, #711). `fnec calibrate` stores one `measured_up_to`, the smaller of
+  the single point's and the sweep's last size, and the pick's reason, the
+  `--exec gpu` warning and `fnec calibrate`'s own summary quoted it for either
+  kind: a sweep measured to 1000 segments beside a single point stopped at 700 was
+  said to have lost "up to 700". Each kind's limit is now read from its own
+  samples, which every calibration file already holds; a file without samples of
+  a kind keeps the stored number, still true as a lower bound. No schema change,
+  no recalibration needed. The summary now asks the pick's rule instead of
+  carrying its own copy of it.
 - **`fnec converge` and `fnec sweep --resonance` print the deck's `FR` warnings,
   and the GUI's sweep strip stops naming a card its range replaced** (FND-390,
   FND-418, #708). A deck with two `FR` cards was told its first card is superseded by

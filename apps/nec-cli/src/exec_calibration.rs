@@ -44,10 +44,16 @@ pub(crate) struct HostKey {
     pub(crate) cpu: String,
 }
 
+/// [`Sample::kind`] of a single-frequency run.
+pub(crate) const ONE_POINT: &str = "one point";
+
+/// [`Sample::kind`] of a sweep of one full wave of CPU points.
+pub(crate) const SWEEP: &str = "sweep";
+
 /// One measured size: medians and quartiles of alternating whole-process runs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Sample {
-    /// `"one point"` or `"sweep"`.
+    /// [`ONE_POINT`] or [`SWEEP`].
     pub(crate) kind: String,
     /// The segments the dipole solves ([`solved_segments`]), the unit the pick
     /// compares a deck by (FND-401). A file written before then holds the `GW`
@@ -74,7 +80,11 @@ pub(crate) struct Calibration {
     /// The CPU threads the sweep was measured with; a run with another count is
     /// uncalibrated for sweeps.
     pub(crate) sweep_threads: usize,
-    /// The largest size measured. Where the GPU never won, nothing is known beyond.
+    /// The smaller of the two kinds' largest sizes measured. Where the GPU never
+    /// won, nothing is known beyond a kind's own largest size, which its samples
+    /// hold: `exec_profile::crossover` reads that, and this only for a file with no
+    /// samples of the kind (FND-411). Still written, because a `schema = 1` reader
+    /// older than that requires it.
     pub(crate) measured_up_to: usize,
     #[serde(default)]
     pub(crate) samples: Vec<Sample>,
@@ -225,23 +235,22 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// What a calibration found, one line each.
+/// What a calibration found, one line each: [`crate::exec_profile::crossover`]'s
+/// answer for each kind, the rule the pick applies, not a copy of it (FND-411).
 fn summary(cal: &Calibration) -> [String; 2] {
-    let say = |t: Option<usize>| {
-        t.map_or(
-            format!("never, up to {} solved segments", cal.measured_up_to),
-            |n| format!("from {n} solved segments"),
-        )
+    use crate::exec_profile::{crossover, Crossover};
+    let say = |sweep: bool| match crossover(cal, sweep, cal.sweep_threads) {
+        Crossover::At(n) => format!("from {n} solved segments"),
+        Crossover::Never { up_to } => format!("never, up to {up_to} solved segments"),
+        // Not reached: asked with the calibration's own thread count.
+        Crossover::Stale(why) => why,
     };
     [
-        format!(
-            "one frequency point: the GPU {}",
-            say(cal.one_point_min_segs)
-        ),
+        format!("one frequency point: the GPU {}", say(false)),
         format!(
             "a sweep ({} points): the GPU {}",
             cal.sweep_threads,
-            say(cal.sweep_min_segs)
+            say(true)
         ),
     ]
 }
@@ -262,26 +271,41 @@ pub(crate) fn measure_and_write(key: HostKey, target: &Path) -> Result<Calibrati
         key.adapter, key.backend, key.driver, key.cpu
     );
     let result = (|| -> Result<Calibration, String> {
-        let (one, one_samples, up1) = measure(&exe, &scratch, "one point", 1)?;
-        let (sweep, sweep_samples, up2) = measure(&exe, &scratch, "sweep", threads)?;
-        let mut samples = one_samples;
-        samples.extend(sweep_samples);
-        Ok(Calibration {
-            schema: SCHEMA,
-            epoch: CALIBRATION_EPOCH,
-            key,
-            one_point_min_segs: one,
-            sweep_min_segs: sweep,
-            sweep_threads: threads,
-            measured_up_to: up1.min(up2),
-            samples,
-        })
+        let one = measure(&exe, &scratch, ONE_POINT, 1)?;
+        let sweep = measure(&exe, &scratch, SWEEP, threads)?;
+        Ok(from_samples(key, threads, one, sweep))
     })();
     let _ = std::fs::remove_dir_all(&scratch);
     let cal = result?;
     write_atomically(target, &cal).map_err(|e| format!("{}: {e}", target.display()))?;
     let _ = std::fs::remove_file(declined_path(target));
     Ok(cal)
+}
+
+/// The calibration two kinds' samples make: each kind's threshold
+/// ([`threshold`]) and the smaller of their largest sizes. Every stored summary is
+/// derived here from the samples stored beside it, so the two cannot drift apart.
+fn from_samples(
+    key: HostKey,
+    threads: usize,
+    one_point: Vec<Sample>,
+    sweep: Vec<Sample>,
+) -> Calibration {
+    let up_to = |v: &[Sample]| v.last().map_or(0, |s| s.segments);
+    let (one_point_min_segs, one_up_to) = (threshold(&one_point), up_to(&one_point));
+    let (sweep_min_segs, sweep_up_to) = (threshold(&sweep), up_to(&sweep));
+    let mut samples = one_point;
+    samples.extend(sweep);
+    Calibration {
+        schema: SCHEMA,
+        epoch: CALIBRATION_EPOCH,
+        key,
+        one_point_min_segs,
+        sweep_min_segs,
+        sweep_threads: threads,
+        measured_up_to: one_up_to.min(sweep_up_to),
+        samples,
+    }
 }
 
 /// `<target>.lock`, created exclusively; removed on drop. A lock older than
@@ -456,15 +480,10 @@ pub(crate) fn maybe_offer(
     }
 }
 
-/// Measure one kind over [`GRID`]: the threshold (the first size from which the
-/// GPU's slowest quartile beats the CPU's fastest at every size measured after it),
-/// the samples, and the largest size measured.
-fn measure(
-    exe: &Path,
-    scratch: &Path,
-    kind: &str,
-    points: usize,
-) -> Result<(Option<usize>, Vec<Sample>, usize), String> {
+/// Measure one kind over [`GRID`], smallest size first, until the GPU has won
+/// [`WINS_TO_STOP`] sizes in a row or a CPU run exceeds [`CPU_BUDGET_MS`]: the
+/// samples, never empty. [`from_samples`] derives the rest.
+fn measure(exe: &Path, scratch: &Path, kind: &str, points: usize) -> Result<Vec<Sample>, String> {
     let mut samples = Vec::new();
     let mut wins_in_row = 0;
     for &n in &GRID {
@@ -514,8 +533,7 @@ fn measure(
             break;
         }
     }
-    let up_to = samples.last().map_or(0, |s| s.segments);
-    Ok((threshold(&samples), samples, up_to))
+    Ok(samples)
 }
 
 /// The first size from which the GPU wins at every size measured after it.
@@ -708,6 +726,67 @@ mod tests {
         assert!(!text.contains("sweep_min_segs"), "{text}");
         let back: Calibration = toml::from_str(&text).unwrap();
         assert_eq!(back, cal);
+    }
+
+    /// This workstation's file as `fnec calibrate` would have written it had the
+    /// sweep lost at 1000: one point wins from 500 (three wins, stops at 700), the
+    /// sweep never, stopped at 1000 by the CPU budget.
+    fn sweep_never() -> Calibration {
+        let k = key("RX", "26");
+        let one = |n: usize| Sample {
+            kind: ONE_POINT.into(),
+            ..s(n, 300.0, if n >= 500 { 100.0 } else { 900.0 })
+        };
+        let sweep = |n: usize| Sample {
+            kind: SWEEP.into(),
+            ..s(n, 300.0, 900.0)
+        };
+        from_samples(
+            k,
+            32,
+            [100, 200, 300, 400, 500, 600, 700].map(one).to_vec(),
+            [100, 200, 300, 400, 500, 600, 700, 800, 1000]
+                .map(sweep)
+                .to_vec(),
+        )
+    }
+
+    /// FND-411: `fnec calibrate`'s summary names each kind's own largest size, as
+    /// the pick does, through the pick's own rule.
+    #[test]
+    fn the_summary_says_never_up_to_the_kinds_own_size() {
+        let cal = sweep_never();
+        assert_eq!(cal.measured_up_to, 700);
+        assert_eq!(
+            summary(&cal),
+            [
+                "one frequency point: the GPU from 500 solved segments".to_string(),
+                "a sweep (32 points): the GPU never, up to 1000 solved segments".to_string(),
+            ]
+        );
+    }
+
+    /// The writer's invariant: the stored thresholds and `measured_up_to` are what
+    /// the stored samples say, so the summaries cannot drift from them.
+    #[test]
+    fn the_stored_summaries_are_derived_from_the_stored_samples() {
+        let cal = sweep_never();
+        let of = |kind: &str| -> Vec<Sample> {
+            cal.samples
+                .iter()
+                .filter(|x| x.kind == kind)
+                .cloned()
+                .collect()
+        };
+        let (one, sweep) = (of(ONE_POINT), of(SWEEP));
+        assert_eq!((one.len(), sweep.len()), (7, 9));
+        assert_eq!(cal.one_point_min_segs, threshold(&one));
+        assert_eq!(cal.one_point_min_segs, Some(500));
+        assert_eq!(cal.sweep_min_segs, threshold(&sweep));
+        assert_eq!(cal.sweep_min_segs, None);
+        let last = |v: &[Sample]| v.last().map(|x| x.segments).unwrap();
+        assert_eq!(cal.measured_up_to, last(&one).min(last(&sweep)));
+        assert_eq!(cal.sweep_threads, 32);
     }
 
     /// FND-401: a calibration records the segments its dipole solves, the count
