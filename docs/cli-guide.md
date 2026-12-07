@@ -728,7 +728,13 @@ against `--exec gpu`, five alternating runs per size — on generated λ/2 dipol
 written with 100 to 2000 segments, for one frequency point and for a sweep of one
 full wave of CPU threads, and keeps the first size from which the GPU's slowest
 quartile beats the CPU's fastest at every larger size measured. GPU runs that fell
-back to the CPU are dropped. Sizes are the segments a deck **solves** — its own
+back to the CPU are dropped. Each kind stops on its own, after three winning sizes
+in a row or once a CPU run's median passes 4 s, so the two kinds can end at
+different sizes; a kind the GPU never beat is reported as "never, up to N" with N
+that kind's own largest size measured (FND-411). A crossover that rests on fewer
+winning sizes than three (the budget stopped the run first) is quoted with "the
+GPU won at only the largest size measured", in the summary and in the pick's
+`info: exec auto` reason; recalibrating on a quiet host is how to firm it up. Sizes are the segments a deck **solves** — its own
 plus two per free wire end (FND-227), so a dipole written with 100 solves 104 —
 which is the count the pick compares a deck by (FND-401); a file written before
 that holds the written count, 4 fewer, inside the 100-segment step.

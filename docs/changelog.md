@@ -29,6 +29,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   transition). Real grounds move by under 0.4 % of R (sea water at 137 kHz – 1.8
   MHz) and soil by ≤ 0.0003 Ω. `reflected_e_projected_fast` takes the same rule, and
   its doc no longer claims machine precision.
+- **A calibration's "never beat the CPU, up to N" names that kind's own largest
+  size** (FND-411, #711). `fnec calibrate` stores one `measured_up_to`, the smaller of
+  the single point's and the sweep's last size, and the pick's reason, the
+  `--exec gpu` warning and `fnec calibrate`'s own summary quoted it for either
+  kind: a sweep measured to 1000 segments beside a single point stopped at 700 was
+  said to have lost "up to 700". Each kind's limit is now read from its own
+  samples, which every calibration file already holds; a file without samples of
+  a kind keeps the stored number, still true as a lower bound. No schema change,
+  no recalibration needed. The summary now asks the pick's rule instead of
+  carrying its own copy of it.
 - **`fnec converge` and `fnec sweep --resonance` print the deck's `FR` warnings,
   and the GUI's sweep strip stops naming a card its range replaced** (FND-390,
   FND-418, #708). A deck with two `FR` cards was told its first card is superseded by
@@ -431,6 +441,14 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Changed
 
+- **A GPU crossover that rests on fewer winning sizes than `fnec calibrate` stops
+  at says so** (FND-411, #713). A calibration stops after three winning sizes in a row,
+  or earlier once a CPU run passes 4 s, so a threshold can rest on one win at the
+  edge of what was measured: this workstation's sweep crossover (1000 segments)
+  does. `fnec calibrate`'s summary and the automatic pick's reason now add "the
+  GPU won at only the largest size measured" (or "the 2 largest sizes") in that
+  case. The pick itself and what is measured are unchanged; recalibrating on a
+  quiet host is how to firm such a threshold up.
 - **One pricing for every feedpoint: the CLI, `fnec_py`, the GUI, the worker and the
   gain correction price through `nec_solver::price_feedpoints`** (FND-380, #695).
   Five frontends each walked the driven segments, resolved the drive voltage and
