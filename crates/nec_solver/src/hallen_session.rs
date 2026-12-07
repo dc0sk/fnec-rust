@@ -965,9 +965,13 @@ fn section_layout(
                         .collect();
                 for i in starts[sec]..starts[sec + 1] {
                     let s_m = p.s_mid[i];
+                    // The kernel reads the observing segment's radius (FND-362);
+                    // the grading stays on the source's, whose end it resolves.
+                    let obs_radius = segs[p.segs[i]].radius;
                     let v =
                         crate::corner::graded_breaks(s_ref, s_m, src.seg.radius, &breaks, |s| {
-                            crate::corner::f_n(at(s), tan, &src.seg, k) * (k * (s_m - s)).cos()
+                            crate::corner::f_n(at(s), tan, &src.seg, k, obs_radius)
+                                * (k * (s_m - s)).cos()
                         });
                     corner.push((p.segs[i], src.col, v * src.weight * p.signs[i]));
                 }
@@ -1045,6 +1049,8 @@ fn section_layout(
                 let sec_len: f64 = (starts[sec]..starts[sec + 1])
                     .map(|i| segs[p.segs[i]].length)
                     .sum();
+                // The observer is section `sec`'s last segment, at this node (FND-362).
+                let obs_radius = segs[p.segs[ea]].radius;
                 for src in sources {
                     if crate::corner::parallel(tan, &src.seg) {
                         continue;
@@ -1055,13 +1061,15 @@ fn section_layout(
                             .flatten()
                             .collect();
                     let v = crate::corner::graded_breaks(s_ref, s0, src.seg.radius, &breaks, |s| {
-                        crate::corner::f_n(at(s), tan, &src.seg, k) * (k * (s0 - s)).sin()
+                        crate::corner::f_n(at(s), tan, &src.seg, k, obs_radius)
+                            * (k * (s0 - s)).sin()
                     });
                     phi_currents.push((src.col, v * src.weight));
                     if joined {
                         let q =
                             crate::corner::graded_breaks(s_ref, s0, src.seg.radius, &breaks, |s| {
-                                crate::corner::f_n(at(s), tan, &src.seg, k) * (k * (s0 - s)).cos()
+                                crate::corner::f_n(at(s), tan, &src.seg, k, obs_radius)
+                                    * (k * (s0 - s)).cos()
                             });
                         a_currents.push((src.col, -q * src.weight));
                     }
