@@ -562,6 +562,15 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Docs
 
+- **nec2c's `EX 5` is measured as its `EX 0` times a function of the segment length
+  over the radius** (FND-372). `docs/ph8-chk-003-ex-type5.md` records the law
+  Z(EX 5) / Z(EX 0) ≈ ln(D/2a) / (ln(D/a) − 1), held within about 1 % on four radii
+  and D/a from 10 to 980 and within 6 % on decks it was not read from, with its
+  boundary; nec2c's `EX 5` therefore cannot converge with the mesh at a fixed radius.
+  Where the factor comes from inside nec2c was not read. NEC-2's slope-discontinuity
+  source (option D) is now "not planned" rather than deferred: reproducing it would
+  make fnec's `EX 5` answer mesh-dependent in the same way. The scan is
+  `scripts/nec2c-ex5-ratio.py`; no test gates on it.
 - **The roadmap's gaps table says which gaps the tree has closed.** GAP-004,
   GAP-010, GAP-011, GAP-012 and GAP-014 are marked resolved, each with the PR and
   file that closed it; GAP-002 and GAP-008 are resolved by the links they lacked
