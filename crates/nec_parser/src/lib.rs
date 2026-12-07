@@ -1253,11 +1253,47 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
                         Ok(0.0)
                     }
                 };
+                // FND-373: NEC-2 defines I1 = 0 (rectangular) and 1 (spherical);
+                // nec2c reads any non-zero value as spherical, which is its code,
+                // not the format, so another value is refused, as FND-241 refused
+                // GE's and GN's.
+                let coord_type = parse_count(lineno, m, 1, fields[0])?;
+                if coord_type > 1 {
+                    return Err(ParseError::UnsupportedValue {
+                        line: lineno,
+                        card: m.to_string(),
+                        field: 1,
+                        raw: fields[0].to_string(),
+                        reason: "not a NEC-2 coordinate type (0 = rectangular, 1 = \
+                                 spherical); nec2c reads any non-zero value as spherical, \
+                                 which NEC-2 does not define, so the deck is refused"
+                            .to_string(),
+                    });
+                }
+                // A count of 0 prints nec2c's table header and no rows; fnec printed
+                // one point (the `.max(1)` it copied from RP, where nec2c does read
+                // 0 as 1). A card that computes nothing is almost always a blank
+                // field written for 1, so it is refused, as a GW count of 0 is.
+                let points = |field: usize| -> Result<u32, ParseError> {
+                    let n = parse_count(lineno, m, field, fields[field - 1])?;
+                    if n < 1 {
+                        return Err(ParseError::UnsupportedValue {
+                            line: lineno,
+                            card: m.to_string(),
+                            field,
+                            raw: fields[field - 1].to_string(),
+                            reason: "the number of points must be at least 1; nec2c prints \
+                                     an empty table for 0"
+                                .to_string(),
+                        });
+                    }
+                    Ok(n)
+                };
                 let card = NearFieldCard {
-                    coord_type: parse_count(lineno, m, 1, fields[0])?,
-                    nx: parse_count(lineno, m, 2, fields[1])?,
-                    ny: parse_count(lineno, m, 3, fields[2])?,
-                    nz: parse_count(lineno, m, 4, fields[3])?,
+                    coord_type,
+                    nx: points(2)?,
+                    ny: points(3)?,
+                    nz: points(4)?,
                     x0: f(4)?,
                     y0: f(5)?,
                     z0: f(6)?,
