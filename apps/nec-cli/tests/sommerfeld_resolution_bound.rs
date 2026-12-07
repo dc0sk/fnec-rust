@@ -307,7 +307,7 @@ fn converge_and_match_carry_the_decline() {
 
 /// G4: below 0.01 λ a resolved mesh takes the correction with a caveat, and the
 /// low-ground warning no longer recommends it. λ/2 at 0.05 m (0.005 λ) on 189
-/// segments (Δ/H 0.53): nec2c 148.71 + j170.92. The caveat says "R 5–20 % low";
+/// segments (Δ/H 0.53): nec2c 148.71 + j170.92. The caveat says "R 6–23 % low";
 /// the value is pinned within 15 % so the sentence is a measured band, not prose.
 /// Measured 131.41 + j184.65 (2026-11-14): 9.7 % from nec2c, R 11.6 % low; rcm
 /// 31.25 + j21.84.
@@ -445,7 +445,8 @@ fn a_hundredth_of_a_degree_of_tilt_moves_the_corrected_impedance_by_nothing() {
 /// against 176.37 + j71.09, 15.5 %); now 177.40 + j74.65, 1.9 % from the MPIE.
 /// Tier: cross-solver agreement between two fnec formulations that share the
 /// remainder table — not a validation. nec2c is not a reference on this 1.5 λ wire
-/// at this height (FND-367). Pinned too, so a drift of the value itself is seen.
+/// at this height: its `GN 2` is not, once two segments are about a wavelength apart
+/// below 0.25 λ (FND-367; the rule is in `docs/corpus-validation-strategy.md`). Pinned too, so a drift of the value itself is seen.
 #[test]
 fn the_tilted_wire_agrees_with_the_mpie_it_shares_its_table_with() {
     let deck = tilted(15.0, 0.6, 3.0, 189, 95);

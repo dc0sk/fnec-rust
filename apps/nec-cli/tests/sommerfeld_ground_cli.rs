@@ -254,3 +254,51 @@ fn a_collinear_pair_with_one_feed_is_still_corrected() {
         "declined a collinear one-port deck:\n{err}"
     );
 }
+
+/// A 5 m vertical wire, its centre 3 m up, 21 segments, at 29.9 MHz over `ground`.
+fn upright_deck(ground: &str) -> String {
+    format!(
+        "GW 1 21 0 0 0.5 0 0 5.5 0.001\nGE 0\n{ground}\nEX 0 1 11 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n"
+    )
+}
+
+/// `Z(GN 2 0 0 0 13 σ) − Z(GN 1)` of [`upright_deck`] on the correction path.
+fn upright_offset_from_perfect(sigma: &str) -> (f64, f64) {
+    let args = ["--ground-solver", "sommerfeld"];
+    let pec = feedpoint_zs(&args, &upright_deck("GN 1"))[0];
+    let z = feedpoint_zs(&args, &upright_deck(&format!("GN 2 0 0 0 13 {sigma}")))[0];
+    (z.0 - pec.0, z.1 - pec.1)
+}
+
+/// FND-366, limit tier, the correction path end to end: a vertical wire over a
+/// near-perfect ground reads the perfect ground's impedance. The remainder
+/// integrals' ungraded ends at grazing incidence left −0.236 − j0.396 Ω at σ = 1e7
+/// that no σ removed; graded, −0.0002 − j0.0003.
+#[test]
+fn a_vertical_wire_over_a_near_perfect_ground_reads_the_perfect_ones_impedance() {
+    let (dr, dx) = upright_offset_from_perfect("1e7");
+    assert!(dr.hypot(dx) < 0.02, "Z − Z(GN 1) = {dr:.4} {dx:+.4}j");
+}
+
+/// FND-366, the transition (σ = 5 … 1e3 at 29.9 MHz), where the grazing width
+/// is a few uniform steps and an end-interval-only repair is worse than none.
+/// Self-consistency tier: the references are fnec's own, the graded rule with 16×
+/// the samples, which agrees with a brute-force 64× uniform rule to 1e-4 Ω
+/// wherever that has converged; no other code computes these. Shipped (uniform):
+/// −0.4239 + j0.0164 and −0.2898 − j0.3336.
+#[test]
+fn the_vertical_correction_through_the_transition_holds_its_converged_values() {
+    for (sigma, want, tol) in [
+        ("1e3", (-0.0196, -0.0247), 0.002),
+        ("5", (-0.2800, -0.3439), 0.003),
+    ] {
+        let got = upright_offset_from_perfect(sigma);
+        let err = (got.0 - want.0).hypot(got.1 - want.1);
+        assert!(
+            err < tol,
+            "σ {sigma}: Z − Z(GN 1) = {:.4} {:+.4}j against {want:?} (off {err:.4})",
+            got.0,
+            got.1
+        );
+    }
+}

@@ -810,9 +810,13 @@ its height leaves the correction's midpoint reaction sum unresolved — a horizo
 (`gsolver=sommerfeld-declined-resolution`), and keeps the `rcm` result; re-meshing
 finer is not offered, because a resolved mesh at that height falls in the next
 regime. Below 0.01 λ the correction applies but is first-order in the current and
-reads R 5–20 % low (0.002–0.01 λ, against nec2c on a λ/2 dipole and a 1.5 λ wire):
-the `info:` line says so, and the low-height warning names only the MPIE, which is
-within 1–3 % there. The low-height warning names the correction only where it
+reads R 6–23 % low at 0.002–0.01 λ on a λ/2 dipole (measured against nec2c), and
+further off on a longer wire: the `info:` line says so, and the low-height warning
+names only the MPIE, which is within 1–3 % of nec2c there on the λ/2 dipole. On a
+1.5 λ wire the only comparison is fnec's own MPIE (nec2c's `GN 2` is not a reference
+once two segments are about a wavelength apart below 0.25 λ, FND-367): against
+it the correction reads R 15–59 % low below 0.01 λ and is still 13 % / 6 % / 4 % off
+in abs(Z) at 0.012 / 0.02 / 0.03 λ (FND-415). The low-height warning names the correction only where it
 applies inside both bounds.
 
 The correction is a feedpoint-impedance delta only: currents and patterns are
