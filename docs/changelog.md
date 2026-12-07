@@ -17,6 +17,18 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **Hallén converges across a radius step: its kernel reads the observer segment's
+  radius** (FND-362, #720). The mutual element and the corner term took the source
+  segment's radius, so on a conductor whose radius changes the series diverged once
+  segments were shorter than about 10 radii of the thicker wire, silently (exit 0, no
+  caveat; `fnec converge` printed `CLASS diverging`): a 5 m element with 3 mm arms on a
+  6 mm centre read X −2.8 Ω at 21 centre segments and +9.8 Ω at 201, where the MPIE
+  settles near −1 Ω. With the observer's radius the series settles within 0.04 Ω of the
+  MPIE's extrapolated value. Hallén answers on conductors whose radius changes move: by
+  under 0.5 Ω where segments are over 10 radii long, by up to several ohms on finer
+  meshes (toward the MPIE); a bend between unequal radii moves in R (1.6 Ω at the
+  2-radii floor). Decks of one radius are unchanged bit for bit. The GPU fill follows
+  the same rule and a new CPU/GPU parity test holds it on unequal radii.
 - **The MPIE's answer no longer depends on the order a deck's cards are written**
   (FND-369, #706). Between two near segments of unequal length the near-pair
   integral treated the observer and the source leg differently, and the fill keeps
