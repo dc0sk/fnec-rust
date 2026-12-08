@@ -47,7 +47,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `apps/nec-cli/tests/sinusoidal_chain_order.rs` | 6 | FND-233 — `--solver sinusoidal` solves a collinear chain in any `GW` order: a loaded, unequally segmented split dipole gives the same Z and the same current on every deck segment in three orders, on the plain route, within 2 % of Hallén; a scrambled T is still refused; FND-249 — a reversed middle wire fed on itself equals the forward chain in every order, and the `GX` dipole equals the one-wire dipole current for current, each segment in its own sense. | FND-233, FND-249 |
 | `apps/nec-cli/tests/ex_cards.rs` | 11 | `EX` types 0/1/3 feedpoint parity; unsupported types rejected | CP-003, PH8-CHK-001/002 (baseline) |
 | `apps/nec-cli/tests/dense_cpu_threads.rs` | 1 | FND-404 — the 1201-segment report is the pre-change serial route's (a committed FNV-1a digest) at `RAYON_NUM_THREADS=1`, and the threaded report equals it | FND-404 |
-| `apps/nec-cli/tests/exec_auto.rs` | 19 | Without `--exec` the deck picks CPU or GPU: 599 segments is the CPU to the byte, 601 (one point) the GPU within 2 Ω where there is one, a sweep below 800 stays on the CPU and past it counts its device points, a bent or loaded large deck stays on the CPU, while one whose `LD` stamps zero gets its LD-free twin's pick (FND-297 a); the small-deck GPU warning prints once per run; `--output-format nec2d` follows the calibration under the auto pick, opens hybrid's GPU lane and solves under an explicit `--exec gpu` with its pattern on the CPU (`solve_exec=gpu rp_exec=cpu`), and a device-solved report says it is single precision where a CPU report does not (FND-357; FND-334's CPU pinning lifted); a sweep that never beat the CPU is said to have lost up to the sweep's own largest size, not the stored `measured_up_to` (FND-411) | FND-185, FND-190, FND-297, FND-334, FND-357, FND-411 |
+| `apps/nec-cli/tests/exec_auto.rs` | 20 | Without `--exec` the deck picks CPU or GPU: 599 segments is the CPU to the byte, 601 (one point) the GPU within 2 Ω where there is one, a sweep below 800 stays on the CPU and past it counts its device points, a bent or loaded large deck stays on the CPU, while one whose `LD` stamps zero gets its LD-free twin's pick (FND-297 a); the small-deck GPU warning prints once per run; `--output-format nec2d` follows the calibration under the auto pick, opens hybrid's GPU lane and solves under an explicit `--exec gpu` with its pattern on the CPU (`solve_exec=gpu rp_exec=cpu`), and a device-solved report says it is single precision where a CPU report does not (FND-357; FND-334's CPU pinning lifted); a sweep that never beat the CPU is said to have lost up to the sweep's own largest size, not the stored `measured_up_to` (FND-411) | FND-185, FND-190, FND-297, FND-334, FND-357, FND-411 |
 | `apps/nec-cli/tests/exec_modes.rs` | 25 | `--exec` selection, drop-in alias resolution (a kernel name with a deck is plain fnec: the retired filename steering prints nothing, PAR-011), sandbox paths; a parallel CPU sweep is ordered and byte-identical to a single-thread run (the hybrid lane's re-run is `nec_accel::gpu_test`'s, tested there, FND-215) | DEC-003, CP-012 |
 | `apps/nec-cli/tests/experimental_solver_gate.rs` | 3 | pulse/continuity refused without `--experimental-solver`; with it every text report and JSON record carries the caveat; validated solvers unchanged, shown to have printed their results (FND-080, FND-296) | NFR-004 |
 | `apps/nec-cli/tests/gain_load_loss.rs` | 3 | FND-200: a lossy load costs gain in free space and over PEC — vs nec2c at two meshes with unloaded controls, a `--loads-config` twin equal to its `LD` card, and the RP A-digit average power gain equal to the efficiency. | FND-200 |
@@ -204,7 +204,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/interior_joins.rs` | 4 | FND-192: a T drawn with its stem on a bar joint is the T (equal to the T drawn as halves, against nec2c), an X crossing at a shared joint is four arms, the merged wire list sees the junction, a plane wave on it is received exactly as on the T drawn as halves | FND-192 |
 | `crates/nec_worker/tests/gpu_exec.rs` | 2 | Worker-level GPU execution vs CPU parity | PH7-CHK-004 |
 
-Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1088 --> **1088** test
+Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1115 --> **1115** test
 functions across the `tests/` binaries listed above.
 
 ## Unit tests (in `src/`)
@@ -229,7 +229,7 @@ Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=893 --> **893** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=1968 --> **1968** = 873 unit + 1088 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=2015 --> **2015** = 893 unit + 1115 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 
