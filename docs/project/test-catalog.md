@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/project/test-catalog.md
 status: living
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 ---
 
 # Test catalog
