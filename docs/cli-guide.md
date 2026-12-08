@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/cli-guide.md
 status: living
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 ---
 
 # CLI Guide — fnec (v0.26.0)
