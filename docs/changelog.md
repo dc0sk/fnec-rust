@@ -161,6 +161,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   and a unit test reads both docs and fails if the constant or either doc changes
   alone. No behaviour changes. Files FND-404: the CPU route uses one core and is
   about 5× nec2c's serial time at 1201 segments (two facts, the stage unmeasured).
+  Since FND-404 (above) the kernel is faster than nec2c on that deck from four
+  threads on (0.29 s against 0.60 s) and slower on one (0.90 s); the docs say so.
 
 - **`--hosts` says which of a deck's `RP`/`NE`/`NH` cards it does not compute**
   (FND-360, FND-403, #700). A distributed run of a deck with an `RP` card returned
@@ -727,6 +729,18 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   The CLI also checks each point's frequency against the one it asked for.
 
 ### Docs
+
+- **The 4nec2 kernel's cost is re-measured after FND-404, and three findings from
+  measuring it are filed** (FND-348, FND-404, #715). `docs/4nec2-drop-in.md`,
+  contract P3 and `docs/backlog.md` said the kernel (always `--exec cpu`) is
+  slower than a NEC-2 kernel on a large deck; on the same 1201-segment dipole it
+  now takes 0.224 s on 32 threads and 0.286 s on 4 against nec2c's 0.60 s, and
+  0.896 s on one. FND-404 is marked fixed. Filed: FND-412 (the far-field power
+  integral is still evaluated twice per point, because its two callers compute the
+  wavenumber two ways that differ in the last bit), FND-413 (the Hallén graph
+  route spends 4.5 s per point in `corner::graded_breaks` at 406 segments) and
+  FND-414 (`--solver sinusoidal`'s projections are two serial `N³` loops), all
+  [low] and open.
 
 - **nec2c's `EX 5` is measured as its `EX 0` times a function of the segment length
   over the radius** (FND-372). `docs/ph8-chk-003-ex-type5.md` records the law

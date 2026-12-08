@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/par011-dropin-contract.md
 status: living
-last_updated: 2026-12-05
+last_updated: 2026-12-08
 ---
 
 # PAR-011 4nec2 Drop-In Contract
@@ -347,6 +347,9 @@ in two (output format first, kernel mode second).
    calibrated default is not implemented. It needs FND-357 (a device solve with a CPU
    pattern, lifting the NEC-2D bar on the device) and the drop-in profile joining the
    automatic pick, which today runs for the native profile only (`main.rs`; FND-348).
+   Its cost (FND-404): the CPU route uses every thread, so on a 1201-segment dipole
+   the kernel takes 0.22 s on 32 threads and 0.29 s on 4 against nec2c's 0.60 s, and
+   0.90 s on one (measured 2026-12-06; `docs/4nec2-drop-in.md`).
    It is installed into this host's 4nec2 by the
    documented backup procedure and checked end to end. The Wine harness is a manual
    check, self-tested by feeding it nec2c's output, which 4nec2 must reject.

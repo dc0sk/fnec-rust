@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/4nec2-drop-in.md
 status: living
-last_updated: 2026-12-05
+last_updated: 2026-12-08
 ---
 
 # fnec as 4nec2's kernel
@@ -23,7 +23,7 @@ This is a drop-in at an early evidence tier. Read this list before installing.
   - a near field.
 - **Not tested:** real Windows, and therefore Windows Defender and SmartScreen. The binary is **unsigned**.
 - **64-bit Windows only.** 4nec2 itself is 32-bit, and starting a 64-bit kernel from it works under Wine's win64 prefix. There is no 32-bit build.
-- **CPU only, and slower than a NEC-2 kernel on a large deck:** the kernel always runs fnec with `--exec cpu`; a calibrated default is not implemented (FND-357 is the work it needs). Measured 2026-12-05 on a 32-thread Ryzen 9 9950X3D host (release build, best of three, a 1201-segment, 10.4 m dipole at 14.2 MHz): the kernel route 2.90 s, and 2.92 s with `RAYON_NUM_THREADS=1`; nec2c 1.3.1 (a stand-in, **not** 4nec2's kernel) 0.58 s; `fnec` with no `--exec`, picking the device on a calibrated host, 0.50 s. The only 4nec2 measurement is the original finding's, on another host and a longer deck (`nec2dxs1K5.exe` under Wine 2.270 s against the kernel route's 12.893 s, 5.7×; the two decks' impedances are 79.7 + j46.6 Ω and 75.7 + j22.9 Ω, so they are different decks, not a changed answer). At 401 segments the finder measured 0.130 s against 0.169 s; that was not re-measured. Below a few hundred segments the difference is not noticeable.
+- **CPU only; on a large deck faster than a NEC-2 kernel from four threads, slower on one:** the kernel always runs fnec with `--exec cpu`; a calibrated default is not implemented (FND-357 is the work it needs). The CPU route uses every thread since FND-404. Measured 2026-12-06 on a 32-thread Ryzen 9 9950X3D host shared with other jobs (load average 5 to 6; release build, median of five, a 1201-segment, 10.4 m dipole at 14.2 MHz, no pattern): the kernel route 0.224 s, 0.286 s with `RAYON_NUM_THREADS=4` and 0.896 s with `RAYON_NUM_THREADS=1`; nec2c 1.3.1 (a stand-in, **not** 4nec2's kernel) 0.60 s; `fnec --exec gpu` 0.41 s. With an `RP` card the kernel route takes 0.294 s (2.08 s on one thread). Before FND-404 the kernel route took 2.90 s, on one core whatever the thread count. The only 4nec2 measurement is the original finding's, on another host and a longer deck (`nec2dxs1K5.exe` under Wine 2.270 s against the kernel route's 12.893 s, 5.7×; the two decks' impedances are 79.7 + j46.6 Ω and 75.7 + j22.9 Ω, so they are different decks, not a changed answer). At 401 segments the finder measured 0.130 s against 0.169 s; that was not re-measured. Below a few hundred segments the difference is not noticeable.
 - **fnec's answer, not NEC-2's.** The report has NEC-2's layout, but fnec solves it, with a Hallén formulation that differs from NEC-2's own. Its numbers differ from the old kernel's by fnec's discretisation; both converge to the same values as the mesh is refined. On a coarse mesh fnec's reactance error is 2.5–3× nec2c's (a dipole at 11 segments a half-wave: 4.8 % of |Z|, at 81: 1.2 %), so a deck meshed for NEC-2's accuracy needs 3–4× the segments for the same reactance in fnec (FND-315). A line before `RUN TIME` names fnec as the solver.
 - **What fnec cannot print yet is refused.** For those decks, 4nec2 shows "NEC error?", and F8 shows fnec's reason:
   - networks and transmission lines (`NT`, `TL`);
