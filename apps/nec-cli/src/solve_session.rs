@@ -523,12 +523,18 @@ pub(super) fn pulse_current_source_voltage(
 /// Expand an `NE`/`NH` observation grid into Cartesian points (PH9-CHK-004).
 ///
 /// `coord_type = 0` is a rectangular `NX×NY×NZ` grid over `(x0,y0,z0)` with steps
-/// `(dx,dy,dz)`. `coord_type ≠ 0` is a **spherical** grid (NEC-2 `I1 = 1`): the
+/// `(dx,dy,dz)`. `coord_type = 1` is a **spherical** grid (NEC-2 `I1 = 1`; the
+/// parser refuses any other value, FND-373, which nec2c read as spherical): the
 /// fields are reinterpreted as `NX→R (r0=x0, Δr=dx)`, `NY→φ (φ0=y0°, Δφ=dy°)`,
 /// `NZ→θ (θ0=z0°, Δθ=dz°)` with `θ` measured from `+z`, and each point maps to
 /// `(r sinθ cosφ, r sinθ sinφ, r cosθ)`. The nesting (θ outer, φ middle, R inner)
 /// matches nec2c's point order. The field is then evaluated at the Cartesian
 /// point, so it is consistent with the rectangular path.
+///
+/// A count of 0 gives no points, as nec2c prints no rows for it (FND-373); the
+/// parser refuses such a card, so this is the layer under it agreeing with nec2c,
+/// not a second rule. (It used to read 0 as 1, `RP`'s rule, which is nec2c's for
+/// `RP` only.)
 #[allow(clippy::too_many_arguments)]
 fn near_field_grid_points(
     coord_type: u32,
@@ -544,9 +550,9 @@ fn near_field_grid_points(
 ) -> Vec<nec_solver::NearFieldPoint> {
     let mut points = Vec::new();
     if coord_type == 0 {
-        for ix in 0..nx.max(1) {
-            for iy in 0..ny.max(1) {
-                for iz in 0..nz.max(1) {
+        for ix in 0..nx {
+            for iy in 0..ny {
+                for iz in 0..nz {
                     points.push(nec_solver::NearFieldPoint {
                         x: x0 + ix as f64 * dx,
                         y: y0 + iy as f64 * dy,
@@ -557,11 +563,11 @@ fn near_field_grid_points(
         }
     } else {
         // Spherical: R = nx, φ = ny, θ = nz; nec2c orders θ outer, φ mid, R inner.
-        for it in 0..nz.max(1) {
+        for it in 0..nz {
             let theta = (z0 + it as f64 * dz).to_radians();
-            for ip in 0..ny.max(1) {
+            for ip in 0..ny {
                 let phi = (y0 + ip as f64 * dy).to_radians();
-                for ir in 0..nx.max(1) {
+                for ir in 0..nx {
                     let r = x0 + ir as f64 * dx;
                     points.push(nec_solver::NearFieldPoint {
                         x: r * theta.sin() * phi.cos(),
@@ -1317,9 +1323,15 @@ pub(crate) fn probe_feedpoints(
     // What holds whatever the solver is printed on every solver (FND-341): the
     // list sat inside the Hallén-only arm above, so `converge --solver mpie` dropped
     // the close-parallel and overridden-source warnings the main command prints
-    // unconditionally (`main.rs`, beside `solver_neutral_warnings`).
+    // unconditionally (`main.rs`, beside `solver_neutral_warnings`). The list holds
+    // the deck's `FR` caveats too (a probe solves the deck's own `FR`): the probe
+    // never printed them while they were a second list (FND-390).
     if print_caveats {
-        for w in nec_solver::validate::solver_neutral_warnings(deck, &segs) {
+        for w in nec_solver::validate::solver_neutral_warnings(
+            deck,
+            &segs,
+            nec_solver::validate::RunFrequencies::Deck,
+        ) {
             eprintln!("{}warning: {w}", cfg.stderr_prefix);
         }
     }
@@ -3161,6 +3173,33 @@ mod sweep_tests {
         let (seen, _, to_gpu) = chunked(ExecutionMode::Hybrid, true, &freqs, 8);
         assert_eq!(seen, (0..64).collect::<Vec<_>>());
         assert_eq!(to_gpu, 1, "the lane was reopened by a later chunk");
+    }
+}
+
+#[cfg(test)]
+mod near_grid_tests {
+    use super::near_field_grid_points;
+
+    /// FND-373: a zero count in any dimension is no points, as nec2c prints no
+    /// rows for it, on both grids; one point per dimension is one point.
+    #[test]
+    fn a_zero_count_in_any_dimension_gives_no_points() {
+        for coord_type in [0, 1] {
+            for (nx, ny, nz) in [(0, 1, 1), (1, 0, 1), (1, 1, 0), (2, 0, 1), (0, 2, 2)] {
+                let p =
+                    near_field_grid_points(coord_type, nx, ny, nz, 1.0, 0.5, 0.25, 0.1, 0.0, 0.0);
+                assert!(
+                    p.is_empty(),
+                    "I1 {coord_type}, {nx}x{ny}x{nz}: {} points",
+                    p.len()
+                );
+            }
+            let one = near_field_grid_points(coord_type, 1, 1, 1, 1.0, 0.5, 0.25, 0.1, 0.0, 0.0);
+            assert_eq!(one.len(), 1, "I1 {coord_type}");
+            let eight =
+                near_field_grid_points(coord_type, 2, 2, 2, 3.0, 10.0, 40.0, 1.0, 20.0, 15.0);
+            assert_eq!(eight.len(), 8, "I1 {coord_type}");
+        }
     }
 }
 

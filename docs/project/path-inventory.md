@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/project/path-inventory.md
 status: living
-last_updated: 2026-12-05
+last_updated: 2026-12-07
 ---
 
 # Path inventory for cross-cutting concerns
@@ -38,11 +38,21 @@ a degenerate segment, a wire reaching an active ground) and collects the caveats
 | 5 | Python bindings | `fnec_py.solve_deck_str` / `sweep_deck_str` | yes | `bindings/fnec_py/tests/test_smoke.py` |
 | 6 | CLI, distributed | `nec-cli/src/main.rs`, above the `--hosts` branch | yes | `distributed_run_refuses_geometry_before_contacting_any_host`; `the_distributed_caveats_come_from_the_shared_producer`; `a_non_hallen_distributed_run_gets_no_hallen_caveats` |
 | 7 | Remote worker | `nec_worker/src/solve.rs` `solve_deck_at_frequency_with_exec` | errors yes, caveats via the controller † | `worker_refuses_geometry_the_cli_refuses` |
+| 8 | CLI, `converge` and `sweep --resonance` | `nec-cli/src/solve_session.rs` `probe_feedpoints` (refusal per probe; caveats once per mesh under `converge`, prefixed `mesh Nx: `, once per search under `--resonance`) | yes | `converge_contract.rs`: `the_fr_warnings_are_printed_on_every_route`, `sweep_resonance_names_a_superseded_fr_card_once`, `one_fr_card_is_silent_on_every_route`, `the_solver_neutral_warnings_are_printed_on_every_solver` |
 
 † This concern has two halves — reject the unsupported class, **and** collect the
 caveats. The worker does the first; the second is done for it by the controller,
 which holds the deck, the geometry, the ground model and the frequencies before it
 dispatches anything (`distributed_pre_solve_caveats`, FND-020).
+
+Every row that prints caveats prints `validate::solver_neutral_warnings`, the one
+list of what holds whatever the solver, the deck's `FR` caveats included (FND-390):
+rows 1 and 6 with the run's frequencies (`--sweep-config` leaves the `FR` caveats
+out, FND-210), rows 2, 4 and 5 through `diagnose`, row 3 through `diagnose_at`
+with the swept list (which leaves them out too, FND-418), and row 8 with the
+deck's. Row 8 had no line here until FND-390, which is why neither FND-341 nor
+FND-390 was caught by this table: an inventory with no row for a route cannot go
+red for it.
 
 That split is deliberate rather than incidental. A caveat computed worker-side
 goes silent against an older worker, because a worker is a separately installed

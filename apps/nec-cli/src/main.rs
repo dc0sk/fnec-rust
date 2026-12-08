@@ -539,20 +539,6 @@ fn main() -> ExitCode {
         }
     }
 
-    // A deck with several `FR` cards was usually written as `FR/XQ/FR/RP`, where
-    // NEC-2 runs each. fnec drops `XQ` as an unknown card and runs one execution,
-    // at the last `FR` — so an earlier card is dropped, and dropping it silently
-    // discards a run the author asked for (FND-057). The GUI and the bindings get
-    // this through `validate::diagnose`; this binary composes its own caveats, so
-    // it has to ask.
-    // Not under --sweep-config, which replaces every FR card: the warning would
-    // name frequencies that never run (FND-210).
-    if sweep_config_path.is_none() {
-        for w in nec_solver::validate::superseded_frequency_warnings(deck) {
-            eprintln!("warning: {w}");
-        }
-    }
-
     warn_pulse_mode_experimental(solver_mode);
     // NT cards are now stamped in the solve path (PH8-CHK-004); malformed/
     // unsupported NT cards warn from there. PT cards are applied to the current
@@ -716,8 +702,11 @@ fn main() -> ExitCode {
     }
     warn_near_field_over_finite_ground(deck, &ground);
     // Above the `--hosts` branch, so a distributed run carries them too; the GUI
-    // and the bindings get the same list through `validate::diagnose`.
-    for w in nec_solver::validate::solver_neutral_warnings(deck, &segs) {
+    // and the bindings get the same list through `validate::diagnose`. It carries
+    // the superseded-`FR` caveats (FND-057) for a run of the deck's own `FR`, and
+    // not under --sweep-config, which replaces every FR card (FND-210): `run_freqs`
+    // says which (FND-390).
+    for w in nec_solver::validate::solver_neutral_warnings(deck, &segs, run_freqs) {
         eprintln!("warning: {w}");
     }
 
@@ -2615,7 +2604,11 @@ mod tests {
                 .count()
         };
         assert_eq!(count(&caveats), 0, "{caveats:?}");
-        let neutral = nec_solver::validate::solver_neutral_warnings(&deck, &segs);
+        let neutral = nec_solver::validate::solver_neutral_warnings(
+            &deck,
+            &segs,
+            nec_solver::validate::RunFrequencies::Deck,
+        );
         assert_eq!(count(&neutral), 1, "{neutral:?}");
         // Control: two segments are two feedpoints and refused.
         let (deck, segs) = deck_and_segs(

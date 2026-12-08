@@ -68,9 +68,16 @@ pub(crate) fn parallel(tan: [f64; 3], src: &Segment) -> bool {
     dot(tan, src.direction).abs() > 1.0 - 1e-9
 }
 
-/// `f_n` at observation point `r` on a section with tangent `tan`.
-pub(crate) fn f_n(r: [f64; 3], tan: [f64; 3], src: &Segment, k: f64) -> Complex64 {
-    let a = src.radius;
+/// `f_n` at observation point `r` on a section with tangent `tan`, whose
+/// segment there has radius `obs_radius`.
+///
+/// The reduced kernel takes the OBSERVER's radius, as the Hallén element does
+/// (`matrix.rs::elem`, FND-362): the corner term is part of the potential on the
+/// observing section's surface. With the source's radius a bend between a 3 mm
+/// and a 6 mm arm read 85.302 + j19.325 ohm at 181 segments per arm against the
+/// MPIE's 83.685 + j18.786; with the observer's 83.926 + j19.190.
+pub(crate) fn f_n(r: [f64; 3], tan: [f64; 3], src: &Segment, k: f64, obs_radius: f64) -> Complex64 {
+    let a = obs_radius;
     let reff = |p: [f64; 3]| {
         let d = dist(r, p);
         (dot(d, d) + a * a).sqrt()
@@ -259,7 +266,7 @@ mod tests {
             let tan = tangent(theta);
             for dist_out in [2.0 * A, 10.0 * A, H / 2.0] {
                 let r = [dist_out * tan[0], 0.0, dist_out * tan[2]];
-                let got = f_n(r, tan, &src, K);
+                let got = f_n(r, tan, &src, K, src.radius);
                 let exact = f_n_reference(r, tan, &src);
                 assert!(
                     got.norm() < 1e-2 * theta * (1.0 / A),
@@ -279,7 +286,7 @@ mod tests {
             let tan = tangent(theta);
             for dist_out in [H, 2.0 * H] {
                 let r = [dist_out * tan[0], 0.0, dist_out * tan[2]];
-                let got = f_n(r, tan, &src, K);
+                let got = f_n(r, tan, &src, K, src.radius);
                 let want = f_n_reference(r, tan, &src);
                 assert!(
                     (got - want).norm() < 1e-5 * want.norm() + 1e-9,

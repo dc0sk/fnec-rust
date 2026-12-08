@@ -353,10 +353,22 @@ pub(crate) fn fresnel_reflection_scalar(freq_hz: f64, eps_r: f64, sigma: f64) ->
 ///
 /// For is_self: singularity subtraction + analytic log term.
 /// For off-diagonal: 8-point GL with reduced kernel.
+///
+/// The reduced kernel takes the OBSERVER's radius (FND-362): row `i` is the
+/// vector potential on segment `i`'s surface, one line per section, so every
+/// source is evaluated at that segment's radius. With the source's radius, a thin
+/// section's row summed its own segments at the thin radius and a thick
+/// neighbour's at the thick one, the potential on no single line: across a radius
+/// step the Hallén series diverged once segments were shorter than about 10 radii
+/// of the thicker wire (3 / 6 / 3 mm, 29.9 MHz: X −2.8 to +9.8 ohm over 21 to 201
+/// centre segments, where the MPIE settles), and with the observer's it settles
+/// within 0.04 ohm of the MPIE's extrapolated value. One-radius decks are
+/// unchanged. The self term is the same either way. The GPU copy
+/// (`zmatrix_fill.wgsl`) and the corner term (`corner::f_n`) follow the same rule.
 fn elem(obs: &Segment, src: &Segment, k: f64, is_self: bool) -> Complex64 {
     let cos_alpha = dot3(obs.direction, src.direction);
     let half = src.length * 0.5;
-    let a = src.radius;
+    let a = obs.radius;
 
     let int_k = if is_self {
         // Singularity subtraction: smooth (GL) + analytic (log) parts.
@@ -389,6 +401,9 @@ fn elem(obs: &Segment, src: &Segment, k: f64, is_self: bool) -> Complex64 {
     int_k * cos_alpha
 }
 
+/// The Pocklington element. Its mutual branch takes the bare distance, with no
+/// radius in it, so the Hallén element's observer-radius rule (FND-362, [`elem`])
+/// has nothing to change here; the self term reads the one segment's radius.
 fn elem_pocklington(
     obs: &Segment,
     src: &Segment,
@@ -629,22 +644,38 @@ mod tests {
 
     /// The Hallén element integrates over the SOURCE segment: `A[i][j]` reads the
     /// source's length and the observer's midpoint and direction, so an unequal pair
-    /// is not symmetric and the observer's length is not an input (FND-353).
+    /// is not symmetric and the observer's length is not an input (FND-353). Its
+    /// RADIUS is the observer's (FND-362, which decides the open radius question
+    /// FND-252 left): the source's radius is not an input to a mutual element.
     ///
     /// Run through `assemble_z_matrix`, not `elem`, so the fill's indexing is under
     /// test too. It pins this CPU copy only: `nec_accel::wgpu_device`'s
-    /// `fill_zmatrix_wgpu` is a second copy of the element and is not read here.
-    /// The source's RADIUS is deliberately not pinned: using it for a mutual term
-    /// is a modelling choice with no recorded decision (FND-252 is the open radius
-    /// question), so no test may call the observer-radius variant wrong.
+    /// `fill_zmatrix_wgpu` is a second copy of the element, held to this one on
+    /// unequal radii by `gpu_zmatrix_parity.rs`.
     #[test]
     fn mutual_element_reads_the_source_segment_only() {
-        let pair = |obs_len: f64, src_len: f64| {
-            let obs = make_seg(1, 1, 0, [0.0, 0.0, 0.0], DIR_Z, obs_len, RADIUS);
-            let src = make_seg(2, 1, 1, [0.9, 0.0, 0.0], DIR_Z, src_len, RADIUS);
+        let pair_at = |gap: f64, obs_len: f64, src_len: f64, obs_r: f64, src_r: f64| {
+            let obs = make_seg(1, 1, 0, [0.0, 0.0, 0.0], DIR_Z, obs_len, obs_r);
+            let src = make_seg(2, 1, 1, [gap, 0.0, 0.0], DIR_Z, src_len, src_r);
             assemble_z_matrix(&[obs, src], FREQ)
         };
+        let pair = |obs_len: f64, src_len: f64| pair_at(0.9, obs_len, src_len, RADIUS, RADIUS);
         let base = pair(0.5, 0.3).get(0, 1);
+        // The radius, side by side 9 mm apart, where it is visible: changing the
+        // source's leaves the element bit-identical, changing the observer's
+        // moves it.
+        let near = |obs_r: f64, src_r: f64| pair_at(0.009, 0.5, 0.3, obs_r, src_r).get(0, 1);
+        let (near_base, src_thick) = (near(RADIUS, RADIUS), near(RADIUS, 3.0 * RADIUS));
+        assert_eq!(
+            (near_base.re.to_bits(), near_base.im.to_bits()),
+            (src_thick.re.to_bits(), src_thick.im.to_bits()),
+            "A[0][1] changed with the source's radius: {near_base} vs {src_thick}"
+        );
+        let obs_thick = near(3.0 * RADIUS, RADIUS);
+        assert!(
+            (obs_thick - near_base).norm() > 1e-3 * near_base.norm(),
+            "A[0][1] did not change with the observer's radius: {near_base} vs {obs_thick}"
+        );
         // Changing the observer's length leaves the element bit-identical.
         let obs_moved = pair(0.2, 0.3).get(0, 1);
         assert_eq!(

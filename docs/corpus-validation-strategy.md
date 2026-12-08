@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/corpus-validation-strategy.md
 status: living
-last_updated: 2026-12-05
+last_updated: 2026-12-07
 ---
 
 # Corpus Validation Strategy
@@ -293,7 +293,7 @@ Acceptance checklist for PAR-002 closure:
 ## Where nec2c is not the reference
 
 nec2c is the absolute gate for fnec's numbers, and a gate is only as good as its
-own agreement with the physics. Three places are recorded where nec2c itself is
+own agreement with the physics. Four places are recorded where nec2c itself is
 wrong or unconverged, so a difference there is nec2c's. Each entry names the ledger
 row that holds the measurement; none of them widens a tolerance anywhere else.
 
@@ -301,6 +301,7 @@ row that holds the measurement; none of them widens a tolerance anywhere else.
 |------|-----------------|-------------------------------|-----|
 | A sharp 90° apex fed at the bend (free-space inverted-V) | Its error grows with the mesh (1.8 → 2.6 → 3.3 % at 21 → 41 → 81 segments a leg) because its source sits on the segment touching the bend; a same-mesh comparison reads that as fnec's ~3 % | nec2c's own converged value (9× mesh, the feed on the sub-segment at the original segment's midpoint), which fnec's MPIE reaches within 0.6 % | FND-229 (rejected) |
 | A wire close to a highly conductive finite ground (`GN 2`, σ ≳ 10⁵ S/m, height ≪ segment length) | Its `GN 2` answer does not tend to its own `GN 1` as σ grows (a horizontal dipole 0.1 m up: 2.05 + j30.42 Ω at σ = 10⁵ S/m against 0.05 + j4.17) | The perfect-ground limit and an independent formulation; for a wire longer than about a wavelength also FND-367 | FND-239, FND-367 |
+| Any deck in which two points of the structure are more than 0.97 λ apart while it is lower than 0.25 λ, over `GN 2` | Broken by hundreds of ohms beyond 1 λ up to 0.10 λ high, by ohms at 0.15 λ, by tenths at 0.20 λ — a negative input resistance on a passive 1.5 λ wire at 0.125 λ (−513.74 − j4.64 Ω). Two λ/2 dipoles 0.06 λ up, one driven: the change the parasite makes agrees with fnec's MPIE to 0.001 Ω (2 % of itself) up to a side-by-side spacing of 0.83 λ (largest separation, end to end, 0.969 λ), departs by 0.005 Ω at 0.84 λ (0.978 λ) and by 0.13 Ω — three times the change itself, of the wrong sign in X — at 0.86 λ (0.995 λ), and breaks past 1.00 λ: +0.48 − j0.67 Ω at 0.868 λ (1.002 λ), +68.7 − j75.3 at 0.90 λ, +142 − j1868 at 1.00 λ, where the MPIE's is 0.04, 0.04 and 0.03 Ω. In wavelengths (reproduced at 14.2 MHz); `GN 0`, `GN 1` and free space are unaffected. The trigger is measured; the cause inside nec2c is not attributed (its source was not read) | Below 0.25 λ with a separation over 1 λ: fnec's MPIE plus the independent quadrature of the kernel (`studies/sommerfeld-ground/remainder_oracle.py`) — cross-solver and independent-quadrature tiers, never called validation. nec2c stays the reference where every segment pair is closer than 1 λ (any height) and from 0.25 λ up (any separation). Reproduction: `scripts/nec2c-gn2-separation-limit.py`, run by hand when nec2c is upgraded; no test asserts nec2c's wrong value | FND-367 |
 | `LD 5` where the skin depth is not well under the wire radius | The surface-impedance limit `dl(1+j)/(2πaσδ)` at every σ: 41.19 + j41.18 Ω at σ = 100 S/m, 1 mm, 29.9 MHz (δ/a = 9.2), 18 times below the segment's 757.88 Ω DC resistance; 4.119 + j4.118 against 7.794 + j2.205 at σ = 10⁴ | The exact internal impedance `γ/(2πaσ)·I0(γa)/I1(γa)`, NEC-2D's value to four figures, bounded below by the DC resistance. *Why* nec2c gives the surface form was not investigated | FND-347 |
 
 `LD 5` with copper (σ = 5.8×10⁷ S/m) is not an exception: the two forms agree
