@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/par011-dropin-contract.md
 status: living
-last_updated: 2026-12-06
+last_updated: 2026-12-08
 ---
 
 # PAR-011 4nec2 Drop-In Contract
