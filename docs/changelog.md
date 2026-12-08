@@ -17,6 +17,21 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`--output-format nec2d` can be solved on the GPU: the device solves the point
+  and the CPU computes its pattern** (FND-357, #716). An explicit `--exec gpu`
+  NEC-2D run was refused, and the automatic pick and hybrid's lane kept NEC-2D on
+  the CPU (FND-334), because the device's far-field kernel keeps gains only and the
+  report prints the field components. A point the report needs field components
+  from now takes the CPU pattern whatever solved it (`diag: … solve_exec=gpu
+  rp_exec=cpu`, and an `info:` line says why), so all three are lifted. A report any
+  point of which the device solved carries `SOLVED ON THE GPU IN SINGLE PRECISION:
+  THE LAST DIGITS PRINTED ARE NOT SIGNIFICANT` before `RUN TIME`. Measured against
+  the CPU report (RX 9070 XT, 2026-12-06): the impedance within 3e-5 relative at
+  2401 segments, the currents within 1e-4 of the largest, a null field about 5e-7
+  of the largest. Since FND-404 the CPU beats the device on this host up to about
+  2000 segments without a pattern, so the gain is for large decks and hosts with
+  few cores; `fnec calibrate` decides. The 4nec2 kernel keeps `--exec cpu`.
+
 - **The below-0.01 λ caveat of `--ground-solver sommerfeld` names only the
   measurement that reproduces, and the docs say where nec2c's `GN 2` is not a
   reference** (FND-367, #723). The caveat said "R 5–20 % low (measured against nec2c on a

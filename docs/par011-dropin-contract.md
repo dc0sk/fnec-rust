@@ -333,6 +333,10 @@ in two (output format first, kernel mode second).
    - a transcription gate: every printed number equals fnec's own result to print
      precision.
 
+   The transcription gate is to the solving backend's result: a point the GPU
+   solved (`--exec gpu`, or the automatic pick on a calibrated host) is single
+   precision, and the report says so in a line before `RUN TIME` (FND-357).
+
    Fortran number printing (`1PE12.5`, `F10.5`, zero and overflow cases) gets its
    own unit tests.
 2. **P2b: kernel mode** (in place 2026-10-16; `apps/nec-cli/tests/par011_kernel.rs` runs it in a 4nec2-like tree, by its subcommand and under the kernel's name). `fnec nec2d-kernel` reads the two paths from stdin, and the
@@ -344,9 +348,12 @@ in two (output format first, kernel mode second).
    hybrid` scaffold is retired in the same change.
 3. **P3: Windows build** (in place 2026-10-16: `scripts/build-windows-kernel.sh`, `scripts/par011-wine-e2e.sh`, `docs/4nec2-drop-in.md`; tested under Wine only). An x86_64 Windows build (the observed prefix is win64),
    shipped under the six `nec2dxs*` names and **always running `--exec cpu`**: a
-   calibrated default is not implemented. It needs FND-357 (a device solve with a CPU
-   pattern, lifting the NEC-2D bar on the device) and the drop-in profile joining the
-   automatic pick, which today runs for the native profile only (`main.rs`; FND-348).
+   calibrated default is not implemented. FND-357 (a device solve with a CPU pattern,
+   the NEC-2D bar on the device lifted) is in place; a default would also need the
+   drop-in profile joining the automatic pick, which runs for the native profile
+   only (`main.rs`; FND-348), and is decided against for now: the Windows build has
+   never opened a GPU device outside Wine, and a 4nec2 user's digits would change
+   with the graphics driver.
    Its cost (FND-404): the CPU route uses every thread, so on a 1201-segment dipole
    the kernel takes 0.22 s on 32 threads and 0.29 s on 4 against nec2c's 0.60 s, and
    0.90 s on one (measured 2026-12-06; `docs/4nec2-drop-in.md`).

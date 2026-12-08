@@ -23,6 +23,19 @@ impl OutputFormat {
             OutputFormat::Text | OutputFormat::Nec2d => super::solve_session::PointTables::All,
         }
     }
+
+    /// Whether this format prints the pattern's field components, which the
+    /// device's far-field kernel does not keep (FND-357): a NEC-2D report prints
+    /// E_θ and E_φ, so its pattern runs on the CPU while its solve may run on the
+    /// device. Decided here, beside [`Self::point_tables`], and read by the point.
+    pub(crate) fn pattern_fields(self) -> super::solve_session::PatternFields {
+        match self {
+            OutputFormat::Nec2d => super::solve_session::PatternFields::Components,
+            OutputFormat::Text | OutputFormat::Json => {
+                super::solve_session::PatternFields::GainsOnly
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

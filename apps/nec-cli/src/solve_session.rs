@@ -1360,6 +1360,7 @@ pub(crate) fn probe_feedpoints(
             GeometryCaveats::ShownByCaller,
             // A probe prints an impedance, so it builds no table (FND-359).
             PointTables::FeedpointsOnly,
+            PatternFields::GainsOnly,
             // A probe has no automatic pick and no lane: the device is asked for
             // only by a typed `--exec gpu`. Its frequencies solve one at a time,
             // each its own point, so its crossover is the single point's.
@@ -1526,6 +1527,7 @@ pub(super) fn solve_frequency_point(
     laplace_loads: &[nec_solver::LaplaceLoad],
     geometry_caveats: GeometryCaveats,
     tables: PointTables,
+    pattern_fields: PatternFields,
     device: RunDevice,
 ) -> Result<FrequencySolveResult, String> {
     let device_origin = device.origin;
@@ -2063,15 +2065,29 @@ pub(super) fn solve_frequency_point(
     // correctly declined the ground
     // deck to the CPU (FND-205). The deck class keys the solve; it keys the
     // pattern too.
-    let gpu_pattern =
-        execution_mode == ExecutionMode::Gpu && matches!(ground, GroundModel::FreeSpace);
+    // A report that prints the field components (NEC-2D) takes the CPU pattern
+    // too: the device kernel keeps gains only. The device may still have solved
+    // the currents the CPU pattern reads (FND-357).
+    let free_space = matches!(ground, GroundModel::FreeSpace);
+    let gpu_pattern = execution_mode == ExecutionMode::Gpu
+        && free_space
+        && pattern_fields == PatternFields::GainsOnly;
     if execution_mode == ExecutionMode::Gpu && !gpu_pattern && !pattern_points.is_empty() {
         static ONCE: std::sync::Once = std::sync::Once::new();
         ONCE.call_once(|| {
-            eprintln!(
-                "info: --exec gpu: the radiation pattern over ground runs on the CPU \
-                 (the device's far-field kernel is free-space only)"
-            );
+            if free_space {
+                eprintln!(
+                    "info: {}: the radiation pattern runs on the CPU (the NEC-2D report \
+                     prints the field components, which the device's far-field kernel \
+                     does not keep)",
+                    device_origin.label()
+                );
+            } else {
+                eprintln!(
+                    "info: --exec gpu: the radiation pattern over ground runs on the CPU \
+                     (the device's far-field kernel is free-space only)"
+                );
+            }
         });
     }
     // Whether the device actually computed the pattern, for the decision record:
@@ -2489,6 +2505,16 @@ const EMIT_BYTES_PER_POINT: u64 = 64;
 /// How many bytes of finished tables a sweep may keep waiting when no budget is
 /// known (`sweep_memory_budget` is `None` off Linux): a chunk is always finite.
 const DEFAULT_HELD_BUDGET: u64 = 1_000_000_000;
+
+/// What a point's pattern rows must carry (FND-357).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PatternFields {
+    /// Gains: the device's far-field kernel may compute the pattern.
+    GainsOnly,
+    /// The field components too (the NEC-2D report prints E_θ and E_φ): the
+    /// pattern runs on the CPU, whatever solved the currents.
+    Components,
+}
 
 /// Which of the deck's grid tables a point builds (FND-359).
 ///

@@ -398,7 +398,7 @@ fn calibrate_prints_this_hosts_key_or_says_there_is_no_device() {
     }
 }
 
-// --- FND-334: a NEC-2D run never takes the device pattern ---------------------
+// --- FND-357: a NEC-2D run may solve on the device; its pattern is the CPU's ---
 
 /// A free-space dipole with an `RP` card — NEC-2D refuses a run that executes
 /// nothing, and the device pattern is the free-space one.
@@ -438,36 +438,59 @@ fn without_timing(stdout: &[u8]) -> String {
         .join("\n")
 }
 
-/// At and above the crossover, the pick for a NEC-2D run is the CPU, for the
-/// request's own reason and without probing the device: the run succeeds and its
-/// report is the `--exec cpu` one. Before the fix a host with a calibrated GPU
-/// solved this on the device and then exited 1 with nothing on stdout; one
-/// without said "no hardware GPU".
+/// The device's note in a NEC-2D report (`nec2d_out::DEVICE_SOLVE_NOTE`).
+const DEVICE_NOTE: &str =
+    "SOLVED ON THE GPU IN SINGLE PRECISION: THE LAST DIGITS PRINTED ARE NOT SIGNIFICANT";
+
+/// A NEC-2D run takes the automatic pick like any other (FND-357): at the
+/// calibrated crossover a host with a GPU solves it on the device and patterns it
+/// on the CPU, and the report says it is single precision. Without a GPU the pick
+/// and the report are the CPU's. Until FND-357 the pick pinned NEC-2D to the CPU
+/// (FND-334), because the device pattern keeps no field components.
 #[test]
-fn nec2d_without_exec_stays_on_the_cpu_at_the_crossover() {
+fn nec2d_without_exec_follows_the_calibration() {
     let key = host_key();
     let cal = calibration("nec2d-at-crossover", key.as_deref());
     let deck = dipole_with_pattern(551, 1);
-    let (ok, stdout, err) = run_status("nec2d-auto", &deck, &["--output-format", "nec2d"], &cal);
+    let auto = |name: &str| run_status(name, &deck, &["--output-format", "nec2d"], &cal);
+    let (ok, stdout, err) = auto("nec2d-auto");
     assert!(ok, "{err}");
-    assert_eq!(selected(&err), "cpu", "{err}");
-    assert!(err.contains("nec2d"), "{err}");
-    assert!(!err.contains("no hardware GPU"), "{err}");
     assert!(!stdout.is_empty(), "{err}");
-    let (ok, cpu, err) = run_status(
+    let (ok, cpu, cpu_err) = run_status(
         "nec2d-cpu",
         &deck,
         &["--exec", "cpu", "--output-format", "nec2d"],
         &cal,
     );
-    assert!(ok, "{err}");
-    assert_eq!(without_timing(&stdout), without_timing(&cpu));
+    assert!(ok, "{cpu_err}");
+    if key.is_none() {
+        assert_eq!(selected(&err), "cpu", "{err}");
+        assert!(err.contains("no hardware GPU"), "{err}");
+        assert_eq!(without_timing(&stdout), without_timing(&cpu));
+        return;
+    }
+    assert_eq!(selected(&err), "gpu", "{err}");
+    let rerun = std::cell::RefCell::new(None);
+    common::assert_gpu_exec_label(&err, || {
+        let (_, o, e) = auto("nec2d-auto-again");
+        *rerun.borrow_mut() = Some((o, e.clone()));
+        e
+    });
+    let (stdout, err) = rerun.into_inner().unwrap_or((stdout, err));
+    common::assert_diag_field(&err, "rp_exec", "cpu");
+    if common::diag_field(&err, "solve_exec") == Some("gpu") {
+        assert!(
+            String::from_utf8_lossy(&stdout).contains(DEVICE_NOTE),
+            "{err}"
+        );
+    }
 }
 
-/// Hybrid's GPU lane has no size threshold, so a small sweep reached the device
-/// and the NEC-2D report was refused afterwards. It now opens no lane, and says so.
+/// Hybrid's GPU lane opens for a NEC-2D sweep (FND-357): no "CPU only" line
+/// naming NEC-2D, and on a host with a GPU the lane takes points; the report
+/// prints either way.
 #[test]
-fn nec2d_under_hybrid_opens_no_gpu_lane() {
+fn nec2d_under_hybrid_opens_the_gpu_lane() {
     let dir = common::TempDir::new("exec-auto-nec2d-hybrid");
     let deck = dipole_with_pattern(51, 2);
     let (ok, stdout, err) = run_status(
@@ -477,29 +500,101 @@ fn nec2d_under_hybrid_opens_no_gpu_lane() {
         &dir.join("no-calibration.toml"),
     );
     assert!(ok, "{err}");
-    assert!(
-        err.contains("info: --exec hybrid runs on the CPU only:") && err.contains("nec2d"),
-        "{err}"
-    );
-    assert!(!err.contains("no hardware GPU"), "{err}");
-    assert!(!err.contains("sweep points solved on the GPU"), "{err}");
     assert!(!stdout.is_empty(), "{err}");
+    let cpu_only = err
+        .lines()
+        .find(|l| l.starts_with("info: --exec hybrid runs on the CPU only:"));
+    if let Some(line) = cpu_only {
+        assert!(
+            !line.contains("nec2d") && line.contains("no hardware GPU"),
+            "the lane stayed shut for another reason than the host: {err}"
+        );
+        assert!(host_key().is_none(), "a GPU host kept the lane shut: {err}");
+    } else {
+        assert!(err.contains("sweep points solved on the GPU"), "{err}");
+    }
 }
 
-/// An explicit `--exec gpu` is still a request that cannot be honoured, refused
-/// before anything is solved.
+/// An explicit `--exec gpu` NEC-2D run solves on the device and patterns on the
+/// CPU (FND-357); it was refused before anything was solved. Skipped only where
+/// no adapter is present, as every device test is.
 #[test]
-fn nec2d_with_an_explicit_exec_gpu_is_still_refused_before_solving() {
+fn nec2d_with_an_explicit_exec_gpu_solves_on_the_device_and_patterns_on_the_cpu() {
     let dir = common::TempDir::new("exec-auto-nec2d-gpu");
-    let (ok, stdout, err) = run_status(
-        "nec2d-gpu",
-        &dipole_with_pattern(551, 1),
-        &["--exec", "gpu", "--output-format", "nec2d"],
-        &dir.join("no-calibration.toml"),
+    let cal = dir.join("no-calibration.toml");
+    let deck = dipole_with_pattern(551, 1);
+    let attempt = nec_accel::gpu_test::gpu_attempt("NEC-2D under --exec gpu", || {
+        let (ok, stdout, err) = run_status(
+            "nec2d-gpu",
+            &deck,
+            &["--exec", "gpu", "--output-format", "nec2d"],
+            &cal,
+        );
+        assert!(ok && !stdout.is_empty(), "{err}");
+        assert!(!err.contains("cannot be combined"), "{err}");
+        common::assert_diag_field(&err, "rp_exec", "cpu");
+        if common::diag_field(&err, "solve_exec") == Some("gpu") {
+            Ok((stdout, err))
+        } else {
+            Err(err)
+        }
+    });
+    let Ok((stdout, err)) = attempt else {
+        eprintln!("note: no wgpu adapter — the CPU fallback was exercised");
+        return;
+    };
+    assert!(
+        err.contains("--exec gpu: the radiation pattern runs on the CPU (the NEC-2D report"),
+        "{err}"
     );
-    assert!(!ok && stdout.is_empty(), "{err}");
-    assert!(err.contains("cannot be combined with --exec gpu"), "{err}");
-    assert!(!err.contains("diag:"), "{err}");
+    assert!(
+        String::from_utf8_lossy(&stdout).contains(DEVICE_NOTE),
+        "{err}"
+    );
+}
+
+/// A report the device solved says it is single precision, once, before
+/// `RUN TIME`; a CPU report does not (FND-357).
+#[test]
+fn a_device_report_says_it_is_single_precision() {
+    let dir = common::TempDir::new("exec-auto-nec2d-note");
+    let cal = dir.join("no-calibration.toml");
+    let deck = dipole_with_pattern(101, 1);
+    let (ok, cpu, err) = run_status(
+        "nec2d-note-cpu",
+        &deck,
+        &["--exec", "cpu", "--output-format", "nec2d"],
+        &cal,
+    );
+    assert!(ok, "{err}");
+    assert!(!String::from_utf8_lossy(&cpu).contains(DEVICE_NOTE));
+    let attempt = nec_accel::gpu_test::gpu_attempt("the NEC-2D device note", || {
+        let (ok, stdout, err) = run_status(
+            "nec2d-note-gpu",
+            &deck,
+            &["--exec", "gpu", "--output-format", "nec2d"],
+            &cal,
+        );
+        assert!(ok, "{err}");
+        let text = String::from_utf8_lossy(&stdout).into_owned();
+        if common::diag_field(&err, "solve_exec") == Some("gpu") {
+            Ok(text)
+        } else {
+            assert!(
+                !text.contains(DEVICE_NOTE),
+                "a CPU fallback printed the note"
+            );
+            Err(err)
+        }
+    });
+    if let Ok(text) = attempt {
+        assert_eq!(text.matches(DEVICE_NOTE).count(), 1, "{text}");
+        let note = text.find(DEVICE_NOTE).unwrap();
+        assert!(
+            text[note..].contains("RUN TIME"),
+            "the note must precede RUN TIME"
+        );
+    }
 }
 
 /// Below the crossover the run is the CPU's, and so is its report.
