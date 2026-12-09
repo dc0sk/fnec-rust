@@ -32,7 +32,8 @@ impl AdapterInfo {
 }
 
 /// How long a readback waits for the GPU before giving up on it (FND-196). The
-/// largest deck the device solves takes about 1.3 s on a GTX 1080 Ti, so this
+/// device Hallén solve waits this long for each of its GPU jobs, not for the
+/// whole solve (FND-420), and a job is tens of milliseconds, so this
 /// only ever ends a wait that would not have ended: on a driver fault that is not
 /// reported as a lost device — an Xid 13 on the compute class, say — the work's
 /// fence never signals, and an unbounded wait held `fnec` for good.
@@ -103,8 +104,10 @@ fn guarded_poll(
             ),
             device_suspect: true,
         }),
-        // Only `WrongSubmissionIndex`, which `submission_index: None` cannot
-        // produce. Still blamed on the device: one rebuild is cheap.
+        // Only `WrongSubmissionIndex`: a wait on a submission of another device,
+        // or one not yet submitted. Neither happens here (the Hallén solve waits on
+        // indices its own queue returned); still blamed on the device: one
+        // rebuild is cheap.
         Ok(Err(other)) => Err(ReadbackFault {
             why: format!(
                 "wgpu rejected the wait ({other}) — a bug in the poll call, not a device fault"
@@ -1487,6 +1490,9 @@ const ZMATRIX_WGSL: &str = include_str!("shaders/zmatrix_fill.wgsl");
 /// dispatch per phase — FND-185).
 const HALLEN_SOLVE_WGSL: &str = include_str!("shaders/hallen_lu_solve.wgsl");
 
+/// The completion counter each GPU job of the Hallén solve ends with (FND-420).
+const SUBMIT_TICK_WGSL: &str = include_str!("shaders/submit_tick.wgsl");
+
 /// Input segment data for [`fill_zmatrix_wgpu`].
 ///
 /// Mirrors the fields of `nec_solver::geometry::Segment` needed for the
@@ -2099,6 +2105,7 @@ pub async fn solve_hallen_gpu_resident(
     freq_hz: f64,
 ) -> Result<Vec<num_complex::Complex64>, GpuSolveDeclined> {
     solve_resident(
+        ResidentSolveKnobs::PRODUCTION,
         segments,
         None,
         rhs,
@@ -2110,6 +2117,7 @@ pub async fn solve_hallen_gpu_resident(
         freq_hz,
     )
     .await
+    .map(|run| run.solution)
 }
 
 /// [`solve_hallen_gpu_resident`] on a Z matrix the caller gives (row-major,
@@ -2145,6 +2153,7 @@ pub async fn solve_hallen_gpu_resident_with_z_for_test(
         n
     ];
     solve_resident(
+        ResidentSolveKnobs::PRODUCTION,
         &segments,
         Some(z),
         rhs,
@@ -2156,11 +2165,295 @@ pub async fn solve_hallen_gpu_resident_with_z_for_test(
         1.0e6,
     )
     .await
+    .map(|run| run.solution)
+}
+
+/// The most work one GPU job of the device Hallén solve may hold, in element
+/// updates (FND-420). amdgpu resets the GPU under a job that runs longer than its
+/// `lockup_timeout`, 2 s by default, and the solve was one job: a 4201-segment
+/// dipole reset an RX 9070 XT. At this budget a job takes 10–25 ms there (305 jobs
+/// at 4201 segments, the slowest 21 ms, measured 2026-12-09), so a GPU 80× slower
+/// still finishes each one in time. A single dispatch larger than the budget is a
+/// job of its own; the largest is the LU's first elimination, S² updates (about
+/// 33 ms at S = 16384 on that GPU).
+const SUBMIT_WORK_BUDGET: u64 = 100_000_000;
+
+/// The fixed cost of one dispatch, in the same element updates: up to about 14 µs
+/// on the RX 9070 XT, about 1e5 updates' worth. The triangular solves are
+/// thousands of dispatches of a few thousand updates each, which this keeps from
+/// piling into one job.
+const DISPATCH_WORK: u64 = 100_000;
+
+/// How many jobs may wait on the queue unfinished: before the solve submits a job
+/// it waits for the one this many before it. The wait is what puts
+/// [`GPU_WAIT_TIMEOUT`] on each job rather than on the whole solve, which at S =
+/// 16384 can take longer than that while healthy.
+const SUBMITS_IN_FLIGHT: usize = 8;
+
+/// A kernel of the device Hallén solve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SolveKernel {
+    Fill,
+    ColScale,
+    Build,
+    PivotSearch,
+    PivotSwap,
+    Eliminate,
+    Rhs,
+    Permute,
+    Forward,
+    Backward,
+    DivideDiag,
+    UpdateX,
+    Residual,
+    Norms,
+    NormsSum,
+    CopyOut,
+}
+
+/// How many workgroups a dispatch takes: enough for `n` invocations, or one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Groups {
+    For(usize),
+    One,
+}
+
+/// One dispatch of the device Hallén solve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Dispatch {
+    kernel: SolveKernel,
+    /// Index of its `SolveStep` uniform: 0 (column 0, set), 1 (column 0, add), or
+    /// a column `c` at `c + 2`. Unused by the fill.
+    step: usize,
+    groups: Groups,
+    /// Element updates, for [`chunk_schedule`].
+    work: u64,
+    /// Whether a job starts here: the fill and the scale-and-build are jobs of
+    /// their own, whatever the budget.
+    opens_job: bool,
+}
+
+/// Every dispatch of the device Hallén solve, in order: the fill (when Z is not
+/// the caller's), column scaling and build, the LU with partial pivoting, the
+/// solve, `refine_steps` refinements, and the final residual, norms and copy-out.
+/// The encoder replays this list, so what the tests check is what runs.
+fn solve_schedule(
+    n: usize,
+    s: usize,
+    rows: usize,
+    fill: bool,
+    refine_steps: usize,
+) -> Vec<Dispatch> {
+    let (n64, s64, rows64) = (n as u64, s as u64, rows as u64);
+    let mut out = Vec::with_capacity(3 * s + (refine_steps + 1) * 2 * s + 16);
+    let mut push = |kernel, step, groups, work, opens_job| {
+        out.push(Dispatch {
+            kernel,
+            step,
+            groups,
+            work,
+            opens_job,
+        });
+    };
+    use SolveKernel as K;
+    if fill {
+        push(K::Fill, 0, Groups::For(n * n), n64 * n64, true);
+    }
+    push(K::ColScale, 0, Groups::For(s), s64 * s64, true);
+    push(K::Build, 0, Groups::For(s * s), s64 * s64, false);
+    for c in 0..s {
+        let left = (s - c) as u64;
+        push(K::PivotSearch, c + 2, Groups::One, left, c == 0);
+        push(K::PivotSwap, c + 2, Groups::For(s), s64, false);
+        if c + 1 < s {
+            push(
+                K::Eliminate,
+                c + 2,
+                Groups::For(s - c - 1),
+                (left - 1) * left,
+                false,
+            );
+        }
+    }
+    let triangular_solve = |push: &mut dyn FnMut(SolveKernel, usize, Groups, u64, bool)| {
+        push(K::Permute, 0, Groups::One, s64, false);
+        for c in 0..s.saturating_sub(1) {
+            push(
+                K::Forward,
+                c + 2,
+                Groups::For(s - c - 1),
+                (s - c - 1) as u64,
+                false,
+            );
+        }
+        for c in (1..s).rev() {
+            push(K::Backward, c + 2, Groups::For(c), c as u64, false);
+        }
+        push(K::DivideDiag, 0, Groups::For(s), s64, false);
+    };
+    push(K::Rhs, 0, Groups::For(rows), rows64, false);
+    triangular_solve(&mut push);
+    push(K::UpdateX, 0, Groups::For(s), s64, false);
+    for _ in 0..refine_steps {
+        push(K::Residual, 0, Groups::For(rows), rows64 * s64, false);
+        triangular_solve(&mut push);
+        push(K::UpdateX, 1, Groups::For(s), s64, false);
+    }
+    push(K::Residual, 0, Groups::For(rows), rows64 * s64, false);
+    push(K::Norms, 0, Groups::One, rows64, false);
+    push(K::NormsSum, 0, Groups::One, 64, false);
+    push(K::CopyOut, 0, Groups::For(s), s64, false);
+    out
+}
+
+/// The schedule cut into GPU jobs: consecutive ranges covering it in order, each
+/// holding at most `budget` element updates (a dispatch's work plus
+/// [`DISPATCH_WORK`]) unless it is one dispatch, and each dispatch marked
+/// `opens_job` starting one.
+fn chunk_schedule(schedule: &[Dispatch], budget: u64) -> Vec<std::ops::Range<usize>> {
+    let mut jobs = Vec::new();
+    let (mut start, mut held) = (0, 0u64);
+    for (i, d) in schedule.iter().enumerate() {
+        let cost = d.work.saturating_add(DISPATCH_WORK);
+        if i > start && (d.opens_job || held.saturating_add(cost) > budget) {
+            jobs.push(start..i);
+            (start, held) = (i, 0);
+        }
+        held = held.saturating_add(cost);
+    }
+    if start < schedule.len() {
+        jobs.push(start..schedule.len());
+    }
+    jobs
+}
+
+/// What the readback of a device solve says.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum SolveReadback {
+    /// Every job ran to its end and the residual passed.
+    Solved,
+    /// Fewer jobs counted themselves done than were planned (`u32::MAX`: the
+    /// count was never copied back, the buffer still holds its poison). The
+    /// numbers beside it are no answer at all.
+    Unfinished { ticks: u32 },
+    /// Every job ran; the f32 answer failed its residual check.
+    NotConverged { rel_residual: f64 },
+}
+
+/// Read a device solve's readback: first whether it finished, from the
+/// completion count, then its residual. A solve whose jobs did not all run left
+/// whatever the buffer held — zeroed norms read as a NaN residual and were
+/// reported as "did not converge" (FND-420), and memory a previous solve used
+/// could hold norms that pass — so the count decides before the norms are read.
+fn classify_readback(ticks: u32, planned: usize, res_sq: f32, rhs_sq: f32) -> SolveReadback {
+    if ticks as usize != planned {
+        return SolveReadback::Unfinished { ticks };
+    }
+    // Every solve here has a feed, and the host declines an all-zero f32
+    // right-hand side, so a zero ‖y‖² is a residual that cannot be judged.
+    let rel = if rhs_sq > 0.0 && rhs_sq.is_finite() {
+        (res_sq as f64 / rhs_sq as f64).sqrt()
+    } else {
+        f64::NAN
+    };
+    if !rel.is_finite() || rel > GPU_SOLVE_MAX_REL_RESIDUAL {
+        SolveReadback::NotConverged { rel_residual: rel }
+    } else {
+        SolveReadback::Solved
+    }
+}
+
+/// The words every unfinished-solve warning carries (FND-420): the device did
+/// not run every job of the solve. A test's reading of fnec's stderr counts a
+/// line with them as a transient miss, worth one re-run — unlike "did not
+/// converge", which is deterministic.
+pub const UNFINISHED_SOLVE: &str = "the device did not finish the solve";
+
+/// How many device Hallén solves this process found unfinished (FND-420).
+static UNFINISHED_SOLVES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// How many device Hallén solves this process declined as unfinished — a job
+/// that never ran to its end. For a test to tell that decline from the others,
+/// which all reach the caller as the same fallback.
+#[doc(hidden)]
+pub fn unfinished_solve_count() -> usize {
+    UNFINISHED_SOLVES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Test settings of the device Hallén solve (FND-420). Not for production.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy)]
+pub struct ResidentSolveKnobs {
+    /// The work budget of one GPU job, in element updates. `0` puts every
+    /// dispatch in a job of its own.
+    pub job_budget: u64,
+    /// A job not to submit, as a fault no driver can be asked for on cue.
+    pub skip_job: Option<SkipJob>,
+}
+
+impl ResidentSolveKnobs {
+    /// What production runs with.
+    pub const PRODUCTION: Self = Self {
+        job_budget: SUBMIT_WORK_BUDGET,
+        skip_job: None,
+    };
+}
+
+/// Which job [`ResidentSolveKnobs::skip_job`] leaves out.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkipJob {
+    First,
+    Middle,
+    Last,
+}
+
+/// A device Hallén solve and how it ran.
+#[doc(hidden)]
+#[derive(Debug, Clone)]
+pub struct ResidentSolveRun {
+    pub solution: Vec<num_complex::Complex64>,
+    /// The jobs planned.
+    pub jobs: usize,
+    /// The jobs submitted.
+    pub submitted: usize,
+    /// The jobs the device counted done.
+    pub ticks: u32,
+}
+
+/// [`solve_hallen_gpu_resident`] with test settings and its run reported.
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub async fn solve_hallen_gpu_resident_with_knobs_for_test(
+    knobs: ResidentSolveKnobs,
+    segments: &[ZSegmentInput],
+    rhs: &[num_complex::Complex64],
+    cos_vec: &[f64],
+    sin_vec: &[f64],
+    wire_endpoints: &[(usize, usize)],
+    sin_eligible: &[bool],
+    constraint_rows: &[(usize, Option<usize>, f64, f64)],
+    freq_hz: f64,
+) -> Result<ResidentSolveRun, GpuSolveDeclined> {
+    solve_resident(
+        knobs,
+        segments,
+        None,
+        rhs,
+        cos_vec,
+        sin_vec,
+        wire_endpoints,
+        sin_eligible,
+        constraint_rows,
+        freq_hz,
+    )
+    .await
 }
 
 /// The resident solve, on the fill kernel's Z (`host_z` `None`) or on a given one.
 #[allow(clippy::too_many_arguments)]
 async fn solve_resident(
+    knobs: ResidentSolveKnobs,
     segments: &[ZSegmentInput],
     host_z: Option<&[num_complex::Complex64]>,
     rhs: &[num_complex::Complex64],
@@ -2170,12 +2463,17 @@ async fn solve_resident(
     sin_eligible: &[bool],
     constraint_rows: &[(usize, Option<usize>, f64, f64)],
     freq_hz: f64,
-) -> Result<Vec<num_complex::Complex64>, GpuSolveDeclined> {
+) -> Result<ResidentSolveRun, GpuSolveDeclined> {
     use wgpu::util::DeviceExt;
 
     let n = segments.len();
     if n == 0 {
-        return Ok(Vec::new());
+        return Ok(ResidentSolveRun {
+            solution: Vec::new(),
+            jobs: 0,
+            submitted: 0,
+            ticks: 0,
+        });
     }
     if rhs.len() != n || cos_vec.len() != n || sin_vec.len() != n {
         return Err(GpuSolveDeclined::OutOfClass(
@@ -2283,6 +2581,13 @@ async fn solve_resident(
         ));
         return Err(GpuSolveDeclined::OutOfClass(
             "system larger than the device's storage binding",
+        ));
+    }
+    // A right-hand side that is zero in f32 has no residual to judge an answer by
+    // (‖y‖² = 0), and is no antenna this solve takes: the CPU solves it.
+    if rhs.iter().all(|v| v.re as f32 == 0.0 && v.im as f32 == 0.0) {
+        return Err(GpuSolveDeclined::OutOfClass(
+            "the right-hand side is zero in f32",
         ));
     }
 
@@ -2414,11 +2719,28 @@ async fn solve_resident(
         usage: wgpu::BufferUsages::UNIFORM,
     });
     let step_at = |i: usize| (i * slot) as u32;
+    // The solution and norms, then the completion count (FND-420). Created full
+    // of all-ones bytes — NaN as f32, u32::MAX as the count — so a copy that never
+    // ran reads as one, never as zeroed norms or a previous solve's numbers.
+    let ticks_offset = readback_size;
     let readback_buf = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("hallen-readback"),
-        size: readback_size,
+        size: readback_size + 4,
         usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
+        mapped_at_creation: true,
+    });
+    match readback_buf.slice(..).get_mapped_range_mut() {
+        Ok(mut view) => view.copy_from_slice(&vec![0xFF; (readback_size + 4) as usize]),
+        Err(why) => {
+            eprintln!("warning: solve_hallen_gpu_resident: {why} — falling back to CPU");
+            return Err(GpuSolveDeclined::DeviceFailed);
+        }
+    }
+    readback_buf.unmap();
+    let ticks_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("hallen-ticks"),
+        contents: bytemuck::bytes_of(&0u32),
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
     });
 
     // ---- bind-group-layout entry helpers ----------------------------------
@@ -2582,82 +2904,156 @@ async fn solve_resident(
         ],
     });
 
-    // ---- encode both passes (Z stays on device between them) ---------------
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("hallen-encoder"),
+    // ---- the completion counter (FND-420) ----------------------------------
+    let tick_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("hallen-tick-shader"),
+        source: wgpu::ShaderSource::Wgsl(SUBMIT_TICK_WGSL.into()),
     });
-    if host_z.is_none() {
-        let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("hallen-zfill-pass"),
-            timestamp_writes: None,
-        });
-        cpass.set_pipeline(&fill_pipeline);
-        cpass.set_bind_group(0, &fill_bg, &[]);
-        let (gx, gy) = grid((n * n) as u32);
-        cpass.dispatch_workgroups(gx, gy, 1);
-    }
-    {
-        let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("hallen-solve-pass"),
-            timestamp_writes: None,
-        });
-        let groups = |count: usize| grid(count as u32);
-        let mut run = |p: &wgpu::ComputePipeline, step: usize, (gx, gy): (u32, u32)| {
-            cpass.set_pipeline(p);
-            cpass.set_bind_group(0, &solve_bg, &[step_at(step)]);
-            cpass.dispatch_workgroups(gx, gy, 1);
+    let tick_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("hallen-tick-bgl"),
+        entries: &[storage_entry(0, false)],
+    });
+    let tick_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("hallen-tick-layout"),
+        bind_group_layouts: &[Some(&tick_bgl)],
+        immediate_size: 0,
+    });
+    let p_tick = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("cs_tick"),
+        layout: Some(&tick_layout),
+        module: &tick_shader,
+        entry_point: Some("cs_tick"),
+        compilation_options: wgpu::PipelineCompilationOptions::default(),
+        cache: None,
+    });
+    let tick_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("hallen-tick-bg"),
+        layout: &tick_bgl,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: ticks_buf.as_entire_binding(),
+        }],
+    });
+
+    // ---- the solve, as GPU jobs of bounded work (FND-420) -------------------
+    // It was one command buffer, one job: past about 4000 segments that job ran
+    // longer than amdgpu's 2 s lockup timeout and the driver reset the GPU. The
+    // queue runs the jobs in order and every buffer stays on the device between
+    // them, so the answer is the same bits however the work is cut.
+    let schedule = solve_schedule(n, s, rows, host_z.is_none(), REFINE_STEPS as usize);
+    let jobs = chunk_schedule(&schedule, knobs.job_budget);
+    let skip = knobs.skip_job.map(|at| match at {
+        SkipJob::First => 0,
+        SkipJob::Middle => jobs.len() / 2,
+        SkipJob::Last => jobs.len() - 1,
+    });
+    let mut in_flight: std::collections::VecDeque<wgpu::SubmissionIndex> =
+        std::collections::VecDeque::with_capacity(SUBMITS_IN_FLIGHT);
+    let mut submitted = 0;
+    let started = std::time::Instant::now();
+    let (mut last_done, mut slowest) = (started, std::time::Duration::ZERO);
+    for (j, job) in jobs.iter().enumerate() {
+        let oldest = if in_flight.len() == SUBMITS_IN_FLIGHT {
+            in_flight.pop_front()
+        } else {
+            None
         };
-        // W = (LU)⁻¹ P B, one dispatch per column each way: every hand-off between
-        // the columns is a dispatch boundary (FND-185). It was one invocation
-        // doing all of it — 0.73 s per pass at S = 2048, three passes a solve; a
-        // 2049-segment dipole went from 3.5 s to 1.3 s.
-        macro_rules! triangular_solve {
-            () => {
-                run(&p_permute, 0, (1, 1));
-                for c in 0..s.saturating_sub(1) {
-                    run(&p_forward, c + 2, groups(s - c - 1));
+        if let Some(oldest) = oldest {
+            let waited = guarded_poll(
+                |t| {
+                    device
+                        .poll(wgpu::PollType::Wait {
+                            submission_index: Some(oldest),
+                            timeout: Some(t),
+                        })
+                        .map(|_| ())
+                },
+                GPU_WAIT_TIMEOUT,
+            );
+            if let Err(fault) = waited {
+                if fault.device_suspect {
+                    invalidate_gpu_context(&fault.why);
                 }
-                for c in (1..s).rev() {
-                    run(&p_backward, c + 2, groups(c));
-                }
-                run(&p_divide_diag, 0, groups(s));
-            };
-        }
-        // Scale and build M D⁻¹.
-        run(&p_col_scale, 0, groups(s));
-        run(&p_build, 0, groups(s * s));
-        // LU with partial pivoting: search, swap, eliminate per column.
-        for c in 0..s {
-            run(&p_pivot_search, c + 2, (1, 1));
-            run(&p_pivot_swap, c + 2, groups(s));
-            if c + 1 < s {
-                run(&p_eliminate, c + 2, groups(s - c - 1));
+                eprintln!(
+                    "warning: solve_hallen_gpu_resident: {} — falling back to CPU",
+                    fault.why
+                );
+                return Err(GpuSolveDeclined::DeviceFailed);
             }
+            let now = std::time::Instant::now();
+            slowest = slowest.max(now - last_done);
+            last_done = now;
         }
-        // x = D⁻¹ (LU)⁻¹ P y.
-        run(&p_rhs, 0, groups(rows));
-        triangular_solve!();
-        run(&p_update_x, 0, groups(s));
-        // Refinement in M-space: t = y − Mx, x += D⁻¹ (LU)⁻¹ P t.
-        for _ in 0..REFINE_STEPS {
-            run(&p_residual, 0, groups(rows));
-            triangular_solve!();
-            run(&p_update_x, 1, groups(s));
+        if skip == Some(j) {
+            continue;
         }
-        // Final residual for the host's gate, then the solution.
-        run(&p_residual, 0, groups(rows));
-        run(&p_norms, 0, (1, 1));
-        run(&p_norms_sum, 0, (1, 1));
-        run(&p_copy_out, 0, groups(s));
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("hallen-encoder"),
+        });
+        {
+            let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("hallen-solve-pass"),
+                timestamp_writes: None,
+            });
+            for d in &schedule[job.clone()] {
+                use SolveKernel as K;
+                let pipeline = match d.kernel {
+                    K::Fill => &fill_pipeline,
+                    K::ColScale => &p_col_scale,
+                    K::Build => &p_build,
+                    K::PivotSearch => &p_pivot_search,
+                    K::PivotSwap => &p_pivot_swap,
+                    K::Eliminate => &p_eliminate,
+                    K::Rhs => &p_rhs,
+                    K::Permute => &p_permute,
+                    K::Forward => &p_forward,
+                    K::Backward => &p_backward,
+                    K::DivideDiag => &p_divide_diag,
+                    K::UpdateX => &p_update_x,
+                    K::Residual => &p_residual,
+                    K::Norms => &p_norms,
+                    K::NormsSum => &p_norms_sum,
+                    K::CopyOut => &p_copy_out,
+                };
+                cpass.set_pipeline(pipeline);
+                if d.kernel == K::Fill {
+                    cpass.set_bind_group(0, &fill_bg, &[]);
+                } else {
+                    cpass.set_bind_group(0, &solve_bg, &[step_at(d.step)]);
+                }
+                let (gx, gy) = match d.groups {
+                    Groups::For(count) => grid(count as u32),
+                    Groups::One => (1, 1),
+                };
+                cpass.dispatch_workgroups(gx, gy, 1);
+            }
+            cpass.set_pipeline(&p_tick);
+            cpass.set_bind_group(0, &tick_bg, &[]);
+            cpass.dispatch_workgroups(1, 1, 1);
+        }
+        if j + 1 == jobs.len() {
+            encoder.copy_buffer_to_buffer(
+                &vec_buf,
+                out_slot_byte_offset,
+                &readback_buf,
+                0,
+                readback_size,
+            );
+            encoder.copy_buffer_to_buffer(&ticks_buf, 0, &readback_buf, ticks_offset, 4);
+        }
+        in_flight.push_back(queue.submit(std::iter::once(encoder.finish())));
+        submitted += 1;
     }
-    encoder.copy_buffer_to_buffer(
-        &vec_buf,
-        out_slot_byte_offset,
-        &readback_buf,
-        0,
-        readback_size,
+    // Not prefixed `solve_hallen_gpu_resident:` as its warnings are: the tests'
+    // reading of stderr takes a line with that prefix for a fallback, and a
+    // user's RUST_LOG=info put this one on stderr beside them.
+    log::info!(
+        "device Hallén solve: S = {s}, {} GPU jobs, the longest wait between two \
+         finishing {:.1} ms, {:.3} s to the last submit",
+        jobs.len(),
+        slowest.as_secs_f64() * 1e3,
+        started.elapsed().as_secs_f64()
     );
-    queue.submit(std::iter::once(encoder.finish()));
 
     // ---- readback (solution vector only) -----------------------------------
     let slice = readback_buf.slice(..);
@@ -2676,10 +3072,15 @@ async fn solve_resident(
             return Err(GpuSolveDeclined::DeviceFailed);
         }
     };
-    let floats: &[f32] = bytemuck::cast_slice(&raw);
+    let floats: &[f32] = bytemuck::cast_slice(&raw[..readback_size as usize]);
+    let ticks = u32::from_ne_bytes(
+        raw[ticks_offset as usize..ticks_offset as usize + 4]
+            .try_into()
+            .unwrap_or([0xFF; 4]),
+    );
     // Slot 3 first (its entry R holds the norms), then slot 4.
-    let res_sq = floats[2 * rows] as f64;
-    let rhs_sq = floats[2 * rows + 1] as f64;
+    let res_sq = floats[2 * rows];
+    let rhs_sq = floats[2 * rows + 1];
     let out = &floats[2 * stride..];
     let solution: Vec<num_complex::Complex64> = (0..s)
         .map(|i| num_complex::Complex64::new(out[2 * i] as f64, out[2 * i + 1] as f64))
@@ -2687,31 +3088,52 @@ async fn solve_resident(
     drop(raw);
     readback_buf.unmap();
 
-    // ---- accuracy gate -----------------------------------------------------
+    // ---- did it finish, and is it an answer ---------------------------------
     // An f32 solve that went wrong (a device fault, or a regression of FND-185) is
-    // otherwise indistinguishable from a good one
-    // once it reaches the report. See GPU_SOLVE_MAX_REL_RESIDUAL for the measured
-    // split between the two. Reject the bad ones so the caller takes the f64 CPU
-    // path instead of reporting a wrong number.
-    // A zero ‖y‖² is not a solve with nothing to do — every solve here has a feed
-    // — but norms that were never written: the buffer is zeroed when created. It
-    // read as a relative residual of 0 and passed, so a solve whose norms went
-    // missing reported whatever it had (FND-253). Not a number, so it declines.
-    let rel = if rhs_sq > 0.0 {
-        (res_sq / rhs_sq).sqrt()
-    } else {
-        f64::NAN
-    };
-    if !rel.is_finite() || rel > GPU_SOLVE_MAX_REL_RESIDUAL {
-        eprintln!(
-            "warning: solve_hallen_gpu_resident: f32 solve did not converge \
-             (relative residual {rel:.3e} > {GPU_SOLVE_MAX_REL_RESIDUAL:.0e}) — \
-             falling back to the f64 CPU solve"
-        );
-        return Err(GpuSolveDeclined::NotConverged { rel_residual: rel });
+    // otherwise indistinguishable from a good one once it reaches the report. See
+    // GPU_SOLVE_MAX_REL_RESIDUAL for the measured split between the two. Reject
+    // the bad ones so the caller takes the f64 CPU path instead of reporting a
+    // wrong number.
+    match classify_readback(ticks, jobs.len(), res_sq, rhs_sq) {
+        SolveReadback::Solved => Ok(ResidentSolveRun {
+            solution,
+            jobs: jobs.len(),
+            submitted,
+            ticks,
+        }),
+        SolveReadback::Unfinished { ticks } => {
+            // A job that never ran to its end: the driver reset the GPU under it
+            // (amdgpu's lockup timeout), or the work was lost. Not an answer that
+            // failed, a solve that did not happen — transient, so the device is
+            // rebuilt, and a test re-runs it once.
+            let why = if ticks == u32::MAX {
+                format!(
+                    "{UNFINISHED_SOLVE} (none of its {} GPU jobs reported back; the \
+                     driver may have reset the GPU)",
+                    jobs.len()
+                )
+            } else {
+                format!(
+                    "{UNFINISHED_SOLVE} ({ticks} of its {} GPU jobs ran to their end; \
+                     the driver may have reset the GPU)",
+                    jobs.len()
+                )
+            };
+            UNFINISHED_SOLVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            invalidate_gpu_context(&why);
+            eprintln!("warning: solve_hallen_gpu_resident: {why} — falling back to CPU");
+            Err(GpuSolveDeclined::DeviceFailed)
+        }
+        SolveReadback::NotConverged { rel_residual } => {
+            eprintln!(
+                "warning: solve_hallen_gpu_resident: f32 solve did not converge \
+                 (relative residual {rel_residual:.3e} > {GPU_SOLVE_MAX_REL_RESIDUAL:.0e}; \
+                 ‖y − Mx‖² = {res_sq:.3e}, ‖y‖² = {rhs_sq:.3e}) — \
+                 falling back to the f64 CPU solve"
+            );
+            Err(GpuSolveDeclined::NotConverged { rel_residual })
+        }
     }
-
-    Ok(solution)
 }
 
 #[cfg(test)]
@@ -3030,5 +3452,188 @@ mod pack_tests {
         });
         assert!((lo + hi).abs() < 1e-6, "{lo} {hi}");
         assert!(pack_pattern_segments(&[]).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod job_tests {
+    //! FND-420: the device Hallén solve as GPU jobs of bounded work.
+    use super::{
+        chunk_schedule, classify_readback, solve_schedule, Dispatch, SolveKernel as K,
+        SolveReadback, DISPATCH_WORK, SUBMIT_WORK_BUDGET,
+    };
+
+    fn cost(d: &Dispatch) -> u64 {
+        d.work + DISPATCH_WORK
+    }
+
+    #[test]
+    fn the_schedule_is_the_solve_in_order() {
+        // S = 3: two segments and one constraint row, the fill on the device.
+        let got: Vec<(K, usize)> = solve_schedule(2, 3, 3, true, 2)
+            .iter()
+            .map(|d| (d.kernel, d.step))
+            .collect();
+        let tri = [
+            (K::Permute, 0),
+            (K::Forward, 2),
+            (K::Forward, 3),
+            (K::Backward, 4),
+            (K::Backward, 3),
+            (K::DivideDiag, 0),
+        ];
+        let mut want = vec![
+            (K::Fill, 0),
+            (K::ColScale, 0),
+            (K::Build, 0),
+            (K::PivotSearch, 2),
+            (K::PivotSwap, 2),
+            (K::Eliminate, 2),
+            (K::PivotSearch, 3),
+            (K::PivotSwap, 3),
+            (K::Eliminate, 3),
+            (K::PivotSearch, 4),
+            (K::PivotSwap, 4),
+            (K::Rhs, 0),
+        ];
+        want.extend(tri);
+        want.push((K::UpdateX, 0));
+        for _ in 0..2 {
+            want.push((K::Residual, 0));
+            want.extend(tri);
+            want.push((K::UpdateX, 1));
+        }
+        want.extend([
+            (K::Residual, 0),
+            (K::Norms, 0),
+            (K::NormsSum, 0),
+            (K::CopyOut, 0),
+        ]);
+        assert_eq!(got, want);
+        // On a caller's Z there is no fill, and nothing else changes.
+        let no_fill: Vec<(K, usize)> = solve_schedule(2, 3, 3, false, 2)
+            .iter()
+            .map(|d| (d.kernel, d.step))
+            .collect();
+        assert_eq!(no_fill, want[1..]);
+    }
+
+    /// Every job plan of these sizes and budgets covers the schedule once, in
+    /// order; holds no more than the budget unless it is one dispatch; and starts
+    /// a job at the fill and at the scale-and-build, whose jobs hold nothing else.
+    #[test]
+    fn jobs_cover_the_schedule_in_order_within_the_budget() {
+        for &(s, budget) in &[
+            (3, 0),
+            (3, u64::MAX),
+            (57, 0),
+            (57, SUBMIT_WORK_BUDGET),
+            (2049, SUBMIT_WORK_BUDGET),
+            (4201, SUBMIT_WORK_BUDGET),
+            (16384, SUBMIT_WORK_BUDGET),
+            (4201, 1_000_000),
+        ] {
+            let n = s - 2;
+            let schedule = solve_schedule(n, s, s, true, 2);
+            let jobs = chunk_schedule(&schedule, budget);
+            let mut next = 0;
+            for job in &jobs {
+                assert_eq!(
+                    job.start, next,
+                    "S = {s}, budget {budget}: a gap or an overlap"
+                );
+                assert!(job.end > job.start, "S = {s}: an empty job");
+                next = job.end;
+                let held: u64 = schedule[job.clone()].iter().map(cost).sum();
+                assert!(
+                    held <= budget || job.len() == 1,
+                    "S = {s}, budget {budget}: a job of {} dispatches holds {held}",
+                    job.len()
+                );
+                for (i, d) in schedule[job.clone()].iter().enumerate() {
+                    assert!(
+                        !d.opens_job || i == 0,
+                        "S = {s}: {:?} is inside a job instead of starting one",
+                        d.kernel
+                    );
+                }
+            }
+            assert_eq!(next, schedule.len(), "S = {s}: the plan stops short");
+            assert_eq!(
+                schedule[jobs[0].clone()]
+                    .iter()
+                    .map(|d| d.kernel)
+                    .collect::<Vec<_>>(),
+                [K::Fill]
+            );
+            let scale_build: Vec<K> = schedule[jobs[1].clone()].iter().map(|d| d.kernel).collect();
+            assert!(
+                scale_build == [K::ColScale, K::Build] || scale_build == [K::ColScale],
+                "S = {s}: the scale-and-build job holds {scale_build:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unlimited_budget_leaves_three_jobs_and_none_one_per_dispatch() {
+        let schedule = solve_schedule(55, 57, 57, true, 2);
+        assert_eq!(chunk_schedule(&schedule, u64::MAX).len(), 3);
+        assert_eq!(chunk_schedule(&schedule, 0).len(), schedule.len());
+    }
+
+    /// The budget is what bounds a job: at S = 4201 the LU alone is about 2.5e10
+    /// updates, which the single command buffer ran as one job; the plan cuts it
+    /// into hundreds.
+    #[test]
+    fn a_4201_unknown_solve_is_hundreds_of_jobs() {
+        let schedule = solve_schedule(4199, 4201, 4201, true, 2);
+        let jobs = chunk_schedule(&schedule, SUBMIT_WORK_BUDGET);
+        assert!((200..1000).contains(&jobs.len()), "{} jobs", jobs.len());
+    }
+
+    #[test]
+    fn a_short_or_missing_count_is_an_unfinished_solve_whatever_the_norms_say() {
+        // Norms that would pass: the count alone decides.
+        assert_eq!(
+            classify_readback(4, 5, 1e-14, 1.0),
+            SolveReadback::Unfinished { ticks: 4 }
+        );
+        assert_eq!(
+            classify_readback(u32::MAX, 5, 1e-14, 1.0),
+            SolveReadback::Unfinished { ticks: u32::MAX }
+        );
+        // The poisoned buffer: NaN norms, all-ones count.
+        assert_eq!(
+            classify_readback(u32::MAX, 5, f32::NAN, f32::NAN),
+            SolveReadback::Unfinished { ticks: u32::MAX }
+        );
+        assert_eq!(
+            classify_readback(0, 5, 0.0, 0.0),
+            SolveReadback::Unfinished { ticks: 0 }
+        );
+    }
+
+    #[test]
+    fn a_finished_solve_is_judged_by_its_residual() {
+        assert_eq!(classify_readback(5, 5, 1e-14, 1.0), SolveReadback::Solved);
+        // rel = 1e-3 > 1e-4.
+        assert!(matches!(
+            classify_readback(5, 5, 1e-6, 1.0),
+            SolveReadback::NotConverged { rel_residual } if (rel_residual - 1e-3).abs() < 1e-9
+        ));
+        for (res, rhs) in [
+            (f32::NAN, 1.0),
+            (1.0, f32::INFINITY),
+            (0.0, 0.0),
+            (1.0, f32::NAN),
+        ] {
+            assert!(
+                matches!(
+                    classify_readback(5, 5, res, rhs),
+                    SolveReadback::NotConverged { rel_residual } if rel_residual.is_nan()
+                ),
+                "({res}, {rhs})"
+            );
+        }
     }
 }

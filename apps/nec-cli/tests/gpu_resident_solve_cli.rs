@@ -370,3 +370,55 @@ fn a_lost_device_s_panic_line_and_fallback_read_as_a_miss() {
         classify_gpu_stderr(stderr)
     );
 }
+
+/// FND-420: a device solve whose GPU jobs did not all run — the driver reset the
+/// GPU under it — is a transient miss, worth the shared re-run. It used to read
+/// "did not converge" (its norms were never written), which the classifier
+/// counts as deterministic, so a test failed at once on a driver fault.
+#[test]
+fn an_unfinished_device_solve_reads_as_a_miss() {
+    let stderr = format!(
+        "warning: solve_hallen_gpu_resident: {} (none of its 305 GPU jobs reported back; \
+         the driver may have reset the GPU) — falling back to CPU\n",
+        nec_accel::UNFINISHED_SOLVE
+    );
+    assert!(
+        matches!(classify_gpu_stderr(&stderr), GpuRun::Missed(l) if l.contains(nec_accel::UNFINISHED_SOLVE)),
+        "{:?}",
+        classify_gpu_stderr(&stderr)
+    );
+}
+
+/// FND-420: the device solve's job report, which `RUST_LOG=info` puts on stderr,
+/// is not a fallback line. It first carried the `solve_hallen_gpu_resident:`
+/// prefix of the solve's warnings, and a gate run from a shell with
+/// `RUST_LOG=info` failed three device tests as misses on a solve that ran.
+#[test]
+fn the_device_solve_s_info_log_does_not_read_as_a_fallback() {
+    if !gpu_expected() {
+        eprintln!("FND-420: no hardware GPU adapter — skipped");
+        return;
+    }
+    let deck = workspace_root().join("corpus/dipole-freesp-51seg.nec");
+    let stderr = gpu_attempt("--exec gpu under RUST_LOG=info", || {
+        let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+            .env("RUST_LOG", "nec_accel=info")
+            .args(["--solver", "hallen", "--exec", "gpu"])
+            .arg(&deck)
+            .output()
+            .unwrap_or_else(|e| panic!("failed to spawn fnec: {e}"));
+        assert!(out.status.success(), "fnec failed");
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        match classify_gpu_stderr(&stderr) {
+            GpuRun::OnDevice => Ok(stderr),
+            GpuRun::Missed(why) => Err(why),
+            GpuRun::Declined(line) => panic!("declined on this host:\n{line}"),
+        }
+    })
+    .expect("a GPU is expected");
+    // The report was printed, so the classifier read it and passed it.
+    assert!(
+        stderr.contains("device Hallén solve: S ="),
+        "no job report on stderr:\n{stderr}"
+    );
+}

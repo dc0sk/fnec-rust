@@ -223,6 +223,19 @@ if [[ ${#FAILED[@]} -gt 0 || $reruns -gt 0 ]]; then
             head -20 <<<"$faults" | sed 's/^/    /'
         fi
     fi
+    # Each amdgpu card's state now — not at the fault, but a clock held low or
+    # memory overcommitted persists (FND-423: 2026-12-07's timeouts came 116 s
+    # apart until a reboot).
+    for dev in /sys/class/drm/card[0-9]*/device; do
+        [[ -r $dev/pp_dpm_sclk ]] || continue
+        card="${dev%/device}"
+        sclk="$(grep '\*' "$dev/pp_dpm_sclk" 2>/dev/null | tr -s ' ' | tr -d '\n')"
+        busy="$(cat "$dev/gpu_busy_percent" 2>/dev/null)"
+        mib() { local v; v="$(cat "$1" 2>/dev/null)" && echo "$((v >> 20))" || echo "?"; }
+        echo "GPU ${card##*/} now: sclk ${sclk:-?}, busy ${busy:-?} %," \
+            "VRAM $(mib "$dev/mem_info_vram_used")/$(mib "$dev/mem_info_vram_total") MiB," \
+            "GTT $(mib "$dev/mem_info_gtt_used")/$(mib "$dev/mem_info_gtt_total") MiB"
+    done
 fi
 if [[ ${#FAILED[@]} -eq 0 ]]; then
     echo "all gates passed"
