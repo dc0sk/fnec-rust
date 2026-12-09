@@ -374,11 +374,17 @@ pub const DEVICE_RESIDUAL_DECLINE: &str = "the device's currents miss the f64 pr
 /// of this kind is deterministic, and a gate that sees it fails by name.
 pub const DEVICE_PATTERN_DECLINE: &str = "the device pattern misses the f64 pattern";
 
+/// How every fallback warning of the device Hallén solve begins. Anchored at the
+/// line start: a bare `solve_hallen_gpu_resident:` anywhere in the line also
+/// matched a log line naming the function, and under `RUST_LOG=info` three device
+/// tests failed as misses on solves that ran (FND-426).
+pub const RESIDENT_SOLVE_WARNING: &str = "warning: solve_hallen_gpu_resident:";
+
 pub fn classify_gpu_stderr(stderr: &str) -> GpuRun {
     let fallbacks: Vec<&str> = stderr
         .lines()
         .filter(|l| {
-            l.contains("solve_hallen_gpu_resident:")
+            l.trim_start().starts_with(RESIDENT_SOLVE_WARNING)
                 || l.contains(DEVICE_RESIDUAL_DECLINE)
                 || l.contains("falling back to CPU RP")
         })

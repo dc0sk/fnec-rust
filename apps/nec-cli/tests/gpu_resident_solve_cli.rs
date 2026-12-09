@@ -389,10 +389,11 @@ fn an_unfinished_device_solve_reads_as_a_miss() {
     );
 }
 
-/// FND-420: the device solve's job report, which `RUST_LOG=info` puts on stderr,
-/// is not a fallback line. It first carried the `solve_hallen_gpu_resident:`
-/// prefix of the solve's warnings, and a gate run from a shell with
-/// `RUST_LOG=info` failed three device tests as misses on a solve that ran.
+/// FND-420, FND-426: under `RUST_LOG=info` — every crate's info lines, wgpu's
+/// included, as the shell that found this had it — a device solve reads as on
+/// the device. The job report first carried the `solve_hallen_gpu_resident:`
+/// prefix of the solve's warnings, and a gate run from such a shell failed three
+/// device tests as misses on a solve that ran.
 #[test]
 fn the_device_solve_s_info_log_does_not_read_as_a_fallback() {
     if !gpu_expected() {
@@ -402,7 +403,7 @@ fn the_device_solve_s_info_log_does_not_read_as_a_fallback() {
     let deck = workspace_root().join("corpus/dipole-freesp-51seg.nec");
     let stderr = gpu_attempt("--exec gpu under RUST_LOG=info", || {
         let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
-            .env("RUST_LOG", "nec_accel=info")
+            .env("RUST_LOG", "info")
             .args(["--solver", "hallen", "--exec", "gpu"])
             .arg(&deck)
             .output()
@@ -421,4 +422,21 @@ fn the_device_solve_s_info_log_does_not_read_as_a_fallback() {
         stderr.contains("device Hallén solve: S ="),
         "no job report on stderr:\n{stderr}"
     );
+}
+
+/// FND-426: a line that names the solve's function without being its warning — a
+/// log line, say — is not a fallback. The classifier matched the bare prefix
+/// anywhere in a line, so any info or debug line naming the function read as a
+/// miss.
+#[test]
+fn a_log_line_naming_the_solve_is_not_a_fallback() {
+    let stderr = "[INFO nec_accel::wgpu_device] solve_hallen_gpu_resident: S = 57, 3 GPU jobs\n\
+                  [DEBUG wgpu_core] solve_hallen_gpu_resident: something\n";
+    assert_eq!(classify_gpu_stderr(stderr), GpuRun::OnDevice);
+    // The warning itself still is one.
+    let warned = format!(
+        "{stderr}{} f32 solve did not converge (x)\n",
+        common::RESIDENT_SOLVE_WARNING
+    );
+    assert!(matches!(classify_gpu_stderr(&warned), GpuRun::Declined(_)));
 }
