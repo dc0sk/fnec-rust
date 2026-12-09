@@ -370,3 +370,21 @@ fn a_lost_device_s_panic_line_and_fallback_read_as_a_miss() {
         classify_gpu_stderr(stderr)
     );
 }
+
+/// FND-420: a device solve whose GPU jobs did not all run — the driver reset the
+/// GPU under it — is a transient miss, worth the shared re-run. It used to read
+/// "did not converge" (its norms were never written), which the classifier
+/// counts as deterministic, so a test failed at once on a driver fault.
+#[test]
+fn an_unfinished_device_solve_reads_as_a_miss() {
+    let stderr = format!(
+        "warning: solve_hallen_gpu_resident: {} (none of its 305 GPU jobs reported back; \
+         the driver may have reset the GPU) — falling back to CPU\n",
+        nec_accel::UNFINISHED_SOLVE
+    );
+    assert!(
+        matches!(classify_gpu_stderr(&stderr), GpuRun::Missed(l) if l.contains(nec_accel::UNFINISHED_SOLVE)),
+        "{:?}",
+        classify_gpu_stderr(&stderr)
+    );
+}

@@ -17,6 +17,14 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A large deck solved with `--exec gpu` no longer resets an AMD GPU** (FND-420,
+  #726). The device Hallén solve was one GPU job; past about 4000 segments it
+  ran longer than amdgpu's 2 s lockup timeout, the driver reset the GPU, and fnec
+  fell back to the CPU reporting an f32 solve that "did not converge". The solve
+  now runs as jobs of bounded work (a 4201-segment deck: 305 jobs of at most
+  about 21 ms on an RX 9070 XT), with the same answer to the bit. A job that does
+  not finish is reported as "the device did not finish the solve" and treated as
+  a device fault, not as a numerical failure.
 - **The gate requires the GPU tests on an AMD host too** (FND-419, #725).
   `scripts/check-all.sh` asked `nvidia-smi` alone, so on an AMD host a GPU test
   that missed the adapter skipped and the gate passed. `scripts/gpu-host.sh` now
