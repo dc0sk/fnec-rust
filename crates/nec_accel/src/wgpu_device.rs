@@ -3044,8 +3044,11 @@ async fn solve_resident(
         in_flight.push_back(queue.submit(std::iter::once(encoder.finish())));
         submitted += 1;
     }
+    // Not prefixed `solve_hallen_gpu_resident:` as its warnings are: the tests'
+    // reading of stderr takes a line with that prefix for a fallback, and a
+    // user's RUST_LOG=info put this one on stderr beside them.
     log::info!(
-        "solve_hallen_gpu_resident: S = {s}, {} GPU jobs, the longest wait between two \
+        "device Hallén solve: S = {s}, {} GPU jobs, the longest wait between two \
          finishing {:.1} ms, {:.3} s to the last submit",
         jobs.len(),
         slowest.as_secs_f64() * 1e3,
