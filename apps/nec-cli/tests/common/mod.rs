@@ -344,7 +344,9 @@ pub enum GpuRun {
     /// No fallback message: the device did the work.
     OnDevice,
     /// A transient miss — no adapter seen, the device not created or lost, a
-    /// readback that failed. Worth one re-run where a GPU is expected.
+    /// readback that failed, a solve the device did not finish (FND-420). Worth
+    /// one re-run where a GPU is expected. The stderr reading of what
+    /// `GpuSolveDeclined::is_transient` decides in-process.
     Missed(String),
     /// A deterministic decline — a system past the device's storage binding, or an
     /// f32 solve that failed its residual check. It fails the same way every time.

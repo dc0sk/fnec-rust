@@ -15,6 +15,13 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ## [Unreleased]
 
+### Added
+
+- **`GpuSolveDeclined::is_transient()`** (FND-424, #727): whether a GPU solve's
+  decline is a fault of the moment (no adapter, a failed device) that one re-run
+  may clear, rather than one of its input. The GPU tests decide their re-run
+  through it instead of a copied match arm.
+
 ### Fixed
 
 - **A large deck solved with `--exec gpu` no longer resets an AMD GPU** (FND-420,
