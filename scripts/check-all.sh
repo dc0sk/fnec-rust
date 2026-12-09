@@ -61,12 +61,17 @@ fi
 source "$ROOT/scripts/host-build-lock.sh" "check-all"
 
 # GPU tests decide "skip or fail" and "re-run or fail" through nec_accel::gpu_test
-# (FND-215). On a host whose NVIDIA driver lists a GPU, a test that sees none
-# fails instead of skipping; and each one-off re-run after a driver fault
-# (FND-190) is logged, so a passing gate still reports it.
-if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L 2>/dev/null | grep -q '^GPU '; then
-    export FNEC_GPU_REQUIRED=1
-fi
+# (FND-215). On a host with a GPU the suite has passed on (scripts/gpu-host.sh:
+# amdgpu or nvidia; FND-419 — it asked nvidia-smi alone, so an AMD host never
+# required one), a test that sees none fails instead of skipping; and each
+# one-off re-run after a driver fault (FND-190) is logged, so a passing gate
+# still reports it.
+# shellcheck source=scripts/gpu-host.sh
+source "$ROOT/scripts/gpu-host.sh"
+gpu_host_decide /sys/class/drm
+echo "GPU required: $([[ ${FNEC_GPU_REQUIRED-} == 1 ]] && echo yes || echo no) ($GPU_HOST_REASON)"
+# For the kernel's GPU-fault lines at the end; journalctl's own time format.
+GATE_START="$(date '+%Y-%m-%d %H:%M:%S')"
 GPU_RERUN_LOG="${XDG_CACHE_HOME:-$HOME/.cache}/fnec/gate-gpu-reruns.log"
 mkdir -p "$(dirname "$GPU_RERUN_LOG")" && : > "$GPU_RERUN_LOG"
 export FNEC_GPU_RERUN_LOG="$GPU_RERUN_LOG"
@@ -178,6 +183,7 @@ run "physical-constants self-test" python3 scripts/test-check-physical-constants
 run "benchmark-gate self-test" bash scripts/test-benchmark-gate.sh
 run "findings-ledger self-test" python3 scripts/test-check-findings-ledger.py
 run "scratch-paths self-test" python3 scripts/test-check-scratch-paths.py
+run "gpu-host self-test" python3 scripts/test-gpu-host.py
 
 # Against the merge base, so it sees the doc-regression half — a doc comment can
 # only come adrift from an item *relative to* where that item was documented.
@@ -197,8 +203,27 @@ fi
 
 echo
 reruns=$(wc -l < "$GPU_RERUN_LOG")
-echo "GPU re-runs after a driver fault (FND-190): $reruns${FNEC_GPU_REQUIRED:+ (a GPU was required)}"
+echo "GPU re-runs after a driver fault (FND-190): $reruns; GPU required: $([[ ${FNEC_GPU_REQUIRED-} == 1 ]] && echo yes || echo no) ($GPU_HOST_REASON)"
 sed 's/^/    /' "$GPU_RERUN_LOG"
+# A GPU test failing on a faulted device reads as the code under test failing:
+# 2026-12-07, amdgpu ring timeouts failed one test on commits that had passed.
+# Where a step failed or a test re-ran, print the kernel's GPU-fault lines since
+# the gate started, or say why they could not be read.
+if [[ ${#FAILED[@]} -gt 0 || $reruns -gt 0 ]]; then
+    if ! command -v journalctl >/dev/null 2>&1; then
+        echo "kernel GPU faults: journalctl not available, not checked"
+    elif ! klog="$(journalctl -k --since "$GATE_START" --no-pager -q 2>&1)"; then
+        echo "kernel GPU faults: the kernel log could not be read: ${klog%%$'\n'*}"
+    else
+        faults="$(grep -E 'ring .* timeout|GPU reset|device wedged|NVRM: Xid' <<<"$klog" || true)"
+        if [[ -z "$faults" ]]; then
+            echo "kernel GPU faults since the gate started: none"
+        else
+            echo "kernel GPU faults since the gate started: $(wc -l <<<"$faults") — read these before the failures above"
+            head -20 <<<"$faults" | sed 's/^/    /'
+        fi
+    fi
+fi
 if [[ ${#FAILED[@]} -eq 0 ]]; then
     echo "all gates passed"
     exit 0

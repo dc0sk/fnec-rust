@@ -3,8 +3,9 @@
 
 //! The one re-run policy for tests that run on the GPU (FND-215).
 //!
-//! This host's NVIDIA driver loses a process's device, or hides the adapter from
-//! enumeration, about once in tens to hundreds of runs (FND-190). A GPU test that
+//! A GPU driver loses a process's device, or hides the adapter from enumeration,
+//! now and then: the NVIDIA host about once in tens to hundreds of runs (FND-190);
+//! on the AMD host, amdgpu reset the ring under a job of fnec's (2026-12-07). A GPU test that
 //! fails outright on that fails as if the code under test were wrong, and one that
 //! skips whenever the adapter is not seen passes having run nothing (FND-163).
 //! Every GPU test decides both through this module:
@@ -31,7 +32,11 @@ use std::io::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Set to `1` on a host that has a GPU: a test that sees none then fails instead
-/// of skipping. `scripts/check-all.sh` sets it where `nvidia-smi -L` lists a GPU.
+/// of skipping. `scripts/check-all.sh` sets it through `scripts/gpu-host.sh`:
+/// where `nvidia-smi -L` lists a GPU, or a DRM card's driver is one the suite has
+/// passed on (`amdgpu`, `nvidia`). It used to ask `nvidia-smi` alone, so on an
+/// AMD host each test decided from its own probe and a missed adapter skipped
+/// (FND-419). A value already set is left alone.
 pub const GPU_REQUIRED_ENV: &str = "FNEC_GPU_REQUIRED";
 
 /// A file each re-run appends one line to, so a gate can report how many it took
