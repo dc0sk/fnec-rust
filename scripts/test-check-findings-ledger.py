@@ -21,7 +21,9 @@ whose FND-001 is already `fixed` with no such phrase, and every `check()` passes
 ancestry rule alone (one mechanism per case). Rule A's own cases use `check2()`,
 which puts a new FND-002 above FND-001 or flips FND-001 from a base where it is
 `open`; rule B (the placeholder ban) and `--pr` (narrow C) have their own cases,
-and the default base -- `merge-base HEAD origin/main` -- is proven once.
+and the default base -- `merge-base HEAD origin/main` -- is proven once. Rule D
+(FND-421: a row fixed at the base keeps its PR numbers) has its own base, with
+a merged FND-002 citing #657 and a grandfathered FND-001.
 
 Run: python3 scripts/test-check-findings-ledger.py
 """
@@ -157,12 +159,12 @@ with tempfile.TemporaryDirectory() as d:
            f"fixed in {git(repo, 'rev-parse', off_main)}; #1.", 1)
 
     # A dead hash that carries its PR number (known-pass).
-    expect("pass: dead hash (#N)", repo, f"Fixed in {dead} (#12).", 0)
+    expect("pass: dead hash (#N)", repo, f"Fixed in {dead} (#12); #1.", 0)
     expect("pass: dead hash (PR #N, squashed)", repo,
-           f"fixed in {dead} (PR #12, squashed to {on_main}): x.", 0)
-    expect("pass: dead hash nested (PR #N)", repo, f"silent ({dead} (PR #12, squashed to {on_main})).", 0)
-    expect("pass: non-ancestor (#N)", repo, f"Fixed in {off_main} (#12).", 0)
-    expect("pass: PR only", repo, "Fixed in #12 (this PR).", 0)
+           f"fixed in {dead} (PR #12, squashed to {on_main}): x; #1.", 0)
+    expect("pass: dead hash nested (PR #N)", repo, f"silent ({dead} (PR #12, squashed to {on_main})); #1.", 0)
+    expect("pass: non-ancestor (#N)", repo, f"Fixed in {off_main} (#12); #1.", 0)
+    expect("pass: PR only", repo, "Fixed in #12 (this PR); #1.", 0)
     # #N far from the hash does not excuse it.
     expect("fail: #N not attached", repo, f"Fixed in {dead} (this PR), see #12.", 1)
 
@@ -171,8 +173,8 @@ with tempfile.TemporaryDirectory() as d:
            f"**FIXED (this PR)** by deleting the copy; agreed on main {on_main}.", 1)
     expect("fail: fixed in an ancestor, no PR", repo, f"Fixed in {on_main}.", 1)
     expect("pass: the same with (#N)", repo,
-           f"**FIXED (this PR)** by deleting the copy; agreed on main {on_main} (#12).", 0)
-    expect("pass: ancestor; #N", repo, f"Fixed in {on_main}; #12.", 0)
+           f"**FIXED (this PR)** by deleting the copy; agreed on main {on_main} (#12); #1.", 0)
+    expect("pass: ancestor; #N", repo, f"Fixed in {on_main}; #12; #1.", 0)
 
     # Not commit citations (known-pass): prose mentions and numbers.
     expect("pass: prose list", repo, f"says NONE of {dead}, {off_main} or {dead} is reachable; #1.", 0)
@@ -198,7 +200,7 @@ with tempfile.TemporaryDirectory() as d:
     # Grandfathering is by state at the base, not by text: an edited row that
     # was already fixed is not re-judged.
     expect2("A pass: grandfathered row edited, still no phrase", repo,
-            row("FND-001", "fixed", "Builds on #656, reworded."), 0, *b)
+            row("FND-001", "fixed", "Builds on #656, reworded; #1."), 0, *b)
     no_ledger = commit_tree(repo, None)
     expect2("A fail: no ledger at the base, fixed row without the phrase", repo,
             g, 1, "--base", no_ledger)
@@ -228,12 +230,51 @@ with tempfile.TemporaryDirectory() as d:
             row("FND-002", "fixed", "**FIXED in #999 (this PR).**") + g, 0, *b)
     expect2("exit 2: --pr not a number", repo, g, 2, *b, "--pr", "PRNUM")
 
+    # Rule D: a row fixed at the base keeps every PR number on its line (FND-421).
+    d2 = lambda ev: row("FND-002", "fixed", ev)
+    d1 = lambda finding, ev: f"| FND-001 | 2026-01-01 | fixed | {finding} | {ev} |\n"
+    merged_row = "**FIXED in #657 (this PR).** done"
+    base_d = commit_tree(repo, HEADER + d2(merged_row) + d1("see #5", "#1"))
+    bd = ("--base", base_d)
+    expect2("D pass: merged rows unchanged", repo, d2(merged_row) + d1("see #5", "#1"), 0, *bd)
+    expect2("D fail: a merged row's fix rewritten to the current PR (the incident)", repo,
+            d2("**FIXED in #700 (this PR).** done") + d1("see #5", "#1"), 1, *bd)
+    expect2("D pass: a second fixing PR added (FND-411's part B)", repo,
+            d2(merged_row + " Part B fixed in #42.") + d1("see #5", "#1"), 0, *bd)
+    expect2("D pass: --pr, the added fix number is merged", repo,
+            d2(merged_row + " Part B fixed in #42.") + d1("see #5", "#1"), 0, *bd,
+            "--pr", "700")
+    expect2("D fail: --pr, the added fix number is neither this PR nor merged", repo,
+            d2(merged_row + " Part B fixed in #999.") + d1("see #5", "#1"), 1, *bd,
+            "--pr", "700")
+    expect2("D pass: the same without --pr (decided in CI only)", repo,
+            d2(merged_row + " Part B fixed in #999.") + d1("see #5", "#1"), 0, *bd)
+    expect2("D fail: a number in the Finding column rewritten", repo,
+            d2(merged_row) + d1("see #700", "#1"), 1, *bd)
+    expect2("D fail: a grandfathered row's #1 rewritten to #657", repo,
+            d2(merged_row) + d1("see #5", "#657"), 1, *bd)
+    expect2("D pass: a correction that keeps the old number on the line", repo,
+            d2("**FIXED in #658; was miscited as #657.** done") + d1("see #5", "#1"), 0, *bd)
+    expect2("D fail: a row fixed at the base deleted", repo, d1("see #5", "#1"), 1, *bd)
+    expect2("D pass: a merged row reopened is outside D", repo,
+            row("FND-002", "open", "reopened") + d1("see #5", "#1"), 0, *bd)
+
     # The default base, merge-base HEAD origin/main: every lane's path.
     expect2("exit 2: no --base and no origin/main", repo, g, 2)
     git(repo, "update-ref", "refs/remotes/origin/main", BASE)
     expect2("default base: grandfathered row passes", repo, g, 0)
     expect2("default base: new unphrased fixed row fails", repo,
             row("FND-002", "fixed", "Builds on #656.") + g, 1)
+    # D through the default base: HEAD on a commit holding base_d's ledger.
+    d_head = git(repo, "commit-tree", f"{base_d}^{{tree}}", "-p", "HEAD", "-m", "d base")
+    git(repo, "update-ref", "refs/remotes/origin/main", d_head)
+    git(repo, "checkout", "-q", "-f", "-B", "dlane", d_head)
+    expect2("default base: D fails the incident", repo,
+            d2("**FIXED in #700 (this PR).** done") + d1("see #5", "#1"), 1)
+    expect2("default base: D passes the merged rows unchanged", repo,
+            d2(merged_row) + d1("see #5", "#1"), 0)
+    git(repo, "checkout", "-q", "-f", "main")
+    git(repo, "update-ref", "refs/remotes/origin/main", BASE)
     git(repo, "update-ref", "-d", "refs/remotes/origin/main")
 
     # Without full history the rule cannot be decided: exit 2, never a green.
