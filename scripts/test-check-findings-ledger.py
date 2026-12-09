@@ -3,9 +3,9 @@
 # Copyright (C) 2026 Simon Keimer (DC0SK)
 """Known-pass / known-fail cases for `check-findings-ledger.py`'s commit rule.
 
-A cited commit must be an ancestor of HEAD or carry its PR number (FND-317). A
-rule that matches no citation passes every ledger, so each phrasing the ledger
-cites commits in is planted here with a hash that is NOT on HEAD and must fail;
+A cited commit must be an ancestor of the base or carry its PR number (FND-317,
+FND-425). A rule that matches no citation passes every ledger, so each phrasing
+the ledger cites commits in is planted here with a hash that is NOT on HEAD and must fail;
 the same phrasing with an ancestor, or with `(#N)` after a dead hash, must pass;
 and a shallow clone or a directory outside git must exit 2, not 0.
 
@@ -23,7 +23,9 @@ which puts a new FND-002 above FND-001 or flips FND-001 from a base where it is
 `open`; rule B (the placeholder ban) and `--pr` (narrow C) have their own cases,
 and the default base -- `merge-base HEAD origin/main` -- is proven once. Rule D
 (FND-421: a row fixed at the base keeps its PR numbers) has its own base, with
-a merged FND-002 citing #657 and a grandfathered FND-001.
+a merged FND-002 citing #657 and a grandfathered FND-001. The ancestry rule
+judges against the base, not HEAD (FND-425), so BASE sits above `on_main`, and
+the branch-commit cases run through the default base with HEAD on a branch.
 
 Run: python3 scripts/test-check-findings-ledger.py
 """
@@ -68,6 +70,9 @@ def run_checker(cwd: Path, *extra: str) -> int:
         [sys.executable, str(CHECKER), "--ledger", "ledger.md", *extra],
         cwd=cwd, env=ENV, capture_output=True, text=True,
     )
+    # A crash exits 1 too, and would pass every known-fail case: refuse it.
+    if "Traceback (most recent call last)" in r.stderr:
+        failures.append(f"checker crashed on {extra}: {r.stderr.strip().splitlines()[-1]}")
     return r.returncode
 
 
@@ -100,8 +105,9 @@ def expect2(name: str, cwd: Path, rows: str, want: int, *extra: str) -> None:
         failures.append(f"{name}: exit {got}, want {want} -- rows {rows!r} {extra}")
 
 
-def commit_tree(cwd: Path, ledger: str | None) -> str:
-    """A parentless commit holding `ledger` as ledger.md (or nothing), HEAD untouched."""
+def commit_tree(cwd: Path, ledger: str | None, parent: str | None = None) -> str:
+    """A commit holding `ledger` as ledger.md (or nothing), parentless unless
+    `parent` is given; HEAD untouched."""
     if ledger is None:
         tree = git(cwd, "mktree")  # stdin is empty: the empty tree
     else:
@@ -110,7 +116,7 @@ def commit_tree(cwd: Path, ledger: str | None) -> str:
         tree = subprocess.run(["git", "mktree"], cwd=cwd, env=ENV, capture_output=True,
                               text=True, check=True,
                               input=f"100644 blob {blob.stdout.strip()}\tledger.md\n").stdout.strip()
-    return git(cwd, "commit-tree", tree, "-m", "a base")
+    return git(cwd, "commit-tree", tree, *(("-p", parent) if parent else ()), "-m", "a base")
 
 
 def row(fid: str, state: str, evidence: str) -> str:
@@ -123,8 +129,7 @@ with tempfile.TemporaryDirectory() as d:
     git(repo, "init", "-q", "-b", "main")
     (repo / "ledger.md").write_text(BASELINE)
     git(repo, "add", "ledger.md")
-    git(repo, "commit", "-q", "-m", "base")
-    BASE = git(repo, "rev-parse", "HEAD")
+    git(repo, "commit", "-q", "-m", "root")
     git(repo, "commit", "-q", "--allow-empty", "-m", "on main")
     on_main = git(repo, "rev-parse", "--short=7", "HEAD")
     # A branch commit that is then left behind, as a squash-merge leaves it.
@@ -132,6 +137,10 @@ with tempfile.TemporaryDirectory() as d:
     git(repo, "commit", "-q", "--allow-empty", "-m", "branch only")
     off_main = git(repo, "rev-parse", "--short=7", "HEAD")
     git(repo, "checkout", "-q", "main")
+    # The base is main's tip, above on_main: a cited commit must be its ancestor
+    # (FND-425), so on_main is a strict ancestor and BASE the boundary.
+    git(repo, "commit", "-q", "--allow-empty", "-m", "base tip")
+    BASE = git(repo, "rev-parse", "HEAD")
     dead = "deadbee"  # in no object store
     digits = "2503790"  # an all-digit hash, as FND-121 cited one
 
@@ -221,6 +230,7 @@ with tempfile.TemporaryDirectory() as d:
     # Narrow C: with --pr, the cited number is this PR's or a merged one's.
     git(repo, "commit", "-q", "--allow-empty", "-m", "fix: a thing (#42)")
     git(repo, "commit", "-q", "--allow-empty", "-m", "Merge pull request #43 from x/y")
+    b = ("--base", git(repo, "rev-parse", "HEAD"))  # merged PRs are read from the base
     for n, want, why in ((657, 0, "this PR"), (42, 0, "a squash subject"),
                          (43, 0, "a merge subject"), (999, 1, "neither")):
         expect2(f"C {'pass' if want == 0 else 'fail'}: --pr 657, cites #{n} ({why})", repo,
@@ -234,7 +244,8 @@ with tempfile.TemporaryDirectory() as d:
     d2 = lambda ev: row("FND-002", "fixed", ev)
     d1 = lambda finding, ev: f"| FND-001 | 2026-01-01 | fixed | {finding} | {ev} |\n"
     merged_row = "**FIXED in #657 (this PR).** done"
-    base_d = commit_tree(repo, HEADER + d2(merged_row) + d1("see #5", "#1"))
+    base_d = commit_tree(repo, HEADER + d2(merged_row) + d1("see #5", "#1"),
+                         parent=git(repo, "rev-parse", "HEAD"))
     bd = ("--base", base_d)
     expect2("D pass: merged rows unchanged", repo, d2(merged_row) + d1("see #5", "#1"), 0, *bd)
     expect2("D fail: a merged row's fix rewritten to the current PR (the incident)", repo,
@@ -275,6 +286,63 @@ with tempfile.TemporaryDirectory() as d:
             d2(merged_row) + d1("see #5", "#1"), 0)
     git(repo, "checkout", "-q", "-f", "main")
     git(repo, "update-ref", "refs/remotes/origin/main", BASE)
+    git(repo, "update-ref", "-d", "refs/remotes/origin/main")
+
+    # FND-425: a cited commit is judged against the base, through the default
+    # base with HEAD on a branch -- the lane where HEAD and the base differ. A
+    # commit only the branch holds (its own, or a stacked parent's after main
+    # was merged in) is refused bare, as a squash merge drops it.
+    def branch(name: str, at: str) -> None:
+        (repo / "ledger.md").write_text(BASELINE)
+        git(repo, "checkout", "-q", "-f", "-B", name, at)
+
+    def commit(msg: str) -> str:
+        git(repo, "commit", "-q", "--allow-empty", "-m", msg)
+        return git(repo, "rev-parse", "--short=7", "HEAD")
+
+    main_tip = git(repo, "rev-parse", "main")
+    git(repo, "update-ref", "refs/remotes/origin/main", main_tip)
+    branch("feat", "main")
+    own = commit("feat: own work")
+    commit("wip (#77)")
+    expect2("425 pass: a strict ancestor of the base", repo,
+            row("FND-001", "fixed", f"measured on main {on_main}; #1."), 0)
+    expect2("425 pass: the base itself", repo,
+            row("FND-001", "fixed", f"measured on main {main_tip[:7]}; #1."), 0)
+    expect2("425 fail: the branch's own commit, bare (FND-317's shape, pre-merge)", repo,
+            row("FND-001", "fixed", f"Fixed in {own} (this PR); #1."), 1)
+    expect2("425 pass: the branch's own commit with (#N)", repo,
+            row("FND-001", "fixed", f"Fixed in {own} (#7); #1."), 0)
+    expect2("425 fail: --pr, a branch commit's (#N) subject is not a merged PR", repo,
+            row("FND-002", "fixed", "**FIXED in #77 (this PR).**") + g, 1, "--pr", "900")
+    ran += 1
+    (repo / "ledger.md").write_text(HEADER + row("FND-001", "fixed", f"Fixed in {own}; #1."))
+    msg = subprocess.run([sys.executable, str(CHECKER), "--ledger", "ledger.md"], cwd=repo,
+                         env=ENV, capture_output=True, text=True).stderr
+    if not all(w in msg for w in (f"{own} (#N)", "git fetch origin", "not from the base")):
+        failures.append(f"425: the refusal names neither cause: {msg!r}")
+    # The incident: a stacked child takes main in after its parent squashed.
+    branch("parent", "main")
+    parent_commit = commit("parent work")
+    branch("child", "parent")
+    commit("child work")
+    branch("main", "main")
+    squash = commit("feat: the parent (#8)")
+    git(repo, "update-ref", "refs/remotes/origin/main", "main")
+    branch("child", "child")
+    git(repo, "merge", "-q", "--no-edit", "main")
+    expect2("425 fail: the parent's branch commit, bare, after main was merged in (#727)", repo,
+            row("FND-001", "fixed", f"Fixed in {parent_commit}; #1."), 1)
+    expect2("425 pass: the same with the parent's (#N)", repo,
+            row("FND-001", "fixed", f"Fixed in {parent_commit} (#8); #1."), 0)
+    # A stale origin/main refuses a commit newer on main: a refusal, not a pass.
+    git(repo, "update-ref", "refs/remotes/origin/main", main_tip)
+    expect2("425 fail: stale origin/main, a newer main commit is refused", repo,
+            row("FND-001", "fixed", f"measured on main {squash}; #1."), 1)
+    git(repo, "update-ref", "refs/remotes/origin/main", "main")
+    expect2("425 pass: the same after a fetch", repo,
+            row("FND-001", "fixed", f"measured on main {squash}; #1."), 0)
+    branch("main", "main")
     git(repo, "update-ref", "-d", "refs/remotes/origin/main")
 
     # Without full history the rule cannot be decided: exit 2, never a green.
