@@ -90,3 +90,61 @@ fn no_test_asks_for_the_adapter_itself() {
          nec_accel::gpu_test::{{gpu_expected, gpu_attempt}} (FND-215): {offenders:?}"
     );
 }
+
+/// Whether a line spells out the transient declines itself: an or-pattern naming
+/// both `NoAdapter` and `DeviceFailed`.
+fn spells_out_the_transient_set(line: &str) -> bool {
+    let code = line.split("//").next().unwrap_or("");
+    code.contains(concat!("No", "Adapter"))
+        && code.contains(concat!("Device", "Failed"))
+        && code.contains('|')
+}
+
+/// FND-424 — a GPU test decides whether a decline earns a re-run through
+/// `GpuSolveDeclined::is_transient`, never through its own copy of the variant
+/// list. The list was a match arm copied into five test files; FND-420 added a
+/// transient fault (an unfinished solve) that happened to map onto a listed
+/// variant, and one that did not would have had to be added to every copy.
+#[test]
+fn no_test_spells_out_which_declines_are_transient() {
+    // The detector, on the arm that was copied and on lines it must pass.
+    let arm = concat!(
+        "Err(e @ (GpuSolveDeclined::No",
+        "Adapter | GpuSolveDeclined::Device",
+        "Failed)) => Err(e),"
+    );
+    assert!(spells_out_the_transient_set(arm));
+    assert!(spells_out_the_transient_set(
+        &arm.replace("GpuSolveDeclined::", "")
+    ));
+    assert!(!spells_out_the_transient_set(
+        "Err(e) if e.is_transient() => Err(e),"
+    ));
+    assert!(!spells_out_the_transient_set(concat!(
+        "Err(GpuSolveDeclined::No",
+        "Adapter) => None,"
+    )));
+
+    let mut files = Vec::new();
+    for m in &members() {
+        rust_files(&root().join(m).join("tests"), &mut files);
+    }
+    assert!(files.len() >= 100, "only {} test files found", files.len());
+    let offenders: Vec<String> = files
+        .iter()
+        .flat_map(|f| {
+            let text = std::fs::read_to_string(f).expect("read test file");
+            let shown = f.strip_prefix(root()).unwrap_or(f).display().to_string();
+            text.lines()
+                .enumerate()
+                .filter(|(_, l)| spells_out_the_transient_set(l))
+                .map(|(i, _)| format!("{shown}:{}", i + 1))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(
+        offenders.is_empty(),
+        "these tests list the transient declines themselves; use \
+         GpuSolveDeclined::is_transient (FND-424): {offenders:?}"
+    );
+}

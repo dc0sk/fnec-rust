@@ -69,7 +69,7 @@ fn solve(d: &Dipole, job_budget: u64) -> Option<ResidentSolveRun> {
             &nec_solver::hallen_constraint_rows(&d.ends, &[], &d.lengths),
             14.2e6,
         )) {
-            Err(e @ (GpuSolveDeclined::NoAdapter | GpuSolveDeclined::DeviceFailed)) => Err(e),
+            Err(e) if e.is_transient() => Err(e),
             Err(other) => panic!("{what}: the device solve declined: {other:?}"),
             Ok(run) => Ok(run),
         }
@@ -148,7 +148,7 @@ fn a_right_hand_side_zero_in_f32_is_out_of_class() {
             &nec_solver::hallen_constraint_rows(&d.ends, &[], &d.lengths),
             14.2e6,
         )) {
-            Err(e @ (GpuSolveDeclined::NoAdapter | GpuSolveDeclined::DeviceFailed)) => Err(e),
+            Err(e) if e.is_transient() => Err(e),
             other => Ok(other),
         },
     )

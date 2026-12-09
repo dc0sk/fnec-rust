@@ -1968,6 +1968,26 @@ pub enum GpuSolveDeclined {
     NotConverged { rel_residual: f64 },
 }
 
+impl GpuSolveDeclined {
+    /// Whether the decline is a fault of the moment rather than of the input: no
+    /// adapter seen, or the device failed — not created, lost, or a solve it did
+    /// not finish (FND-420). One re-run may meet a working device (FND-190,
+    /// FND-215); an input out of class or an answer that failed its residual
+    /// check declines the same way every time, so re-running it only fails twice.
+    ///
+    /// The one reading of this for every GPU test. It was a match arm copied into
+    /// each test file, so a new kind of fault — the unfinished solve was one —
+    /// would have to be added to each copy, and a copy left behind would fail a
+    /// test outright on a driver fault. Exhaustive, so a new variant is classified
+    /// here before it compiles.
+    pub fn is_transient(&self) -> bool {
+        match self {
+            Self::NoAdapter | Self::DeviceFailed => true,
+            Self::OutOfClass(_) | Self::NotConverged { .. } => false,
+        }
+    }
+}
+
 /// The dispatch grid for `total` invocations of a 64-wide kernel whose shader
 /// derives its linear index as `gid.x + gid.y * num_workgroups.x * 64`.
 ///
@@ -3635,5 +3655,22 @@ mod job_tests {
                 "({res}, {rhs})"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod decline_tests {
+    use super::GpuSolveDeclined as D;
+
+    #[test]
+    fn only_a_missing_adapter_or_a_failed_device_is_transient() {
+        assert!(D::NoAdapter.is_transient());
+        assert!(D::DeviceFailed.is_transient());
+        assert!(!D::OutOfClass("too large").is_transient());
+        assert!(!D::NotConverged { rel_residual: 1e-3 }.is_transient());
+        assert!(!D::NotConverged {
+            rel_residual: f64::NAN
+        }
+        .is_transient());
     }
 }
