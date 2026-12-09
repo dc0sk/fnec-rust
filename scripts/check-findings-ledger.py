@@ -47,6 +47,24 @@ and a predicted number another issue or PR took would cite a stranger forever
 (FND-134, FND-317). Without `--pr` that part is not decided; it is a tightening
 only CI can do, as `check-version-bump-docs.sh` runs only on a pull request.
 
+Rule D: a row already `fixed` at the base keeps every PR number it carried
+(FND-421). Merged rows keep their "FIXED in #N (this PR)" as written, so an edit
+keyed on that phrase -- a global replace meant for the current row -- has 50 and
+more other targets, and in the 2026-12-06..08 merge train it rewrote other rows'
+numbers to the current PR's. Rule A could not see it (it judges only rows that
+turn fixed) and with `--pr` a rewrite to this PR's number is valid to it. So for
+a row fixed at the base and on disk, the `#N` numbers anywhere on its line must
+include every one the base's line had: a row may gain numbers (a second fixing
+PR, FND-411's part B) but not lose one. A correction keeps the old number on the
+line ("FIXED in #N; was miscited as #M") -- a replace cannot write that -- so no
+escape grammar is needed. A row fixed at the base may not be deleted, and with
+`--pr` a fix number ADDED to such a row gets rule A's this-PR-or-merged check.
+Replayed over 250 ledger commits it fired on nothing that happened (Fable,
+2026-12-09). A stacked PR's parent rows are not fixed at the child's base before
+the parent merges, so they fall under rule A, which takes a rewrite to the
+child's number; `strict` branch protection closes that: the child's last CI run
+has main's tip as its base, where the parent's squash has made them fixed.
+
 Usage:
   scripts/check-findings-ledger.py          # exit 1 on any malformed row,
                                             # exit 2 if git history or the base
@@ -61,6 +79,7 @@ Usage:
 import re
 import subprocess
 import sys
+from collections import Counter
 
 LEDGER = "docs/project/findings-ledger.md"
 TERMINAL = {"fixed", "deferred", "rejected"}
@@ -83,6 +102,8 @@ CARRIES_PR = re.compile(r"`?\s*\((?:PR\s*)?#\d+")
 # Rule A's phrase, on the evidence column only: the Finding column may say
 # "fixed in #N" about something else.
 FIX_PHRASE = re.compile(r"\bfixed\s+(?:in|by)\s+(?:PR\s*)?#(\d+)", re.I)
+# Rule D: every PR number on a row's line, any column.
+PR_NUMBER = re.compile(r"#(\d+)")
 # Rule B: a placeholder where a PR number belongs (`#PRNUM`, `#TBD`, `#XXX`,
 # `#N`, `#?`), checked with backticked spans removed, because the ledger quotes
 # the citation *form* in backticks (FND-317's row says `#N`, FND-134's `#NNN`).
@@ -157,8 +178,9 @@ def resolve_base(base_arg: str | None) -> tuple[str, str] | None:
     return r.stdout.strip(), "merge-base origin/main"
 
 
-def base_states(base: str) -> dict[str, str]:
-    """{FND-id: state} of the ledger at `base`; {} if the file is absent there.
+def base_states(base: str) -> dict[str, tuple[str, str]]:
+    """{FND-id: (state, row line)} of the ledger at `base`; {} if the file is
+    absent there.
 
     The same ROW regex and the same tolerant entry filter as the current parse
     (FND-090: the base parse must not be stricter than the current one). An
@@ -168,13 +190,13 @@ def base_states(base: str) -> dict[str, str]:
     r = git("show", f"{base}:./{LEDGER}")
     if r.returncode != 0:
         return {}
-    out: dict[str, str] = {}
+    out: dict[str, tuple[str, str]] = {}
     for line in r.stdout.splitlines():
         if not re.match(r"^\|\s*FND-", line):
             continue
         m = ROW.match(line)
         if m:
-            out[m.group(1).strip()] = m.group(3).strip()
+            out[m.group(1).strip()] = (m.group(3).strip(), line)
     return out
 
 
@@ -233,6 +255,7 @@ def main() -> int:
     pr = opts["pr"]
     merged = merged_prs() if pr is not None else set()
     turned = 0
+    compared = 0
     try:
         lines = open(LEDGER, encoding="utf-8").read().splitlines()
     except OSError as e:
@@ -301,8 +324,30 @@ def main() -> int:
                 f"row may not be committed before its PR number is known — open the "
                 f"PR (draft is fine), then write FIXED in #N"
             )
+        base_state, base_line = before.get(fid, (None, ""))
+        # Rule D: a row fixed at the base keeps every PR number it carried.
+        if state == "fixed" and base_state == "fixed":
+            compared += 1
+            lost = Counter(PR_NUMBER.findall(base_line)) - Counter(PR_NUMBER.findall(line))
+            if lost:
+                gone = ", ".join(f"#{n}" for n in sorted(lost.elements(), key=int))
+                problems.append(
+                    f"{LEDGER}:{lineno}: {fid} was fixed at the base and has lost {gone}; "
+                    f"a merged row's PR numbers are kept (a replace keyed on \"(this PR)\" "
+                    f"rewrote merged rows, FND-421). To correct a miscited number, keep "
+                    f"the old one on the line: \"FIXED in #N; was miscited as #M\""
+                )
+            bm = ROW.match(base_line)
+            base_fix = Counter(FIX_PHRASE.findall(bm.group(5) if bm else ""))
+            added = Counter(FIX_PHRASE.findall(evidence)) - base_fix
+            for n in (int(x) for x in added.elements()) if pr is not None else ():
+                if n != pr and n not in merged:
+                    problems.append(
+                        f"{LEDGER}:{lineno}: {fid} adds #{n} as a fix, but #{n} is "
+                        f"neither this PR (#{pr}) nor a PR merged on main"
+                    )
         # Rule A: a row that turns fixed in this change names its fixing PR.
-        if state == "fixed" and before.get(fid) != "fixed":
+        if state == "fixed" and base_state != "fixed":
             turned += 1
             cited = [int(n) for n in FIX_PHRASE.findall(evidence)]
             if not cited:
@@ -331,10 +376,20 @@ def main() -> int:
 
     if not seen:
         problems.append(f"{LEDGER}: no FND- rows found; the ledger cannot be empty")
+    fixed_at_base = [f for f, (st, _) in before.items() if st == "fixed"]
+    for fid in sorted(f for f in fixed_at_base if f not in seen):
+        problems.append(
+            f"{LEDGER}: {fid} was fixed at the base and is gone; a merged row is not "
+            f"deleted (rule D, FND-421)"
+        )
     if order != sorted(order, reverse=True):
         problems.append(f"{LEDGER}: rows must be newest-first (descending FND- number)")
 
     print(f"rule A: {turned} row{'' if turned == 1 else 's'} turned fixed, {turned} checked")
+    print(
+        f"rule D: {len(fixed_at_base)} row{'' if len(fixed_at_base) == 1 else 's'} fixed at "
+        f"the base, {compared} compared"
+    )
     if pr is None:
         print("rule A: PR number not given; the cited number is checked in CI only")
     if problems:
