@@ -66,7 +66,7 @@ fn a_solve_missing_a_job_is_a_device_fault_and_the_next_solve_recovers() {
     // A whole solve first, under the re-run policy: the device is there and the
     // plan has a middle.
     let whole = gpu_attempt("FND-420 whole solve", || match run(None) {
-        Err(e @ (GpuSolveDeclined::NoAdapter | GpuSolveDeclined::DeviceFailed)) => Err(e),
+        Err(e) if e.is_transient() => Err(e),
         other => Ok(other),
     })
     .expect("a GPU is expected")
@@ -103,7 +103,7 @@ fn a_solve_missing_a_job_is_a_device_fault_and_the_next_solve_recovers() {
     // The context it dropped is rebuilt, and the device solves again.
     forget_shared_gpu_context();
     let after = gpu_attempt("FND-420 solve after the faults", || match run(None) {
-        Err(e @ (GpuSolveDeclined::NoAdapter | GpuSolveDeclined::DeviceFailed)) => Err(e),
+        Err(e) if e.is_transient() => Err(e),
         other => Ok(other),
     })
     .expect("a GPU is expected")

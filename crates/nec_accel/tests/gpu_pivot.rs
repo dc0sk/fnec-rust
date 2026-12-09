@@ -109,7 +109,7 @@ fn check(n: usize, shift: usize) {
             &[false],
             &constraints,
         )) {
-            Err(e @ (GpuSolveDeclined::NoAdapter | GpuSolveDeclined::DeviceFailed)) => Err(e),
+            Err(e) if e.is_transient() => Err(e),
             Err(other) => panic!("{what}: the device solve declined: {other:?}"),
             ok => ok,
         }

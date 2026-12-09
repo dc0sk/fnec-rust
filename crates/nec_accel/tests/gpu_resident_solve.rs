@@ -28,7 +28,7 @@ fn on_device(
     solve: impl Fn() -> Result<Vec<Complex64>, GpuSolveDeclined>,
 ) -> Option<Vec<Complex64>> {
     let attempt = gpu_attempt(what, || match solve() {
-        Err(e @ (GpuSolveDeclined::NoAdapter | GpuSolveDeclined::DeviceFailed)) => Err(e),
+        Err(e) if e.is_transient() => Err(e),
         Err(other) => panic!("{what}: the device solve declined: {other:?}"),
         ok => ok,
     });
