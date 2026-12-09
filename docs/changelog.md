@@ -17,6 +17,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The gate requires the GPU tests on an AMD host too** (FND-419, #725).
+  `scripts/check-all.sh` asked `nvidia-smi` alone, so on an AMD host a GPU test
+  that missed the adapter skipped and the gate passed. `scripts/gpu-host.sh` now
+  decides from `nvidia-smi` or the DRM card's driver (`amdgpu`, `nvidia`), the
+  gate prints which rule decided, and where a step failed or a test re-ran it
+  prints the kernel's GPU-fault lines since it started.
 - **`--output-format nec2d` can be solved on the GPU: the device solves the point
   and the CPU computes its pattern** (FND-357, #716). An explicit `--exec gpu`
   NEC-2D run was refused, and the automatic pick and hybrid's lane kept NEC-2D on
