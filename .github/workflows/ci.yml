@@ -242,6 +242,10 @@ jobs:
         run: |
           python3 scripts/test-check-scratch-paths.py
           python3 scripts/check-scratch-paths.py
+      # Whether a host must run the GPU tests is decided by scripts/gpu-host.sh
+      # (FND-419); its self-test runs on fake sysfs trees, so it needs no GPU.
+      - name: GPU-host decision self-test
+        run: python3 scripts/test-gpu-host.py
       # One toolchain pin: every `dtolnay/rust-toolchain@<version>` above names
       # rust-toolchain.toml's channel (FND-149).
       - name: Toolchain pin matches rust-toolchain.toml
