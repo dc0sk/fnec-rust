@@ -1257,8 +1257,9 @@ pub(crate) struct ProbeConfig<'a> {
 pub(crate) enum ProbeFrequencies {
     /// Every frequency, in `FR` order (`fnec converge`).
     All,
-    /// The first only: a resonance search's template carries one.
-    First,
+    /// Exactly one: a resonance search tunes for one frequency, and a deck
+    /// whose `FR` card asks for more is refused (FND-417).
+    Single,
 }
 
 /// One solved frequency of a probe: its feedpoint rows, every source in the
@@ -1297,15 +1298,20 @@ pub(crate) fn probe_feedpoints(
     let wire_endpoints = nec_solver::wire_endpoints_from_segs(&segs);
     let per_wire_basis_feasible = wire_endpoints.iter().all(|&(first, last)| last > first);
 
-    let mut freqs = frequencies_from_fr(deck);
+    let freqs = frequencies_from_fr(deck);
     if freqs.is_empty() {
         return Err(
             nec_solver::validate::no_frequency_error(&freqs, cfg.no_frequency_remedy)
                 .unwrap_or_else(|| "probe: no frequency".to_string()),
         );
     }
-    if which == ProbeFrequencies::First {
-        freqs.truncate(1);
+    // After `pre_solve_error`, so an unusable frequency keeps its own sentence,
+    // and before any caveat, so a refused run prints none.
+    if which == ProbeFrequencies::Single {
+        if let Some(err) = nec_solver::validate::single_frequency_error(deck, "a resonance search")
+        {
+            return Err(err);
+        }
     }
 
     // The Hallén caveats describe the Hallén geometry; the MPIE solves what they
@@ -1313,7 +1319,7 @@ pub(crate) fn probe_feedpoints(
     if print_caveats && !matches!(cfg.solver_mode, SolverMode::Mpie) {
         let shown = match which {
             // A probe solves without Laplace loads (below), so its caveats see none.
-            ProbeFrequencies::First => nec_solver::validate::hallen_geometry_caveats(
+            ProbeFrequencies::Single => nec_solver::validate::hallen_geometry_caveats(
                 deck,
                 &segs,
                 &[],

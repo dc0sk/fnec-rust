@@ -1131,3 +1131,22 @@ fn one_fr_card_is_silent_on_every_route() {
         assert!(!err.contains("FR "), "converge {solver}: {err}");
     }
 }
+
+/// FND-417's control: `fnec converge` solves every point of a multi-point `FR`
+/// card (it probes `ProbeFrequencies::All`); only the resonance search, which
+/// tunes for one, refuses it.
+#[test]
+fn converge_solves_every_point_of_a_multi_point_fr_card() {
+    let deck = temp_deck(
+        "fnd417-five",
+        "CE\nGW 1 21 0 0 -2.5 0 0 2.5 0.001\nGE 0\nEX 0 1 11 0 1 0\nFR 0 5 0 0 28.0 0.5\nEN\n",
+    );
+    let out = fnec(&["converge", deck.path().to_str().expect("utf-8")]);
+    let (stdout, stderr) = text(&out);
+    assert!(out.status.success(), "{stderr}");
+    assert_eq!(
+        stdout.lines().filter(|l| l.starts_with("ROW ")).count(),
+        5,
+        "{stdout}"
+    );
+}

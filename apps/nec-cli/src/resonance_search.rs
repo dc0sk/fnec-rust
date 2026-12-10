@@ -33,6 +33,10 @@
 //! fnec sweep --resonance examples/resonance-search.nec.toml
 //! ```
 //!
+//! The template's governing `FR` card must ask for one frequency: the search
+//! tunes for one and its result names none, so a card of several points is
+//! refused (`validate::single_frequency_error`, FND-417).
+//!
 //! # Output (stdout)
 //!
 //! ```text
