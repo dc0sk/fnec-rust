@@ -11,13 +11,29 @@ the change it cites, not for a grep; claiming to verify that here would be the k
 of check that passes forever without ever having looked.
 
 One rule does reach into git, because it is a fact a grep can settle: a commit
-the ledger cites must be reachable from HEAD. The PRs here are squash-merged, so
-a branch commit's hash does not exist on `main` once the PR lands -- 16 rows
-cited such hashes as "Fixed in <hash> (this PR)", resolvable only as dangling
-objects in the clone that made them (FND-317). A cited hash must therefore be an
-ancestor of HEAD, or carry its PR number right after it: `<hash> (#N)` or
-`<hash> (PR #N, ...)`. HEAD rather than `main`, so a branch's own new commits
-pass before it merges, and CI's PR merge commit has `main` as an ancestor.
+the ledger cites must survive the merge. The PRs here are squash-merged (by
+convention: the settings allow merge commits and rebase merges too), so a branch
+commit's hash does not exist on `main` once the PR lands -- 16 rows cited such
+hashes as "Fixed in <hash> (this PR)", resolvable only as dangling objects in the
+clone that made them (FND-317). A cited hash must therefore be an ancestor of the
+base (below: `merge-base HEAD origin/main`), or carry its PR number right after
+it: `<hash> (#N)` or `<hash> (PR #N, ...)`.
+
+The base, not HEAD (FND-425). FND-317 judged against HEAD "so a branch's own new
+commits pass before it merges" -- but those are exactly the commits a squash
+drops, so HEAD admitted what the rule bans whenever the branch carried it, and
+only main's push run, after the merge, could see it. It did: #727, stacked on
+#726, took main in by a merge after #726 squashed, so #726's branch head was an
+ancestor of #727's HEAD; its row cited that head bare, passed the local gate and
+the PR's CI, and main went red at the squash. The base is exact: branch
+protection is `strict`, so a PR's last run has main's tip as its base, and the
+squash's ancestors are the base's plus the squash itself -- the check a PR run
+applies is the one main applies after the merge, whatever the merge style (a
+true merge commit only makes it over-strict: it asks `(#N)` of a hash that would
+have survived). On main the base is HEAD, as before. A stale `origin/main` moves
+the base back and refuses a citation of a newer main commit, even on a row this
+change did not touch, if the branch already holds that commit: a refusal, never
+a pass, and `git fetch origin` clears it. The message names both causes.
 
 A row that turns `fixed` must name its fixing PR (FND-323). A `#N` anywhere in
 the evidence satisfied the older rule, so FND-320's row, carrying `#656` (the PR
@@ -59,8 +75,10 @@ PR, FND-411's part B) but not lose one. A correction keeps the old number on the
 line ("FIXED in #N; was miscited as #M") -- a replace cannot write that -- so no
 escape grammar is needed. A row fixed at the base may not be deleted, and with
 `--pr` a fix number ADDED to such a row gets rule A's this-PR-or-merged check.
-Replayed over 250 ledger commits it fired on nothing that happened (Fable,
-2026-12-09). A stacked PR's parent rows are not fixed at the child's base before
+Replayed over 250 ledger commits on main it fired on nothing, but a replay on
+main cannot tell D's base-relative parts from no rule at all, since each commit's
+base is its parent; that replay is evidence about the corpus, not about D (Fable,
+2026-12-09, reviewing FND-425). A stacked PR's parent rows are not fixed at the child's base before
 the parent merges, so they fall under rule A, which takes a rewrite to the
 child's number; `strict` branch protection closes that: the child's last CI run
 has main's tip as its base, where the parent's squash has made them fixed.
@@ -71,7 +89,8 @@ Usage:
                                             # is unavailable
   scripts/check-findings-ledger.py [--ledger PATH] [--base REF] [--pr N]
 
-  --base REF  the base rule A compares row states against (default:
+  --base REF  the base every rule compares against -- row states, cited
+              commits, merged PRs (default:
               `git merge-base HEAD origin/main`; neither -> exit 2)
   --pr N      this PR's number (CI passes it on a pull_request run)
 """
@@ -138,21 +157,32 @@ def history_problem() -> str | None:
     return None
 
 
-def dangling_citations(lineno: int, fid: str, line: str) -> list[str]:
+def dangling_citations(lineno: int, fid: str, line: str, base: str) -> tuple[list[str], int]:
+    """(problems, citations judged) for the bare commit citations on `line`."""
     out = []
+    judged = 0
     for m in CITE.finditer(line):
         h = m.group(1)
         if CARRIES_PR.match(line, m.end()):
             continue
+        judged += 1
         is_commit = git("cat-file", "-e", f"{h}^{{commit}}").returncode == 0
+        if is_commit and git("merge-base", "--is-ancestor", h, base).returncode == 0:
+            continue
         if is_commit and git("merge-base", "--is-ancestor", h, "HEAD").returncode == 0:
+            out.append(
+                f"{LEDGER}:{lineno}: {fid} cites commit {h}, reachable from HEAD but not "
+                f"from the base {base[:7]}: either a branch commit, which a squash merge "
+                f"drops (cite it as `{h} (#N)`, FND-425), or a commit on main your "
+                f"origin/main is too old to hold (`git fetch origin`)"
+            )
             continue
         why = "not an ancestor of HEAD" if is_commit else "no such commit"
         out.append(
             f"{LEDGER}:{lineno}: {fid} cites commit {h} ({why}); cite the PR as "
             f"#N, or a commit on main followed by (#N)"
         )
-    return out
+    return out, judged
 
 
 def resolve_base(base_arg: str | None) -> tuple[str, str] | None:
@@ -200,13 +230,14 @@ def base_states(base: str) -> dict[str, tuple[str, str]]:
     return out
 
 
-def merged_prs() -> set[int]:
-    """PR numbers merged on HEAD, from squash and merge-commit subjects.
+def merged_prs(base: str) -> set[int]:
+    """PR numbers merged on main, from the squash and merge-commit subjects of
+    the base's history.
 
-    HEAD rather than `origin/main`, as for the ancestry rule: CI's PR merge
-    commit has main as an ancestor.
+    The base, not HEAD (FND-425): a branch commit whose subject ends `(#N)` is
+    not a merged PR. In CI's PR run the base is main's tip; on main it is HEAD.
     """
-    r = git("log", "--format=%s", "HEAD")
+    r = git("log", "--format=%s", base)
     out: set[int] = set()
     for subj in r.stdout.splitlines():
         for rx in (SQUASH_SUBJECT, MERGE_SUBJECT):
@@ -253,7 +284,8 @@ def main() -> int:
     print(f"rule A: base {base[:7]} ({how})")
     before = base_states(base)
     pr = opts["pr"]
-    merged = merged_prs() if pr is not None else set()
+    merged = merged_prs(base) if pr is not None else set()
+    hashes_judged = 0
     turned = 0
     compared = 0
     try:
@@ -289,7 +321,9 @@ def main() -> int:
             problems.append(f"{LEDGER}:{lineno}: {fid} reused (first seen line {seen[fid]})")
         seen[fid] = lineno
         order.append(int(fid.split("-")[1]))
-        problems.extend(dangling_citations(lineno, fid, line))
+        found_problems, judged = dangling_citations(lineno, fid, line, base)
+        problems.extend(found_problems)
+        hashes_judged += judged
 
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", found):
             problems.append(f"{LEDGER}:{lineno}: {fid} 'Found' must be an ISO date, got {found!r}")
@@ -386,6 +420,7 @@ def main() -> int:
         problems.append(f"{LEDGER}: rows must be newest-first (descending FND- number)")
 
     print(f"rule A: {turned} row{'' if turned == 1 else 's'} turned fixed, {turned} checked")
+    print(f"citations: {hashes_judged} bare commit hash{'' if hashes_judged == 1 else 'es'} judged against base {base[:7]}")
     print(
         f"rule D: {len(fixed_at_base)} row{'' if len(fixed_at_base) == 1 else 's'} fixed at "
         f"the base, {compared} compared"
