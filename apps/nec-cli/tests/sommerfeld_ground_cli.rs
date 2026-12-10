@@ -302,3 +302,105 @@ fn the_vertical_correction_through_the_transition_holds_its_converged_values() {
         );
     }
 }
+
+/// A vertical wire, 0.5 m to 5.5 m, fed at its centre, at 29.9 MHz over `GN 2`
+/// with εr 13 and `sigma` (FND-416's deck).
+fn vertical_over(sigma: &str, fr: &str) -> String {
+    format!(
+        "CE\nGW 1 21 0 0 0.5 0 0 5.5 0.001\nGE 1\nGN 2 0 0 0 13 {sigma}\n\
+         EX 0 1 11 0 1 0\n{fr}\nEN\n"
+    )
+}
+
+fn run_fnec(args: &[&str], deck: &str) -> std::process::Output {
+    let path = common::TempDeck::new("somm-nonfinite.nec", deck);
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_fnec"));
+    cmd.args(args).arg(&path);
+    cmd.output().expect("run fnec")
+}
+
+/// FND-416: past the range of f64 the surface-wave correction is NaN, and it was
+/// printed as the corrected impedance (`NaN NaN`, and bare `NaN` in the JSON),
+/// exit 0, under "Z includes the surface-wave correction". Every route that
+/// applies the correction refuses it now with the correction's own sentence:
+/// the main command (text and JSON), an `FR` sweep, `fnec converge` (which
+/// printed `Z_RE NaN` and `SETTLED undecided`) and `fnec match` (which failed
+/// reading its child's JSON, naming the wrong cause). A horizontal wire takes the
+/// other public entry point. σ = 1e100 is the finite control.
+#[test]
+fn a_non_finite_sommerfeld_correction_is_refused_on_every_route() {
+    let one = "FR 0 1 0 0 29.9 0";
+    let horizontal = "CE\nGW 1 21 -2.5 0 3 2.5 0 3 0.001\nGE 1\nGN 2 0 0 0 13 1e300\n\
+                      EX 0 1 11 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n";
+    let vertical = vertical_over("1e300", one);
+    let sweep = vertical_over("1e300", "FR 0 3 0 0 29.9 0.1");
+    let somm = ["--ground-solver", "sommerfeld"];
+    let cases: [(&str, Vec<&str>, &str); 6] = [
+        ("vertical", somm.to_vec(), &vertical),
+        ("horizontal", somm.to_vec(), horizontal),
+        (
+            "json",
+            [&somm[..], &["--output-format", "json"]].concat(),
+            &vertical,
+        ),
+        ("fr sweep", somm.to_vec(), &sweep),
+        (
+            "converge",
+            [&["converge"][..], &somm[..]].concat(),
+            &vertical,
+        ),
+        ("match", [&["match"][..], &somm[..]].concat(), &vertical),
+    ];
+    for (name, args, deck) in cases {
+        let out = run_fnec(&args, deck);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success(),
+            "{name}: must be refused\n{stdout}\n{stderr}"
+        );
+        assert!(
+            stderr.contains("the surface-wave correction is not a finite number"),
+            "{name}: the refusal's own sentence: {stderr}"
+        );
+        assert!(stderr.contains("`GN 1`"), "{name}: {stderr}");
+        assert!(
+            !stdout.contains("NaN"),
+            "{name}: no NaN on stdout: {stdout}"
+        );
+        assert!(
+            !stdout.contains("FEEDPOINTS"),
+            "{name}: no impedance row: {stdout}"
+        );
+        assert!(
+            !stderr.contains("Z includes the surface-wave correction"),
+            "{name}: {stderr}"
+        );
+    }
+    // The main command's refusal says the reflection-coefficient Z is finite here.
+    let out = run_fnec(&somm, &vertical);
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("re-run without `--ground-solver sommerfeld`"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // Control: σ = 1e100 is far past any real ground and still finite, and applied.
+    let out = run_fnec(&somm, &vertical_over("1e100", one));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    common::assert_diag_field(&stderr, "gsolver", "sommerfeld-applied");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let z: Vec<f64> = stdout
+        .lines()
+        .find_map(|l| {
+            let p: Vec<&str> = l.split_whitespace().collect();
+            (p.len() == 8 && p[0] == "1" && p[1] == "11")
+                .then(|| p[6..8].iter().map(|v| v.parse().expect("number")).collect())
+        })
+        .expect("the feedpoint row");
+    assert!(
+        (z[0] - 95.069605).abs() < 1e-5 && (z[1] - 33.340136).abs() < 1e-5,
+        "{z:?}"
+    );
+}
