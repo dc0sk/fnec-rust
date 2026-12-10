@@ -427,14 +427,9 @@ fn print_study(args: &Args, meshes: &[Mesh], rows: &[Row], notes: &[String]) {
             println!("ALL_SETTLED {}", all_settled_word(rows));
         }
         OutputFormat::Json => {
-            let num = |v: f64| {
-                // Debug keeps a float a float in JSON (`1.0`, not `1`).
-                if v.is_finite() {
-                    format!("{v:?}")
-                } else {
-                    "null".to_string()
-                }
-            };
+            // The CLI's one JSON float writer (FND-429): `Debug` when finite,
+            // `null` when not — the convention this command already had.
+            let num = super::json_num::json_f64;
             let refs_json: Vec<String> = refs
                 .iter()
                 .map(|(r, at)| {

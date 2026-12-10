@@ -131,6 +131,24 @@ pub enum FeedpointError {
     /// The solve produced a non-finite current. Distinct from zero because the
     /// cause and the remedy differ — this is a failed solve, not a null port.
     NonFiniteCurrent { tag: usize, seg: usize },
+    /// A finite current, but `V/I` is not a finite number: a non-finite drive
+    /// voltage, a quotient beyond f64 (a huge port voltage over a small current),
+    /// or a current so large that `|I|²` overflows, where the division would give
+    /// exactly `0` — a finite wrong answer (FND-429). The worker's FND-117
+    /// sentence, so every frontend refuses this value in the same words.
+    NonFiniteImpedance { tag: usize, seg: usize },
+}
+
+impl FeedpointError {
+    /// True for the failed-solve kinds (a non-finite current or impedance), as
+    /// against a port with no current: the worker reports these as a solve that
+    /// did not converge (FND-117), not as an unsupported deck.
+    pub fn is_non_finite(&self) -> bool {
+        matches!(
+            self,
+            Self::NonFiniteCurrent { .. } | Self::NonFiniteImpedance { .. }
+        )
+    }
 }
 
 impl std::fmt::Display for FeedpointError {
@@ -147,6 +165,11 @@ impl std::fmt::Display for FeedpointError {
                 "the solved current at the feedpoint (tag {tag}, segment {seg}) is not a \
                  finite number, so the solve did not converge and its impedance would be \
                  meaningless"
+            ),
+            Self::NonFiniteImpedance { tag, seg } => write!(
+                f,
+                "the solve produced a non-finite feedpoint impedance at tag {tag} segment \
+                 {seg}, so it did not converge and the impedance would be meaningless"
             ),
         }
     }
@@ -170,7 +193,25 @@ pub fn feedpoint_impedance(
     if i.norm() <= MIN_FEEDPOINT_CURRENT {
         return Err(FeedpointError::NoCurrent { tag, seg });
     }
-    Ok(v / i)
+    // num-complex divides by `|I|²` directly: past |I| ≈ 1.3e154 that is infinite
+    // and `V/I` comes out exactly 0, finite and wrong (FND-429).
+    if !i.norm_sqr().is_finite() {
+        return Err(FeedpointError::NonFiniteImpedance { tag, seg });
+    }
+    finite_impedance(v / i, tag, seg)
+}
+
+/// `z`, or [`FeedpointError::NonFiniteImpedance`] when either part is not finite.
+///
+/// The check [`feedpoint_impedance`] ends with, public so a caller that adds to
+/// the priced `Z` afterwards (the CLI's Sommerfeld correction) asks the same
+/// question of the sum, in the same words (FND-429).
+pub fn finite_impedance(z: Complex64, tag: usize, seg: usize) -> Result<Complex64, FeedpointError> {
+    if z.re.is_finite() && z.im.is_finite() {
+        Ok(z)
+    } else {
+        Err(FeedpointError::NonFiniteImpedance { tag, seg })
+    }
 }
 
 /// What drives one segment, and what it carries: the pricing loop's first half,
@@ -257,6 +298,25 @@ pub fn net_input_power_w(feeds: &[PricedFeed]) -> f64 {
     feeds.iter().map(PricedFeed::power_w).sum()
 }
 
+/// Why [`price_feed`] priced no impedance. Typed so the worker can tell a failed
+/// solve ([`FeedpointError::is_non_finite`]) from a deck it cannot price (FND-429).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PriceError {
+    /// A current source whose port voltage the caller could not supply.
+    NoPortVoltage,
+    /// The division refused it.
+    Feedpoint(FeedpointError),
+}
+
+impl std::fmt::Display for PriceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoPortVoltage => f.write_str("a current source without a solved port voltage"),
+            Self::Feedpoint(e) => e.fmt(f),
+        }
+    }
+}
+
 /// One drive priced: its voltage resolved and `Z = V/I`, or the reason it has
 /// none. `missing_port_voltage` is asked for a current source whose port voltage
 /// the caller did not supply; `None` from it refuses, which is every caller but
@@ -264,11 +324,11 @@ pub fn net_input_power_w(feeds: &[PricedFeed]) -> f64 {
 pub fn price_feed(
     d: &FeedDrive,
     mut missing_port_voltage: impl FnMut(&FeedDrive) -> Option<Complex64>,
-) -> Result<PricedFeed, String> {
+) -> Result<PricedFeed, PriceError> {
     let v =
         d.v.or_else(|| missing_port_voltage(d))
-            .ok_or("a current source without a solved port voltage")?;
-    let z = feedpoint_impedance(v, d.current, d.tag, d.seg).map_err(|e| e.to_string())?;
+            .ok_or(PriceError::NoPortVoltage)?;
+    let z = feedpoint_impedance(v, d.current, d.tag, d.seg).map_err(PriceError::Feedpoint)?;
     Ok(PricedFeed {
         idx: d.idx,
         tag: d.tag,
@@ -298,7 +358,7 @@ pub fn price_feedpoints(
     feed_drives(deck, segs, v_vec, currents, port_voltage)
         .map_err(|e| e.to_string())?
         .iter()
-        .map(|d| price_feed(d, &mut missing_port_voltage))
+        .map(|d| price_feed(d, &mut missing_port_voltage).map_err(|e| e.to_string()))
         .collect()
 }
 
@@ -320,6 +380,39 @@ mod tests {
         assert_eq!(e, FeedpointError::NoCurrent { tag: 1, seg: 26 });
         // The message must name the port: a deck can have several.
         assert!(e.to_string().contains("tag 1") && e.to_string().contains("segment 26"));
+    }
+
+    /// FND-429: a finite current whose quotient is not finite is refused, and so is
+    /// a current so large that `|I|²` overflows, where the division gives exactly 0.
+    #[test]
+    fn a_non_finite_impedance_is_refused_at_the_division() {
+        let c = Complex64::new;
+        let cases = [
+            ("overflowing quotient", c(1e308, 0.0), c(1e-50, 0.0)),
+            ("NaN voltage", c(f64::NAN, 0.0), c(0.01, 0.0)),
+            ("infinite voltage", c(f64::INFINITY, 0.0), c(0.01, 0.0)),
+            ("|I|² overflows", c(1.0, 0.0), c(1e200, 0.0)),
+        ];
+        for (name, v, i) in cases {
+            let e = feedpoint_impedance(v, i, 1, 26).expect_err(name);
+            assert_eq!(
+                e,
+                FeedpointError::NonFiniteImpedance { tag: 1, seg: 26 },
+                "{name}"
+            );
+            assert!(e.is_non_finite(), "{name}");
+            assert!(e
+                .to_string()
+                .contains("non-finite feedpoint impedance at tag 1 segment 26"));
+        }
+        // The edges stay answers: a large finite quotient, a large finite current.
+        assert!(feedpoint_impedance(c(1e250, 0.0), c(1e-50, 0.0), 1, 26).is_ok());
+        assert!(feedpoint_impedance(c(1.0, 0.0), c(1e150, 0.0), 1, 26).is_ok());
+        assert!(!FeedpointError::NoCurrent { tag: 1, seg: 26 }.is_non_finite());
+        assert!(FeedpointError::NonFiniteCurrent { tag: 1, seg: 26 }.is_non_finite());
+        // The check the CLI asks of a corrected sum.
+        assert!(finite_impedance(c(50.0, f64::INFINITY), 2, 3).is_err());
+        assert_eq!(finite_impedance(c(50.0, 1.0), 2, 3), Ok(c(50.0, 1.0)));
     }
 
     /// `NaN` fails every comparison, so it took the zero branch and earned the

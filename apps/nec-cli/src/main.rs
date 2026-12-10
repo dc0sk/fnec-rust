@@ -7,6 +7,7 @@ mod converge_cmd;
 mod device_pattern;
 mod exec_calibration;
 mod exec_profile;
+mod json_num;
 mod kernel;
 mod laplace_config;
 mod match_cmd;
@@ -54,11 +55,40 @@ pub(crate) const VERSION: &str = concat!(
 
 /// One feedpoint's JSON fields — `tag` through `z_arg_deg`, no braces — the one
 /// writer for both a record's top level and each element of its `feedpoints`.
+///
+/// Every float through [`json_num::json_f64`] (FND-429), and `|Z|` by `hypot`:
+/// `sqrt(re² + im²)` is infinite for a finite `|Z|` above about 1.3e154.
 fn feedpoint_json_fields(tag: usize, seg: usize, z_re: f64, z_im: f64) -> String {
-    let z_abs = (z_re * z_re + z_im * z_im).sqrt();
+    use json_num::json_f64;
+    let z_abs = z_re.hypot(z_im);
     let z_arg_deg = z_im.atan2(z_re).to_degrees();
     format!(
-        "\"tag\":{tag},\"seg\":{seg},\"z_re\":{z_re},\"z_im\":{z_im},\"z_abs\":{z_abs},\"z_arg_deg\":{z_arg_deg}"
+        "\"tag\":{tag},\"seg\":{seg},\"z_re\":{},\"z_im\":{},\"z_abs\":{},\"z_arg_deg\":{}",
+        json_f64(z_re),
+        json_f64(z_im),
+        json_f64(z_abs),
+        json_f64(z_arg_deg)
+    )
+}
+
+/// A record's `input_impedance` object (`,"input_impedance":{…}`) for point `i` of
+/// the table, every float through [`json_num::json_f64`] (FND-429).
+fn input_impedance_json(t: &nec_report::InputImpedanceTable, i: usize) -> String {
+    use json_num::json_f64;
+    let (src, zn) = (t.source(), t.normalized(i));
+    format!(
+        ",\"input_impedance\":{{\"feedpoint_index\":{},\"source_tag\":{},\
+         \"source_seg\":{},\"source_abs_seg\":{},\"normalization_ohms\":{},\
+         \"normalized_to\":\"{}\",\"zn_re\":{},\"zn_im\":{},\"zn_abs\":{}}}",
+        t.feed_index,
+        src.tag,
+        src.seg,
+        src.abs_seg,
+        json_f64(t.factor),
+        t.normalized_to,
+        json_f64(zn.re),
+        json_f64(zn.im),
+        json_f64(zn.norm())
     )
 }
 
@@ -264,27 +294,11 @@ fn json_document(
             // rows are `points`', which are these rows in order.
             let input_impedance = table
                 .as_ref()
-                .map(|t| {
-                    let (src, zn) = (t.source(), t.normalized(i));
-                    format!(
-                        ",\"input_impedance\":{{\"feedpoint_index\":{},\"source_tag\":{},\
-                         \"source_seg\":{},\"source_abs_seg\":{},\"normalization_ohms\":{},\
-                         \"normalized_to\":\"{}\",\"zn_re\":{},\"zn_im\":{},\"zn_abs\":{}}}",
-                        t.feed_index,
-                        src.tag,
-                        src.seg,
-                        src.abs_seg,
-                        t.factor,
-                        t.normalized_to,
-                        zn.re,
-                        zn.im,
-                        zn.norm()
-                    )
-                })
+                .map(|t| input_impedance_json(t, i))
                 .unwrap_or_default();
             format!(
                 "{{\"freq_mhz\":{freq_mhz},{fields}{caveat},\"feedpoints\":[{feedpoints}]{input_impedance}}}",
-                freq_mhz = summary.freq_mhz,
+                freq_mhz = json_num::json_f64(summary.freq_mhz),
                 fields = feedpoint_json_fields(summary.tag, summary.seg, summary.z_re, summary.z_im),
             )
         })
@@ -2012,6 +2026,44 @@ mod tests {
     use nec_report::FeedpointRow;
     use nec_solver::validate::RunLoads;
     use num_complex::Complex64;
+
+    /// FND-429: the record's floats are JSON a strict parser reads — a non-finite
+    /// one `null`, never `NaN` — and `|Z|` of a finite impedance is finite even
+    /// where `re² + im²` overflows.
+    #[test]
+    fn the_json_record_writers_write_json_numbers() {
+        let parse = |fields: String| -> serde_json::Value {
+            serde_json::from_str(&format!("{{{fields}}}")).expect("strict JSON")
+        };
+        let v = parse(super::feedpoint_json_fields(1, 26, f64::NAN, 1.0));
+        assert!(v["z_re"].is_null() && v["z_abs"].is_null() && v["z_arg_deg"].is_null());
+        assert_eq!(v["z_im"], 1.0);
+        let v = parse(super::feedpoint_json_fields(1, 26, 1e200, 1e200));
+        let z_abs = v["z_abs"].as_f64().expect("a finite |Z| is a number");
+        assert!(
+            (z_abs / (1e200 * 2f64.sqrt()) - 1.0).abs() < 1e-12,
+            "{z_abs}"
+        );
+        let v = parse(super::feedpoint_json_fields(1, 26, 50.0, 0.0));
+        assert_eq!(v["z_re"], 50.0);
+        let table = nec_report::InputImpedanceTable {
+            feed_index: 0,
+            factor: 50.0,
+            normalized_to: "50 ohm",
+            chosen: vec![nec_report::SweepFeed {
+                tag: 1,
+                seg: 26,
+                abs_seg: 26,
+                z: Complex64::new(f64::NAN, 25.0),
+            }],
+        };
+        let obj = super::input_impedance_json(&table, 0);
+        let obj = obj.strip_prefix(",\"input_impedance\":").expect("the key");
+        let v: serde_json::Value = serde_json::from_str(obj).expect("strict JSON");
+        assert!(v["zn_re"].is_null() && v["zn_abs"].is_null(), "{v}");
+        assert_eq!(v["zn_im"], 0.5);
+        assert_eq!(v["normalization_ohms"], 50.0);
+    }
 
     // The distributed path is the one frontend whose end-to-end gate needs SSH.
     // Testing the mapping directly is what makes FND-014's fix verifiable here at

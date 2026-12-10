@@ -292,6 +292,26 @@ mod tests {
         assert_eq!(err.to_string(), "singular matrix: det=0");
     }
 
+    /// FND-429: a non-finite current or impedance crosses the wire as the solve
+    /// that did not converge (`SingularMatrix`, FND-117's code); a port with no
+    /// current, or no port voltage, as an unsupported deck.
+    #[test]
+    fn a_non_finite_price_is_a_solve_that_did_not_converge() {
+        use nec_solver::{FeedpointError as F, PriceError as P};
+        for e in [
+            P::Feedpoint(F::NonFiniteImpedance { tag: 1, seg: 26 }),
+            P::Feedpoint(F::NonFiniteCurrent { tag: 1, seg: 26 }),
+        ] {
+            assert!(matches!(price_error(e), SolveError::SingularMatrix(_)));
+        }
+        for e in [
+            P::Feedpoint(F::NoCurrent { tag: 1, seg: 26 }),
+            P::NoPortVoltage,
+        ] {
+            assert!(matches!(price_error(e), SolveError::UnsupportedConfig(_)));
+        }
+    }
+
     #[test]
     fn feedpoint_result_is_deterministic() {
         let a = solve_deck_at_frequency(DIPOLE, 14.0e6, "hallen").unwrap();
@@ -333,6 +353,18 @@ use nec_accel::MIN_GPU_RESIDENT_SEGS;
 const RECEIVE_DECK_REMEDY: &str = "the distributed worker returns feedpoint impedances only; \
      solve it locally with the fnec CLI, the GUI's Currents tab, or \
      fnec_py.solve_currents_deck_str";
+
+/// A pricing refusal as the worker reports it. A non-finite current or impedance
+/// is a solve that did not converge, the code FND-117 gave it (`worker.rs`), not
+/// an unsupported deck (FND-429).
+fn price_error(e: nec_solver::PriceError) -> SolveError {
+    match &e {
+        nec_solver::PriceError::Feedpoint(f) if f.is_non_finite() => {
+            SolveError::SingularMatrix(e.to_string())
+        }
+        _ => SolveError::UnsupportedConfig(e.to_string()),
+    }
+}
 
 /// Errors from the worker solve path.
 #[derive(Debug, Clone)]
@@ -709,8 +741,7 @@ fn solve_inner(
     let drives = nec_solver::feed_drives(&deck, &segs, &v_vec, &currents, current_source_port)
         .map_err(|e| SolveError::UnsupportedConfig(e.to_string()))?;
     if let Some(first) = drives.first() {
-        let feed =
-            nec_solver::price_feed(first, |_| None).map_err(SolveError::UnsupportedConfig)?;
+        let feed = nec_solver::price_feed(first, |_| None).map_err(price_error)?;
         return Ok(FeedpointResult {
             // Parse caveats first: they describe the deck the rest was derived
             // from, so they read before the matrix-fill ones.
