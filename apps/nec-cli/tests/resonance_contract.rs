@@ -219,10 +219,15 @@ fn resonance_search_missing_resonance_flag_exits_with_usage_error() {
 /// Run a resonance search over a dipole template with `extra` cards spliced in
 /// before `EX`, and `fr` as its frequency card.
 fn search(prefix: &str, extra: &str, fr: &str) -> std::process::Output {
+    search_ex(prefix, extra, "EX 0 1 26 0 1.0 0.0", fr)
+}
+
+/// [`search`] with the template's `EX` cards given.
+fn search_ex(prefix: &str, extra: &str, ex: &str, fr: &str) -> std::process::Output {
     let body = format!(
         "[search]\nvar = \"HALF_LEN\"\nlo = 4.5\nhi = 6.0\ntarget_reactance_ohm = 0.0\n\
          tolerance_ohm = 0.5\nmax_iter = 50\n\n[deck]\ntemplate = \"\"\"\n\
-         GW 1 51 0 0 -$HALF_LEN 0 0 $HALF_LEN 0.001\n{extra}GE\nEX 0 1 26 0 1.0 0.0\n{fr}\nEN\n\"\"\"\n"
+         GW 1 51 0 0 -$HALF_LEN 0 0 $HALF_LEN 0.001\n{extra}GE\n{ex}\n{fr}\nEN\n\"\"\"\n"
     );
     let file = temp_nec_toml(prefix, &body);
     Command::new(env!("CARGO_BIN_EXE_fnec"))
@@ -375,4 +380,116 @@ fn a_resonance_search_refuses_a_governing_fr_card_of_several_points() {
     assert!(!neg.status.success());
     assert!(stderr.contains("a negative frequency"), "{stderr}");
     assert!(!stderr.contains("tunes for one frequency"), "{stderr}");
+}
+
+/// FND-427: a search tunes one port, and a template that drives two segments was
+/// tuned at the first and the rest said nothing. Refused, by the report's own
+/// count (one per driven segment), before any caveat; a mix of drive kinds and two
+/// current sources keep their own sentences, and several `FR` points keep FND-417's.
+#[test]
+fn a_resonance_search_refuses_a_template_of_several_feedpoints() {
+    let fr = "FR 0 1 0 0 14.2 0";
+    // The hook earns the bent-conductor caveat on a solved run (see FND-417's test).
+    let hook = "GW 3 1 0 0 $HALF_LEN -0.5 0 $HALF_LEN 0.001\n\
+                GW 4 5 -0.5 0 $HALF_LEN -0.5 0.5 $HALF_LEN 0.001\n";
+    let refused = [
+        (
+            "two-gap",
+            "",
+            "EX 0 1 26 0 1.0 0.0\nEX 0 1 20 0 1.0 0.0",
+            "has 2 feedpoints",
+        ),
+        (
+            "gap-slope",
+            "",
+            "EX 0 1 26 0 1.0 0.0\nEX 5 1 20 0 1.0 0.0",
+            "has 2 feedpoints",
+        ),
+        (
+            "hook-two",
+            hook,
+            "EX 0 1 26 0 1.0 0.0\nEX 0 1 20 0 1.0 0.0",
+            "has 2 feedpoints",
+        ),
+        (
+            "three-gap",
+            "",
+            "EX 0 1 26 0 1.0 0.0\nEX 0 1 20 0 1.0 0.0\nEX 0 1 30 0 1.0 0.0",
+            "has 3 feedpoints",
+        ),
+    ];
+    for (name, extra, ex, needle) in refused {
+        let out = search_ex(name, extra, ex, fr);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code(), Some(1), "{name}: {stderr}");
+        assert!(
+            stderr.contains("a resonance search tunes one feedpoint's reactance"),
+            "{name}: {stderr}"
+        );
+        assert!(stderr.contains(needle), "{name}: {stderr}");
+        assert!(stderr.contains("Drive one segment"), "{name}: {stderr}");
+        assert!(
+            !stdout.contains("RESONANCE_SEARCH_RESULT"),
+            "{name}: {stdout}"
+        );
+        assert!(
+            !stderr.contains("warning:"),
+            "{name}: no caveat on a refused run: {stderr}"
+        );
+    }
+    // The control for the hook: one feedpoint, solved, and the caveat is printed,
+    // so the refused run's silence above is the refusal's, not the deck's.
+    let hook_one = search_ex("hook-one", hook, "EX 0 1 26 0 1.0 0.0", fr);
+    let stderr = String::from_utf8_lossy(&hook_one.stderr);
+    assert!(hook_one.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("warning:"),
+        "the hook earns a caveat: {stderr}"
+    );
+    // Two type-0 cards on one segment are one feedpoint (FND-305): solved, with the
+    // overridden-source warning and no refusal.
+    let one_seg = search_ex(
+        "one-seg",
+        "",
+        "EX 0 1 26 0 1.0 0.0\nEX 0 1 26 0 0.5 0.0",
+        fr,
+    );
+    let stderr = String::from_utf8_lossy(&one_seg.stderr);
+    assert!(one_seg.status.success(), "{stderr}");
+    assert!(
+        field_value("CONVERGED_VALUE", &String::from_utf8_lossy(&one_seg.stdout)).is_some(),
+        "{stderr}"
+    );
+    assert!(stderr.contains("NEC-2 applies only the last"), "{stderr}");
+    assert!(!stderr.contains("tunes one feedpoint"), "{stderr}");
+    // Refused by `pre_solve_error` first, each with its own sentence.
+    let own = [
+        (
+            "mix",
+            "EX 0 1 26 0 1.0 0.0\nEX 4 1 20 0 1.0 0.0",
+            fr,
+            "both a voltage source",
+        ),
+        (
+            "two-current",
+            "EX 4 1 26 0 1.0 0.0\nEX 4 1 20 0 1.0 0.0",
+            fr,
+            "2 current sources",
+        ),
+        // Both faults: FND-417's frequency sentence comes first.
+        (
+            "both-faults",
+            "EX 0 1 26 0 1.0 0.0\nEX 0 1 20 0 1.0 0.0",
+            "FR 0 5 0 0 14.2 1.0",
+            "tunes for one frequency",
+        ),
+    ];
+    for (name, ex, fr_card, needle) in own {
+        let out = search_ex(name, "", ex, fr_card);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{name}: {stderr}");
+        assert!(stderr.contains(needle), "{name}: {stderr}");
+        assert!(!stderr.contains("tunes one feedpoint"), "{name}: {stderr}");
+    }
 }
