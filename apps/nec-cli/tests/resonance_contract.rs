@@ -304,3 +304,75 @@ fn a_resonance_search_names_only_remedies_it_can_take() {
         "the premise: sweep --resonance refuses --solver"
     );
 }
+
+/// FND-417: a resonance search tunes for one frequency, and its result carries
+/// none. A template whose governing `FR` card asks for more was searched at the
+/// card's first point, exit 0, silent: a five-point card converged to the
+/// one-point card's answer, and a descending card searched at its highest
+/// frequency. It is refused now, counted from the governing card itself.
+#[test]
+fn a_resonance_search_refuses_a_governing_fr_card_of_several_points() {
+    let refused = [
+        ("five", "FR 0 5 0 0 14.2 1.0", "asks for 5"),
+        ("mult", "FR 1 3 0 0 14.2 1.1", "asks for 3"),
+        ("desc", "FR 0 5 0 0 18.2 -1.0", "asks for 5"),
+        ("equal", "FR 0 3 0 0 14.2 0", "asks for 3"),
+        // The governing card is the last: an earlier one-point card does not save it,
+        // and a refused run prints no caveat, so not the superseded line either.
+        (
+            "last-many",
+            "FR 0 1 0 0 28.0 0\nFR 0 5 0 0 14.2 1.0",
+            "asks for 5",
+        ),
+    ];
+    // A hook (as in `a_resonance_search_names_only_remedies_it_can_take`) earns the
+    // bent-conductor caveat on a run that is solved; refused, it earns none.
+    let hook = "GW 3 1 0 0 $HALF_LEN -0.5 0 $HALF_LEN 0.001\n\
+                GW 4 5 -0.5 0 $HALF_LEN -0.5 0.5 $HALF_LEN 0.001\n";
+    let refused = refused.iter().map(|&(n, f, d)| (n, "", f, d)).chain([(
+        "hook-many",
+        hook,
+        "FR 0 5 0 0 14.2 1.0",
+        "asks for 5",
+    )]);
+    for (name, extra, fr, needle) in refused {
+        let out = search(name, extra, fr);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code(), Some(1), "{name}: {stderr}");
+        assert!(
+            stderr.contains("a resonance search tunes for one frequency"),
+            "{name}: {stderr}"
+        );
+        assert!(stderr.contains(needle), "{name}: {stderr}");
+        assert!(
+            !stdout.contains("RESONANCE_SEARCH_RESULT"),
+            "{name}: {stdout}"
+        );
+        assert!(
+            !stderr.contains("warning:"),
+            "{name}: no caveat on a refused run: {stderr}"
+        );
+    }
+    // Controls: one point converges, silent; a several-point card superseded by a
+    // one-point card is the superseded line once and no refusal.
+    let one = search("one", "", "FR 0 1 0 0 14.2 0");
+    let stderr = String::from_utf8_lossy(&one.stderr);
+    assert!(one.status.success(), "{stderr}");
+    assert_eq!(
+        field_value("CONVERGED_VALUE", &String::from_utf8_lossy(&one.stdout)).as_deref(),
+        Some("5.126953")
+    );
+    assert!(stderr.is_empty(), "{stderr}");
+    let first_many = search("first-many", "", "FR 0 5 0 0 14.2 1.0\nFR 0 1 0 0 14.2 0");
+    let stderr = String::from_utf8_lossy(&first_many.stderr);
+    assert!(first_many.status.success(), "{stderr}");
+    assert_eq!(stderr.matches("is superseded").count(), 1, "{stderr}");
+    // An unusable frequency keeps its own sentence: the check runs after
+    // `pre_solve_error`.
+    let neg = search("neg-many", "", "FR 0 5 0 0 -14.2 1.0");
+    let stderr = String::from_utf8_lossy(&neg.stderr);
+    assert!(!neg.status.success());
+    assert!(stderr.contains("a negative frequency"), "{stderr}");
+    assert!(!stderr.contains("tunes for one frequency"), "{stderr}");
+}
