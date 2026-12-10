@@ -35,7 +35,9 @@
 //!
 //! The template's governing `FR` card must ask for one frequency: the search
 //! tunes for one and its result names none, so a card of several points is
-//! refused (`validate::single_frequency_error`, FND-417).
+//! refused (`validate::single_frequency_error`, FND-417). It must drive one
+//! segment too: the search tunes one feedpoint's reactance, so a template with
+//! several feedpoints is refused (`more_than_one_feedpoint`, FND-427).
 //!
 //! # Output (stdout)
 //!

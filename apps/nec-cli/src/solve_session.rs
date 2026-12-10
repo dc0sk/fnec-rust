@@ -1257,8 +1257,10 @@ pub(crate) struct ProbeConfig<'a> {
 pub(crate) enum ProbeFrequencies {
     /// Every frequency, in `FR` order (`fnec converge`).
     All,
-    /// Exactly one: a resonance search tunes for one frequency, and a deck
-    /// whose `FR` card asks for more is refused (FND-417).
+    /// A resonance search's probe: one frequency and one feedpoint. The search
+    /// tunes one port's reactance at one frequency, so a deck whose `FR` card asks
+    /// for more points (FND-417), or that drives more than one segment (FND-427),
+    /// is refused rather than answered for the first of them.
     Single,
 }
 
@@ -1311,6 +1313,17 @@ pub(crate) fn probe_feedpoints(
         if let Some(err) = nec_solver::validate::single_frequency_error(deck, "a resonance search")
         {
             return Err(err);
+        }
+        // FND-427: the search tunes one port. The count is the report's own (one
+        // per driven segment, FND-305), the one `--hosts` refuses with (FND-304).
+        // A mix of drive kinds, or two current sources, was refused above by its
+        // own sentence in `pre_solve_error`.
+        if let Some(n) = nec_solver::more_than_one_feedpoint(deck, &segs) {
+            return Err(format!(
+                "EX: a resonance search tunes one feedpoint's reactance, and this deck has \
+                 {n} feedpoints; the search would tune the first, with the others still \
+                 driving the antenna. Drive one segment in the template"
+            ));
         }
     }
 
