@@ -113,6 +113,14 @@ pub const GUI_MPIE_REMEDY: &str = "switch the solver to MPIE";
 /// The solver the GUI will run. Re-exported so the rest of the app names one type.
 pub use nec_solver::validate::SolverKind;
 
+/// The views [`validate::first_frequency_note`] names in the GUI: every one that
+/// solves the deck's own `FR` (the 3-D currents and pattern included).
+const GUI_SINGLE_FREQUENCY_VIEWS: &str = "the Solve, Currents and Pattern views";
+/// Where the rest of a several-point card is solved. The Sweep tab does not read
+/// the card: its range is typed, and replaces it (FND-428).
+const GUI_SINGLE_FREQUENCY_REMEDY: &str =
+    "to solve the others, enter their range on the Sweep tab, or run `fnec` on the deck";
+
 /// The diagnostic context for a GUI solve on `solver`.
 fn gui_ctx(solver: SolverKind) -> nec_solver::validate::SolverContext<'static> {
     nec_solver::validate::SolverContext {
@@ -338,7 +346,7 @@ pub fn load_currents_str(
         segs,
         currents,
         source_currents: _source_currents,
-        freq_hz: _freq_hz,
+        freq_hz,
         ground,
         v_vec: _v_vec,
         port_voltage: _port_voltage,
@@ -353,6 +361,7 @@ pub fn load_currents_str(
     Ok(crate::mesh::GeometryCurrents {
         geometry: crate::mesh::SceneGeometry::from_segments(wires, has_ground),
         currents_ma,
+        freq_mhz: freq_hz / 1e6,
     })
 }
 
@@ -426,6 +435,7 @@ pub fn pattern_grid_str(
             n_phi: np,
             gains_dbi,
         },
+        freq_mhz: freq_hz / 1e6,
     })
 }
 
@@ -487,11 +497,25 @@ fn validate_deck_at(
             nec_solver::lowest_usable_hz(hz).unwrap_or(0.0),
         ),
     };
+    // Every view that reads the deck's own `FR` solves its first point (FND-428):
+    // say which, and leave out the CLI's truncation sentence, which is false here.
+    let deck_run = matches!(frequencies, validate::RunFrequencies::Deck);
+    let truncation = deck_run
+        .then(|| validate::fr_truncation_warning(deck))
+        .flatten();
     for d in diags {
         match d.level {
             nec_model::DiagnosticLevel::Error => return Err(d.message),
+            nec_model::DiagnosticLevel::Warning if Some(&d.message) == truncation.as_ref() => {}
             nec_model::DiagnosticLevel::Warning => warnings.push(d.message),
         }
+    }
+    if deck_run {
+        warnings.extend(validate::first_frequency_note(
+            deck,
+            GUI_SINGLE_FREQUENCY_VIEWS,
+            GUI_SINGLE_FREQUENCY_REMEDY,
+        ));
     }
     // Warnings only — no matrix here. The same seam the solve paths use, so the
     // caveats shown and the stamps applied cannot describe different card sets;
@@ -1115,6 +1139,9 @@ pub struct PatternPoint {
     pub phi_deg: f64,
     /// Total directivity in dBi.
     pub gain_total_dbi: f64,
+    /// The frequency solved, MHz — every point of a slice carries the same one,
+    /// which the Pattern tab's status line names (FND-428).
+    pub freq_mhz: f64,
 }
 
 /// The lossy-ground gain correction for a GUI pattern, in dB (0.0 when none).
@@ -1190,6 +1217,7 @@ pub fn pattern_slice_deck_str(
             theta_deg: r.theta_deg,
             phi_deg: r.phi_deg,
             gain_total_dbi: r.gain_total_dbi + delta_db,
+            freq_mhz: freq_hz / 1e6,
         })
         .collect())
 }
@@ -1207,6 +1235,9 @@ pub struct CurrentPoint {
     pub position_m: f64,
     /// Current magnitude |I| in milliamperes.
     pub current_mag_ma: f64,
+    /// The frequency solved, MHz, the same on every point; the Currents tab's
+    /// status line names it (FND-428).
+    pub freq_mhz: f64,
 }
 
 /// Compute the per-segment current distribution from a raw deck string.
@@ -1218,7 +1249,7 @@ pub fn current_distribution_deck_str(
         segs,
         currents,
         source_currents: _source_currents,
-        freq_hz: _freq_hz,
+        freq_hz,
         ground: _ground,
         v_vec: _v_vec,
         port_voltage: _port_voltage,
@@ -1245,6 +1276,7 @@ pub fn current_distribution_deck_str(
                 seg_idx: idx,
                 position_m: pos,
                 current_mag_ma: i.norm() * 1_000.0,
+                freq_mhz: freq_hz / 1e6,
             }
         })
         .collect();

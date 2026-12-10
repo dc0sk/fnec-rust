@@ -551,6 +551,10 @@ pub fn refreshes_deck_warnings(message: &Message) -> bool {
             | Message::RunSweep
             | Message::RunPattern
             | Message::RunCurrents
+            // The 3-D views solve the deck's first frequency too, so their run
+            // refreshes the strip that says so (FND-428).
+            | Message::LoadCurrents
+            | Message::LoadPattern3d
             | Message::EditApplySolve
             | Message::SolverSelected(_)
     )
@@ -907,10 +911,11 @@ impl AppState {
                 self.viewport.show_currents = true;
                 self.viewport.status = match self.viewport.current_range_ma() {
                     Some((lo, hi)) => format!(
-                        "|I| {lo:.2}–{hi:.2} mA over {} segments",
+                        "{:.3} MHz | |I| {lo:.2}–{hi:.2} mA over {} segments",
+                        gc.freq_mhz,
                         gc.currents_ma.len()
                     ),
-                    None => format!("{} segments", gc.currents_ma.len()),
+                    None => format!("{:.3} MHz | {} segments", gc.freq_mhz, gc.currents_ma.len()),
                 };
                 self.viewport.rebuild_scene();
             }
@@ -937,7 +942,8 @@ impl AppState {
                 self.viewport.show_pattern = true;
                 self.viewport.rebuild_scene();
                 self.viewport.rebuild_lobe();
-                self.viewport.status = "Radiation pattern lobe shown".into();
+                self.viewport.status =
+                    format!("{:.3} MHz | Radiation pattern lobe shown", ps.freq_mhz);
             }
             Message::Pattern3dComplete(_, Err(e)) => {
                 self.viewport.pending_pattern = None;
@@ -1391,7 +1397,10 @@ impl AppState {
         match &self.pattern_phase {
             PatternPhase::Idle => String::from("Enter an azimuth angle φ and click Run Pattern."),
             PatternPhase::Running(_) => String::from("Computing pattern…"),
-            PatternPhase::Done(pts) => format!("Done — {} points", pts.len()),
+            PatternPhase::Done(pts) => match pts.first() {
+                Some(p) => format!("Done — {:.3} MHz | {} points", p.freq_mhz, pts.len()),
+                None => String::from("Done — 0 points"),
+            },
             PatternPhase::Failed(e) => format!("Error: {e}"),
         }
     }
@@ -1401,7 +1410,10 @@ impl AppState {
         match &self.currents_phase {
             CurrentsPhase::Idle => String::from("Click Run Currents to compute the distribution."),
             CurrentsPhase::Running(_) => String::from("Computing currents…"),
-            CurrentsPhase::Done(pts) => format!("Done — {} segments", pts.len()),
+            CurrentsPhase::Done(pts) => match pts.first() {
+                Some(p) => format!("Done — {:.3} MHz | {} segments", p.freq_mhz, pts.len()),
+                None => String::from("Done — 0 segments"),
+            },
             CurrentsPhase::Failed(e) => format!("Error: {e}"),
         }
     }

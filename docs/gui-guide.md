@@ -61,6 +61,13 @@ lists every feedpoint, in deck order, each named by its wire tag and segment, wi
 the net input power; the negative-resistance caveat is decided on that net power,
 so a phased array's absorbing port is shown, not flagged.
 
+The Solve tab, the Currents and Pattern tabs and the 3-D currents and pattern
+views solve **one** frequency: the first point of the deck's governing (last)
+`FR` card, which each of them names in its status line. A card of several points
+earns a note in the Deck caveats strip saying which point was solved and of how
+many. The Sweep tab does not read the card: to solve the other points, enter
+their range on the Sweep tab, or run `fnec` on the deck, which solves every point.
+
 > **Solver note.** The **Solver** picker above the tabs chooses between:
 >
 > - **Hallén** — the default, and the right answer for most decks.
