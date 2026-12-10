@@ -111,7 +111,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `apps/nec-cli/tests/receive_junction.rs` | 2 | CLI junctioned receive: split-dipole receive sweep has dipole shape and matches transmit by reciprocity (0.025 dB) | PH9-CHK-002 |
 | `apps/nec-cli/tests/receive_pattern.rs` | 2 | PH9-CHK-001: incident-plane-wave receive-pattern sweep. | PH9-CHK-001 |
 | `apps/nec-cli/tests/report_contract.rs` | 7 | Report v1 headers/rows; RP/sweep/load tables; section ordering | FR-005, PH2-CHK-004 |
-| `apps/nec-cli/tests/resonance_contract.rs` | 6 | `--resonance` convergence, unbounded fail, missing-flag usage; refuses what every frontend refuses — unsupported load, negative frequency, crossing wires (FND-173) | FR-010, PH3-CHK-008 |
+| `apps/nec-cli/tests/resonance_contract.rs` | 7 | `--resonance` convergence, unbounded fail, missing-flag usage; refuses what every frontend refuses — unsupported load, negative frequency, crossing wires (FND-173) | FR-010, PH3-CHK-008; refuses a template of several feedpoints (one per driven segment) before any caveat, after `pre_solve_error` and the frequency check (FND-427) |
 | `apps/nec-cli/tests/route_label.rs` | 3 | FND-363 — `diag: route=` names the solve that ran: `plain` for a straight dipole and a straight split, `paths` for an L bend and an inverted-V, `graph` for a radius step, a T, a one-tag loop and the image problem of a grounded folded monopole (`contact=yes`); `mpie` unchanged; sinusoidal prints `plain` and refuses every other route; `converge` text and JSON name `graph` at every mesh | FND-363 |
 | `apps/nec-cli/tests/rp_avg_power_gain.rs` | 2 | PH9-CHK-004: RP XNDA `A` digit — average power gain. | PH9-CHK-004 |
 | `apps/nec-cli/tests/rp_cards_nec2c.rs` | 6 | FND-284 / FND-285 / FND-298 — the `RP` card as nec2c reads it: a 7-field integer card is the 8-field grid and nec2c's θ 0/30/60/90 gains; the D digit reports directive gain as nec2c (feed-loaded and off-centre-loaded dipole, power gains as the control), per card; N normalizes and X does not; modes 1–6 refused; a real XNDA refused with its rewrite | FND-284, FND-285, FND-298 |
@@ -206,7 +206,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/interior_joins.rs` | 4 | FND-192: a T drawn with its stem on a bar joint is the T (equal to the T drawn as halves, against nec2c), an X crossing at a shared joint is four arms, the merged wire list sees the junction, a plane wave on it is received exactly as on the T drawn as halves | FND-192 |
 | `crates/nec_worker/tests/gpu_exec.rs` | 2 | Worker-level GPU execution vs CPU parity | PH7-CHK-004 |
 
-Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1125 --> **1125** test
+Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1126 --> **1126** test
 functions across the `tests/` binaries listed above.
 
 ## Unit tests (in `src/`)
@@ -231,7 +231,7 @@ Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=907 --> **907** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=2039 --> **2039** = 907 unit + 1125 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=2040 --> **2040** = 907 unit + 1126 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 

@@ -222,6 +222,10 @@ The template's governing (last) `FR` card must ask for one frequency. A
 resonance search tunes for one, and its result names none, so a card of several
 points (`FR 0 5 0 0 14.2 1.0`) is refused with exit 1 rather than searched at its
 first point (FND-417); `fnec converge` and the main command solve every point.
+The template must also drive one segment: the search tunes one feedpoint's
+reactance and its result names no port, so a template with two driven segments
+is refused rather than tuned at the first (FND-427). Two `EX 0` cards on one
+segment are one feedpoint (NEC-2 keeps the last), and are searched.
 
 Output (stdout):
 

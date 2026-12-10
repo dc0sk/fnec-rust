@@ -1973,12 +1973,25 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
             solve_session::ProbeFrequencies::Single,
             !caveats_shown.replace(true),
         )?;
-        let row = points
-            .first()
-            .and_then(|p| p.feedpoints.first())
-            .ok_or_else(|| {
-                "resonance search: solver did not produce a sweep summary".to_string()
-            })?;
+        // Exactly one point and one row: the probe refuses a deck with more
+        // (FND-417, FND-427), so a second here is a broken refusal, not a pick.
+        let row = match points.as_slice() {
+            [p] => match p.feedpoints.as_slice() {
+                [row] => row,
+                rows => {
+                    return Err(format!(
+                        "resonance search: the solve reported {} feedpoints, not one",
+                        rows.len()
+                    ))
+                }
+            },
+            pts => {
+                return Err(format!(
+                    "resonance search: the solve reported {} frequencies, not one",
+                    pts.len()
+                ))
+            }
+        };
         Ok((row.z_in.re, row.z_in.im))
     };
 

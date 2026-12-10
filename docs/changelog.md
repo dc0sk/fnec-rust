@@ -530,6 +530,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   frequency. It now exits 1 and says to give the card one point. `fnec converge`
   and the main command still solve every point.
 
+- **`fnec sweep --resonance` refuses a template that drives more than one segment**
+  (FND-427, #733). It tuned the first feedpoint's reactance while the others kept
+  driving, and printed a result that names no port, exit 0. It now exits 1 and
+  says to drive one segment; two `EX 0` cards on one segment are still one
+  feedpoint and are searched.
+
 - **The far-field power integral runs on every thread: a 1201-segment point with an
   `RP` card solves in 0.30 s where it took 4.25 s, with the same digits** (FND-412,
   #712). With an `RP` card every frequency point integrates the radiated power
