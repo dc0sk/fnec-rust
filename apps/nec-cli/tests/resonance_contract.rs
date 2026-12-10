@@ -360,7 +360,7 @@ fn a_resonance_search_refuses_a_governing_fr_card_of_several_points() {
     let stderr = String::from_utf8_lossy(&one.stderr);
     assert!(one.status.success(), "{stderr}");
     assert_eq!(
-        field_value("CONVERGED_VALUE", &String::from_utf8_lossy(&one.stdout)).as_deref(),
+        field_value("CONVERGED_VALUE", &String::from_utf8_lossy(&one.stdout)),
         Some("5.126953")
     );
     assert!(stderr.is_empty(), "{stderr}");
