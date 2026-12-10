@@ -1956,7 +1956,7 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
         let points = solve_session::probe_feedpoints(
             deck,
             &probe_cfg,
-            solve_session::ProbeFrequencies::First,
+            solve_session::ProbeFrequencies::Single,
             !caveats_shown.replace(true),
         )?;
         let row = points
@@ -2052,7 +2052,7 @@ mod tests {
         let points = super::solve_session::probe_feedpoints(
             &deck,
             &cfg,
-            super::solve_session::ProbeFrequencies::First,
+            super::solve_session::ProbeFrequencies::Single,
             false,
         )
         .expect("probe solves");

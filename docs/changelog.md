@@ -494,6 +494,13 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Changed
 
+- **`fnec sweep --resonance` refuses a template whose `FR` card asks for more than
+  one frequency** (FND-417, #731). It searched at the card's first point and
+  printed a result that names no frequency, exit 0: a five-point card converged to
+  the one-point card's answer, and a descending card searched at its highest
+  frequency. It now exits 1 and says to give the card one point. `fnec converge`
+  and the main command still solve every point.
+
 - **The far-field power integral runs on every thread: a 1201-segment point with an
   `RP` card solves in 0.30 s where it took 4.25 s, with the same digits** (FND-412,
   #712). With an `RP` card every frequency point integrates the radiated power

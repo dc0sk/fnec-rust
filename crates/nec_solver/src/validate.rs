@@ -2507,6 +2507,32 @@ pub fn no_frequency_error(freqs_hz: &[f64], remedy: &str) -> Option<String> {
     ))
 }
 
+/// The refusal for a route that solves exactly one frequency (`fnec sweep
+/// --resonance`) given a governing `FR` card that asks for more, or `None`.
+///
+/// The search tuned for the card's first point and printed a result with no
+/// frequency in it, exit 0: a five-point card converged to the one-point card's
+/// answer, and a descending card searched at its highest frequency (FND-417). A
+/// multi-point card in a resonance template is ambiguous — "tune for each" is as
+/// plausible a reading as "the first" — so the route refuses rather than guess,
+/// as it refuses the options it does not take (FND-217, FND-218).
+///
+/// Counted from the governing card's own length, not the expanded list: that is
+/// capped at [`crate::frequency::MAX_FR_POINTS`], and a 100 001-point card would
+/// be named as 100 000. A card of equal points (`FR 0 3 0 0 14.2 0`) is refused
+/// by its count too: the sentence is true of it, and the remedy is one edit.
+pub fn single_frequency_error(deck: &NecDeck, route: &str) -> Option<String> {
+    let fr = crate::frequency::governing_fr_sweep(deck)?;
+    let n = fr.len();
+    if n <= 1 {
+        return None;
+    }
+    Some(format!(
+        "FR: {route} tunes for one frequency, and the deck's FR card asks for {n}; \
+         give it one point, as `FR 0 1 0 0 <MHz> 0`"
+    ))
+}
+
 /// Every reason a deck must not be solved at all, geometry or otherwise.
 ///
 /// This is the gate a frontend calls before solving; [`geometry_error`] is one
@@ -4836,5 +4862,46 @@ mod residual_caveat_tests {
         assert!(worst_residual(Some(f64::NAN), Some(1.0)).unwrap().is_nan());
         assert!(worst_residual(Some(f64::NAN), None).unwrap().is_nan());
         assert!(worst_residual(None, Some(f64::NAN)).unwrap().is_nan());
+    }
+}
+
+#[cfg(test)]
+mod single_frequency_tests {
+    use super::*;
+
+    fn deck(fr: &str) -> NecDeck {
+        nec_parser::parse(&format!(
+            "CE\nGW 1 11 0 0 -5 0 0 5 0.001\nGE 0\nEX 0 1 6 0 1 0\n{fr}\nEN\n"
+        ))
+        .expect("parses")
+        .deck
+    }
+
+    /// FND-417: counted from the governing card, not from the expanded list,
+    /// which stops at `MAX_FR_POINTS`.
+    #[test]
+    fn the_single_frequency_refusal_counts_the_governing_card() {
+        assert_eq!(
+            single_frequency_error(&deck("FR 0 1 0 0 14.2 0"), "r"),
+            None
+        );
+        assert_eq!(
+            single_frequency_error(&deck("FR 0 0 0 0 14.2 0"), "r"),
+            None
+        );
+        let two = single_frequency_error(&deck("FR 0 2 0 0 14.2 1"), "a route").unwrap();
+        assert!(two.contains("a route tunes for one frequency"), "{two}");
+        assert!(two.contains("asks for 2;"), "{two}");
+        let many = single_frequency_error(&deck("FR 0 100001 0 0 14.2 0.00001"), "r").unwrap();
+        assert!(many.contains("asks for 100001;"), "{many}");
+        // The last card governs.
+        assert_eq!(
+            single_frequency_error(&deck("FR 0 5 0 0 14.2 1\nFR 0 1 0 0 14.2 0"), "r"),
+            None
+        );
+        assert!(
+            single_frequency_error(&deck("FR 0 1 0 0 14.2 0\nFR 0 5 0 0 14.2 1"), "r").is_some()
+        );
+        assert_eq!(single_frequency_error(&deck(""), "r"), None);
     }
 }
