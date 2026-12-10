@@ -24,6 +24,15 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`--ground-solver sommerfeld` over an absurdly conductive ground refuses
+  instead of printing `NaN` as the impedance** (FND-416, #732). Past the range of
+  f64 (σ above about 4e149 S/m on a 5 m wire, depending on its height) the
+  surface-wave correction overflowed and the main command printed `NaN NaN` with
+  exit 0 under "Z includes the surface-wave correction"; an `FR` sweep and
+  `fnec converge` did the same, and `fnec match` failed naming the wrong cause.
+  Every route now exits 1 and suggests `GN 1`, the perfect ground such a value
+  describes.
+
 - **A large deck solved with `--exec gpu` no longer resets an AMD GPU** (FND-420,
   #726). The device Hallén solve was one GPU job; past about 4000 segments it
   ran longer than amdgpu's 2 s lockup timeout, the driver reset the GPU, and fnec

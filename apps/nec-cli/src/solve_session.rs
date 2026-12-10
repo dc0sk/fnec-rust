@@ -1117,7 +1117,10 @@ pub(super) fn build_feedpoint_rows(
         // feedpoint impedance for any straight wire — horizontal, vertical, or tilted
         // (bent / mixed geometry is declined and keeps the scalar-Γ result).
         if let Some((eps_r, sigma)) = sommerfeld_ground.filter(|_| sommerfeld_applicable) {
-            if let Some(dz) = nec_solver::sommerfeld::ground_z_correction(
+            // FND-416: a non-finite correction is refused, never folded into the
+            // decline below (which keeps the reflection-coefficient Z) and never
+            // printed: it printed `NaN NaN`, exit 0, as a corrected impedance.
+            let correction = nec_solver::sommerfeld::ground_z_correction(
                 &midpoints,
                 &directions,
                 &lengths,
@@ -1126,7 +1129,20 @@ pub(super) fn build_feedpoint_rows(
                 freq_hz,
                 eps_r,
                 sigma,
-            ) {
+            )
+            .map_err(|e| {
+                let rcm = if z_in.is_finite() {
+                    ", or re-run without `--ground-solver sommerfeld` (the \
+                     reflection-coefficient impedance is finite here)"
+                } else {
+                    ""
+                };
+                format!(
+                    "--ground-solver sommerfeld: tag {} segment {}: {e}{rcm}",
+                    feed.tag, feed.seg
+                )
+            })?;
+            if let Some(dz) = correction {
                 z_in += dz;
                 sommerfeld_outcome = match verdict {
                     Some(nec_solver::sommerfeld::CorrectionVerdict::AppliesBelowMeasuredBand {

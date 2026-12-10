@@ -116,6 +116,30 @@ pub(crate) fn collinear(midpoints: &[[f64; 3]], axis: [f64; 3]) -> bool {
     })
 }
 
+/// The surface-wave correction came out non-finite: the ground is beyond the
+/// range of the correction's f64 arithmetic (FND-416). A refusal, not a decline —
+/// `Ok(None)` means "declined, keep the reflection-coefficient Z", and a NaN must
+/// never fall into that or be printed as an impedance.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NonFiniteCorrection {
+    /// The ground's complex relative permittivity at the solve's frequency.
+    pub eps_c: Complex64,
+}
+
+impl std::fmt::Display for NonFiniteCorrection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the surface-wave correction is not a finite number: the ground's \
+             εc = {:.3e} {} j{:.3e} is beyond the range of the correction's arithmetic, \
+             so the impedance would be meaningless. A ground that conductive is a \
+             perfect conductor: model it as `GN 1`",
+            self.eps_c.re,
+            if self.eps_c.im < 0.0 { "−" } else { "+" },
+            self.eps_c.im.abs()
+        )
+    }
+}
 /// Surface-wave correction to the near-ground feedpoint impedance of a **straight
 /// horizontal wire** over finite ground (PH9-CHK-006).
 ///
@@ -143,37 +167,37 @@ pub fn horizontal_ground_z_correction(
     freq_hz: f64,
     eps_r: f64,
     sigma: f64,
-) -> Option<Complex64> {
+) -> Result<Option<Complex64>, NonFiniteCorrection> {
     let n = midpoints.len();
     if n == 0 || directions.len() != n || lengths.len() != n || currents.len() != n || feed_idx >= n
     {
-        return None;
+        return Ok(None);
     }
     const TOL: f64 = 1e-6;
     let h = midpoints[0][2];
     if h <= TOL {
-        return None; // must be above the ground plane
+        return Ok(None); // must be above the ground plane
     }
     let axis = directions[0];
     for i in 0..n {
         // horizontal (no vertical component)
         if directions[i][2].abs() > TOL {
-            return None;
+            return Ok(None);
         }
         // parallel to a common horizontal axis (straight wire)
         let dot =
             directions[i][0] * axis[0] + directions[i][1] * axis[1] + directions[i][2] * axis[2];
         if dot.abs() < 1.0 - TOL {
-            return None;
+            return Ok(None);
         }
         // single height
         if (midpoints[i][2] - h).abs() > TOL {
-            return None;
+            return Ok(None);
         }
     }
     // one line, not merely parallel lines (FND-206)
     if !collinear(midpoints, axis) {
-        return None;
+        return Ok(None);
     }
 
     reaction_correction(
@@ -390,15 +414,15 @@ pub fn ground_z_correction(
     freq_hz: f64,
     eps_r: f64,
     sigma: f64,
-) -> Option<Complex64> {
+) -> Result<Option<Complex64>, NonFiniteCorrection> {
     let n = midpoints.len();
     if n < 2 || directions.len() != n || lengths.len() != n || currents.len() != n || feed_idx >= n
     {
-        return None;
+        return Ok(None);
     }
     const TOL: f64 = 1e-6;
     if !one_straight_line_above_ground(midpoints, directions) {
-        return None;
+        return Ok(None);
     }
     let axis = directions[0];
     // Horizontal wire: its own entry point (the same sum, with the horizontal checks).
@@ -446,11 +470,11 @@ fn reaction_correction(
     freq_hz: f64,
     eps_r: f64,
     sigma: f64,
-) -> Option<Complex64> {
+) -> Result<Option<Complex64>, NonFiniteCorrection> {
     let n = midpoints.len();
     let i_feed = currents[feed_idx];
     if i_feed.norm() < 1e-60 {
-        return None;
+        return Ok(None);
     }
     let (mut z_lo, mut z_hi) = (f64::INFINITY, f64::NEG_INFINITY);
     let mut rho_max = 0.0f64;
@@ -466,7 +490,7 @@ fn reaction_correction(
     // The table's constructor asserts a positive height sum; a midpoint on or
     // below the plane has no reflected field to tabulate.
     if z_lo.is_nan() || z_lo <= 0.0 || !z_hi.is_finite() {
-        return None;
+        return Ok(None);
     }
     let table = ReflectedRemainder::new(freq_hz, eps_r, sigma, 2.0 * z_lo, 2.0 * z_hi, rho_max);
     let image_factor = ground_image_factor(freq_hz, eps_r, sigma);
@@ -496,7 +520,17 @@ fn reaction_correction(
             acc += kernel * mom_m * (currents[k] * lengths[k]);
         }
     }
-    Some(acc / (i_feed * i_feed))
+    // FND-416: past the range of f64 the spectral table overflows (`R_TM`'s
+    // denominator first, `|εc|·kz0 > √f64::MAX`, then `K` from σ ≈ 2e151) and the
+    // sum is NaN. Checked here, on the value, because both public entry points
+    // reach it and no partial check covers the window between the two overflows.
+    let dz = acc / (i_feed * i_feed);
+    if !dz.is_finite() {
+        return Err(NonFiniteCorrection {
+            eps_c: complex_permittivity(freq_hz, eps_r, sigma),
+        });
+    }
+    Ok(Some(dz))
 }
 
 /// `√z` on the sheet `Im ≤ 0` (the upgoing/decaying wave `e^{-j kz z}` decays for
@@ -1667,6 +1701,7 @@ mod tests {
                 .map(|&x| Complex64::new((k0 * (l - x.abs())).sin(), 0.0))
                 .collect();
             horizontal_ground_z_correction(&mids, &dirs, &lens, &curr, n / 2, FREQ, 13.0, 0.005)
+                .expect("a finite correction")
         };
         let low = build(0.025).expect("straight horizontal geometry qualifies");
         let high = build(0.25).expect("straight horizontal geometry qualifies");
@@ -1711,6 +1746,7 @@ mod tests {
             .map(|&si| Complex64::new((k * (l - si.abs())).sin(), 0.0))
             .collect();
         let dz = ground_z_correction(&mids, &dirs, &lens, &curr, n / 2, FREQ, 13.0, 0.005)
+            .expect("a finite correction")
             .expect("straight tilted wire qualifies");
         assert!(
             (dz.re - 9.6).abs() < 3.0,
@@ -1728,6 +1764,7 @@ mod tests {
         let curr = vec![Complex64::new(1.0, 0.0), Complex64::new(0.5, 0.0)];
         assert!(
             horizontal_ground_z_correction(&mids, &dirs, &lens, &curr, 0, FREQ, 13.0, 0.005)
+                .expect("a finite correction")
                 .is_none()
         );
     }
@@ -1816,6 +1853,7 @@ mod tests {
         let (mids, dirs, lens, curr, axis) = tilted_wire(length, height, tilt_deg, n);
         let feed = n / 2;
         let got = ground_z_correction(&mids, &dirs, &lens, &curr, feed, FREQ, eps_r, sigma)
+            .expect("a finite correction")
             .expect("a straight wire above ground qualifies");
         let want = direct_correction(&mids, &lens, &curr, axis, feed, eps_r, sigma);
         ((got - want).norm() / want.norm(), got, want)
@@ -1926,9 +1964,11 @@ mod tests {
         let (mids, dirs, lens, curr, _) = tilted_wire(15.0, 0.6, 0.0, n);
         let flat =
             horizontal_ground_z_correction(&mids, &dirs, &lens, &curr, n / 2, FREQ, 13.0, 0.005)
+                .expect("a finite correction")
                 .expect("horizontal");
         let (mids, dirs, lens, curr, _) = tilted_wire(15.0, 0.6, 0.01, n);
         let tilted = ground_z_correction(&mids, &dirs, &lens, &curr, n / 2, FREQ, 13.0, 0.005)
+            .expect("a finite correction")
             .expect("tilted");
         assert!(
             (flat - tilted).norm() < 0.05,
@@ -1952,7 +1992,48 @@ mod tests {
         let n = 21;
         let (mids, dirs, lens, curr, _) = tilted_wire(5.0, 3.0, tilt_deg, n);
         ground_z_correction(&mids, &dirs, &lens, &curr, n / 2, FREQ, 13.0, sigma)
+            .expect("a finite correction")
             .expect("a straight wire above ground qualifies")
+    }
+
+    /// FND-416: past the range of f64 the correction is refused, not returned as
+    /// NaN and not declined. At σ = 1e151 the spectral table's `R_TM` has
+    /// overflowed while `K` is still finite (it overflows from σ ≈ 2.2e151), so a
+    /// check on `K` alone misses it; at 1e300 both have. Vertical and horizontal
+    /// wires take different table extents, so both are pinned; 1e100 is the
+    /// finite control. The onset σ is not pinned: it moves with the mesh.
+    #[test]
+    fn a_correction_beyond_f64_is_refused_on_every_orientation() {
+        let n = 21;
+        for (tilt, name) in [(90.0, "vertical"), (0.0, "horizontal")] {
+            let (mids, dirs, lens, curr, _) = tilted_wire(5.0, 3.0, tilt, n);
+            for sigma in [1.0e151, 1.0e300] {
+                let got = ground_z_correction(&mids, &dirs, &lens, &curr, n / 2, FREQ, 13.0, sigma);
+                let err = got.expect_err(&format!("{name} at σ = {sigma:e}: must be refused"));
+                assert!(
+                    err.eps_c.is_finite(),
+                    "{name}: εc itself is finite: {err:?}"
+                );
+                assert!(err.to_string().contains("`GN 1`"), "{err}");
+            }
+            let ok = ground_z_correction(&mids, &dirs, &lens, &curr, n / 2, FREQ, 13.0, 1.0e100)
+                .expect("finite at 1e100")
+                .expect("a straight wire qualifies");
+            assert!(ok.is_finite(), "{name}: {ok}");
+        }
+        // The horizontal entry point is public too, and refuses the same way.
+        let (mids, dirs, lens, curr, _) = tilted_wire(5.0, 3.0, 0.0, n);
+        assert!(horizontal_ground_z_correction(
+            &mids,
+            &dirs,
+            &lens,
+            &curr,
+            n / 2,
+            FREQ,
+            13.0,
+            1.0e151
+        )
+        .is_err());
     }
 
     /// FND-366, limit tier: a wire with a vertical part over a near-perfect ground
@@ -2010,7 +2091,8 @@ mod tests {
         let (mids, dirs, lens, curr, _) = tilted_wire(5.0, 1.25, 30.0, n);
         let lowest = mids.iter().map(|m| m[2]).fold(f64::INFINITY, f64::min);
         assert!(lowest > 0.0 && lowest < 0.2, "lowest midpoint {lowest}");
-        let dz = ground_z_correction(&mids, &dirs, &lens, &curr, n / 2, FREQ, 13.0, 0.005);
+        let dz = ground_z_correction(&mids, &dirs, &lens, &curr, n / 2, FREQ, 13.0, 0.005)
+            .expect("a finite correction");
         assert!(dz.is_some_and(|z| z.re.is_finite() && z.im.is_finite()));
     }
 
