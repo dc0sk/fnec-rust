@@ -24,6 +24,21 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **An environment override set to bytes that are not valid Unicode is refused
+  or warned about, not silently ignored** (FND-436, #739). `std::env::var`
+  reports such a value as an error, and every override reader took any error for
+  "unset", so `FNEC_HALLEN_REL_RESIDUAL_CAVEAT`, `FNEC_SIN_FALLBACK_REL_MAX`,
+  `FNEC_DEVICE_REL_RESIDUAL_MAX`, `FNEC_DEVICE_PATTERN_MAX_DB` and
+  `FNEC_SWEEP_MEMORY_BUDGET_MB` ran on their defaults with nothing said while a
+  malformed text value was refused. All five now read through one function,
+  `nec_solver::validate::env_override`, and treat such a value as malformed:
+  `invalid NAME="1e\xFF-3" (not valid Unicode)`, refused where a malformed
+  value is refused (exit 2 on a solve, 1 under `converge`, an error from the
+  worker, the GUI and `fnec_py`) and warned about where it is warned about (the
+  sweep budget, which then runs unbudgeted rather than on the host's budget). A
+  new gate, `scripts/check-env-var.py`, refuses an environment read that loses
+  such a value, with an allow-list of the reads where unset is the right reading.
+
 - **An argument that is not valid Unicode is a usage error, not a panic**
   (FND-433, #737). `fnec` read its arguments with `std::env::args()`, which
   panics on one, so a deck named with a byte that is not UTF-8 ended in a Rust
