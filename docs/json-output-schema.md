@@ -79,7 +79,7 @@ resolved list, not over the deck.
 | `seg` | `integer` | — | Segment number of the feedpoint within that tag (`EX 0 0 32` above reports 11). |
 | `z_re` | `number` | Ω | Real part of feedpoint impedance (resistance). Under `--ground-solver sommerfeld`, when the correction applies (`gsolver=sommerfeld-applied` on the `diag:` line), `z_re` and `z_im` include the surface-wave correction; where it is declined (`sommerfeld-declined`, `-declined-resolution` for a segment longer than its height, FND-325) they are the reflection-coefficient result. The solve's V and I do not, so `z` is not V/I (FND-286). |
 | `z_im` | `number` | Ω | Imaginary part of feedpoint impedance (reactance). |
-| `z_abs` | `number` | Ω | Magnitude of feedpoint impedance: `sqrt(z_re² + z_im²)`. |
+| `z_abs` | `number` | Ω | Magnitude of feedpoint impedance: `sqrt(z_re² + z_im²)`, computed by `hypot` so it stays finite wherever `z_re` and `z_im` are. |
 | `z_arg_deg` | `number` | ° | Phase angle of feedpoint impedance: `atan2(z_im, z_re)` in degrees. |
 | `feedpoints` | `object[]` | — | **Every** feedpoint of the point, in the text report's `FEEDPOINTS` order, each with `tag`, `seg`, `z_re`, `z_im`, `z_abs`, `z_arg_deg` as above — one element per driven segment: a segment two `EX` cards name is one element, driven as NEC-2 drives it, and the overridden card's warning is on stderr with the others (FND-305). Always present — one element for a one-source deck — so a consumer never branches on its presence. The top-level fields are its first element, digit for digit (FND-291). |
 | `caveat` | `string` | — | **Present only** when the point came from an unvalidated solver (`--solver pulse`/`continuity`, which need `--experimental-solver`; FND-080). Says why the numbers are not a result. Absent for every validated solver, so their records are unchanged. |
@@ -174,7 +174,14 @@ $ echo $?
 1
 ```
 
-Exit code 1, and **stdout carries nothing at all — not `[]`**.  An optimizer
+Exit code 1, and **stdout carries nothing at all — not `[]`**.
+
+A feedpoint impedance that is not a finite number is never written: the point
+is refused with "the solve produced a non-finite feedpoint impedance …", as the
+distributed worker refuses it, and a sweep keeps its other points and exits
+non-zero (FND-429). Every number is written in Rust's shortest round-trip form,
+so a float is always a float (`14.0`) and an extreme uses an exponent
+(`-1.6354833868653675e-5`).  An optimizer
 loop that fed such a deck in and parsed the empty array back out now sees a
 non-zero exit; it should report the error rather than record a null result,
 which is what an empty array had been silently standing for.

@@ -24,6 +24,20 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A feedpoint impedance that is not a finite number is refused on every
+  frontend, and the JSON writers write no `NaN`** (FND-429, #734). The shared
+  division `feedpoint_impedance` refused a non-finite current but not a
+  non-finite quotient, and divided by `|I|²` unchecked, so a current above about
+  1.3e154 A gave exactly `Z = 0`. It now refuses both, in the distributed
+  worker's FND-117 sentence; the worker reports it as `singular_matrix`, as
+  FND-117 did, rather than `unsupported_config`, and a non-finite current now
+  takes that code too. The CLI asks the same of the impedance after the
+  Sommerfeld correction. The main command's JSON wrote a float with `Display`,
+  which prints `NaN` and `inf`; every hand-written JSON float now goes through
+  one writer (`null` when not finite, as `converge` and `match` already did),
+  and `z_abs` is computed by `hypot`, finite above 1e154 Ω. The `bench_json:`
+  line writes a non-finite frequency or residual as `null`.
+
 - **The GUI's single-frequency views say which point of a several-point `FR` card
   they solved** (FND-428, #735). The Solve, Currents and Pattern tabs and the 3-D
   views solve the first point and said nothing about the rest; only the Solve
@@ -511,6 +525,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   point reports instead of cloning each one beside the original.
 
 ### Changed
+
+- **The main command's JSON writes every number in its shortest round-trip form**
+  (FND-429, #734): a whole number is a float (`"freq_mhz":14.0`, was `14`) and a
+  value below 1e-5 or from 1e16 uses an exponent (`-1.6354833868653675e-5`, was
+  `-0.000016354833868653675`). The values are identical; a script that compares
+  the JSON as text sees new bytes. This is the form `fnec converge` already wrote.
 
 - **`fnec sweep --resonance` refuses a template whose `FR` card asks for more than
   one frequency** (FND-417, #731). It searched at the card's first point and
