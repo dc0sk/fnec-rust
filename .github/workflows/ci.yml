@@ -244,6 +244,13 @@ jobs:
         run: |
           python3 scripts/test-check-scratch-paths.py
           python3 scripts/check-scratch-paths.py
+      # One JSON string writer (FND-431): a deck path holding a tab wrote a
+      # bench record no strict parser reads. The self-test plants every spelling
+      # an unescaped value was written in, so a pattern matching nothing fails.
+      - name: Hand-written JSON strings are escaped
+        run: |
+          python3 scripts/test-check-json-string-interpolation.py
+          python3 scripts/check-json-string-interpolation.py
       # Whether a host must run the GPU tests is decided by scripts/gpu-host.sh
       # (FND-419); its self-test runs on fake sysfs trees, so it needs no GPU.
       - name: GPU-host decision self-test

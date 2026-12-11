@@ -7,7 +7,7 @@ mod converge_cmd;
 mod device_pattern;
 mod exec_calibration;
 mod exec_profile;
-mod json_num;
+mod json_write;
 mod kernel;
 mod laplace_config;
 mod match_cmd;
@@ -56,10 +56,10 @@ pub(crate) const VERSION: &str = concat!(
 /// One feedpoint's JSON fields — `tag` through `z_arg_deg`, no braces — the one
 /// writer for both a record's top level and each element of its `feedpoints`.
 ///
-/// Every float through [`json_num::json_f64`] (FND-429), and `|Z|` by `hypot`:
+/// Every float through [`json_write::json_f64`] (FND-429), and `|Z|` by `hypot`:
 /// `sqrt(re² + im²)` is infinite for a finite `|Z|` above about 1.3e154.
 fn feedpoint_json_fields(tag: usize, seg: usize, z_re: f64, z_im: f64) -> String {
-    use json_num::json_f64;
+    use json_write::json_f64;
     let z_abs = z_re.hypot(z_im);
     let z_arg_deg = z_im.atan2(z_re).to_degrees();
     format!(
@@ -72,20 +72,20 @@ fn feedpoint_json_fields(tag: usize, seg: usize, z_re: f64, z_im: f64) -> String
 }
 
 /// A record's `input_impedance` object (`,"input_impedance":{…}`) for point `i` of
-/// the table, every float through [`json_num::json_f64`] (FND-429).
+/// the table, every float through [`json_write::json_f64`] (FND-429).
 fn input_impedance_json(t: &nec_report::InputImpedanceTable, i: usize) -> String {
-    use json_num::json_f64;
+    use json_write::{json_f64, json_str};
     let (src, zn) = (t.source(), t.normalized(i));
     format!(
         ",\"input_impedance\":{{\"feedpoint_index\":{},\"source_tag\":{},\
          \"source_seg\":{},\"source_abs_seg\":{},\"normalization_ohms\":{},\
-         \"normalized_to\":\"{}\",\"zn_re\":{},\"zn_im\":{},\"zn_abs\":{}}}",
+         \"normalized_to\":{},\"zn_re\":{},\"zn_im\":{},\"zn_abs\":{}}}",
         t.feed_index,
         src.tag,
         src.seg,
         src.abs_seg,
         json_f64(t.factor),
-        t.normalized_to,
+        json_str(t.normalized_to),
         json_f64(zn.re),
         json_f64(zn.im),
         json_f64(zn.norm())
@@ -276,7 +276,7 @@ fn json_document(
             let caveat = summary
                 .caveat
                 .as_ref()
-                .map(|c| format!(",\"caveat\":\"{c}\""))
+                .map(|c| format!(",\"caveat\":{}", json_write::json_str(c)))
                 .unwrap_or_default();
             // Every feedpoint, always present, in the text report's order
             // (FND-291). The top-level fields stay the first feedpoint's, so a
@@ -298,7 +298,7 @@ fn json_document(
                 .unwrap_or_default();
             format!(
                 "{{\"freq_mhz\":{freq_mhz},{fields}{caveat},\"feedpoints\":[{feedpoints}]{input_impedance}}}",
-                freq_mhz = json_num::json_f64(summary.freq_mhz),
+                freq_mhz = json_write::json_f64(summary.freq_mhz),
                 fields = feedpoint_json_fields(summary.tag, summary.seg, summary.z_re, summary.z_im),
             )
         })

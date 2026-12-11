@@ -1074,3 +1074,42 @@ fn nec2mp_alias_matrix_no_arg_invocation_is_the_kernel_and_needs_two_files_on_st
         );
     }
 }
+
+/// A deck path is the user's, and the `bench_json:` record writes it: a tab in
+/// the name wrote a raw control character no strict parser reads, and a line
+/// feed split the record into two lines, the second one the file name wrote,
+/// forging a `bench_json:` line of its own (FND-431). Unix only: Windows file
+/// names cannot hold either character.
+#[cfg(unix)]
+#[test]
+fn a_bench_json_record_escapes_a_deck_path_holding_control_characters() {
+    let body =
+        "GW 1 11 0 0 -5.282 0 0 5.282 0.001\nGE\nEX 0 1 6 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";
+    for name in ["a\tb.nec", "a\nbench_json:{\"forged\":1}.nec"] {
+        let deck = TempDeck::new(name, body);
+        let output = Command::new(env!("CARGO_BIN_EXE_fnec"))
+            .args(["--solver", "hallen", "--bench-format", "json"])
+            .arg(deck.path())
+            .output()
+            .unwrap_or_else(|e| panic!("failed to run fnec: {e}"));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{name:?}: fnec failed:\n{stderr}");
+        let lines: Vec<&str> = stderr
+            .lines()
+            .filter(|l| l.contains("bench_json:"))
+            .collect();
+        assert_eq!(lines.len(), 1, "{name:?}: one record, one line:\n{stderr}");
+        let record = lines[0]
+            .strip_prefix("bench_json:")
+            .unwrap_or_else(|| panic!("{name:?}: the line starts with its prefix:\n{stderr}"));
+        let v: serde_json::Value = serde_json::from_str(record)
+            .unwrap_or_else(|e| panic!("{name:?}: not strict JSON ({e}): {record}"));
+        let written = v["deck"].as_str().expect("deck is a string");
+        assert_eq!(
+            written,
+            deck.path().to_str().expect("a UTF-8 path"),
+            "{name:?}"
+        );
+        assert!(written.ends_with(name), "{name:?}: {written:?}");
+    }
+}

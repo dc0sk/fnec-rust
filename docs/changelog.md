@@ -24,6 +24,21 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A `bench_json:` record escapes the strings it writes, so a deck path holding
+  a tab or a line feed no longer breaks it** (FND-431, #736). The record escaped
+  `\` and `"` only, and its `deck` is the user's path, `target` is `$HOSTNAME`,
+  and on a `--hosts` record `exec` carries the worker's own word: a tab wrote a
+  line no strict JSON parser reads, and a line feed split the record in two, the
+  second line written by the file name and able to start `bench_json:` itself.
+  Every string the CLI writes into hand-written JSON now goes through one writer
+  (`json_str`, serde_json's escaper) beside the float writer of FND-429; the
+  record's `caveat` and `input_impedance.normalized_to`, `converge`'s strings
+  (fnec's own words, unchanged in bytes), the worker's two hand-written error
+  lines and the `gpu_crossover` example's adapter names (written with Rust
+  `Debug`, which is not JSON) go through it or through serde. A new gate,
+  `scripts/check-json-string-interpolation.py`, refuses a value interpolated into
+  a JSON string by hand.
+
 - **A feedpoint impedance that is not a finite number is refused on every
   frontend, and the JSON writers write no `NaN`** (FND-429, #734). The shared
   division `feedpoint_impedance` refused a non-finite current but not a

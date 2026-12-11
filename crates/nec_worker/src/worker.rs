@@ -29,10 +29,19 @@ pub fn run_worker_stdio<R: BufRead, W: Write>(reader: R, mut writer: W) {
             Ok(BoundedRead::Eof) | Err(_) => break,
             Ok(BoundedRead::Line) => {}
             Ok(BoundedRead::TooLong) => {
-                let _ = writeln!(
-                    writer,
-                    r#"{{"status":"error","task_id":"{UNKNOWN_TASK_ID}","frequency_hz":0.0,"error_code":"resource_exhausted","error_message":"task line exceeds the {MAX_LINE_BYTES}-byte protocol maximum","warnings":[]}}"#
-                );
+                // Through `json!`, like every other line this worker writes
+                // (FND-431's gate allows no hand-quoted value).
+                let line = serde_json::json!({
+                    "status": "error",
+                    "task_id": UNKNOWN_TASK_ID,
+                    "frequency_hz": 0.0,
+                    "error_code": "resource_exhausted",
+                    "error_message": format!(
+                        "task line exceeds the {MAX_LINE_BYTES}-byte protocol maximum"
+                    ),
+                    "warnings": [],
+                });
+                let _ = writeln!(writer, "{line}");
                 let _ = writer.flush();
                 continue;
             }
@@ -50,9 +59,15 @@ pub fn run_worker_stdio<R: BufRead, W: Write>(reader: R, mut writer: W) {
         let result = process_task_caught(trimmed);
         let json = match serde_json::to_string(&result) {
             Ok(s) => s,
-            Err(e) => format!(
-                r#"{{"status":"error","task_id":"{UNKNOWN_TASK_ID}","frequency_hz":0.0,"error_code":"internal","error_message":"serialization error: {e}"}}"#
-            ),
+            // Through `json!`, so the error's text is escaped (FND-431).
+            Err(e) => serde_json::json!({
+                "status": "error",
+                "task_id": UNKNOWN_TASK_ID,
+                "frequency_hz": 0.0,
+                "error_code": "internal",
+                "error_message": format!("serialization error: {e}"),
+            })
+            .to_string(),
         };
         let _ = writeln!(writer, "{json}");
         let _ = writer.flush();
