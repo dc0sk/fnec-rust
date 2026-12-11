@@ -143,7 +143,8 @@ run "cargo deny" cargo deny check bans licenses sources
 
 for c in check-changelog-headings check-findings-ledger check-path-inventory \
          check-release-tags check-binding-version check-hooks-take-lock \
-         check-physical-constants check-scratch-paths; do
+         check-physical-constants check-scratch-paths \
+         check-json-string-interpolation; do
     run "$c" python3 "scripts/$c.py"
 done
 # Local too: the hooks and this script lint with the `rustc` on PATH, so a
@@ -183,6 +184,7 @@ run "physical-constants self-test" python3 scripts/test-check-physical-constants
 run "benchmark-gate self-test" bash scripts/test-benchmark-gate.sh
 run "findings-ledger self-test" python3 scripts/test-check-findings-ledger.py
 run "scratch-paths self-test" python3 scripts/test-check-scratch-paths.py
+run "json-string-interpolation self-test" python3 scripts/test-check-json-string-interpolation.py
 run "gpu-host self-test" python3 scripts/test-gpu-host.py
 
 # Against the merge base, so it sees the doc-regression half — a doc comment can

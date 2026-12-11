@@ -318,21 +318,6 @@ fn judge(row: &mut Row, tol_pct: f64, tol_ohm: f64) {
     }
 }
 
-fn json_string(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
 /// `ALL_SETTLED`: false when any row has not settled, else undecided when any row
 /// has two meshes, else true — true only when every row is.
 fn all_settled_word(rows: &[Row]) -> &'static str {
@@ -429,14 +414,15 @@ fn print_study(args: &Args, meshes: &[Mesh], rows: &[Row], notes: &[String]) {
         OutputFormat::Json => {
             // The CLI's one JSON float writer (FND-429): `Debug` when finite,
             // `null` when not — the convention this command already had.
-            let num = super::json_num::json_f64;
+            let num = super::json_write::json_f64;
+            let json_str = super::json_write::json_str;
             let refs_json: Vec<String> = refs
                 .iter()
                 .map(|(r, at)| {
                     let mapped: Vec<String> = at.iter().map(|(_, m)| m.to_string()).collect();
                     format!(
                         "{{\"card\":{},\"tag\":{},\"seg\":{},\"touches_end\":{},\"mapped\":[{}]}}",
-                        json_string(r.card),
+                        json_str(r.card),
                         r.tag,
                         r.segment,
                         r.touches_end,
@@ -444,7 +430,7 @@ fn print_study(args: &Args, meshes: &[Mesh], rows: &[Row], notes: &[String]) {
                     )
                 })
                 .collect();
-            let notes_json: Vec<String> = notes.iter().map(|n| json_string(n)).collect();
+            let notes_json: Vec<String> = notes.iter().map(|n| json_str(n)).collect();
             let rows_json: Vec<String> = rows
                 .iter()
                 .map(|row| {
@@ -456,7 +442,7 @@ fn print_study(args: &Args, meshes: &[Mesh], rows: &[Row], notes: &[String]) {
                                 "{{\"factor\":{factor},\"segments\":{segments},\"z_re\":{},\"z_im\":{},\"route\":{}}}",
                                 num(*z_re),
                                 num(*z_im),
-                                json_string(route)
+                                json_str(route)
                             )
                         })
                         .collect();
@@ -467,7 +453,7 @@ fn print_study(args: &Args, meshes: &[Mesh], rows: &[Row], notes: &[String]) {
                         .unwrap_or_else(|| "null".to_string());
                     let class = row
                         .trend
-                        .map(|t| json_string(t.label()))
+                        .map(|t| json_str(t.label()))
                         .unwrap_or_else(|| "null".to_string());
                     let extrapolated = row
                         .extrapolated
@@ -496,9 +482,9 @@ fn print_study(args: &Args, meshes: &[Mesh], rows: &[Row], notes: &[String]) {
             };
             println!(
                 "{{\"schema\":\"fnec-converge/1\",\"solver\":{},\"factors\":[{}],\"ends\":{},\"tol\":{{\"ohm\":{},\"pct\":{}}},\"rows\":[{}],\"all_settled\":{all}}}",
-                json_string(args.solver_mode.as_flag()),
+                json_str(args.solver_mode.as_flag()),
                 factors.join(","),
-                json_string(args.ends.label()),
+                json_str(args.ends.label()),
                 num(args.tol_ohm),
                 num(args.tol_pct),
                 rows_json.join(","),

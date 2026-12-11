@@ -248,10 +248,11 @@ fn main() {
         })
         .collect();
     println!(
-        r#"{{"schema_version":"2","kind":"gpu_crossover","adapter":{{"name":{name:?},"backend":{backend:?},"device_type":{dtype:?}}},"freq_hz":{FREQ_HZ},"zmatrix_fill_kernel_only":[{z}],"zmatrix_fill_crossover_n":{xover},"rp_farfield_wallclock":[{rp}],"dense_solve":[{sv}],"dense_solve_crossover_n":{sx}}}"#,
-        name = adapter.name,
-        backend = adapter.backend,
-        dtype = adapter.device_type,
+        r#"{{"schema_version":"2","kind":"gpu_crossover","adapter":{{"name":{name},"backend":{backend},"device_type":{dtype}}},"freq_hz":{FREQ_HZ},"zmatrix_fill_kernel_only":[{z}],"zmatrix_fill_crossover_n":{xover},"rp_farfield_wallclock":[{rp}],"dense_solve":[{sv}],"dense_solve_crossover_n":{sx}}}"#,
+        // JSON strings, not `Debug` (`\u{7f}`, `\0` are not JSON; FND-431).
+        name = serde_json::Value::String(adapter.name.clone()),
+        backend = serde_json::Value::String(adapter.backend.clone()),
+        dtype = serde_json::Value::String(adapter.device_type.clone()),
         z = z_json.join(","),
         xover = z_crossover
             .map(|n| n.to_string())
