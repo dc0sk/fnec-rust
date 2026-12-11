@@ -203,8 +203,10 @@ fn process_task(line: &str) -> TaskResult {
         crate::solve::solve_deck_reporting_warnings(&deck_str, freq_hz, &basis, &exec);
     match outcome {
         Ok(fp) => {
-            // A non-finite impedance serialises as JSON `null` in a plain `f64`
-            // field, and the resulting line cannot be deserialised at all — so
+            // Since FND-429 the shared pricing refuses a non-finite impedance
+            // before this point (as `SingularMatrix`, solve.rs); this stays as the
+            // wire contract's own guard. A non-finite impedance serialises as JSON
+            // `null` in a plain `f64` field, and the resulting line cannot be deserialised at all — so
             // the controller sees a broken worker rather than a bad task. Report
             // it as what it is (FND-117). `Impedance` is two plain `f64`s, so
             // this must be caught before the line is built, not after.

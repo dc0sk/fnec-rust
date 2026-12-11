@@ -129,7 +129,11 @@ pub(super) fn residual_field(v: Option<f64>) -> String {
 
 /// The same for bench JSON: a number, or `null`.
 pub(super) fn residual_json(v: Option<f64>) -> String {
-    v.map_or_else(|| "null".to_string(), |x| format!("{x:.6e}"))
+    // A non-finite residual is `null` too: `NaN` is not JSON (FND-429).
+    match v {
+        Some(x) if x.is_finite() => format!("{x:.6e}"),
+        _ => "null".to_string(),
+    }
 }
 use nec_report::{
     render_text_report, CurrentRow, FeedpointRow, LoadRow, PatternRow, PointReport, SourceRow,
@@ -1153,6 +1157,11 @@ pub(super) fn build_feedpoint_rows(
             }
         }
 
+        // FND-429: the priced `Z` is finite (`feedpoint_impedance`); the sum with
+        // the correction is asked the same question, so nothing added after the
+        // pricing can print a non-finite impedance.
+        let z_in =
+            nec_solver::finite_impedance(z_in, feed.tag, feed.seg).map_err(|e| e.to_string())?;
         rows.push(FeedpointRow {
             tag: feed.tag,
             seg: feed.seg,

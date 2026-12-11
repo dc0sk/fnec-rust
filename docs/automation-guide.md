@@ -312,7 +312,7 @@ EN
 
 ```console
 $ fnec --output-format json monopole-matched.nec 2>/dev/null
-[{"freq_mhz":14.2,"tag":1,"seg":1,"z_re":49.999999935618355,"z_im":-0.000016354833868653675,...}]
+[{"freq_mhz":14.2,"tag":1,"seg":1,"z_re":49.999999935618355,"z_im":-1.6354833868653675e-5,...}]
 ```
 
 The main command then reports the target, 50.000000 − j0.000016 Ω (measured
