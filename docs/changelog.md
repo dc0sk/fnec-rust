@@ -24,6 +24,14 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **An argument that is not valid Unicode is a usage error, not a panic**
+  (FND-433, #737). `fnec` read its arguments with `std::env::args()`, which
+  panics on one, so a deck named with a byte that is not UTF-8 ended in a Rust
+  panic and exit 101 before anything ran. It now exits 2 with `error: argument N
+  is not valid Unicode: "<name>"`, before any route, the 4nec2 kernel's included.
+  The program's own name is never refused, and the 4nec2 profile is read from the
+  raw name: a kernel name holding such a byte is not taken for the kernel.
+
 - **A `bench_json:` record escapes the strings it writes, so a deck path holding
   a tab or a line feed no longer breaks it** (FND-431, #736). The record escaped
   `\` and `"` only, and its `deck` is the user's path, `target` is `$HOSTNAME`,

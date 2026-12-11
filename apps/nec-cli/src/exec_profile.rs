@@ -240,8 +240,12 @@ fn measured_up_to(cal: &super::exec_calibration::Calibration, kind: &str) -> usi
         .map_or(cal.measured_up_to, |s| s.segments)
 }
 
-pub(super) fn detect_compatibility_profile(argv0: &str) -> CompatibilityProfile {
-    let stem = Path::new(argv0)
+/// The profile the program's name asks for. Takes the raw name: a stem that is
+/// not valid Unicode is `Native` (FND-433).
+pub(super) fn detect_compatibility_profile(
+    argv0: impl AsRef<std::ffi::OsStr>,
+) -> CompatibilityProfile {
+    let stem = Path::new(argv0.as_ref())
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or_default()

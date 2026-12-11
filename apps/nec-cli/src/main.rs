@@ -339,9 +339,49 @@ fn input_impedance_request(
     })
 }
 
+/// The arguments as text, or the refusal for the first that is not valid Unicode
+/// (FND-433). `std::env::args()` panicked on one, exit 101, before anything ran.
+/// The program's own name (slot 0) is never refused: it is kept lossy, and only
+/// indexes the vector — the profile is read from the raw name. Every later
+/// argument is a path or a value, and a lossy one names a file that does not
+/// exist, so it is refused as a usage error, quoted with `Debug` so a control
+/// character in it cannot break the line (FND-431's class).
+fn utf8_args(raw: Vec<std::ffi::OsString>) -> Result<Vec<String>, String> {
+    raw.into_iter()
+        .enumerate()
+        .map(|(i, a)| {
+            if i == 0 {
+                return Ok(a.to_string_lossy().into_owned());
+            }
+            a.into_string().map_err(|a| {
+                format!(
+                    "argument {i} is not valid Unicode: {:?}; fnec reads its arguments \
+                     as UTF-8 text; if this is a file name, rename the file",
+                    a.to_string_lossy()
+                )
+            })
+        })
+        .collect()
+}
+
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().collect();
-    let profile = detect_compatibility_profile(args.first().map(String::as_str).unwrap_or("fnec"));
+    let raw: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    // From the raw name, so a name that is not valid Unicode is `Native` rather
+    // than whatever its lossy form happens to match (FND-433).
+    let profile = detect_compatibility_profile(
+        raw.first()
+            .map(std::ffi::OsString::as_os_str)
+            .unwrap_or("fnec".as_ref()),
+    );
+    // Before anything else, the kernel route included: a usage error, exit 2,
+    // with no usage dump to bury the one line that says which argument.
+    let args = match utf8_args(raw) {
+        Ok(args) => args,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
     let exec_flag_explicitly_set = args.iter().any(|arg| arg == "--exec");
 
     // PAR-011: 4nec2 runs its kernel with no arguments and the two file names on
@@ -2033,7 +2073,7 @@ mod tests {
         auto_select_execution_mode, detect_compatibility_profile, distributed_feedpoint,
         distributed_negative_resistance_warnings, distributed_pre_solve_caveats,
         distributed_sweep_summary, exec_fallback_warning, json_document,
-        refuse_misattributed_result, worker_exec_preference, worker_warning_lines,
+        refuse_misattributed_result, utf8_args, worker_exec_preference, worker_warning_lines,
         CompatibilityProfile, ExecutionMode,
     };
     use nec_report::FeedpointRow;
@@ -3256,5 +3296,53 @@ mod tests {
             panic!("a small deck must not touch the GPU")
         });
         assert_eq!(small.mode, ExecutionMode::Cpu);
+    }
+
+    #[test]
+    fn a_non_unicode_argument_is_refused_naming_it_and_the_program_name_is_kept() {
+        use std::ffi::OsString;
+        assert_eq!(utf8_args(Vec::new()), Ok(Vec::new()));
+        let ok = utf8_args(vec!["fnec".into(), "deck.nec".into()]);
+        assert_eq!(ok, Ok(vec!["fnec".to_string(), "deck.nec".to_string()]));
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let bad = |b: &[u8]| OsString::from_vec(b.to_vec());
+            let e = utf8_args(vec![
+                "fnec".into(),
+                "--solver".into(),
+                bad(b"x\tbad\xff.nec"),
+            ])
+            .expect_err("refused");
+            assert!(e.starts_with("argument 2 is not valid Unicode"), "{e}");
+            // Debug-quoted: the tab is escaped; the bad byte is shown as U+FFFD.
+            assert!(e.contains("\"x\\tbad\u{fffd}.nec\""), "{e}");
+            assert!(!e.contains('\t'), "{e}");
+            let named =
+                utf8_args(vec![bad(b"/opt/\xffnec"), "deck.nec".into()]).expect("argv[0] kept");
+            assert_eq!(
+                named,
+                vec!["/opt/\u{fffd}nec".to_string(), "deck.nec".to_string()]
+            );
+        }
+    }
+
+    /// The profile is read from the raw program name: a kernel name with a byte
+    /// that is not Unicode is not a kernel name. Its lossy form,
+    /// `nec2dxs500\u{fffd}`, would match: U+FFFD is a token boundary (FND-433).
+    #[cfg(unix)]
+    #[test]
+    fn a_program_name_that_is_not_unicode_is_the_native_profile() {
+        use std::os::unix::ffi::OsStrExt;
+        let raw = std::ffi::OsStr::from_bytes(b"/opt/4nec2/nec2dxs500\xff");
+        assert_eq!(
+            detect_compatibility_profile(raw),
+            CompatibilityProfile::Native
+        );
+        assert_eq!(
+            detect_compatibility_profile(raw.to_string_lossy().as_ref()),
+            CompatibilityProfile::FourNec2DropIn,
+            "the lossy name matches, which is why the raw one is read"
+        );
     }
 }
