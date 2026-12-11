@@ -457,3 +457,41 @@ fn help_flag_prints_usage_to_stdout_and_exits_zero() {
         );
     }
 }
+
+/// An argument that is not valid Unicode is a usage error naming it, not a Rust
+/// panic: `std::env::args()` exited 101 before anything ran (FND-433). The
+/// program's own name is never refused, and a kernel name does not skip the
+/// check. Unix only: the bytes are a Unix path's.
+#[cfg(unix)]
+#[test]
+fn a_non_unicode_argument_is_a_usage_error_and_a_non_unicode_program_name_runs() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::process::CommandExt;
+    let bad = OsStr::from_bytes(b"bad\xff.nec");
+    for arg0 in [None, Some("nec2dxs500")] {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_fnec"));
+        if let Some(name) = arg0 {
+            cmd.arg0(name);
+        }
+        let out = cmd.arg(bad).output().expect("run fnec");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{arg0:?}: {stderr}");
+        assert!(
+            stderr.contains("argument 1 is not valid Unicode: \"bad\u{fffd}.nec\""),
+            "{arg0:?}: {stderr}"
+        );
+        assert!(!stderr.contains("panicked"), "{arg0:?}: {stderr}");
+    }
+    let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+        .arg0(OsStr::from_bytes(b"fnec\xff"))
+        .arg("--version")
+        .output()
+        .expect("run fnec");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    assert!(
+        String::from_utf8_lossy(&out.stdout).starts_with("fnec "),
+        "{stderr}"
+    );
+}

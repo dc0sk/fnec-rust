@@ -24,7 +24,9 @@ fnec project convert <in.toml|in.md> [out.md|out.toml]
 fnec worker --stdio
 ```
 
-Exit codes: **0** success, **1** I/O or solver error, **2** usage error.
+Exit codes: **0** success, **1** I/O or solver error, **2** usage error. An
+argument that is not valid Unicode (a file name with a byte that is not UTF-8)
+is a usage error naming it; rename the file.
 
 4nec2 kernel mode (PAR-011):
 
