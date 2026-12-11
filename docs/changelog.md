@@ -38,6 +38,15 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   and `z_abs` is computed by `hypot`, finite above 1e154 Ω. The `bench_json:`
   line writes a non-finite frequency or residual as `null`.
 
+- **The GUI's single-frequency views say which point of a several-point `FR` card
+  they solved** (FND-428, #735). The Solve, Currents and Pattern tabs and the 3-D
+  views solve the first point and said nothing about the rest; only the Solve
+  tab's status line named the frequency. The Deck caveats strip now says which
+  point was solved, of how many, and how to solve the others (the Sweep tab's
+  typed range, or `fnec` on the deck); every status line names the frequency; the
+  3-D views refresh the strip; and the CLI's "only the first 100000 are solved"
+  sentence, false of these views, is not shown there.
+
 - **`--ground-solver sommerfeld` over an absurdly conductive ground refuses
   instead of printing `NaN` as the impedance** (FND-416, #732). Past the range of
   f64 (σ above about 4e149 S/m on a 5 m wire, depending on its height) the

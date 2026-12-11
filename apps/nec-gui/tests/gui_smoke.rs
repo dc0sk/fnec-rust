@@ -713,16 +713,19 @@ fn pattern_complete_ok_transitions_to_done() {
             theta_deg: 0.0,
             phi_deg: 0.0,
             gain_total_dbi: -10.0,
+            freq_mhz: 14.2,
         },
         PatternPoint {
             theta_deg: 90.0,
             phi_deg: 0.0,
             gain_total_dbi: 2.15,
+            freq_mhz: 14.2,
         },
         PatternPoint {
             theta_deg: 180.0,
             phi_deg: 0.0,
             gain_total_dbi: -10.0,
+            freq_mhz: 14.2,
         },
     ];
     deliver_pattern(&mut state, Ok(pts));
@@ -791,11 +794,13 @@ fn currents_complete_ok_transitions_to_done() {
             seg_idx: 0,
             position_m: 0.0,
             current_mag_ma: 0.5,
+            freq_mhz: 14.2,
         },
         CurrentPoint {
             seg_idx: 1,
             position_m: 0.1,
             current_mag_ma: 1.0,
+            freq_mhz: 14.2,
         },
     ];
     deliver_currents(&mut state, Ok(pts));
@@ -815,16 +820,19 @@ fn pattern_display_rows_frac_in_range() {
             theta_deg: 0.0,
             phi_deg: 0.0,
             gain_total_dbi: -10.0,
+            freq_mhz: 14.2,
         },
         PatternPoint {
             theta_deg: 90.0,
             phi_deg: 0.0,
             gain_total_dbi: 2.15,
+            freq_mhz: 14.2,
         },
         PatternPoint {
             theta_deg: 180.0,
             phi_deg: 0.0,
             gain_total_dbi: -5.0,
+            freq_mhz: 14.2,
         },
     ];
     deliver_pattern(&mut state, Ok(pts));
@@ -860,16 +868,19 @@ fn current_display_bars_peak_is_one() {
             seg_idx: 0,
             position_m: 0.0,
             current_mag_ma: 0.1,
+            freq_mhz: 14.2,
         },
         CurrentPoint {
             seg_idx: 1,
             position_m: 0.05,
             current_mag_ma: 5.0,
+            freq_mhz: 14.2,
         },
         CurrentPoint {
             seg_idx: 2,
             position_m: 0.1,
             current_mag_ma: 2.0,
+            freq_mhz: 14.2,
         },
     ];
     deliver_currents(&mut state, Ok(pts));
@@ -3943,4 +3954,111 @@ fn a_swept_negative_load_is_named_even_when_the_deck_has_no_fr() {
         caveat.contains("a load in this run has negative resistance"),
         "{caveat}"
     );
+}
+
+/// FND-428: every view that reads the deck's own `FR` solves its first point. On
+/// a several-point card the strip says which, of how many, and where the rest
+/// are; the pattern, currents and 3-D status lines name the frequency; a sweep's
+/// strip (its own range) and a one-point card say nothing; and a card past the
+/// expansion cap names its full count without the CLI's truncation sentence.
+#[test]
+fn a_several_point_fr_card_is_named_on_every_single_frequency_view() {
+    use nec_gui::solve::{
+        deck_warnings, deck_warnings_at, load_currents_str, pattern_grid_str, SolverKind,
+    };
+    let deck = |fr: &str| DIPOLE_DECK.replace("FR 0 1 0 0 14.2 0.0", fr);
+    let five = deck("FR 0 5 0 0 14.2 1.0");
+    let note = |ws: &[String]| -> Vec<String> {
+        ws.iter()
+            .filter(|w| w.contains("the first of the FR card's"))
+            .cloned()
+            .collect()
+    };
+
+    // The strip (every tab), once, with the frequency, the count and the remedy.
+    let strip = note(&deck_warnings(&five, SolverKind::Hallen));
+    assert_eq!(strip.len(), 1, "{strip:?}");
+    let n = &strip[0];
+    assert!(n.contains("the Solve, Currents and Pattern views"), "{n}");
+    assert!(n.contains("14.2 MHz") && n.contains("5 points"), "{n}");
+    assert!(n.contains("Sweep tab") && n.contains("`fnec`"), "{n}");
+    assert!(!n.contains("solves every point"), "{n}");
+
+    // The Solve tab's own warnings carry it once (through `validate_deck`).
+    let r = solve_deck_str(&five, SolverKind::Hallen).expect("solves");
+    assert_eq!(note(&r.warnings).len(), 1, "{:?}", r.warnings);
+    assert!((r.freq_mhz - 14.2).abs() < 1e-9);
+
+    // A sweep's strip describes its own range: no note.
+    let hz = [14.0e6, 14.5e6];
+    let swept = deck_warnings_at(
+        &five,
+        SolverKind::Hallen,
+        nec_solver::validate::RunFrequencies::Given {
+            hz: &hz,
+            source: "the sweep",
+        },
+    );
+    assert!(note(&swept).is_empty(), "{swept:?}");
+
+    // Controls: one point; an earlier several-point card superseded by a
+    // one-point card (the governing card is counted, not the first).
+    for one in [
+        deck("FR 0 1 0 0 14.2 0"),
+        deck("FR 0 5 0 0 14.2 1.0\nFR 0 1 0 0 14.2 0"),
+    ] {
+        let ws = deck_warnings(&one, SolverKind::Hallen);
+        assert!(note(&ws).is_empty(), "{ws:?}");
+    }
+
+    // Past the expansion cap: the card's own count, no truncation sentence.
+    let huge = deck("FR 0 100001 0 0 14.2 0.0001");
+    let ws = deck_warnings(&huge, SolverKind::Hallen);
+    let n = note(&ws);
+    assert_eq!(n.len(), 1, "{ws:?}");
+    assert!(n[0].contains("100001 points"), "{n:?}");
+    assert!(!ws.iter().any(|w| w.contains("only the first")), "{ws:?}");
+
+    // The status lines name the frequency solved.
+    let mut state = AppState::default();
+    state.apply(&Message::DeckPathChanged("foo.nec".into()));
+    state.apply(&Message::RunPattern);
+    let pts = pattern_slice_deck_str(&five, 0.0, SolverKind::Hallen).expect("pattern");
+    deliver_pattern(&mut state, Ok(pts));
+    let s = state.pattern_status_text();
+    assert!(s.contains("14.200 MHz"), "{s}");
+    state.apply(&Message::RunCurrents);
+    let pts = current_distribution_deck_str(&five, SolverKind::Hallen).expect("currents");
+    deliver_currents(&mut state, Ok(pts));
+    let s = state.currents_status_text();
+    assert!(s.contains("14.200 MHz"), "{s}");
+    state.apply(&Message::LoadCurrents);
+    let id = state.viewport.pending_currents.expect("in flight");
+    let gc = load_currents_str(&five, SolverKind::Hallen).expect("3-D currents");
+    state.apply(&Message::CurrentsSolved(id, Ok(gc)));
+    assert!(
+        state.viewport.status.contains("14.200 MHz"),
+        "{}",
+        state.viewport.status
+    );
+    state.apply(&Message::LoadPattern3d);
+    let id = state.viewport.pending_pattern.expect("in flight");
+    let ps = pattern_grid_str(&five, SolverKind::Hallen).expect("3-D pattern");
+    state.apply(&Message::Pattern3dComplete(id, Ok(ps)));
+    assert!(
+        state.viewport.status.contains("14.200 MHz"),
+        "{}",
+        state.viewport.status
+    );
+
+    // Every view that solves the deck's first point refreshes the strip.
+    for m in [
+        Message::Solve,
+        Message::RunPattern,
+        Message::RunCurrents,
+        Message::LoadCurrents,
+        Message::LoadPattern3d,
+    ] {
+        assert!(nec_gui::app_state::refreshes_deck_warnings(&m), "{m:?}");
+    }
 }

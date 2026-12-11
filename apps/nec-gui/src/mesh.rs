@@ -97,6 +97,9 @@ const AXIS_Z: [f32; 4] = [0.35, 0.55, 0.95, 1.0];
 pub struct GeometryCurrents {
     pub geometry: SceneGeometry,
     pub currents_ma: Vec<f32>,
+    /// The frequency solved, MHz: the first point of the deck's governing `FR`,
+    /// which the status line names (FND-428).
+    pub freq_mhz: f64,
 }
 
 /// Viewport display toggles for the reference geometry (GUI-CHK-010).
@@ -185,6 +188,8 @@ pub const LOBE_ALPHA: f32 = 0.55;
 pub struct PatternSolve {
     pub geometry: SceneGeometry,
     pub grid: PatternGrid,
+    /// The frequency solved, MHz, which the status line names (FND-428).
+    pub freq_mhz: f64,
 }
 
 /// One vertex of the translucent gain lobe (position + gain-mapped color).

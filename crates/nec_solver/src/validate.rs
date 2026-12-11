@@ -1672,18 +1672,45 @@ fn superseded_frequency_warnings(deck: &NecDeck) -> Vec<String> {
             }
         }
     }
-    // A card asking for more points than will be expanded: say so rather than
-    // silently returning a shorter sweep than the deck requested.
-    if let Some(g) = crate::frequency::governing_fr_sweep(deck) {
-        if g.is_truncated() {
-            out.push(format!(
-                "FR asks for {} frequency points; only the first {} are solved",
-                g.len(),
-                crate::frequency::MAX_FR_POINTS
-            ));
-        }
-    }
+    out.extend(fr_truncation_warning(deck));
     out
+}
+
+/// A card asking for more points than will be expanded: say so rather than
+/// silently returning a shorter sweep than the deck requested.
+///
+/// Public so a frontend whose views solve one point of the card (the GUI) can
+/// leave out this exact sentence, which is false of them, by equality rather than
+/// by matching its words (FND-428).
+pub fn fr_truncation_warning(deck: &NecDeck) -> Option<String> {
+    let g = crate::frequency::governing_fr_sweep(deck)?;
+    g.is_truncated().then(|| {
+        format!(
+            "FR asks for {} frequency points; only the first {} are solved",
+            g.len(),
+            crate::frequency::MAX_FR_POINTS
+        )
+    })
+}
+
+/// What a view that solves one frequency says of a several-point governing `FR`
+/// card: which frequency it solved, of how many, and `remedy` for the rest
+/// (FND-428). `None` for a card of one point, or none. `views` names the views,
+/// as "the Solve, Currents and Pattern views".
+///
+/// The count is the governing card's own (`governing_fr_sweep`, FND-417's), not
+/// its expansion's, so a card past the expansion cap says how many it asked for;
+/// the frequency is the expansion's first, the one those views solve.
+pub fn first_frequency_note(deck: &NecDeck, views: &str, remedy: &str) -> Option<String> {
+    let n = crate::frequency::governing_fr_sweep(deck)?.len();
+    if n <= 1 {
+        return None;
+    }
+    let first_mhz = crate::frequency::frequencies_hz(deck).first()? / 1e6;
+    Some(format!(
+        "FR: {views} solve one frequency, {first_mhz} MHz, the first of the FR card's \
+         {n} points; {remedy}"
+    ))
 }
 
 /// Why a deck driven by two kinds of source at once cannot be solved, if it is.
@@ -4875,6 +4902,28 @@ mod single_frequency_tests {
         ))
         .expect("parses")
         .deck
+    }
+
+    /// FND-428: the note of a view that solves one point names that point and the
+    /// governing card's own count, and is absent for one point or none; the
+    /// truncation sentence is its own function, so a frontend can leave it out.
+    #[test]
+    fn the_first_frequency_note_names_the_point_and_the_card() {
+        let n = |fr: &str| first_frequency_note(&deck(fr), "the views", "do X");
+        assert_eq!(n("FR 0 1 0 0 14.2 0"), None);
+        assert_eq!(n("FR 0 0 0 0 14.2 0"), None);
+        assert_eq!(
+            n("FR 0 5 0 0 14.2 1").as_deref(),
+            Some("FR: the views solve one frequency, 14.2 MHz, the first of the FR card's 5 points; do X")
+        );
+        assert!(n("FR 0 5 0 0 18.2 -1").unwrap().contains("18.2 MHz"));
+        assert_eq!(n("FR 0 5 0 0 14.2 1\nFR 0 1 0 0 14.2 0"), None);
+        let many = n("FR 0 100001 0 0 14.2 0.00001").unwrap();
+        assert!(many.contains("100001 points"), "{many}");
+        assert!(fr_truncation_warning(&deck("FR 0 100001 0 0 14.2 0.00001"))
+            .unwrap()
+            .contains("only the first"));
+        assert_eq!(fr_truncation_warning(&deck("FR 0 5 0 0 14.2 1")), None);
     }
 
     /// FND-417: counted from the governing card, not from the expanded list,
