@@ -18,6 +18,10 @@
 //! file was written, as the kernel's is; it is 1 only when there is no output path
 //! to write to.
 
+// Bytes as ASCII for a message 4nec2 shows: printable ASCII as it stands
+// (backslashes included, as in every kernel path), anything else `\xNN` — the
+// worker protocol's one copy (FND-439).
+use nec_worker::protocol::shown_bytes;
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::{Command, ExitCode, Stdio};
@@ -122,20 +126,6 @@ fn read_kernel_line(r: &mut impl BufRead) -> KernelLine {
             KernelLine::NotText(raw)
         }
     }
-}
-
-/// Bytes as ASCII for a message 4nec2 shows: printable ASCII as it stands
-/// (backslashes included, as in every kernel path), anything else `\xNN`.
-fn shown_bytes(raw: &[u8]) -> String {
-    raw.iter()
-        .map(|&b| {
-            if (0x20..0x7f).contains(&b) {
-                char::from(b).to_string()
-            } else {
-                format!("\\x{b:02x}")
-            }
-        })
-        .collect()
 }
 
 /// The report 4nec2 receives: CRLF line ends, and fnec's warnings — which the
