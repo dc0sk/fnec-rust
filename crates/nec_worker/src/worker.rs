@@ -12,6 +12,41 @@ use crate::solve::SolveError;
 /// read needed it too (FND-331).
 pub use crate::protocol::MAX_LINE_BYTES;
 
+/// Why [`run_worker_stdio`] stopped before EOF or a shutdown command.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum WorkerStreamError {
+    /// Reading the task stream failed (FND-446).
+    Read(std::io::Error),
+    /// Writing an answer, or flushing it, failed (FND-447).
+    Write(std::io::Error),
+}
+
+impl std::fmt::Display for WorkerStreamError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Read(e) => write!(f, "reading the task stream failed ({e})"),
+            Self::Write(e) => write!(f, "writing an answer failed ({e})"),
+        }
+    }
+}
+
+// The inner error is in `Display`, so it is not also offered as `source()`:
+// a caller walking the chain would print it twice.
+impl std::error::Error for WorkerStreamError {}
+
+/// Write one answer line and flush it. Every line the worker writes goes
+/// through here, once, at the end of the loop body (FND-447).
+///
+/// The caller stops at the first error, whatever its kind: `write_all` does not
+/// say how much of the line went out before it failed, so the stream's framing
+/// is unknown afterwards, and a retry or the next answer would splice onto a
+/// half line. A half line followed by the worker's exit is what the controller
+/// already refuses as unreadable. (`Interrupted` is retried inside `write_all`.)
+fn send<W: Write>(writer: &mut W, line: &str) -> std::io::Result<()> {
+    writeln!(writer, "{line}").and_then(|()| writer.flush())
+}
+
 /// Run the worker stdio event loop.
 ///
 /// Reads newline-delimited JSON task messages from `reader` and writes
@@ -20,12 +55,20 @@ pub use crate::protocol::MAX_LINE_BYTES;
 ///
 /// # Errors
 ///
-/// A read error on `reader`, returned as it is and with nothing more written.
-/// It used to end the loop as EOF does, so a worker whose task stream failed
-/// exited 0 with nothing said (FND-446). No `"unknown"` error line is written
-/// for it: the controller would take that as the answer of the task in flight
-/// (FND-326) and file the worker's death as that task's fault.
-pub fn run_worker_stdio<R: BufRead, W: Write>(reader: R, mut writer: W) -> std::io::Result<()> {
+/// [`WorkerStreamError::Read`]: a read error on `reader`, returned as it is and
+/// with nothing more written. It used to end the loop as EOF does, so a worker
+/// whose task stream failed exited 0 with nothing said (FND-446). No
+/// `"unknown"` error line is written for it: the controller would take that as
+/// the answer of the task in flight (FND-326) and file the worker's death as
+/// that task's fault.
+///
+/// [`WorkerStreamError::Write`]: writing or flushing an answer failed. Every
+/// such error was discarded, so a worker whose answers went nowhere read and
+/// solved task after task (FND-447). Nothing more is read after it.
+pub fn run_worker_stdio<R: BufRead, W: Write>(
+    reader: R,
+    mut writer: W,
+) -> Result<(), WorkerStreamError> {
     let mut reader = reader;
     let mut buf: Vec<u8> = Vec::new();
     loop {
@@ -35,79 +78,70 @@ pub fn run_worker_stdio<R: BufRead, W: Write>(reader: R, mut writer: W) -> std::
         // (FND-096). The read is the protocol's one bounded read, shared with the
         // controller's side (FND-331): it caps the read itself, so the
         // allocation never happens, and drains an over-long line's tail.
-        match read_bounded_line(&mut reader, &mut buf) {
+        let answer = match read_bounded_line(&mut reader, &mut buf) {
             Ok(BoundedRead::Eof) => return Ok(()),
-            Err(e) => return Err(e),
-            Ok(BoundedRead::Line) => {}
-            Ok(BoundedRead::TooLong) => {
-                // Through `json!`, like every other line this worker writes
-                // (FND-431's gate allows no hand-quoted value).
-                let line = serde_json::json!({
-                    "status": "error",
-                    "task_id": UNKNOWN_TASK_ID,
-                    "frequency_hz": 0.0,
-                    "error_code": "resource_exhausted",
-                    "error_message": format!(
-                        "task line exceeds the {MAX_LINE_BYTES}-byte protocol maximum"
-                    ),
-                    "warnings": [],
-                });
-                let _ = writeln!(writer, "{line}");
-                let _ = writer.flush();
-                continue;
-            }
-        }
-        // Refused, not decoded lossily (FND-441): a byte that is not UTF-8
-        // inside the task id became U+FFFD, the echoed id matched no task, and
-        // the controller skipped the answer as a stray, waited out its deadline
-        // and evicted a healthy worker. The id is not read from such a line at
-        // all: `"unknown"` answers the one task in flight.
-        let line = match String::from_utf8(std::mem::take(&mut buf)) {
-            Ok(l) => l,
-            Err(e) => {
-                let at = e.utf8_error().valid_up_to();
-                let bytes = e.into_bytes();
-                let line = serde_json::json!({
-                    "status": "error",
-                    "task_id": UNKNOWN_TASK_ID,
-                    "frequency_hz": 0.0,
-                    "error_code": "parse_error",
-                    "error_message": format!(
-                        "transport: the task line is not UTF-8 text (byte {} at offset {at}), \
-                         so no deck was read",
-                        shown_bytes(&bytes[at..at + 1])
-                    ),
-                    "warnings": [],
-                });
-                let _ = writeln!(writer, "{line}");
-                let _ = writer.flush();
-                continue;
-            }
-        };
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-
-        if is_shutdown(trimmed) {
-            return Ok(());
-        }
-
-        let result = process_task_caught(trimmed);
-        let json = match serde_json::to_string(&result) {
-            Ok(s) => s,
-            // Through `json!`, so the error's text is escaped (FND-431).
-            Err(e) => serde_json::json!({
+            Err(e) => return Err(WorkerStreamError::Read(e)),
+            // Through `json!`, like every other line this worker writes
+            // (FND-431's gate allows no hand-quoted value).
+            Ok(BoundedRead::TooLong) => serde_json::json!({
                 "status": "error",
                 "task_id": UNKNOWN_TASK_ID,
                 "frequency_hz": 0.0,
-                "error_code": "internal",
-                "error_message": format!("serialization error: {e}"),
+                "error_code": "resource_exhausted",
+                "error_message": format!(
+                    "task line exceeds the {MAX_LINE_BYTES}-byte protocol maximum"
+                ),
+                "warnings": [],
             })
             .to_string(),
+            // Refused, not decoded lossily (FND-441): a byte that is not UTF-8
+            // inside the task id became U+FFFD, the echoed id matched no task,
+            // and the controller skipped the answer as a stray, waited out its
+            // deadline and evicted a healthy worker. The id is not read from
+            // such a line at all: `"unknown"` answers the one task in flight.
+            Ok(BoundedRead::Line) => match String::from_utf8(std::mem::take(&mut buf)) {
+                Err(e) => {
+                    let at = e.utf8_error().valid_up_to();
+                    let bytes = e.into_bytes();
+                    serde_json::json!({
+                        "status": "error",
+                        "task_id": UNKNOWN_TASK_ID,
+                        "frequency_hz": 0.0,
+                        "error_code": "parse_error",
+                        "error_message": format!(
+                            "transport: the task line is not UTF-8 text (byte {} at offset {at}), \
+                             so no deck was read",
+                            shown_bytes(&bytes[at..at + 1])
+                        ),
+                        "warnings": [],
+                    })
+                    .to_string()
+                }
+                Ok(line) => {
+                    let trimmed = line.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    if is_shutdown(trimmed) {
+                        return Ok(());
+                    }
+                    let result = process_task_caught(trimmed);
+                    match serde_json::to_string(&result) {
+                        Ok(s) => s,
+                        // Through `json!`, so the error's text is escaped (FND-431).
+                        Err(e) => serde_json::json!({
+                            "status": "error",
+                            "task_id": UNKNOWN_TASK_ID,
+                            "frequency_hz": 0.0,
+                            "error_code": "internal",
+                            "error_message": format!("serialization error: {e}"),
+                        })
+                        .to_string(),
+                    }
+                }
+            },
         };
-        let _ = writeln!(writer, "{json}");
-        let _ = writer.flush();
+        send(&mut writer, &answer).map_err(WorkerStreamError::Write)?;
     }
 }
 
@@ -1046,8 +1080,13 @@ mod tests {
     fn a_read_error_is_returned_not_taken_for_eof() {
         let mut out = Vec::new();
         let r = run_worker_stdio(failing_after(b"{\"task_id\":\"before\"}\n"), &mut out);
-        let e = r.expect_err("a read error must not read as the end of the stream");
-        assert_eq!(e.to_string(), "the task stream broke");
+        match r {
+            // Passed through as it came: the inner error is the reader's own.
+            Err(WorkerStreamError::Read(inner)) => {
+                assert_eq!(inner.to_string(), "the task stream broke");
+            }
+            other => panic!("a read error must not read as the end of the stream: {other:?}"),
+        }
         let text = String::from_utf8(out).unwrap();
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines.len(), 1, "{text}");
@@ -1059,7 +1098,85 @@ mod tests {
     fn a_line_cut_off_by_a_read_error_is_not_processed() {
         let mut out = Vec::new();
         let r = run_worker_stdio(failing_after(b"{\"task_id\":\"cut"), &mut out);
-        assert!(r.is_err());
+        assert!(matches!(r, Err(WorkerStreamError::Read(_))), "{r:?}");
         assert!(out.is_empty(), "{}", String::from_utf8_lossy(&out));
+    }
+
+    /// A writer that fails its writes or its flush, never both: a test of one
+    /// half must not pass on the other half's error.
+    struct BrokenOut {
+        flush_only: bool,
+    }
+
+    impl Write for BrokenOut {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            if self.flush_only {
+                Ok(b.len())
+            } else {
+                Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+            }
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            if self.flush_only {
+                Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    /// FND-447: a failed write of any of the three kinds of answer is returned,
+    /// and nothing more is read. Each was discarded, so a worker whose answers
+    /// went nowhere read and solved task after task. The reader is the slice
+    /// itself, not a `BufReader`, so what is left of it is what was not read.
+    #[test]
+    fn a_failed_write_stops_the_worker_before_the_next_line() {
+        let mut too_long = vec![b'x'; MAX_LINE_BYTES as usize + 10];
+        too_long.push(b'\n');
+        let next = b"{\"task_id\":\"next\"}\n";
+        for (kind, first) in [
+            ("answer", b"{\"task_id\":\"t1\"}\n".to_vec()),
+            ("not UTF-8", b"{\"task_id\":\"\xff\"}\n".to_vec()),
+            ("too long", too_long),
+        ] {
+            let input: Vec<u8> = [&first[..], &next[..]].concat();
+            let mut rest: &[u8] = &input;
+            let r = run_worker_stdio(&mut rest, BrokenOut { flush_only: false });
+            assert!(
+                matches!(r, Err(WorkerStreamError::Write(_))),
+                "{kind}: {r:?}"
+            );
+            assert_eq!(
+                rest,
+                &next[..],
+                "{kind}: the worker read on past a failed write"
+            );
+        }
+    }
+
+    /// A write that goes through and a flush that fails is a failed answer too.
+    /// Only this test holds the flush half: on a real stdout the error surfaces
+    /// in the write and the flush returns `Ok`, so the e2e test cannot.
+    #[test]
+    fn a_failed_flush_stops_the_worker() {
+        let r = run_worker_stdio(
+            &b"{\"task_id\":\"t1\"}\n"[..],
+            BrokenOut { flush_only: true },
+        );
+        assert!(matches!(r, Err(WorkerStreamError::Write(_))), "{r:?}");
+    }
+
+    /// The text `fnec worker` prints: the read case is #745's, unchanged.
+    #[test]
+    fn worker_stream_errors_name_the_stream() {
+        let e = || std::io::Error::other("x");
+        assert_eq!(
+            WorkerStreamError::Read(e()).to_string(),
+            "reading the task stream failed (x)"
+        );
+        assert_eq!(
+            WorkerStreamError::Write(e()).to_string(),
+            "writing an answer failed (x)"
+        );
     }
 }
