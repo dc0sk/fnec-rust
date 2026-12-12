@@ -47,14 +47,14 @@ const FLOOR_BELOW_PEAK: f64 = 1e-3;
 
 /// The bound in dB: the environment's, or the default.
 pub(super) fn device_pattern_max_db() -> Result<f64, String> {
-    match std::env::var(DEVICE_PATTERN_MAX_DB_ENV) {
-        Ok(raw) => match raw.trim().parse::<f64>() {
+    match nec_solver::validate::env_override(DEVICE_PATTERN_MAX_DB_ENV)? {
+        Some(raw) => match raw.trim().parse::<f64>() {
             Ok(v) if v.is_finite() && v > 0.0 => Ok(v),
             _ => Err(format!(
                 "invalid {DEVICE_PATTERN_MAX_DB_ENV}='{raw}' (expected: positive number of dB)"
             )),
         },
-        Err(_) => Ok(DEVICE_PATTERN_MAX_DB_DEFAULT),
+        None => Ok(DEVICE_PATTERN_MAX_DB_DEFAULT),
     }
 }
 

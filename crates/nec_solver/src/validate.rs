@@ -1143,11 +1143,37 @@ pub const HALLEN_REL_RESIDUAL_CAVEAT_ENV: &str = "FNEC_HALLEN_REL_RESIDUAL_CAVEA
 /// exists so the caveat's wiring can be shown to fire through every production
 /// entry point; no corpus deck reaches the default.
 pub fn residual_caveat_threshold() -> Result<f64, String> {
-    match std::env::var(HALLEN_REL_RESIDUAL_CAVEAT_ENV) {
-        Ok(raw) => parse_residual_caveat_threshold(&raw).ok_or_else(|| {
+    match env_override(HALLEN_REL_RESIDUAL_CAVEAT_ENV)? {
+        Some(raw) => parse_residual_caveat_threshold(&raw).ok_or_else(|| {
             format!("invalid {HALLEN_REL_RESIDUAL_CAVEAT_ENV}='{raw}' (expected: positive number)")
         }),
-        Err(_) => Ok(HALLEN_REL_RESIDUAL_CAVEAT),
+        None => Ok(HALLEN_REL_RESIDUAL_CAVEAT),
+    }
+}
+
+/// An environment override's value: `Ok(None)` when unset, `Ok(Some)` when set
+/// to text, and `Err` naming it when set to bytes that are not valid Unicode
+/// (FND-436). `std::env::var` reports that as an `Err` too, and every reader took
+/// any `Err` for unset, so a value the user set was silently not used while a
+/// malformed one was refused. Every override is read through here;
+/// `scripts/check-env-var.py` holds the workspace to it.
+pub fn env_override(name: &str) -> Result<Option<String>, String> {
+    override_value(name, std::env::var(name))
+}
+
+/// The pure half of [`env_override`], so it is tested without touching the
+/// process environment. The raw value is quoted with `Debug`, which shows a byte
+/// that is not Unicode escaped (`"1e\xFF-3"`).
+fn override_value(
+    name: &str,
+    value: Result<String, std::env::VarError>,
+) -> Result<Option<String>, String> {
+    match value {
+        Ok(v) => Ok(Some(v)),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(std::env::VarError::NotUnicode(raw)) => {
+            Err(format!("invalid {name}={raw:?} (not valid Unicode)"))
+        }
     }
 }
 
@@ -1197,11 +1223,11 @@ pub const DEVICE_REL_RESIDUAL_MAX_ENV: &str = "FNEC_DEVICE_REL_RESIDUAL_MAX";
 /// [`DEVICE_REL_RESIDUAL_MAX_ENV`] when set (a positive number, else `Err`), else
 /// [`DEVICE_REL_RESIDUAL_MAX`].
 pub fn device_residual_max() -> Result<f64, String> {
-    match std::env::var(DEVICE_REL_RESIDUAL_MAX_ENV) {
-        Ok(raw) => parse_residual_caveat_threshold(&raw).ok_or_else(|| {
+    match env_override(DEVICE_REL_RESIDUAL_MAX_ENV)? {
+        Some(raw) => parse_residual_caveat_threshold(&raw).ok_or_else(|| {
             format!("invalid {DEVICE_REL_RESIDUAL_MAX_ENV}='{raw}' (expected: positive number)")
         }),
-        Err(_) => Ok(DEVICE_REL_RESIDUAL_MAX),
+        None => Ok(DEVICE_REL_RESIDUAL_MAX),
     }
 }
 
@@ -4952,5 +4978,27 @@ mod single_frequency_tests {
             single_frequency_error(&deck("FR 0 1 0 0 14.2 0\nFR 0 5 0 0 14.2 1"), "r").is_some()
         );
         assert_eq!(single_frequency_error(&deck(""), "r"), None);
+    }
+}
+
+#[cfg(test)]
+mod env_override_tests {
+    use super::override_value;
+    use std::env::VarError;
+
+    #[test]
+    fn an_override_is_its_text_or_unset_and_one_that_is_not_unicode_is_refused() {
+        assert_eq!(
+            override_value("X", Ok("1e-3".into())),
+            Ok(Some("1e-3".into()))
+        );
+        assert_eq!(override_value("X", Err(VarError::NotPresent)), Ok(None));
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let raw = std::ffi::OsString::from_vec(b"1e\xff-3".to_vec());
+            let e = override_value("FNEC_X", Err(VarError::NotUnicode(raw))).expect_err("refused");
+            assert_eq!(e, r#"invalid FNEC_X="1e\xFF-3" (not valid Unicode)"#);
+        }
     }
 }
