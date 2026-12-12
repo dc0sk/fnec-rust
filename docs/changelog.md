@@ -24,6 +24,26 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A `bench_csv:` record quotes its text fields, so a comma or a quote in the
+  deck path or `$HOSTNAME` no longer shifts its columns** (FND-432, #741). Each of
+  `target`, `deck`, `solver`, `diag_mode`, `pulse_rhs` and `exec` is quoted as
+  RFC 4180 quotes a field (wrapped in `"`, each `"` doubled, when it holds a comma
+  or a quote); read the rows with a CSV reader. A record whose field holds a line
+  break is not written, since the record is one stderr line: a warning names the
+  field, its value quoted, once per run, and `--bench-format json` carries it. The
+  in-repo `scripts/pi-benchmark-history.sh` still splits on commas (FND-443).
+- **fnec as 4nec2's kernel names a file name it cannot read, instead of saying
+  there was none** (FND-435, #740). A line of `nec2d.tmp` that is not UTF-8 text,
+  as 4nec2 on Windows writes a deck name with a character outside ASCII, was
+  reported as "STDIN NAMED NO INPUT FILE", and an unreadable stdin as "did not
+  name an input and an output file". The input name's defect is now the failure
+  4nec2 shows (`FNEC: THE INPUT FILE NAME ON STDIN IS NOT UTF-8 TEXT:
+  ..\out\ANT\xc4.inp; USE AN ASCII FILE NAME`); an output name's is on stderr,
+  with nothing written, since no name can be trusted to be the one 4nec2 reads.
+  4nec2 shows no stderr, and both lines carry the deck's name, so for such a deck
+  4nec2 still shows no fnec message; reading the ANSI code page as the old kernel
+  does is FND-438. Each line is read to at most 4096 bytes.
+
 - **An environment override set to bytes that are not valid Unicode is refused
   or warned about, not silently ignored** (FND-436, #739). `std::env::var`
   reports such a value as an error, and every override reader took any error for

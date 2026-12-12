@@ -657,6 +657,8 @@ bench_csv:timestamp_unix_ms,target,deck,solver,run,status,elapsed_ms,diag_mode,p
 bench_csv:1714212345678,host,corpus/dipole-freesp-51seg.nec,hallen,1,ok,19,hallen,Nec2,cpu,14.200000,2.931358e-8,3.479257e-7,1.000000e0,n/a
 ```
 
+Each text field is quoted as RFC 4180 quotes one: a field holding a comma or a `"` is wrapped in `"`, each `"` in it doubled, so read the rows with a CSV reader, not by splitting on `,` (FND-432; before it a comma in the deck path or `$HOSTNAME` shifted every later column). A record ends in LF, not CRLF. A record whose `target`, `deck` or `exec` holds a line break (LF or CR) is not written: the record is one prefixed line, and a break would split it; a warning names the field, with its value quoted, once per run. `--bench-format json` carries any value.
+
 When `--bench-format json` is enabled, one JSON object per solved frequency point is emitted to stderr with the same fields under a `bench_json:` prefix. A residual field the route did not compute (`abs_res`, `rel_res`, `sin_rel_res`; and `diag_spread` on a `--hosts` record, which the worker does not send) is `n/a` in the CSV and `null` in the JSON — never `0`, which read as a perfect solve (FND-306).
 
 ### GPU diagnostics (environment)

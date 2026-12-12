@@ -29,23 +29,102 @@ pub(super) fn emit_bench_record_csv(
     elapsed_ms: u128,
     bench: &BenchRecord,
 ) {
-    eprintln!(
-        "bench_csv:{},{},{},{},{},ok,{},{},{},{},{:.6},{},{},{},{}",
+    match bench_record_csv(
         epoch_millis_now(),
         target,
         deck,
         solver,
         run,
         elapsed_ms,
-        bench.mode,
-        bench.pulse_rhs,
-        bench.exec,
+        bench,
+    ) {
+        Ok(row) => eprintln!("bench_csv:{row}"),
+        Err(fields) => warn_csv_line_break(&fields),
+    }
+}
+
+/// A field as RFC 4180 quotes one: wrapped in `"` with each `"` doubled when it
+/// holds a comma, a quote, CR or LF; otherwise as it stands (FND-432).
+pub(super) fn csv_field(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.contains([',', '"', '\r', '\n']) {
+        format!("\"{}\"", s.replace('"', "\"\"")).into()
+    } else {
+        s.into()
+    }
+}
+
+/// The `bench_csv:` record's row, every string through [`csv_field`]; `deck` is
+/// the user's path, `target` `$HOSTNAME` and `exec` on a `--hosts` record the
+/// worker's word (FND-432). `Err` names the fields holding a line break: quoting
+/// would keep the CSV valid, but the record is one prefixed stderr line, and a
+/// break would split it, the tail without its prefix or forging another record.
+fn bench_record_csv(
+    timestamp_unix_ms: u128,
+    target: &str,
+    deck: &str,
+    solver: &str,
+    run: usize,
+    elapsed_ms: u128,
+    bench: &BenchRecord,
+) -> Result<String, Vec<(&'static str, String)>> {
+    let strings = [
+        ("target", target),
+        ("deck", deck),
+        ("solver", solver),
+        ("diag_mode", bench.mode.as_str()),
+        ("pulse_rhs", bench.pulse_rhs.as_str()),
+        ("exec", bench.exec.as_str()),
+    ];
+    let broken: Vec<(&'static str, String)> = strings
+        .iter()
+        .filter(|(_, v)| v.contains(['\r', '\n']))
+        .map(|(k, v)| (*k, (*v).to_string()))
+        .collect();
+    if !broken.is_empty() {
+        return Err(broken);
+    }
+    Ok(format!(
+        "{},{},{},{},{},ok,{},{},{},{},{:.6},{},{},{},{}",
+        timestamp_unix_ms,
+        csv_field(target),
+        csv_field(deck),
+        csv_field(solver),
+        run,
+        elapsed_ms,
+        csv_field(&bench.mode),
+        csv_field(&bench.pulse_rhs),
+        csv_field(&bench.exec),
         bench.freq_mhz,
         residual_field(bench.abs_res),
         residual_field(bench.rel_res),
         residual_field(bench.diag_spread),
         residual_field(bench.sin_rel_res)
-    );
+    ))
+}
+
+/// Say once per field and run that its records are not written in CSV. The
+/// value is printed with `Debug`, so a break in it cannot start a line here.
+fn warn_csv_line_break(fields: &[(&'static str, String)]) {
+    use std::sync::atomic::{AtomicU8, Ordering};
+    static WARNED: AtomicU8 = AtomicU8::new(0);
+    for (name, value) in fields {
+        let bit = match *name {
+            "target" => 1,
+            "deck" => 2,
+            "exec" => 4,
+            _ => 8,
+        };
+        if WARNED.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
+            eprintln!("{}", csv_line_break_warning(name, value));
+        }
+    }
+}
+
+fn csv_line_break_warning(name: &str, value: &str) -> String {
+    format!(
+        "warning: the bench record's {name} {value:?} holds a line break, so its bench_csv \
+         records are not written (a CSV record is one line); --bench-format json carries it"
+    )
 }
 
 pub(super) fn emit_bench_record_json(
@@ -108,6 +187,81 @@ fn freq_json(mhz: f64) -> String {
         format!("{mhz:.6}")
     } else {
         "null".to_string()
+    }
+}
+
+#[cfg(test)]
+mod csv_tests {
+    use super::{bench_record_csv, csv_field, csv_line_break_warning, BenchRecord};
+
+    fn bench(exec: &str) -> BenchRecord {
+        BenchRecord {
+            mode: "full".to_string(),
+            pulse_rhs: "n/a".to_string(),
+            exec: exec.to_string(),
+            freq_mhz: 14.2,
+            abs_res: Some(1.5e-3),
+            rel_res: None,
+            diag_spread: None,
+            sin_rel_res: None,
+        }
+    }
+
+    /// The bytes Python's `csv.writer` writes for each (FND-432's design review).
+    #[test]
+    fn a_field_is_quoted_as_rfc_4180_quotes_it() {
+        for (input, written) in [
+            ("a,b.nec", "\"a,b.nec\""),
+            ("a\"b.nec", "\"a\"\"b.nec\""),
+            ("\"", "\"\"\"\""),
+            ("a\"\"b,", "\"a\"\"\"\"b,\""),
+            ("", ""),
+            (" a ", " a "),
+            ("plain.nec", "plain.nec"),
+        ] {
+            assert_eq!(csv_field(input), written, "{input:?}");
+        }
+    }
+
+    /// Each user- or worker-controlled field is quoted on its own; the row keeps
+    /// the header's 15 fields.
+    #[test]
+    fn target_deck_and_exec_are_each_quoted() {
+        let plain = bench_record_csv(7, "h", "d.nec", "hallen", 1, 3, &bench("cpu")).unwrap();
+        assert_eq!(
+            plain,
+            "7,h,d.nec,hallen,1,ok,3,full,n/a,cpu,14.200000,1.500000e-3,n/a,n/a,n/a"
+        );
+        let row = bench_record_csv(7, "h,x", "d.nec", "hallen", 1, 3, &bench("cpu")).unwrap();
+        assert!(row.starts_with("7,\"h,x\",d.nec,"), "{row}");
+        let row = bench_record_csv(7, "h", "a,\"b\".nec", "hallen", 1, 3, &bench("cpu")).unwrap();
+        assert!(row.starts_with("7,h,\"a,\"\"b\"\".nec\",hallen,"), "{row}");
+        let row = bench_record_csv(7, "h", "d.nec", "hallen", 1, 3, &bench("ssh-c,pu")).unwrap();
+        assert!(row.contains(",n/a,\"ssh-c,pu\",14.200000,"), "{row}");
+    }
+
+    /// A line break, LF or a lone CR, in any field refuses the record and names
+    /// the field.
+    #[test]
+    fn a_line_break_refuses_the_record() {
+        for (target, deck, exec, field) in [
+            ("h", "a\nbench_json:{}.nec", "cpu", "deck"),
+            ("h", "a\rb.nec", "cpu", "deck"),
+            ("h\n", "d.nec", "cpu", "target"),
+            ("h", "d.nec", "ssh-\rx", "exec"),
+        ] {
+            let err = bench_record_csv(7, target, deck, "hallen", 1, 3, &bench(exec)).unwrap_err();
+            assert_eq!(err.len(), 1, "{err:?}");
+            assert_eq!(err[0].0, field);
+        }
+    }
+
+    #[test]
+    fn the_warning_quotes_the_value() {
+        let w = csv_line_break_warning("deck", "a\nbench_csv:1,2.nec");
+        assert!(!w.contains('\n'), "{w:?}");
+        assert!(w.contains("deck \"a\\nbench_csv:1,2.nec\""), "{w}");
+        assert!(w.contains("--bench-format json"), "{w}");
     }
 }
 
