@@ -24,11 +24,19 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A worker that cannot write its answers says so and exits 1** (FND-447,
+  #746). The worker discarded every write and flush error on stdout, so with its
+  answers going nowhere it read and solved task after task. It now stops at the
+  first failed write and prints `error: fnec worker: writing an answer failed (…);
+  the worker stops here`. A Rust stdout swallows EBADF, so a worker whose stdout
+  was closed outright still sees no error.
+
 - **A worker whose task stream cannot be read says so and exits 1** (FND-446,
   #745). `fnec worker --stdio` took a read error on stdin for the end of it,
   exited 0 and said nothing. It now prints `error: fnec worker: reading the task
-  stream failed (…); the worker stops here` and exits 1. `nec_worker::run_worker_stdio`
-  returns `std::io::Result<()>` to carry it.
+  stream failed (…); the worker stops here` and exits 1.
+  `nec_worker::run_worker_stdio` returns `Result<(), nec_worker::WorkerStreamError>`
+  (`Read` or `Write`, FND-447) to carry it.
 
 - **The SSH capability probe says why it fell back** (FND-445, #745). A probe
   whose ssh failed read as a 4-thread host with no GPU, silently, and ssh's exit

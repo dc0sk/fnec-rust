@@ -1842,7 +1842,8 @@ fn run_distributed_solve(
 /// Runs the distributed worker stdio event loop: reads newline-delimited JSON
 /// task messages from stdin and writes result messages to stdout.  Exits 0 when
 /// stdin closes or a shutdown command is received, and 1 when reading stdin
-/// fails, saying so on stderr (FND-446).
+/// (FND-446) or writing an answer to stdout (FND-447) fails, saying which on
+/// stderr.
 ///
 /// The failure code is 1, never 255: the SSH handle reads a 255 from the remote
 /// side as ssh not reaching the host, which spends no strike
@@ -1853,9 +1854,7 @@ fn run_worker_subcommand() -> ExitCode {
     match nec_worker::run_worker_stdio(stdin, stdout) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!(
-                "error: fnec worker: reading the task stream failed ({e}); the worker stops here"
-            );
+            eprintln!("error: fnec worker: {e}; the worker stops here");
             ExitCode::from(1)
         }
     }
