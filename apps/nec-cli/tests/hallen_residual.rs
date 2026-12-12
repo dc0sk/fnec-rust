@@ -278,7 +278,8 @@ fn bench_records_say_not_computed_rather_than_zero() {
         .nth(1)
         .expect("bench_csv data row");
     let f: Vec<&str> = row.split(',').collect();
-    // abs_res, rel_res, diag_spread, sin_rel_res are the last four columns.
+    // abs_res, rel_res, diag_spread, sin_rel_res are the last four columns, read
+    // from the end on purpose: `deck` may hold a quoted comma (FND-432).
     let n = f.len();
     assert_eq!(
         (f[n - 4], f[n - 3], f[n - 1]),
