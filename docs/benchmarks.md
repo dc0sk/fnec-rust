@@ -97,7 +97,7 @@ kernel measurements and the GPU-beats-CPU crossover, see
 
 ## Method Notes
 
-- Local and remote CSV headers differ slightly (`exec` vs `exec_mode`, timestamp naming), but aggregation fields align.
+- Local and remote CSV headers differ slightly (`exec` vs `exec_mode`, timestamp naming). `pi-benchmark-history.sh append` reorders the local form; `pi-benchmark-compare.sh` and `-summary.sh` read columns by position and expect the remote form (FND-450).
 - Timing includes full CLI invocation path, not just kernel-only execution.
 - `hybrid` and `gpu` can include fallback paths; mode counts are included to guard against drift.
 

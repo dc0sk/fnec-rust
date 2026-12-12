@@ -33,6 +33,9 @@ Environment overrides:
   FNEC_BENCH_OUT       Output CSV path (default: tmp/pi-benchmark-<UTC timestamp>.csv)
   FNEC_BENCH_HISTORY   Optional history CSV path. When set, appends FNEC_BENCH_OUT
                        into this persistent history via scripts/pi-benchmark-history.sh.
+
+The CSV is written and read quote-aware (python3 required), so a deck or
+target holding a comma or quote survives (FND-443).
 EOF
 }
 
@@ -74,9 +77,29 @@ if ! [[ "${bench_runs}" =~ ^[0-9]+$ ]] || [[ "${bench_runs}" -lt 1 ]]; then
   exit 1
 fi
 
+case "${ssh_target}" in
+  *$'\t'* | *$'\r'* | *$'\n'*)
+    echo "error: ssh-target holds a tab or line break" >&2
+    exit 1
+    ;;
+esac
+
+# FND-443: checked before the Pi run, not after it.
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+csv_io="${script_dir}/bench_csv_io.py"
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "error: $0 needs python3 to write benchmark CSV" >&2
+  exit 1
+fi
+if [[ ! -f "${csv_io}" ]]; then
+  echo "error: missing ${csv_io}" >&2
+  exit 1
+fi
+
 mkdir -p "${out_dir}"
-raw_tsv="$(mktemp)"
-trap 'rm -f "${raw_tsv}"' EXIT
+work_dir="$(mktemp -d)"
+trap 'rm -rf "${work_dir}"' EXIT
+raw_tsv="${work_dir}/raw.tsv"
 
 echo "[1/4] Syncing workspace to ${ssh_target}:~/${remote_repo_subdir}"
 rsync -az --delete \
@@ -190,21 +213,32 @@ done
 EOF
 
 echo "[4/4] Writing CSV to ${out_csv}"
+# The remote rows are TSV with 14 fields; the target goes in as field 2. awk on
+# tabs keeps an empty field (a failed run has no diag values), where an IFS read
+# collapsed consecutive tabs and shifted every later column. The target reaches
+# awk through ENVIRON, never -v, which would read escapes.
 {
-  echo "timestamp_utc,target,deck,solver,run,status,elapsed_ms,diag_mode,pulse_rhs,freq_mhz,abs_res,rel_res,exec_mode,diag_spread,sin_rel_res"
-  while IFS=$'\t' read -r ts deck solver run status elapsed mode pulse_rhs freq_mhz abs_res rel_res exec_mode diag_spread sin_rel_res; do
-    printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
-      "${ts}" "${ssh_target}" "${deck}" "${solver}" "${run}" "${status}" "${elapsed}" \
-      "${mode}" "${pulse_rhs}" "${freq_mhz}" "${abs_res}" "${rel_res}" "${exec_mode}" "${diag_spread}" "${sin_rel_res}"
-  done < "${raw_tsv}"
-} > "${out_csv}"
+  printf 'timestamp_utc\ttarget\tdeck\tsolver\trun\tstatus\telapsed_ms\tdiag_mode\tpulse_rhs\tfreq_mhz\tabs_res\trel_res\texec_mode\tdiag_spread\tsin_rel_res\n'
+  BENCH_TARGET="${ssh_target}" awk -F'\t' '{ print $1 "\t" ENVIRON["BENCH_TARGET"] substr($0, length($1) + 1) }' "${raw_tsv}"
+} > "${work_dir}/rows.tsv"
+if ! python3 -I "${csv_io}" from-tsv --fields 15 < "${work_dir}/rows.tsv" > "${work_dir}/out.csv"; then
+  kept="${out_csv}.raw.tsv"
+  cp "${raw_tsv}" "${kept}"
+  echo "error: the remote rows are not 14 tab-separated fields each; kept them in ${kept}" >&2
+  exit 1
+fi
+mv "${work_dir}/out.csv" "${out_csv}"
 
 echo "Benchmark summary (ok rows only):"
-awk -F, '
+python3 -I "${csv_io}" to-tsv "${out_csv}" > "${work_dir}/out.tsv" || {
+  echo "error: cannot read back ${out_csv}" >&2
+  exit 1
+}
+awk -F'\t' '
   NR == 1 { next }
   $6 != "ok" { next }
   {
-    key = $3 "|" $4 "|" ((NF >= 13 && $13 != "") ? $13 : "cpu")
+    key = $3 "\t" $4 "\t" ((NF >= 13 && $13 != "") ? $13 : "cpu")
     count[key] += 1
     total[key] += $7
     if (!(key in min) || $7 < min[key]) {
@@ -216,12 +250,12 @@ awk -F, '
   }
   END {
     for (k in count) {
-      split(k, parts, "|")
+      split(k, parts, "\t")
       avg = total[k] / count[k]
       printf "  deck=%s solver=%s exec=%s runs=%d avg_ms=%.1f min_ms=%d max_ms=%d\n", parts[1], parts[2], parts[3], count[k], avg, min[k], max[k]
     }
   }
-' "${out_csv}"
+' "${work_dir}/out.tsv"
 
 echo "CSV written: ${out_csv}"
 

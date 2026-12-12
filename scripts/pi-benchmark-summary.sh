@@ -17,6 +17,8 @@ Sections:
 Notes:
   - Rows with status != ok are ignored in aggregate summaries.
   - The fallback section only prints when mismatches exist.
+  - The CSV is read quote-aware (python3 required); a record whose field
+    count differs from the header's is refused, exit 1 (FND-443).
 EOF
 }
 
@@ -44,8 +46,28 @@ if [[ ! -f "${csv}" ]]; then
   exit 1
 fi
 
+# FND-443: read quote-aware through one converter into TSV for awk.
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+csv_io="${script_dir}/bench_csv_io.py"
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "error: $0 needs python3 to read benchmark CSV" >&2
+  exit 1
+fi
+if [[ ! -f "${csv_io}" ]]; then
+  echo "error: missing ${csv_io}" >&2
+  exit 1
+fi
+work_dir="$(mktemp -d)"
+trap 'rm -rf "${work_dir}"' EXIT
+tsv="${work_dir}/in.tsv"
+python3 -I "${csv_io}" to-tsv "${csv}" > "${tsv}" || {
+  echo "error: cannot read benchmark CSV ${csv}" >&2
+  exit 1
+}
+fields="$(awk -F'\t' 'NR == 1 { print NF; exit }' "${tsv}")"
+
 echo "--- 1. Average elapsed_ms grouped by deck, solver, exec_mode ---"
-awk -F, '
+awk -F'\t' '
 NR > 1 && $6 == "ok" {
   key = $3 "\t" $4 "\t" $13
   sum[key] += $7
@@ -56,11 +78,11 @@ END {
     printf "%s\t%.4f\n", k, sum[k] / count[k]
   }
 }
-' "${csv}" | sort | format_table
+' "${tsv}" | LC_ALL=C sort | format_table
 
 echo
 echo "--- 2. Unique diag_mode values present, with counts ---"
-awk -F, '
+awk -F'\t' '
 NR > 1 {
   count[$8] += 1
 }
@@ -69,20 +91,24 @@ END {
     printf "%s\t%d\n", mode, count[mode]
   }
 }
-' "${csv}" | sort | format_table
+' "${tsv}" | LC_ALL=C sort | format_table
 
 echo
 echo "--- 3. Rows where solver=sinusoidal and diag_mode != sinusoidal ---"
-fallback_rows="$(awk -F, 'NR > 1 && $4 == "sinusoidal" && $8 != "sinusoidal" { print $0 }' "${csv}")"
-if [[ -n "${fallback_rows}" ]]; then
-  printf '%s\n' "${fallback_rows}"
+awk -F'\t' 'NR > 1 && $4 == "sinusoidal" && $8 != "sinusoidal" { print $0 }' "${tsv}" > "${work_dir}/fallback.tsv"
+if [[ -s "${work_dir}/fallback.tsv" ]]; then
+  # Printed as CSV rows, as they were read.
+  python3 -I "${csv_io}" from-tsv --fields "${fields}" < "${work_dir}/fallback.tsv" || {
+    echo "error: cannot print the fallback rows as CSV" >&2
+    exit 1
+  }
 else
   echo "None found."
 fi
 
 echo
 echo "--- 4. For solver=sinusoidal, summarize sin_rel_res min/max by deck and exec_mode ---"
-awk -F, '
+awk -F'\t' '
 # "n/a" (not computed, FND-306) is skipped: awk would read it as a perfect 0.
 NR > 1 && $6 == "ok" && $4 == "sinusoidal" && $15 != "n/a" {
   key = $3 "\t" $13
@@ -95,11 +121,11 @@ END {
     printf "%s\t%.6e\t%.6e\n", k, min[k], max[k]
   }
 }
-' "${csv}" | sort | format_table
+' "${tsv}" | LC_ALL=C sort | format_table
 
 echo
 echo "--- 5. For all rows, summarize diag_spread min/max by deck and solver ---"
-awk -F, '
+awk -F'\t' '
 NR > 1 && $6 == "ok" {
   key = $3 "\t" $4
   val = $14 + 0.0
@@ -111,4 +137,4 @@ END {
     printf "%s\t%.6e\t%.6e\n", k, min[k], max[k]
   }
 }
-' "${csv}" | sort | format_table
+' "${tsv}" | LC_ALL=C sort | format_table

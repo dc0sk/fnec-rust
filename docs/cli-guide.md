@@ -1079,7 +1079,10 @@ The `--max-delta-pct` gate fails if candidate timing regresses beyond the
 threshold. The `--gpu-vs-cpu-max-pct` single-file form compares GPU vs CPU
 rows within one CSV (PH5-CHK-005 G5 gate). Exit 2 is a violation; exit 3
 means nothing was compared (an empty CSV, or no `ok` row pair), which is not a
-pass (FND-351).
+pass (FND-351). Exit 1 is a usage error or a file that is missing or not valid
+CSV: a record whose field count differs from its header's is refused whole.
+The CSV is read quote-aware and the report is written as CSV, so a deck name
+holding a comma or a quote survives; the scripts need `python3` (FND-443).
 
 ### Summarise a benchmark CSV
 

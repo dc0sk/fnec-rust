@@ -24,6 +24,28 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The Pi benchmark scripts read and write CSV quote-aware** (FND-443, #749).
+  `pi-benchmark-history.sh`, `-compare.sh`, `-summary.sh` and
+  `pi-remote-benchmark.sh` split CSV on every comma and wrote it unquoted, so a
+  deck, ssh target or path holding a comma or quote shifted every later column
+  (an appended legacy row put `pulse_rhs` under `rel_res` and dropped
+  `sin_rel_res`, exit 0). They now read through one converter,
+  `scripts/bench_csv_io.py` (python3 `csv`), and write through it, so their
+  CSV reports quote such a field too. Behaviour changes:
+  - the scripts need `python3`;
+  - a file with a record whose field count differs from its header's is
+    refused whole, exit 1, where it was misread; so is one with a field holding
+    a tab or line break. `pi-benchmark-compare.sh` keeps exit 2 and 3 for its
+    verdicts;
+  - a refused `append` leaves the history untouched;
+  - a header repeated mid-file, as concatenated `--bench-csv` runs give, is
+    skipped instead of read as a row;
+  - `pi-remote-benchmark.sh` keeps a failed run's empty diagnostic fields in
+    place: its tab-separated read collapsed them and shifted `exec_mode` left. If
+    the remote rows cannot be written it keeps them beside the CSV as
+    `<out>.raw.tsv`;
+  - report rows are sorted bytewise (`LC_ALL=C`).
+
 - **A worker's stderr, and ssh's, is shown labelled and bounded, not passed
   through** (FND-448, #748). It was inherited, so the remote side could write any
   line of its own on the controller's stderr (a forged `diag:` line, a terminal
@@ -92,7 +114,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   or a quote); read the rows with a CSV reader. A record whose field holds a line
   break is not written, since the record is one stderr line: a warning names the
   field, its value quoted, once per run, and `--bench-format json` carries it. The
-  in-repo `scripts/pi-benchmark-history.sh` still splits on commas (FND-443).
+  in-repo `scripts/pi-benchmark-history.sh` read it quote-aware only from
+  FND-443 (#749).
 - **fnec as 4nec2's kernel names a file name it cannot read, instead of saying
   there was none** (FND-435, #740). A line of `nec2d.tmp` that is not UTF-8 text,
   as 4nec2 on Windows writes a deck name with a character outside ASCII, was
