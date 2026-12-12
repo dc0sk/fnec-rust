@@ -39,8 +39,8 @@
 //! was read as task 0's answer, task 0's answer as task 1's, and every later
 //! impedance of the sweep printed against the next frequency, with no word.
 //! [`WorkerPipe::answer_to`] reads until a line names the waiting task: a line
-//! that is not a result, a result naming another task and an over-long line are
-//! strays — skipped, warned about once per connection, and capped. A worker's
+//! that is not a result, a result naming another task, an over-long line and a
+//! line that is not UTF-8 text (FND-439; it used to end the read) are strays — skipped, warned about once per connection, and capped. A worker's
 //! `"unknown"` ([`UNKNOWN_TASK_ID`]) answers the waiting task, because one task
 //! is in flight per worker and that is the protocol's word for "I could not read
 //! its id" (a line whose id is readable is answered with that id, FND-355). A solved result must also carry the task's `frequency_hz`: the id names
@@ -74,8 +74,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::protocol::{
-    read_bounded_line, readable_task_id, BoundedRead, TaskMessage, TaskResult, MAX_LINE_BYTES,
-    UNKNOWN_TASK_ID,
+    read_bounded_line, readable_task_id, shown_bytes, BoundedRead, TaskMessage, TaskResult,
+    MAX_LINE_BYTES, UNKNOWN_TASK_ID,
 };
 use crate::DispatchError;
 
@@ -186,6 +186,10 @@ enum Line {
     Text(String),
     /// A line past [`MAX_LINE_BYTES`]: not kept, its tail drained.
     TooLong,
+    /// A line that is not UTF-8 text, as the warning shows it: its first
+    /// [`QUOTE_BYTES`] bytes, each byte that is not printable ASCII as `\xNN`
+    /// (FND-439). Cut in the reader thread, so the queue never holds the line.
+    NotText(String),
 }
 
 /// What one line from the worker is, to the task waiting on it.
@@ -224,6 +228,9 @@ fn classify(line: Line, task: &TaskMessage) -> Reading {
             return Reading::Stray(format!(
                 "a line past the {MAX_LINE_BYTES}-byte protocol maximum"
             ))
+        }
+        Line::NotText(shown) => {
+            return Reading::Stray(format!("a line that is not UTF-8 text: \"{shown}\""))
         }
         Line::Text(t) => t,
     };
@@ -325,7 +332,9 @@ impl WorkerPipe {
                     Ok(BoundedRead::TooLong) => Line::TooLong,
                     Ok(BoundedRead::Line) => {
                         // What `lines()` delivered: the line without "\n" or
-                        // "\r\n", and a line that is not UTF-8 ends the read.
+                        // "\r\n". A line that is not UTF-8 is a stray, not the
+                        // end of the read (FND-439): it used to end this thread,
+                        // so a remote banner in Latin-1 read as a closed worker.
                         if buf.last() == Some(&b'\n') {
                             buf.pop();
                             if buf.last() == Some(&b'\r') {
@@ -334,7 +343,12 @@ impl WorkerPipe {
                         }
                         match String::from_utf8(std::mem::take(&mut buf)) {
                             Ok(l) => Line::Text(l),
-                            Err(_) => return,
+                            Err(e) => {
+                                let raw = e.as_bytes();
+                                let cut = &raw[..raw.len().min(QUOTE_BYTES)];
+                                let more = if raw.len() > QUOTE_BYTES { "…" } else { "" };
+                                Line::NotText(format!("{}{more}", shown_bytes(cut)))
+                            }
                         }
                     }
                 };
@@ -855,6 +869,69 @@ mod tests {
         assert!(q.len() < QUOTE_BYTES + 16, "{}", q.len());
     }
 
+    /// FND-439: a line that is not UTF-8 is a stray, described with its bytes
+    /// shown — not quoted through `quote`, which would double the backslashes.
+    #[test]
+    fn a_line_that_is_not_text_is_a_stray_showing_its_bytes() {
+        match classify(Line::NotText("\\xffbad".to_string()), &task("t1", 1.0)) {
+            Reading::Stray(s) => assert_eq!(s, "a line that is not UTF-8 text: \"\\xffbad\""),
+            other => panic!("a line that is not text must be a stray: {other:?}"),
+        }
+    }
+
+    /// FND-439: the reader hands a line that is not UTF-8 over as `NotText`,
+    /// cut to [`QUOTE_BYTES`] before it is shown, and reads the next line.
+    /// Without the fix the reader thread ends at the bad line and the second
+    /// read is a closed stdout.
+    #[test]
+    fn a_line_that_is_not_text_is_shown_cut_and_the_next_line_is_still_read() {
+        let mut pipe = pipe_to(
+            "printf '\\377bad\\n'; head -c 500 /dev/zero | tr '\\0' '\\351'; echo; \
+             echo good; exec sleep 300",
+        );
+        let deadline = Duration::from_secs(20);
+        let first = pipe.recv_line(Instant::now(), deadline);
+        let second = pipe.recv_line(Instant::now(), deadline);
+        let third = pipe.recv_line(Instant::now(), deadline);
+        pipe.kill();
+        assert!(
+            matches!(&first, Ok(Line::NotText(s)) if s == "\\xffbad"),
+            "{first:?}"
+        );
+        match &second {
+            Ok(Line::NotText(s)) => {
+                assert_eq!(s, &format!("{}…", "\\xe9".repeat(QUOTE_BYTES)));
+            }
+            other => panic!("a long line that is not text must arrive cut: {other:?}"),
+        }
+        assert!(
+            matches!(&third, Ok(Line::Text(l)) if l == "good"),
+            "the line after the ones that are not text must still be read: {third:?}"
+        );
+    }
+
+    /// FND-439, end to end: a banner that is not UTF-8 before the answer is
+    /// skipped and counted, and the answer is still this task's. Without the
+    /// fix the pipe reads as closed and the task fails.
+    #[test]
+    fn a_banner_that_is_not_text_is_skipped_and_counted() {
+        let mut pipe = pipe_to(&format!(
+            "printf '\\377banner\\n'; printf '%s\\n' '{}'; exec sleep 300",
+            ok_line("t1", 14.2e6)
+        ));
+        let r = pipe.answer_to(
+            &task("t1", 14.2e6),
+            "test",
+            Instant::now(),
+            Duration::from_secs(20),
+        );
+        let strays = pipe.stray_lines();
+        pipe.kill();
+        let r = r.expect("the answer after a banner that is not text must be this task's");
+        assert_eq!(r.task_id(), "t1");
+        assert_eq!(strays, 1, "the banner is one stray line");
+    }
+
     /// FND-331: an answer line past the protocol maximum is refused, not grown,
     /// and the next real line is still read — FND-096's worker-side test,
     /// mirrored on the controller's side. Without the bound the 5 MiB line comes
@@ -875,6 +952,7 @@ mod tests {
                 "an over-long line was delivered as text ({} bytes)",
                 l.len()
             ),
+            Ok(Line::NotText(s)) => panic!("an over-long line was delivered as not text: {s}"),
             Err(e) => panic!("an over-long line must arrive as TooLong, got {e:?}"),
         }
         assert!(
