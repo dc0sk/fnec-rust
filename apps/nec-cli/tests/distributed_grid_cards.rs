@@ -25,6 +25,7 @@ fn deck(extra: &str) -> String {
 
 const FAKE_SSH: &str = "#!/bin/sh\n\
     while [ \"$1\" = \"-o\" ]; do shift 2; done\n\
+    if [ \"$1\" = \"--\" ]; then shift; fi\n\
     shift\n\
     exec \"$@\"\n";
 

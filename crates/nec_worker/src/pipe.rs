@@ -74,8 +74,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::protocol::{
-    quoted_bytes, read_bounded_line, readable_task_id, BoundedRead, TaskMessage, TaskResult,
-    MAX_LINE_BYTES, QUOTE_BYTES, UNKNOWN_TASK_ID,
+    one_line, quoted_bytes, read_bounded_line, readable_task_id, BoundedRead, TaskMessage,
+    TaskResult, MAX_LINE_BYTES, QUOTE_BYTES, UNKNOWN_TASK_ID,
 };
 use crate::DispatchError;
 
@@ -213,6 +213,54 @@ fn quote(text: &str) -> String {
     format!("{:?}…", &text[..end])
 }
 
+/// `r` with every text field the worker wrote made one line (FND-444).
+///
+/// A line break in a warning, an error message, `exec_used` or `mesh` reached
+/// the controller's stderr as it was sent, where it started a line of its own:
+/// a forged `diag:` or `bench_json:` line. This is the one place every worker
+/// answer is decoded, so every print downstream is covered. No `..` in either
+/// pattern: a new text field fails to compile until it is routed here.
+fn neutralised(r: TaskResult) -> TaskResult {
+    let lines = |ws: Vec<String>| ws.iter().map(|w| one_line(w)).collect();
+    match r {
+        TaskResult::Ok {
+            // Already pinned to this task's id or "unknown" by `classify`.
+            task_id,
+            frequency_hz,
+            impedance,
+            vswr_50,
+            feedpoint_current_mag,
+            feedpoint_current_phase_deg,
+            exec_used,
+            mesh,
+            warnings,
+        } => TaskResult::Ok {
+            task_id,
+            frequency_hz,
+            impedance,
+            vswr_50,
+            feedpoint_current_mag,
+            feedpoint_current_phase_deg,
+            exec_used: one_line(&exec_used),
+            mesh: one_line(&mesh),
+            warnings: lines(warnings),
+        },
+        TaskResult::Error {
+            task_id,
+            frequency_hz,
+            error_code,
+            error_message,
+            warnings,
+        } => TaskResult::Error {
+            task_id,
+            frequency_hz,
+            error_code,
+            error_message: one_line(&error_message),
+            warnings: lines(warnings),
+        },
+    }
+}
+
 /// Pair one line with `task`, or say why it is not its answer.
 ///
 /// Who a line answers is read before what it says: a line naming this task that
@@ -239,9 +287,13 @@ fn classify(line: Line, task: &TaskMessage) -> Reading {
     if id != task.task_id && id != UNKNOWN_TASK_ID {
         return Reading::Stray(format!("a result for task {}", quote(&id)));
     }
+    // serde's "unknown variant" echoes the worker's value raw, so its text is
+    // made one line too (FND-444).
     let result: TaskResult = match serde_json::from_str(text) {
-        Ok(r) => r,
-        Err(e) => return Reading::Unusable(format!("unreadable result from worker: {e}")),
+        Ok(r) => neutralised(r),
+        Err(e) => {
+            return Reading::Unusable(one_line(&format!("unreadable result from worker: {e}")))
+        }
     };
     if let TaskResult::Ok {
         task_id,
@@ -982,6 +1034,59 @@ mod tests {
             SendError::WriterGone,
         ] {
             assert!(!e.reconnects(), "{e:?}");
+        }
+    }
+
+    /// FND-444: every text field of a worker's answer is made one line where it
+    /// is decoded. Each carried a line break to the controller's stderr.
+    #[test]
+    fn every_text_field_of_an_answer_is_made_one_line() {
+        let ok = r#"{"status":"ok","task_id":"t1","frequency_hz":1.0,
+            "impedance":{"re_ohm":50.0,"im_ohm":0.0},"vswr_50":1.0,
+            "feedpoint_current_mag":1.0,"feedpoint_current_phase_deg":0.0,
+            "exec_used":"cpu\ndiag: x","mesh":"m\u2028diag: x","warnings":["w\rdiag: x"]}"#
+            .replace('\n', " ");
+        match classify(Line::Text(ok), &task("t1", 1.0)) {
+            Reading::Answer(TaskResult::Ok {
+                exec_used,
+                mesh,
+                warnings,
+                ..
+            }) => {
+                assert_eq!(exec_used, "cpu\\ndiag: x");
+                assert_eq!(mesh, "m\\u{2028}diag: x");
+                assert_eq!(warnings, ["w\\rdiag: x"]);
+            }
+            other => panic!("{other:?}"),
+        }
+        let err = r#"{"status":"error","task_id":"t1","frequency_hz":0.0,"error_code":"parse_error","error_message":"boom\ndiag: x","warnings":["w\u0085diag: x"]}"#;
+        match classify(Line::Text(err.to_string()), &task("t1", 1.0)) {
+            Reading::Answer(TaskResult::Error {
+                error_message,
+                warnings,
+                ..
+            }) => {
+                assert_eq!(error_message, "boom\\ndiag: x");
+                assert_eq!(warnings, ["w\\u{0085}diag: x"]);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// serde's "unknown variant" echoes the worker's value raw; the refusal is
+    /// made one line too.
+    #[test]
+    fn an_undecodable_answer_is_described_on_one_line() {
+        let bad = r#"{"status":"error","task_id":"t1","frequency_hz":0.0,"error_code":"x\ndiag: forged","error_message":"m"}"#;
+        match classify(Line::Text(bad.to_string()), &task("t1", 1.0)) {
+            Reading::Unusable(s) => {
+                assert!(s.contains("x\\ndiag: forged"), "{s}");
+                assert!(
+                    !s.chars().any(crate::protocol::breaks_a_line_or_display),
+                    "{s:?}"
+                );
+            }
+            other => panic!("{other:?}"),
         }
     }
 }

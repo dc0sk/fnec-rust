@@ -256,6 +256,36 @@ mod tests {
         let back: WorkerSolverConfig = serde_json::from_str(&json).unwrap();
         assert_eq!(cfg, back);
     }
+
+    /// FND-444: every member of the listed set, each end of each range, the
+    /// Cc controls and the separators match; ordinary text does not.
+    #[test]
+    fn the_predicate_takes_every_listed_character_and_nothing_ordinary() {
+        let listed = [
+            '\u{2028}', '\u{2029}', '\u{061C}', '\u{200E}', '\u{200F}', '\u{FEFF}',
+        ]
+        .into_iter()
+        .chain('\u{202A}'..='\u{202E}')
+        .chain('\u{2066}'..='\u{2069}')
+        .chain([
+            '\n', '\r', '\t', '\u{1b}', '\u{7f}', '\u{85}', '\u{9b}', '\0',
+        ]);
+        for c in listed {
+            assert!(breaks_a_line_or_display(c), "U+{:04X}", u32::from(c));
+        }
+        for c in "Grüße \\ \"x\" Ω é 中 \u{2027} \u{2030} \u{2065} \u{206A}".chars() {
+            assert!(!breaks_a_line_or_display(c), "U+{:04X}", u32::from(c));
+        }
+    }
+
+    #[test]
+    fn one_line_escapes_what_breaks_a_line_and_keeps_the_rest() {
+        assert_eq!(
+            one_line("a\nb\r\tc\u{1b}[31m\u{85}\u{2028}\u{2029}\u{202E}"),
+            "a\\nb\\r\\tc\\u{001b}[31m\\u{0085}\\u{2028}\\u{2029}\\u{202e}"
+        );
+        assert_eq!(one_line("Grüße, a\\nb"), "Grüße, a\\nb");
+    }
 }
 
 use serde::{Deserialize, Serialize};
@@ -454,6 +484,54 @@ pub fn quoted_bytes(raw: &[u8]) -> String {
     let cut = &raw[..raw.len().min(QUOTE_BYTES)];
     let more = if raw.len() > QUOTE_BYTES { "…" } else { "" };
     format!("{}{more}", shown_bytes(cut))
+}
+
+/// Whether `c` breaks a line or reorders the text a reader sees (FND-444).
+///
+/// Unicode's Cc controls (`\n`, `\r`, `\t`, ESC, DEL, and the C1 block with
+/// U+0085 NEXT LINE and U+009B CSI), the line and paragraph separators U+2028
+/// and U+2029 (line breaks to Python's `splitlines` and to JavaScript), and the
+/// Bidi_Control set with U+FEFF, which reorder or hide what a terminal shows.
+/// One predicate for both entry seams of outside text, worker answers and
+/// `hosts.toml`, so the two cannot diverge.
+pub fn breaks_a_line_or_display(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{2028}'
+                | '\u{2029}'
+                | '\u{061C}'
+                | '\u{200E}'
+                | '\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{FEFF}'
+        )
+}
+
+/// `s` as one line: each character [`breaks_a_line_or_display`] matches is
+/// written as an escape (`\n`, `\r`, `\t`, else `\u{XXXX}`), everything else
+/// as it is (FND-444).
+///
+/// Not `Debug` quoting, which the controller's stray lines get (`pipe.rs`
+/// `quote`): worker warnings are ordinarily plain fnec text, and `Debug` would
+/// put quotes around each and escape every quote and backslash in it. A backslash
+/// is kept as it is, so a literal `\n` in a warning reads the same as an
+/// escaped line break; what matters is that neither starts a line.
+pub fn one_line(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if breaks_a_line_or_display(c) => {
+                out.push_str(&format!("\\u{{{:04x}}}", u32::from(c)));
+            }
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// The `task_id` of a line, read by itself: `Some` only when the line is a JSON
