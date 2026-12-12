@@ -33,6 +33,7 @@ This is a drop-in at an early evidence tier. Read this list before installing.
   - more than one `FR` card;
   - several `RP`/`NE`/`XQ` runs;
   - see `docs/cli-guide.md` § *NEC-2D output* for the rest.
+- **A deck name with a character outside ASCII is refused.** 4nec2 writes the deck's name in the Windows ANSI code page, and fnec reads the two names as UTF-8 (FND-435); decoding the code page as the old kernel does is FND-438. Both names carry the deck's name, so the output name is refused too and nothing is written: 4nec2 shows no fnec message, and if a `.out` of that name is left from an earlier run it may show that. Rename the deck to ASCII. Not yet observed under 4nec2: every Wine run used ASCII names.
 
 ## Build
 
