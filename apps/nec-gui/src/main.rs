@@ -454,10 +454,11 @@ impl FnecGui {
                 rfd::AsyncFileDialog::new()
                     .add_filter("NEC deck", &["nec", "txt"])
                     .pick_file(),
-                |h| h.map(|h| h.path().to_string_lossy().into_owned()),
+                // Not lossy text: that names another file (FND-434).
+                |h| h.map(|h| nec_gui::dialog_path::picked_deck_message(h.path())),
             )
-            .then(|p| match p {
-                Some(p) => Task::done(Message::DeckPathChanged(p)),
+            .then(|m| match m {
+                Some(m) => Task::done(m),
                 None => Task::none(),
             })
         } else if matches!(message, Message::BrowseVars) {
@@ -465,10 +466,10 @@ impl FnecGui {
                 rfd::AsyncFileDialog::new()
                     .add_filter("Vars file", &["toml", "json"])
                     .pick_file(),
-                |h| h.map(|h| h.path().to_string_lossy().into_owned()),
+                |h| h.map(|h| nec_gui::dialog_path::picked_vars_message(h.path())),
             )
-            .then(|p| match p {
-                Some(p) => Task::done(Message::VarsPathChanged(p)),
+            .then(|m| match m {
+                Some(m) => Task::done(m),
                 None => Task::none(),
             })
         } else if matches!(message, Message::BrowseSaveDeck) {
@@ -488,11 +489,12 @@ impl FnecGui {
                         .set_file_name("antenna.nec")
                         .save_file()
                         .await?;
-                    let path = handle.path().to_string_lossy().into_owned();
-                    Some(rendered.and_then(|text| {
-                        nec_gui::deck_write::save_deck_file(std::path::Path::new(&path), &text)
-                            .map(|()| path)
-                    }))
+                    // Refused before anything is written when the path is not
+                    // valid Unicode: its lossy text names another file (FND-434).
+                    Some(nec_gui::dialog_path::save_to_picked(
+                        handle.path(),
+                        rendered,
+                    ))
                 },
                 |r| r,
             )
@@ -641,11 +643,20 @@ impl FnecGui {
             }
         }
 
+        // A refused Browse… pick, under the rows it is about (FND-434).
+        let path_notice = column![].push_maybe(
+            self.state
+                .path_notice
+                .as_ref()
+                .map(|n| text(format!("refused: {n}")).width(Length::Fill)),
+        );
+
         scrollable(
             column![
                 tab_bar,
                 path_row,
                 vars_row,
+                path_notice,
                 solver_row,
                 caveats,
                 tab_content
