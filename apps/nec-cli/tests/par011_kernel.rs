@@ -36,6 +36,11 @@ fn tree(test: &str, fixture: &str) -> TempDir {
 
 /// Run `program args` in `exe/` with `stdin`, as 4nec2's batch file does.
 fn run(program: &Path, args: &[&str], cwd: &Path, stdin: &str) -> std::process::Output {
+    run_bytes(program, args, cwd, stdin.as_bytes())
+}
+
+/// [`run`] with stdin as bytes, for a line that is not UTF-8.
+fn run_bytes(program: &Path, args: &[&str], cwd: &Path, stdin: &[u8]) -> std::process::Output {
     use std::io::Write;
     let mut child = Command::new(program)
         .args(args)
@@ -45,12 +50,7 @@ fn run(program: &Path, args: &[&str], cwd: &Path, stdin: &str) -> std::process::
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawns");
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(stdin.as_bytes())
-        .unwrap();
+    child.stdin.take().unwrap().write_all(stdin).unwrap();
     child.wait_with_output().expect("waits")
 }
 
@@ -195,4 +195,117 @@ fn an_output_path_always_gets_a_fresh_file() {
         !report.contains("RUN TIME"),
         "the stale result survived: {report}"
     );
+}
+
+/// The files in `out/`, sorted.
+fn out_files(root: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(root.join("out"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// FND-435: an input name that is not UTF-8 (4nec2 on Windows writes the ANSI
+/// code page) is named in the output file, not reported as no name, and an
+/// earlier run's `.out` is still replaced.
+#[test]
+fn an_input_name_that_is_not_text_is_named_in_the_output_file() {
+    let root = tree("inp-not-text", "dip_free");
+    let stale = root.join("out/dip_free.out");
+    std::fs::write(&stale, " RUN TIME =     0.000\r\n").unwrap();
+    let out = run_bytes(
+        Path::new(env!("CARGO_BIN_EXE_fnec")),
+        &["nec2d-kernel"],
+        &root.join("exe"),
+        b"..\\out\\dip_fr\xc4.inp\r\n..\\out\\dip_free.out\r\n",
+    );
+    assert!(out.status.success(), "{out:?}");
+    let report = std::fs::read_to_string(&stale).unwrap();
+    assert!(
+        report.contains(
+            "FNEC: THE INPUT FILE NAME ON STDIN IS NOT UTF-8 TEXT: ..\\out\\dip_fr\\xc4.inp; \
+             USE AN ASCII FILE NAME"
+        ),
+        "{report}"
+    );
+    assert!(!report.contains("NAMED NO INPUT"), "{report}");
+    assert!(
+        !report.contains("RUN TIME"),
+        "the stale result survived: {report}"
+    );
+}
+
+/// An output name that is not UTF-8 is named on stderr and nothing is written:
+/// no name can be trusted to be the one 4nec2 reads.
+#[test]
+fn an_output_name_that_is_not_text_is_named_and_nothing_is_written() {
+    let root = tree("out-not-text", "dip_free");
+    let out = run_bytes(
+        Path::new(env!("CARGO_BIN_EXE_fnec")),
+        &["nec2d-kernel"],
+        &root.join("exe"),
+        b"..\\out\\dip_free.inp\r\n..\\out\\dip_fr\xc4.out\r\n",
+    );
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains(
+            "the output file name on stdin is not UTF-8 text: ..\\out\\dip_fr\\xc4.out; \
+             use an ASCII file name; nothing was written"
+        ),
+        "{err}"
+    );
+    assert!(!err.contains("did not name"), "{err}");
+    assert_eq!(out_files(&root), ["dip_free.inp"]);
+}
+
+/// Both lines carry the deck's name, so a name fnec refuses usually spoils both:
+/// both are named, and nothing is written.
+#[test]
+fn both_names_not_text_are_both_named() {
+    let root = tree("both-not-text", "dip_free");
+    let out = run_bytes(
+        Path::new(env!("CARGO_BIN_EXE_fnec")),
+        &["nec2d-kernel"],
+        &root.join("exe"),
+        b"..\\out\\\xc4.inp\r\n..\\out\\\xc4.out\r\n",
+    );
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("the input file name on stdin is not UTF-8 text: ..\\out\\\\xc4.inp"),
+        "{err}"
+    );
+    assert!(
+        err.contains("the output file name on stdin is not UTF-8 text: ..\\out\\\\xc4.out"),
+        "{err}"
+    );
+    assert_eq!(out_files(&root), ["dip_free.inp"]);
+}
+
+/// A stdin that cannot be read (here a directory) is that, not "no name".
+#[cfg(unix)]
+#[test]
+fn a_stdin_that_cannot_be_read_is_named() {
+    let root = tree("stdin-dir", "dip_free");
+    let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+        .arg("nec2d-kernel")
+        .current_dir(root.join("exe"))
+        .stdin(Stdio::from(std::fs::File::open(root.join("out")).unwrap()))
+        .output()
+        .expect("runs");
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("the input file name on stdin could not be read"),
+        "{err}"
+    );
+    assert!(
+        err.contains("the output file name on stdin could not be read"),
+        "{err}"
+    );
+    assert!(!err.contains("did not name"), "{err}");
+    assert_eq!(out_files(&root), ["dip_free.inp"]);
 }

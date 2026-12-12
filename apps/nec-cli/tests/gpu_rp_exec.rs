@@ -407,3 +407,30 @@ fn an_unmeetable_pattern_bound_sends_the_pattern_to_the_cpu() {
         "the declined pattern is the CPU's"
     );
 }
+
+/// FND-436: a pattern bound that is not valid Unicode is refused as a malformed
+/// one is, not read as unset. The bound is read before the device is asked, on
+/// every `--exec gpu` free-space pattern, so this runs with or without an adapter.
+#[cfg(unix)]
+#[test]
+fn a_pattern_bound_that_is_not_unicode_is_refused() {
+    use std::os::unix::ffi::OsStrExt;
+    let deck = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../corpus/dipole-freesp-rp-51seg.nec"
+    );
+    let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+        .args(["--exec", "gpu", deck])
+        .env(
+            "FNEC_DEVICE_PATTERN_MAX_DB",
+            std::ffi::OsStr::from_bytes(b"1e\xff-9"),
+        )
+        .output()
+        .expect("run fnec");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(
+        stderr.contains(r#"invalid FNEC_DEVICE_PATTERN_MAX_DB="1e\xFF-9" (not valid Unicode)"#),
+        "{stderr}"
+    );
+}
