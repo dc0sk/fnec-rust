@@ -125,6 +125,11 @@ binary_path = "/usr/local/bin/fnec"
 
 ```
 
+`hostname`, `ssh_user` and `binary_path` are refused at load if one begins with
+`-`, which ssh would read as an option (FND-449), or holds a character that
+breaks a line or reorders text: a control character, U+2028/U+2029 or a bidi
+control (FND-444). The error names the field.
+
 Two further keys, `cpu_threads_override` and `gpu_weight_override`, are
 **accepted and ignored**. They were documented here until v0.18.0 as a way to
 cap task assignment on a shared node and to make a node attract more tasks, and

@@ -154,12 +154,20 @@ const SSH_OPTIONS: [&str; 3] = [
 ];
 
 /// An `ssh` command to `destination` with [`SSH_OPTIONS`] applied.
+///
+/// `--` ends ssh's options before the destination (FND-449). Without it, a
+/// destination or a command word beginning with `-` was read as an option —
+/// OpenSSH (10.6p1, probed with `ssh -G`) keeps parsing options after the
+/// destination — so a `hostname`, `ssh_user` or `binary_path` such as
+/// `-oProxyCommand=…` ran a local command. After `--`, ssh refuses such a host
+/// or user name itself, and a `binary_path` is a word of the remote command.
+/// `hosts.toml` refuses all three at load besides, with a clearer message.
 fn ssh_command(destination: &str) -> Command {
     let mut cmd = Command::new("ssh");
     for option in SSH_OPTIONS {
         cmd.arg("-o").arg(option);
     }
-    cmd.arg(destination);
+    cmd.arg("--").arg(destination);
     cmd
 }
 
@@ -511,6 +519,13 @@ mod tests {
             "{args:?}"
         );
         assert_eq!(args.last().map(String::as_str), Some("worker.example"));
+        // FND-449: `--` immediately before the destination, and no option after it.
+        let end = args.len() - 2;
+        assert_eq!(args[end], "--", "{args:?}");
+        assert!(
+            args[..end].iter().all(|a| a != "--") && args[end + 1..].iter().all(|a| a != "-o"),
+            "{args:?}"
+        );
     }
 
     /// Every `ssh` this module spawns goes through `ssh_command`. The options

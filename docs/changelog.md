@@ -24,6 +24,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **Text from a worker or `hosts.toml` can no longer start a line of its own on
+  stderr** (FND-444, #747). A line break in a worker's error message, warning,
+  `exec_used` or `mesh`, or in a host name, reached the controller's stderr as it
+  was, where it could forge a `diag:` or `bench_json:` line. Each worker answer is
+  now made one line where it is decoded: line breaks, U+2028/U+2029 and the bidi
+  controls are shown as escapes (`\n`, `\u{2028}`). `hosts.toml` refuses such a
+  character in `hostname`, `ssh_user` or `binary_path`, and its parse error no
+  longer echoes one. A worker's own stderr still reaches the terminal as it is
+  written (FND-448).
+
 - **A worker whose task stream cannot be read says so and exits 1** (FND-446,
   #745). `fnec worker --stdio` took a read error on stdin for the end of it,
   exited 0 and said nothing. It now prints `error: fnec worker: reading the task
@@ -976,6 +986,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   and its field table is back under its own heading, not under `fnec match`.
 
 ### Security
+
+- **A `hosts.toml` value beginning with `-` is no longer read by ssh as an
+  option** (FND-449, #747). A `hostname`, `ssh_user` or `binary_path` such as
+  `-oProxyCommand=…` reached ssh as an option, which runs a local command: OpenSSH
+  parses options after the destination too. Every ssh fnec spawns now ends its
+  options with `--`, and `hosts.toml` refuses such a value at load, naming the field.
 
 - **serde_json 1.0.149 → 1.0.157** (RUSTSEC-2026-0649, RUSTSEC-2026-0650). The two
   advisories, published 2026-12-06, failed `cargo audit` on main and every open PR:

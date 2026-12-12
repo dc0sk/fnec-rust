@@ -26,11 +26,12 @@ mod common;
 const DECK: &str =
     "CM dipole\nCE\nGW 1 21 0 0 -5.3 0 0 5.3 0.001\nGE 0\nEX 0 1 11 0 1 0\nFR 0 4 0 0 13 0.5\nEN\n";
 
-/// What the fake `ssh` does with `ssh -o … -o … <host> <binary> worker --stdio`:
-/// drop the options and the destination, print the banner when `BANNER` is set
+/// What the fake `ssh` does with `ssh -o … -o … -- <host> <binary> worker --stdio`:
+/// drop the options, the `--` (FND-449) and the destination, print the banner when `BANNER` is set
 /// (a `.bashrc` `echo`), then run the command.
 const FAKE_SSH: &str = "#!/bin/sh\n\
     while [ \"$1\" = \"-o\" ]; do shift 2; done\n\
+    if [ \"$1\" = \"--\" ]; then shift; fi\n\
     shift\n\
     if [ -n \"$BANNER\" ]; then echo 'Welcome to the worker host'; fi\n\
     exec \"$@\"\n";
