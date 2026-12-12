@@ -75,8 +75,8 @@ fn the_sinusoidal_fallback_bound_is_refused() {
     assert!(stderr(&out).contains(&refusal(var)), "{}", stderr(&out));
 }
 
-/// Warned, as `lots` is, and the sweep then runs unbudgeted (not on the host's
-/// budget, which it used to fall back to unsaid).
+/// Warned, as `lots` is, and the sweep is then budgeted as if the variable were
+/// unset (FND-437) — which it used to be with nothing said.
 #[test]
 fn the_sweep_memory_budget_is_warned_about() {
     let var = "FNEC_SWEEP_MEMORY_BUDGET_MB";
@@ -88,8 +88,13 @@ fn the_sweep_memory_budget_is_warned_about() {
     assert!(out.status.success(), "{}", stderr(&out));
     assert!(
         stderr(&out).contains(&format!(
-            "warning: {}; the sweep's memory is not budgeted",
-            refusal(var)
+            "warning: {}; the sweep is budgeted as if it were unset: {}",
+            refusal(var),
+            if cfg!(target_os = "linux") {
+                "half the available memory ("
+            } else {
+                "no cap on the points in flight"
+            }
         )),
         "{}",
         stderr(&out)

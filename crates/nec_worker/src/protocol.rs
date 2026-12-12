@@ -422,11 +422,27 @@ pub struct Impedance {
 
 /// The `task_id` a worker answers with when it could not read the task's **id**:
 /// a task line that is not JSON, or has no string `task_id` (FND-060), or one
-/// past [`MAX_LINE_BYTES`] (FND-096), or a result it could not serialise. A line
+/// past [`MAX_LINE_BYTES`] (FND-096), or one that is not UTF-8 text (FND-441),
+/// or a result it could not serialise. A line
 /// whose id is readable is answered with that id even when the rest of it cannot
 /// be decoded (FND-355). One task is in flight per worker, so the controller
 /// takes an `"unknown"` answer as the waiting task's (FND-326).
 pub const UNKNOWN_TASK_ID: &str = "unknown";
+
+/// Bytes that are not UTF-8 text, shown as ASCII for a message: printable ASCII
+/// as it stands, anything else `\xNN` — so a reader sees which byte it was, not
+/// the U+FFFD a lossy decode would put there (FND-439, FND-441).
+pub fn shown_bytes(raw: &[u8]) -> String {
+    raw.iter()
+        .map(|&b| {
+            if (0x20..0x7f).contains(&b) {
+                char::from(b).to_string()
+            } else {
+                format!("\\x{b:02x}")
+            }
+        })
+        .collect()
+}
 
 /// The `task_id` of a line, read by itself: `Some` only when the line is a JSON
 /// object whose `task_id` is a string, whatever else is wrong with it (a `null`

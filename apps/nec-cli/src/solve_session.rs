@@ -2547,7 +2547,8 @@ const TRANSIENT_BYTES_PER_POINT: u64 = 80;
 /// point at a time, so it is part of the fixed term, not multiplied by anything.
 const EMIT_BYTES_PER_POINT: u64 = 64;
 /// How many bytes of finished tables a sweep may keep waiting when no budget is
-/// known (`sweep_memory_budget` is `None` off Linux): a chunk is always finite.
+/// known (`sweep_memory_budget`'s `bytes` is `None` off Linux, or where the host's
+/// memory cannot be read): a chunk is always finite.
 const DEFAULT_HELD_BUDGET: u64 = 1_000_000_000;
 
 /// What a point's pattern rows must carry (FND-357).
@@ -2668,22 +2669,87 @@ pub(super) fn sweep_parallelism(
     }
 }
 
+/// Where a sweep's memory budget came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BudgetSource {
+    /// `FNEC_SWEEP_MEMORY_BUDGET_MB`.
+    Override,
+    /// Half of what the host and the process's cgroup leave available.
+    Host,
+    /// Neither: no override, and the host's memory is not known (off Linux).
+    Unknown,
+}
+
+/// The memory a sweep may use, where it came from, and the warning to print.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct MemoryBudget {
+    /// The budget in bytes; `None` is no cap on the points in flight.
+    pub bytes: Option<u64>,
+    pub source: BudgetSource,
+    /// A malformed override, and what the sweep is budgeted on instead.
+    pub warning: Option<String>,
+}
+
 /// The memory a sweep may use: `FNEC_SWEEP_MEMORY_BUDGET_MB` when set, else half
-/// of what the host and the process's own cgroup leave available (Linux; `None`
-/// elsewhere, which is no cap). `Err` names a malformed override.
-pub(super) fn sweep_memory_budget() -> Result<Option<u64>, String> {
-    // A value that is not Unicode is malformed like `lots` (FND-436): warned,
-    // and the sweep runs unbudgeted, not on the host's budget.
-    if let Some(v) = nec_solver::validate::env_override("FNEC_SWEEP_MEMORY_BUDGET_MB")? {
-        return v
-            .trim()
-            .parse::<u64>()
-            .map(|mb| Some(mb.saturating_mul(1_000_000)))
-            .map_err(|_| {
-                format!("FNEC_SWEEP_MEMORY_BUDGET_MB={v:?} is not a whole number of megabytes")
-            });
+/// of what the host and the process's own cgroup leave available (Linux; no cap
+/// elsewhere). A malformed override is warned about and budgeted as if it were
+/// unset (FND-437).
+pub(super) fn sweep_memory_budget() -> MemoryBudget {
+    budget_from(
+        nec_solver::validate::env_override("FNEC_SWEEP_MEMORY_BUDGET_MB"),
+        available_memory().map(|b| b / 2),
+    )
+}
+
+/// The pure half of [`sweep_memory_budget`]: the override as read, and the
+/// host's budget. Whole megabytes, surrounding blanks and a leading `+` allowed;
+/// more digits than a `u64` holds saturate, as any large value lifts the budget.
+/// A value that is empty, not a whole number, or not Unicode (FND-436) is
+/// malformed: warned, and the sweep is budgeted as if it were unset — on the
+/// host's budget, which it used to drop for no budget at all (FND-437).
+fn budget_from(over: Result<Option<String>, String>, host: Option<u64>) -> MemoryBudget {
+    let malformed = match over {
+        Ok(None) => None,
+        Ok(Some(v)) => match parse_megabytes(&v) {
+            Some(mb) => {
+                return MemoryBudget {
+                    bytes: Some(mb.saturating_mul(1_000_000)),
+                    source: BudgetSource::Override,
+                    warning: None,
+                }
+            }
+            None => Some(format!(
+                "FNEC_SWEEP_MEMORY_BUDGET_MB={v:?} is not a whole number of megabytes"
+            )),
+        },
+        Err(e) => Some(e),
+    };
+    let (source, unset) = match host {
+        Some(b) => (
+            BudgetSource::Host,
+            format!("half the available memory ({} MB)", b / 1_000_000),
+        ),
+        None => (
+            BudgetSource::Unknown,
+            "no cap on the points in flight (the host's memory is not known)".to_string(),
+        ),
+    };
+    MemoryBudget {
+        bytes: host,
+        source,
+        warning: malformed
+            .map(|m| format!("{m}; the sweep is budgeted as if it were unset: {unset}")),
     }
-    Ok(available_memory().map(|b| b / 2))
+}
+
+/// Whole megabytes: digits after optional blanks and `+`, saturating past `u64`.
+fn parse_megabytes(v: &str) -> Option<u64> {
+    let t = v.trim();
+    let digits = t.strip_prefix('+').unwrap_or(t);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(digits.parse::<u64>().unwrap_or(u64::MAX))
 }
 
 /// `MemAvailable`, lowered to the process's cgroup v2 headroom when it has a
@@ -3408,5 +3474,96 @@ mod feed_pricing_pins {
             "{} vs {expect}",
             rows[0].v_source
         );
+    }
+}
+
+#[cfg(test)]
+mod budget_from_tests {
+    use super::{budget_from, BudgetSource, MemoryBudget};
+
+    const HOST: Option<u64> = Some(8_000_000_000);
+    const TAIL_HOST: &str =
+        "; the sweep is budgeted as if it were unset: half the available memory (8000 MB)";
+    const TAIL_UNKNOWN: &str =
+        "; the sweep is budgeted as if it were unset: no cap on the points in \
+                                flight (the host's memory is not known)";
+
+    fn set(v: &str, host: Option<u64>) -> MemoryBudget {
+        budget_from(Ok(Some(v.to_string())), host)
+    }
+
+    /// Unset is the host's budget, or none where it is not known, said nothing.
+    #[test]
+    fn unset_is_the_hosts_budget() {
+        let b = budget_from(Ok(None), HOST);
+        assert_eq!(
+            (b.bytes, b.source, b.warning),
+            (HOST, BudgetSource::Host, None)
+        );
+        let b = budget_from(Ok(None), None);
+        assert_eq!(
+            (b.bytes, b.source, b.warning),
+            (None, BudgetSource::Unknown, None)
+        );
+    }
+
+    /// Whole megabytes, with blanks and a leading `+`; past `u64` saturates (a
+    /// large value lifts the budget); `0` stays zero (warned at the sweep: one
+    /// point at a time).
+    #[test]
+    fn a_whole_number_of_megabytes_is_the_budget() {
+        for (v, bytes) in [
+            ("12", 12_000_000),
+            (" 12 ", 12_000_000),
+            ("+12", 12_000_000),
+            ("0", 0),
+            ("99999999999999999999999", u64::MAX),
+        ] {
+            let b = set(v, HOST);
+            assert_eq!(
+                (b.bytes, b.source, b.warning),
+                (Some(bytes), BudgetSource::Override, None),
+                "{v:?}"
+            );
+        }
+    }
+
+    /// FND-437: a malformed override — text or not Unicode — is budgeted as if
+    /// unset, on the host's budget where it is known, and the warning says which.
+    #[test]
+    fn a_malformed_override_is_budgeted_as_if_unset() {
+        let not_unicode = || {
+            Err("invalid FNEC_SWEEP_MEMORY_BUDGET_MB=\"1\\xFF\" (not valid Unicode)".to_string())
+        };
+        for (host, source, tail) in [
+            (HOST, BudgetSource::Host, TAIL_HOST),
+            (None, BudgetSource::Unknown, TAIL_UNKNOWN),
+        ] {
+            for v in ["lots", "", "-1", "1.5", "12 MB"] {
+                let b = set(v, host);
+                assert_eq!((b.bytes, b.source), (host, source), "{v:?}");
+                assert_eq!(
+                    b.warning.as_deref(),
+                    Some(
+                        format!(
+                            "FNEC_SWEEP_MEMORY_BUDGET_MB={v:?} is not a whole number of megabytes{tail}"
+                        )
+                        .as_str()
+                    ),
+                    "{v:?}"
+                );
+            }
+            let b = budget_from(not_unicode(), host);
+            assert_eq!((b.bytes, b.source), (host, source));
+            assert_eq!(
+                b.warning.as_deref(),
+                Some(
+                    format!(
+                        "invalid FNEC_SWEEP_MEMORY_BUDGET_MB=\"1\\xFF\" (not valid Unicode){tail}"
+                    )
+                    .as_str()
+                )
+            );
+        }
     }
 }

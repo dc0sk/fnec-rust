@@ -32,6 +32,19 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   remembers nothing, and asks again on the next run. An empty line is still "no",
   the prompt's default.
 
+- **A worker line that is not UTF-8 is refused or skipped, not decoded lossily
+  or read as the worker closing** (FND-439, FND-441, #743). The worker decoded its
+  task line lossily, so a byte that is not UTF-8 inside the task id came back as
+  U+FFFD; the controller filed the answer as a stray, waited out the task's
+  deadline and evicted a healthy worker. It now answers such a line with a
+  `parse_error` under `"unknown"` (`transport: the task line is not UTF-8 text
+  (byte \xff at offset N), so no deck was read`) and reads on. On the controller's
+  side a worker stdout line that is not UTF-8 ended the pipe's reader, so a
+  remote login banner in Latin-1 read as a closed worker (over SSH, a reconnect
+  and resend that met the same banner). It is now a stray line, skipped and
+  warned about with its bytes shown as `\xNN`, cut to 120 bytes; a corrupt answer
+  line costs the task's deadline, as any garbled answer does.
+
 
 - **A `bench_csv:` record quotes its text fields, so a comma or a quote in the
   deck path or `$HOSTNAME` no longer shifts its columns** (FND-432, #741). Each of
@@ -64,7 +77,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   `invalid NAME="1e\xFF-3" (not valid Unicode)`, refused where a malformed
   value is refused (exit 2 on a solve, 1 under `converge`, an error from the
   worker, the GUI and `fnec_py`) and warned about where it is warned about (the
-  sweep budget, which then runs unbudgeted rather than on the host's budget). A
+  sweep budget, which is then budgeted as if it were unset, FND-437). A
   new gate, `scripts/check-env-var.py`, refuses an environment read that loses
   such a value, with an allow-list of the reads where unset is the right reading.
 
@@ -603,6 +616,21 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   point reports instead of cloning each one beside the original.
 
 ### Changed
+
+- **A malformed `FNEC_SWEEP_MEMORY_BUDGET_MB` budgets the sweep as if it were
+  unset** (FND-437, #742): on half of what the host and the process's cgroup
+  leave available (Linux), or with no cap where that is not known. A value that
+  is not a whole number of megabytes (`lots`, empty, `-1`, `1.5`) used to run the
+  sweep with no budget at all, after a warning; a value that is not Unicode used
+  to take the host's budget with nothing said, and since FND-436 is warned about
+  the same way. The warning now says what the sweep is budgeted on
+  (`…; the sweep is budgeted as if it were unset: half the available memory
+  (N MB)`). Accepted as before: blanks around the number and a leading `+`; a
+  number past what 64 bits hold now saturates, as any large value lifts the
+  budget, where it was refused as malformed; `0` stays a budget of nothing, one
+  point at a time. The `info:` line that says the budget caps the points in flight
+  now names an explicit budget as `FNEC_SWEEP_MEMORY_BUDGET_MB`'s, where it called
+  every budget "half the available memory".
 
 - **The main command's JSON writes every number in its shortest round-trip form**
   (FND-429, #734): a whole number is a float (`"freq_mhz":14.0`, was `14`) and a

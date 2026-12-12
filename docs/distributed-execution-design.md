@@ -265,12 +265,15 @@ draining its pool.
   run, and the capability probe a constant — enough under one task in flight.
   The rule, line by line:
   - a line that is not a result (a shell banner, junk), a result naming another
-    task (a late answer nobody waits for), and a line past the 4 MiB maximum
-    are **strays**: skipped, and warned about once per worker connection with the first
-    lines quoted, cut to 120 bytes and escaped;
+    task (a late answer nobody waits for), a line past the 4 MiB maximum, and a
+    line that is not UTF-8 text (FND-439: it used to end the read, so the worker
+    read as closed) are **strays**: skipped, and warned about once per worker
+    connection with the first lines quoted, cut to 120 bytes and escaped (a
+    line that is not text with each byte outside printable ASCII as `\xNN`);
   - a line naming the task, or naming `"unknown"` — the worker's sentinel for a
     task line whose **id** it could not read (a line that is not JSON or has no
-    string `task_id`, or is past the maximum: FND-060, FND-096; a line whose id is
+    string `task_id`, or is past the maximum, or is not UTF-8 text: FND-060,
+    FND-096, FND-441; a line whose id is
     readable is answered with that id, FND-355) — is the task's answer; one
     task in flight makes `"unknown"` unambiguous, and a matcher that skipped it
     would wait out the deadline on a corrupt task and evict a healthy worker;

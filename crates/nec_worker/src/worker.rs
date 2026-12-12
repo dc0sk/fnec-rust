@@ -1,7 +1,9 @@
 use base64::Engine;
 use std::io::{BufRead, Write};
 
-use crate::protocol::{read_bounded_line, readable_task_id, BoundedRead, UNKNOWN_TASK_ID};
+use crate::protocol::{
+    read_bounded_line, readable_task_id, shown_bytes, BoundedRead, UNKNOWN_TASK_ID,
+};
 use crate::protocol::{ErrorCode, Impedance, TaskMessage, TaskResult};
 use crate::solve::SolveError;
 
@@ -46,7 +48,33 @@ pub fn run_worker_stdio<R: BufRead, W: Write>(reader: R, mut writer: W) {
                 continue;
             }
         }
-        let line = String::from_utf8_lossy(&buf).into_owned();
+        // Refused, not decoded lossily (FND-441): a byte that is not UTF-8
+        // inside the task id became U+FFFD, the echoed id matched no task, and
+        // the controller skipped the answer as a stray, waited out its deadline
+        // and evicted a healthy worker. The id is not read from such a line at
+        // all: `"unknown"` answers the one task in flight.
+        let line = match String::from_utf8(std::mem::take(&mut buf)) {
+            Ok(l) => l,
+            Err(e) => {
+                let at = e.utf8_error().valid_up_to();
+                let bytes = e.into_bytes();
+                let line = serde_json::json!({
+                    "status": "error",
+                    "task_id": UNKNOWN_TASK_ID,
+                    "frequency_hz": 0.0,
+                    "error_code": "parse_error",
+                    "error_message": format!(
+                        "transport: the task line is not UTF-8 text (byte {} at offset {at}), \
+                         so no deck was read",
+                        shown_bytes(&bytes[at..at + 1])
+                    ),
+                    "warnings": [],
+                });
+                let _ = writeln!(writer, "{line}");
+                let _ = writer.flush();
+                continue;
+            }
+        };
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
@@ -556,6 +584,57 @@ mod tests {
             "the worker must keep going and answer the next task: {}",
             lines[1]
         );
+    }
+
+    /// FND-441: a task line that is not UTF-8 text is refused by name and
+    /// answered as `"unknown"`, and the worker keeps going. Two complete task
+    /// lines, each with one byte 0xFF: in `deck_hash` (a lossy read solved it,
+    /// `"status":"ok"`) and inside `task_id` (a lossy read echoed an id with
+    /// U+FFFD, which the controller skips as a stray and evicts the worker over).
+    #[test]
+    fn a_task_line_that_is_not_text_is_refused_and_the_worker_keeps_going() {
+        let deck = "CE\nGW 1 21 0 0 -5.282 0 0 5.282 0.001\nGE\nEX 0 1 11 0 1.0 0.0\n\
+                    FR 0 1 0 0 14.2 0\nEN\n";
+        let b64 = base64::engine::general_purpose::STANDARD.encode(deck);
+        let line = |id: &str, hash: &str| {
+            format!(
+                r#"{{"task_id":"{id}","deck_hash":"{hash}","deck_b64":"{b64}","solver_config":{{"basis":"hallen","ground_model":"none"}},"frequency_hz":14.2e6}}"#
+            )
+            .into_bytes()
+        };
+        let mut input: Vec<u8> = Vec::new();
+        for l in [
+            line("t1", "ab\u{1}c"),
+            line("t\u{1}2", "abc"),
+            line("t3", "abc"),
+        ] {
+            // The marker byte 0x01 becomes the byte that is not UTF-8.
+            input.extend(l.into_iter().map(|b| if b == 1 { 0xFF } else { b }));
+            input.push(b'\n');
+        }
+        input.extend_from_slice(b"{\"cmd\":\"shutdown\"}\n");
+
+        let mut out: Vec<u8> = Vec::new();
+        run_worker_stdio(std::io::BufReader::new(&input[..]), &mut out);
+        let text = String::from_utf8(out).expect("the worker writes UTF-8");
+        let lines: Vec<serde_json::Value> = text
+            .lines()
+            .map(|l| serde_json::from_str(l).expect("each answer is JSON"))
+            .collect();
+        assert_eq!(lines.len(), 3, "one answer per task line:\n{text}");
+        for (n, answer) in lines[..2].iter().enumerate() {
+            assert_eq!(answer["status"], "error", "line {n}: {answer}");
+            assert_eq!(answer["task_id"], UNKNOWN_TASK_ID, "line {n}: {answer}");
+            assert_eq!(answer["error_code"], "parse_error", "line {n}: {answer}");
+            let msg = answer["error_message"].as_str().unwrap_or_default();
+            assert!(
+                msg.contains("not UTF-8 text (byte \\xff at offset"),
+                "line {n} must name the byte: {msg}"
+            );
+        }
+        // The control: the clean line after them is solved.
+        assert_eq!(lines[2]["status"], "ok", "{}", lines[2]);
+        assert_eq!(lines[2]["task_id"], "t3", "{}", lines[2]);
     }
 
     /// FND-129: the worker reaches the shared refusal too.
