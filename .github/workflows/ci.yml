@@ -258,6 +258,13 @@ jobs:
         run: |
           python3 scripts/test-check-env-var.py
           python3 scripts/check-env-var.py
+      # The Pi benchmark scripts read and write CSV quote-aware (FND-443); the
+      # remote script runs against stub ssh and rsync. The awk version is printed
+      # because the Pi's awk is mawk or BWK awk, not gawk.
+      - name: Pi benchmark scripts keep quoted CSV fields
+        run: |
+          awk -W version 2>/dev/null | head -n 1 || awk --version | head -n 1
+          bash scripts/test-pi-benchmark-csv.sh
       # Whether a host must run the GPU tests is decided by scripts/gpu-host.sh
       # (FND-419); its self-test runs on fake sysfs trees, so it needs no GPU.
       - name: GPU-host decision self-test
