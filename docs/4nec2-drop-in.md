@@ -58,7 +58,7 @@ The script cross-compiles fnec for `x86_64-pc-windows-gnu` in a rust container p
 2. Copy the six originals back from the backup folder.
 3. Check them against the recorded sha256 (`sha256sum -c MANIFEST.sha256` under Wine/Linux; `certutil -hashfile` on Windows).
 
-`scripts/par011-wine-e2e.sh` does all of this itself: back up, install, run, check the reports, restore, verify.
+`scripts/par011-wine-e2e.sh` does all of this itself: back up, install, run, check the reports, restore, verify. It refuses to start unless `exe\` holds 4nec2 V5.9.3's own six kernels (pinned sha256), so a leftover fnec is never backed up as an original, and a restore that does not verify says `KERNEL RESTORE FAILED` and exits 4. It drives 4nec2 by window title and F7, not by screen position, and names why a deck produced no output (FND-442).
 
 ## How it works
 

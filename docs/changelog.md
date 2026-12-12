@@ -24,6 +24,20 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`scripts/par011-wine-e2e.sh` no longer clicks at fixed screen positions**
+  (FND-442, #750). It clicked 4nec2's menu where it sat on one host, so on
+  another the deck loaded, nothing was generated, and the run said only "no
+  output file". It now finds 4nec2's main window by title, opens the Generate
+  dialog with F7 and clicks Generate relative to the dialog, waiting for each
+  window instead of sleeping. A deck without output says why: no main window,
+  no dialog, `nec2d.tmp` not written for the deck, or no `.out` within 60 s.
+  The `.out` is found under either name 4nec2 uses, in any letter case, and
+  read once from a copy. Before installing it refuses unless the six kernels
+  are 4nec2 V5.9.3's originals (`E2E_TRUST_KERNELS=1` for another version,
+  still refusing an fnec kernel); a restore that does not verify says
+  `KERNEL RESTORE FAILED` and exits 4. Wine now runs in the install's own
+  prefix (`~/.wine-4nec2` when present).
+
 - **A worker's stderr, and ssh's, is shown labelled and bounded, not passed
   through** (FND-448, #748). It was inherited, so the remote side could write any
   line of its own on the controller's stderr (a forged `diag:` line, a terminal
