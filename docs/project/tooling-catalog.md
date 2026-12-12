@@ -41,6 +41,8 @@ layer — they generate references, gate contracts, and benchmark performance.
 | `pi-benchmark-summary.sh` | Summarize Pi benchmark results |
 | `pi-remote-benchmark.sh` | Drive a benchmark on a remote Pi over SSH |
 | `pi-remote-workspace-check.sh` | Verify the remote Pi workspace before a remote run |
+| `bench_csv_io.py` | The Pi scripts' one quote-aware CSV reader and writer: CSV to TSV for awk and back, refusing a malformed file whole with exit 1 (FND-443) |
+| `test-pi-benchmark-csv.sh` | Self-test: a deck, target or path with a comma or quote survives all four Pi scripts; refusals exit 1 and leave no partial output (FND-443); `check-all.sh`, CI |
 
 ## Reference-data helpers (`scripts/`)
 

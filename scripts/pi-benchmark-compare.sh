@@ -32,11 +32,15 @@ Notes:
     - Rows with status != ok are ignored.
     - Ratio columns are candidate/base (two-file) or gpu/cpu (single-file).
     - If a base value is zero, percentage/ratio fields are reported as n/a.
-    - Exit 2 on a threshold, G5 or mode-drift violation; exit 3 when nothing
+    - Exit 1 on a usage error or a file that is missing or not valid CSV (a
+      record whose field count differs from its header's, FND-443); exit 2 on
+      a threshold, G5 or mode-drift violation; exit 3 when nothing
       was compared (no GPU row with a CPU row, or no key with an ok row in both
       files): a gate that compared nothing does not pass (FND-351).
     - A residual field the route did not compute is "n/a" (FND-306); only numeric
       samples are averaged, and a key with none reports n/a, never 0.
+    - The CSV is read quote-aware (python3 required) and the report is written
+      as CSV, so a deck name holding a comma or quote survives (FND-443).
 
 Options:
   --max-delta-pct <number>      Fail if candidate timing regression exceeds this percentage.
@@ -121,6 +125,34 @@ if [[ -n "${gpu_vs_cpu_max_pct}" ]] && ! [[ "${gpu_vs_cpu_max_pct}" =~ ^[0-9]+([
     exit 1
 fi
 
+# FND-443: the CSV is read quote-aware, through one converter, into TSV for
+# awk; the report is written back as CSV through it. A refusal exits 1 before
+# any report row, never 2 or 3, which are this gate's verdicts.
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+csv_io="${script_dir}/bench_csv_io.py"
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "error: $0 needs python3 to read benchmark CSV" >&2
+    exit 1
+fi
+if [[ ! -f "${csv_io}" ]]; then
+    echo "error: missing ${csv_io}" >&2
+    exit 1
+fi
+work_dir="$(mktemp -d)"
+trap 'rm -rf "${work_dir}"' EXIT
+to_tsv() {
+    python3 -I "${csv_io}" to-tsv "$1" > "$2" || {
+        echo "error: cannot read benchmark CSV $1" >&2
+        exit 1
+    }
+}
+from_tsv() {
+    python3 -I "${csv_io}" from-tsv --fields "$1" || {
+        echo "error: cannot write the report as CSV" >&2
+        exit 1
+    }
+}
+
 if [[ -n "${gpu_vs_cpu_max_pct}" ]]; then
     # --- Single-file mode: GPU-vs-CPU comparison (gate G5) ---
     cand_csv="$1"
@@ -129,12 +161,14 @@ if [[ -n "${gpu_vs_cpu_max_pct}" ]]; then
         exit 1
     fi
 
-    awk -F, -v max_pct="${gpu_vs_cpu_max_pct}" '
+    to_tsv "${cand_csv}" "${work_dir}/cand.tsv"
+    rc=0
+    awk -F'\t' -v max_pct="${gpu_vs_cpu_max_pct}" '
     FNR == 1 { next }
     $6 != "ok" { next }
     {
         ex = (NF >= 13 && $13 != "") ? $13 : "cpu"
-        k = $3 "|" $4
+        k = $3 "\t" $4
         if (ex == "cpu-single") { cpu_single_c[k]++; cpu_single_t[k] += $7 }
         else if (ex == "cpu") { cpu_legacy_c[k]++; cpu_legacy_t[k] += $7 }
         else if (ex == "gpu") { gpu_c[k]++; gpu_t[k] += $7 }
@@ -155,8 +189,8 @@ if [[ -n "${gpu_vs_cpu_max_pct}" ]]; then
             gpu_avg = gpu_t[k] / gpu_c[k]
             if (cpu_avg > 0) compared++
             r = (cpu_avg > 0) ? gpu_avg / cpu_avg : 0
-            split(k, p, "|")
-            printf "%s,%s,%d,%d,%.3f,%.3f,%.4f\n", p[1], p[2], cpu_runs, gpu_c[k], cpu_avg, gpu_avg, r
+            split(k, p, "\t")
+            printf "%s\t%s\t%d\t%d\t%.3f\t%.3f\t%.4f\n", p[1], p[2], cpu_runs, gpu_c[k], cpu_avg, gpu_avg, r
             if (max_pct != "" && cpu_avg > 0) {
                 delta_pct = (gpu_avg - cpu_avg) / cpu_avg * 100.0
                 if (delta_pct > (max_pct + 0.0)) {
@@ -171,10 +205,12 @@ if [[ -n "${gpu_vs_cpu_max_pct}" ]]; then
             exit 3
         }
     }
-    ' "${cand_csv}" | {
-        echo "deck,solver,cpu_runs,gpu_runs,cpu_avg_ms,gpu_avg_ms,ratio"
-        sort
-    }
+    ' "${work_dir}/cand.tsv" > "${work_dir}/rows.tsv" || rc=$?
+    {
+        printf 'deck\tsolver\tcpu_runs\tgpu_runs\tcpu_avg_ms\tgpu_avg_ms\tratio\n'
+        LC_ALL=C sort "${work_dir}/rows.tsv"
+    } | from_tsv 7
+    exit "${rc}"
 
 else
     # --- Two-file mode: baseline vs candidate comparison ---
@@ -190,7 +226,10 @@ else
         exit 1
     fi
 
-    awk -F, -v max_delta_pct="${max_delta_pct}" -v fail_mode_drift="${fail_on_mode_drift}" '
+    to_tsv "${base_csv}" "${work_dir}/base.tsv"
+    to_tsv "${cand_csv}" "${work_dir}/cand.tsv"
+    rc=0
+    awk -F'\t' -v max_delta_pct="${max_delta_pct}" -v fail_mode_drift="${fail_on_mode_drift}" '
     function pct(delta, base) {
         if (base == 0) return "n/a"
         return sprintf("%+.2f%%", (delta / base) * 100.0)
@@ -217,7 +256,7 @@ else
         ex = (NF >= 13 && $13 != "") ? $13 : "cpu"
         ds = (NF >= 14 && $14 != "") ? $14 : 0
         sr = (NF >= 15 && $15 != "") ? $15 : 0
-        k = $3 "|" $4 "|" ex
+        k = $3 "\t" $4 "\t" ex
         all[k] = 1
         b_c[k] += 1
         b_t[k] += $7
@@ -233,7 +272,7 @@ else
         ex = (NF >= 13 && $13 != "") ? $13 : "cpu"
         ds = (NF >= 14 && $14 != "") ? $14 : 0
         sr = (NF >= 15 && $15 != "") ? $15 : 0
-        k = $3 "|" $4 "|" ex
+        k = $3 "\t" $4 "\t" ex
         all[k] = 1
         c_c[k] += 1
         c_t[k] += $7
@@ -246,7 +285,7 @@ else
     END {
         fail = 0
         for (k in all) {
-            split(k, p, "|")
+            split(k, p, "\t")
             br = b_c[k]+0; cr = c_c[k]+0
             ba = (br>0)?b_t[k]/br:0; ca = (cr>0)?c_t[k]/cr:0
             babs = mean(b_a, b_an, k); cabs = mean(c_a, c_an, k)
@@ -268,7 +307,7 @@ else
                 fail = 1
             }
 
-            printf "%s,%s,%s,%d,%d,%.3f,%.3f,%+.3f,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n",
+            printf "%s\t%s\t%s\t%d\t%d\t%.3f\t%.3f\t%+.3f\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
                 p[1],p[2],p[3],br,cr,ba,ca,ca-ba,pct(ca-ba,ba),bm,cm,fmt(babs),fmt(cabs),ratio(cabs,babs),fmt(brel),fmt(crel),ratio(crel,brel),fmt(bdiag),fmt(cdiag),ratio(cdiag,bdiag),fmt(bsin),fmt(csin),ratio(csin,bsin)
         }
         if (fail) {
@@ -279,8 +318,10 @@ else
             exit 3
         }
     }
-    ' "$base_csv" "$cand_csv" | {
-        echo "deck,solver,exec,base_runs,cand_runs,base_avg_ms,cand_avg_ms,delta_ms,delta_pct,base_mode,cand_mode,base_abs_res,cand_abs_res,abs_res_ratio,base_rel_res,cand_rel_res,rel_res_ratio,base_diag_spread,cand_diag_spread,diag_spread_ratio,base_sin_rel_res,cand_sin_rel_res,sin_rel_res_ratio"
-        sort
-    }
+    ' "${work_dir}/base.tsv" "${work_dir}/cand.tsv" > "${work_dir}/rows.tsv" || rc=$?
+    {
+        echo "deck,solver,exec,base_runs,cand_runs,base_avg_ms,cand_avg_ms,delta_ms,delta_pct,base_mode,cand_mode,base_abs_res,cand_abs_res,abs_res_ratio,base_rel_res,cand_rel_res,rel_res_ratio,base_diag_spread,cand_diag_spread,diag_spread_ratio,base_sin_rel_res,cand_sin_rel_res,sin_rel_res_ratio" | tr ',' '\t'
+        LC_ALL=C sort "${work_dir}/rows.tsv"
+    } | from_tsv 23
+    exit "${rc}"
 fi

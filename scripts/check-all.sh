@@ -182,6 +182,8 @@ run "mint-ci-verdict self-test" python3 scripts/test-mint-ci-verdict.py
 run "physical-constants self-test" python3 scripts/test-check-physical-constants.py
 # Ran only in benchmark-dashboard.yml, where nobody read it fail open (FND-351).
 run "benchmark-gate self-test" bash scripts/test-benchmark-gate.sh
+# The Pi benchmark scripts read and write CSV quote-aware (FND-443).
+run "pi-benchmark CSV self-test" bash scripts/test-pi-benchmark-csv.sh
 run "findings-ledger self-test" python3 scripts/test-check-findings-ledger.py
 run "scratch-paths self-test" python3 scripts/test-check-scratch-paths.py
 run "json-string-interpolation self-test" python3 scripts/test-check-json-string-interpolation.py
