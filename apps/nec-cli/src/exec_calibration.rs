@@ -430,13 +430,14 @@ pub(crate) fn offer(
 /// Offer to calibrate, on an interactive run of a deck the calibration could
 /// matter for. Returns the new calibration if the user said yes and it was
 /// measured; otherwise `None`, and the run goes on with what it had. A "no" is
-/// remembered for this host's key; a calibration that could not run (another one
-/// holds the lock) is not a "no" and records nothing.
+/// remembered for this host's key; an answer that was not read (end of input, a
+/// read error, bytes that are not UTF-8) is not a "no" and records nothing, and
+/// neither does a calibration that could not run (another one holds the lock).
 pub(crate) fn maybe_offer(
     segments: usize,
     current: &Result<Option<Calibration>, String>,
 ) -> Option<Calibration> {
-    use std::io::{BufRead, IsTerminal, Write};
+    use std::io::{IsTerminal, Write};
     // Below the smallest size calibrated no host measured so far picks the GPU, so
     // the answer could not change this run — and a "no" is final for the host.
     if segments < solved_segments(GRID[0]).unwrap_or(GRID[0])
@@ -464,19 +465,13 @@ pub(crate) fn maybe_offer(
       Calibrate now? It takes a minute or two, longer on a slow GPU, and lets runs without --exec use the GPU where it is faster. [y/N] "
     );
     let _ = std::io::stderr().flush();
-    let mut answer = String::new();
-    let yes = std::io::stdin().lock().read_line(&mut answer).is_ok()
-        && matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes");
-    if !yes {
-        match toml::to_string(&key)
+    let answer = read_answer(&mut std::io::stdin().lock());
+    let remember = || {
+        toml::to_string(&key)
             .map_err(|e| e.to_string())
             .and_then(|t| std::fs::write(declined_path(&target), t).map_err(|e| e.to_string()))
-        {
-            Ok(()) => eprintln!(
-                "fnec: not asking again on this host; `fnec calibrate` measures it any time"
-            ),
-            Err(e) => eprintln!("fnec: could not remember the answer: {e}"),
-        }
+    };
+    if !settle(&answer, remember) {
         return None;
     }
     match measure_and_write(key, &target) {
@@ -490,6 +485,54 @@ pub(crate) fn maybe_offer(
         Err(e) => {
             eprintln!("fnec calibrate: {e}; this run stays on the CPU");
             None
+        }
+    }
+}
+
+/// The answer to the calibration offer, as read from the terminal.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Answer {
+    Yes,
+    /// Anything else typed, an empty line included: `[y/N]` shows "no" as the default.
+    No,
+    /// Nothing was read, and why: end of input (Ctrl-D), a read error, or an answer
+    /// that is not UTF-8 text. Not a "no" (FND-440): a decline is remembered for the
+    /// host for good, which only an answer typed and read may do.
+    Unread(String),
+}
+
+/// Read one answer to the offer.
+pub(crate) fn read_answer(r: &mut impl std::io::BufRead) -> Answer {
+    let mut answer = String::new();
+    match r.read_line(&mut answer) {
+        // The cursor is still on the prompt's line: start a new one.
+        Ok(0) => Answer::Unread("\nfnec: no answer was read".to_string()),
+        Ok(_) if matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") => Answer::Yes,
+        Ok(_) => Answer::No,
+        Err(e) => Answer::Unread(format!("fnec: the answer could not be read ({e})")),
+    }
+}
+
+/// Act on an answer: `true` to calibrate. A "no" is remembered through `remember`
+/// and said so; an answer not read is said so and remembers nothing (FND-440).
+fn settle(answer: &Answer, remember: impl FnOnce() -> Result<(), String>) -> bool {
+    match answer {
+        Answer::Yes => true,
+        Answer::No => {
+            match remember() {
+                Ok(()) => eprintln!(
+                    "fnec: not asking again on this host; `fnec calibrate` measures it any time"
+                ),
+                Err(e) => eprintln!("fnec: could not remember the answer: {e}"),
+            }
+            false
+        }
+        Answer::Unread(why) => {
+            eprintln!(
+                "{why}; not calibrating, and asking again next run; \
+                 `fnec calibrate` measures it any time"
+            );
+            false
         }
     }
 }
@@ -626,6 +669,44 @@ fn write_atomically(target: &Path, cal: &Calibration) -> Result<(), String> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// FND-440: what the offer's answer reads as. End of input, a read error and
+    /// bytes that are not UTF-8 are no answer; an answer without a line end is one.
+    #[test]
+    fn an_answer_is_read_and_an_unread_one_is_not_a_no() {
+        let read = |b: &[u8]| read_answer(&mut std::io::BufReader::new(b));
+        assert_eq!(read(b"y\n"), Answer::Yes);
+        assert_eq!(read(b"YES\r\n"), Answer::Yes);
+        assert_eq!(read(b"y"), Answer::Yes);
+        assert_eq!(read(b"\n"), Answer::No);
+        assert_eq!(read(b"n\n"), Answer::No);
+        assert_eq!(read(b"n"), Answer::No);
+        assert!(
+            matches!(read(b""), Answer::Unread(w) if w.starts_with('\n') && w.contains("no answer")),
+            "end of input is no answer"
+        );
+        assert!(
+            matches!(read(b"\xff\n"), Answer::Unread(w) if w.contains("could not be read")),
+            "an answer that is not UTF-8 is no answer"
+        );
+    }
+
+    /// FND-440, the finding itself: only a "no" is remembered. Before the fix an
+    /// answer not read went down the decline path and was persisted for the host.
+    #[test]
+    fn only_a_no_is_remembered() {
+        let remembered = |a: Answer| {
+            let mut called = 0;
+            let calibrate = settle(&a, || {
+                called += 1;
+                Ok(())
+            });
+            (calibrate, called)
+        };
+        assert_eq!(remembered(Answer::Yes), (true, 0));
+        assert_eq!(remembered(Answer::No), (false, 1));
+        assert_eq!(remembered(Answer::Unread("x".into())), (false, 0));
+    }
 
     fn s(n: usize, cpu: f64, gpu: f64) -> Sample {
         Sample {

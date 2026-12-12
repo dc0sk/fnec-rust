@@ -24,6 +24,15 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The calibration offer does not take an answer it could not read for a "no"
+  it remembers** (FND-440, #744). The `[y/N]` prompt read
+  `read_line(..).is_ok() && "y"`, so end of input (Ctrl-D), a read error or an
+  answer that is not UTF-8 went down the decline path and was recorded as "not
+  asking again on this host". Such an answer is now no answer: fnec says so,
+  remembers nothing, and asks again on the next run. An empty line is still "no",
+  the prompt's default.
+
+
 - **A `bench_csv:` record quotes its text fields, so a comma or a quote in the
   deck path or `$HOSTNAME` no longer shifts its columns** (FND-432, #741). Each of
   `target`, `deck`, `solver`, `diag_mode`, `pulse_rhs` and `exec` is quoted as
