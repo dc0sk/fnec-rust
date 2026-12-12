@@ -1840,13 +1840,25 @@ fn run_distributed_solve(
 /// Entry point for `fnec worker --stdio`.
 ///
 /// Runs the distributed worker stdio event loop: reads newline-delimited JSON
-/// task messages from stdin and writes result messages to stdout.  Exits when
-/// stdin closes or a shutdown command is received.
+/// task messages from stdin and writes result messages to stdout.  Exits 0 when
+/// stdin closes or a shutdown command is received, and 1 when reading stdin
+/// fails, saying so on stderr (FND-446).
+///
+/// The failure code is 1, never 255: the SSH handle reads a 255 from the remote
+/// side as ssh not reaching the host, which spends no strike
+/// (`ssh_worker::who_closed_it`), and a worker that died is not that.
 fn run_worker_subcommand() -> ExitCode {
     let stdin = std::io::stdin().lock();
     let stdout = std::io::stdout();
-    nec_worker::run_worker_stdio(stdin, stdout);
-    ExitCode::SUCCESS
+    match nec_worker::run_worker_stdio(stdin, stdout) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!(
+                "error: fnec worker: reading the task stream failed ({e}); the worker stops here"
+            );
+            ExitCode::from(1)
+        }
+    }
 }
 
 /// Entry point for `fnec taper --sections "<dia>,<len> …"` — the Leeson

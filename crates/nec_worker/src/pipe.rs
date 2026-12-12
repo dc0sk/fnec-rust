@@ -74,8 +74,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::protocol::{
-    read_bounded_line, readable_task_id, shown_bytes, BoundedRead, TaskMessage, TaskResult,
-    MAX_LINE_BYTES, UNKNOWN_TASK_ID,
+    quoted_bytes, read_bounded_line, readable_task_id, BoundedRead, TaskMessage, TaskResult,
+    MAX_LINE_BYTES, QUOTE_BYTES, UNKNOWN_TASK_ID,
 };
 use crate::DispatchError;
 
@@ -136,9 +136,6 @@ const QUEUED_LINES: usize = MAX_STRAY_LINES + 1;
 
 /// How many stray lines the warning quotes.
 const QUOTED_STRAYS: usize = 3;
-
-/// How much of one stray line the warning quotes.
-const QUOTE_BYTES: usize = 120;
 
 /// Why a line could not be handed to the worker. Every case means the line was
 /// not delivered, so every case is [`DispatchError::Unreachable`].
@@ -343,12 +340,7 @@ impl WorkerPipe {
                         }
                         match String::from_utf8(std::mem::take(&mut buf)) {
                             Ok(l) => Line::Text(l),
-                            Err(e) => {
-                                let raw = e.as_bytes();
-                                let cut = &raw[..raw.len().min(QUOTE_BYTES)];
-                                let more = if raw.len() > QUOTE_BYTES { "…" } else { "" };
-                                Line::NotText(format!("{}{more}", shown_bytes(cut)))
-                            }
+                            Err(e) => Line::NotText(quoted_bytes(e.as_bytes())),
                         }
                     }
                 };

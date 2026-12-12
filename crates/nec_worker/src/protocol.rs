@@ -444,6 +444,18 @@ pub fn shown_bytes(raw: &[u8]) -> String {
         .collect()
 }
 
+/// How much of a line a message quotes. One owner for the controller's stray
+/// warning and the SSH probe's fallback warnings (FND-439, FND-445).
+pub const QUOTE_BYTES: usize = 120;
+
+/// Bytes as a message quotes them: the first [`QUOTE_BYTES`] through
+/// [`shown_bytes`], and `…` when there were more.
+pub fn quoted_bytes(raw: &[u8]) -> String {
+    let cut = &raw[..raw.len().min(QUOTE_BYTES)];
+    let more = if raw.len() > QUOTE_BYTES { "…" } else { "" };
+    format!("{}{more}", shown_bytes(cut))
+}
+
 /// The `task_id` of a line, read by itself: `Some` only when the line is a JSON
 /// object whose `task_id` is a string, whatever else is wrong with it (a `null`
 /// frequency, a missing field). The one reader of that rule, shared by the

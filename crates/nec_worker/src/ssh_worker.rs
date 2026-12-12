@@ -12,7 +12,7 @@
 use std::process::{Command, Stdio};
 
 use crate::hosts::HostEntry;
-use crate::protocol::{TaskMessage, TaskResult};
+use crate::protocol::{quoted_bytes, TaskMessage, TaskResult};
 use crate::Capability;
 
 /// Handle to a worker process running on a remote host via SSH.
@@ -29,34 +29,107 @@ pub struct SshWorkerHandle {
     binary_path: Option<String>,
 }
 
-/// Fallback thread count when the remote `nproc` probe gives no usable answer.
+/// Thread count assumed when the remote `nproc` probe gives no usable answer.
 ///
-/// A conservative non-zero guess: reporting 0 would drop the node out of
-/// scheduling entirely on a probe hiccup, and guessing high would over-assign it.
+/// `Capability` feeds no scheduler (FND-104), so this is only what a caller of
+/// [`connect_all`] is told; the fallback says why it was taken (FND-445).
 const DEFAULT_REMOTE_CPU_THREADS: usize = 4;
 
-/// Thread count from the remote `nproc` output.
-///
-/// `None`, unparseable output, or a zero/absent count all fall back to
-/// [`DEFAULT_REMOTE_CPU_THREADS`] — the probe failing must not make a node look
-/// like it has no CPUs, which would take it out of scheduling entirely.
-///
-/// Split out from the SSH call so the parsing can be tested without a remote
-/// host: the syscall is not where this goes wrong, the parsing is.
-fn parse_cpu_threads(stdout: Option<&str>) -> usize {
-    stdout
-        .and_then(|s| s.trim().parse::<usize>().ok())
-        .filter(|n| *n > 0)
-        .unwrap_or(DEFAULT_REMOTE_CPU_THREADS)
+/// The probe could not start ssh at all.
+fn spawn_failure(what: &str, e: &std::io::Error) -> String {
+    format!("the {what} probe could not start ssh ({e})")
 }
 
-/// Whether the remote GPU probe reported an adapter.
+/// The probe's ssh exited non-zero, or `None` when it exited 0.
 ///
-/// The remote command prints exactly `has_gpu` or `no_gpu`; anything else (an SSH
-/// failure, a shell error) is treated as no GPU, so an unreachable probe never
-/// promotes a node to GPU-capable.
-fn parse_gpu_available(stdout: &str) -> bool {
-    stdout.contains("has_gpu")
+/// Read before stdout: both remote commands end in `|| echo …`, so a non-zero
+/// status is ssh's own failure (255: no connection), whatever stdout holds.
+/// The last non-blank stderr line is quoted, because host-key warnings and
+/// banners come first and the cause ("Permission denied") comes last.
+fn exit_failure(what: &str, out: &std::process::Output) -> Option<String> {
+    if out.status.success() {
+        return None;
+    }
+    let last = out
+        .stderr
+        .split(|&b| b == b'\n')
+        .map(|l| l.strip_suffix(b"\r").unwrap_or(l))
+        .rfind(|l| !l.iter().all(u8::is_ascii_whitespace));
+    Some(match last {
+        Some(l) => format!(
+            "the {what} probe's ssh exited with {} (\"{}\")",
+            out.status,
+            quoted_bytes(l)
+        ),
+        None => format!("the {what} probe's ssh exited with {}", out.status),
+    })
+}
+
+/// Thread count from the remote `nproc` probe, and why it fell back when it did.
+///
+/// It used to fold every failure into [`DEFAULT_REMOTE_CPU_THREADS`] silently,
+/// so an ssh that never connected read as a 4-thread host (FND-445). A remote
+/// `nproc` that fails answers 1 through `|| echo 1`: a real answer, not a
+/// fallback.
+///
+/// Split out from the SSH call so it can be tested without a remote host.
+fn cpu_threads_from(out: &std::io::Result<std::process::Output>) -> (usize, Option<String>) {
+    let why = match out {
+        Err(e) => spawn_failure("nproc", e),
+        Ok(o) => match exit_failure("nproc", o) {
+            Some(why) => why,
+            None => match std::str::from_utf8(&o.stdout)
+                .ok()
+                .and_then(|s| s.trim().parse::<usize>().ok())
+                .filter(|n| *n > 0)
+            {
+                Some(n) => return (n, None),
+                None => format!(
+                    "the nproc probe answered \"{}\", not a thread count",
+                    quoted_bytes(&o.stdout)
+                ),
+            },
+        },
+    };
+    (
+        DEFAULT_REMOTE_CPU_THREADS,
+        Some(format!(
+            "{why}; assuming {DEFAULT_REMOTE_CPU_THREADS} threads"
+        )),
+    )
+}
+
+/// Whether the remote GPU probe reported an adapter, and why it fell back to
+/// "no GPU" when it did (FND-445).
+///
+/// The remote command prints `has_gpu` or `no_gpu`, searched for as bytes, so a
+/// banner before it, in any encoding, does not hide it. A failed probe never
+/// promotes a node to GPU-capable, but it now says it failed.
+fn gpu_available_from(out: &std::io::Result<std::process::Output>) -> (bool, Option<String>) {
+    let has = |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).any(|w| w == needle);
+    let why = match out {
+        Err(e) => spawn_failure("GPU", e),
+        Ok(o) => match exit_failure("GPU", o) {
+            Some(why) => why,
+            None if has(&o.stdout, b"has_gpu") => return (true, None),
+            None if has(&o.stdout, b"no_gpu") => return (false, None),
+            None => format!(
+                "the GPU probe answered \"{}\", neither has_gpu nor no_gpu",
+                quoted_bytes(&o.stdout)
+            ),
+        },
+    };
+    (false, Some(format!("{why}; assuming no GPU")))
+}
+
+/// The stderr lines a probe's fallbacks print: one per note, naming the host.
+/// Built here, not inline in [`SshWorkerHandle::probe_capability`], so the
+/// text is tested; the write itself is not (FND-445).
+fn probe_warnings(host: &str, notes: &[String]) -> Vec<String> {
+    notes
+        .iter()
+        .map(|n| format!("warning: worker '{host}': {n}"))
+        .collect()
 }
 
 /// The options every controller-to-worker SSH connection uses.
@@ -301,8 +374,10 @@ impl SshWorkerHandle {
         restore(self);
         match dispatched? {
             TaskResult::Ok { .. } => {
-                let mut cap = self.detect_capability();
-                cap.cpu_threads = cap.cpu_threads.max(1);
+                let (cap, notes) = self.detect_capability();
+                for line in probe_warnings(&self.hostname, &notes) {
+                    eprintln!("{line}");
+                }
                 Ok(cap)
             }
             TaskResult::Error { error_message, .. } => Err(format!(
@@ -313,33 +388,26 @@ impl SshWorkerHandle {
     }
 
     /// Detect CPU thread count and GPU availability on the remote host
-    /// via a separate SSH command.
-    fn detect_capability(&self) -> Capability {
+    /// via a separate SSH command, with a note for each value that fell back.
+    fn detect_capability(&self) -> (Capability, Vec<String>) {
         let user_part = match &self.ssh_user {
             Some(u) => format!("{u}@{}", self.hostname),
             None => self.hostname.clone(),
         };
 
-        let cpu_output = ssh_command(&user_part)
-            .arg("nproc 2>/dev/null || echo 1")
-            .output();
-
-        let cpu_threads = parse_cpu_threads(
-            cpu_output
-                .ok()
-                .and_then(|o| String::from_utf8(o.stdout).ok())
-                .as_deref(),
+        let (cpu_threads, cpu_note) = cpu_threads_from(
+            &ssh_command(&user_part)
+                .arg("nproc 2>/dev/null || echo 1")
+                .output(),
         );
 
-        let gpu_stdout = ssh_command(&user_part)
-            .arg("lspci 2>/dev/null | grep -qiE '(vga|3d|display|nvidia|amd)' && echo has_gpu || echo no_gpu")
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
-            .unwrap_or_else(|_| "no_gpu".to_string());
+        let (gpu_available, gpu_note) = gpu_available_from(
+            &ssh_command(&user_part)
+                .arg("lspci 2>/dev/null | grep -qiE '(vga|3d|display|nvidia|amd)' && echo has_gpu || echo no_gpu")
+                .output(),
+        );
 
-        let gpu_available = parse_gpu_available(&gpu_stdout);
-
-        Capability {
+        let cap = Capability {
             cpu_threads,
             gpu_available,
             wgpu_backend: if gpu_available {
@@ -347,7 +415,8 @@ impl SshWorkerHandle {
             } else {
                 None
             },
-        }
+        };
+        (cap, cpu_note.into_iter().chain(gpu_note).collect())
     }
 
     /// Send the shutdown command and wait for the remote worker to exit.
@@ -478,51 +547,125 @@ hostname = "invalid-host-that-will-never-resolve.example"
         assert!(cache.is_empty());
     }
 
-    // ── Capability-probe parsing (review-260719 FIND-016) ───────────────────
+    // ── Capability-probe reading (review-260719 FIND-016, FND-445) ──────────
     //
     // `probe_capability` itself needs a reachable host, so it stays untested. What
-    // can actually be wrong is the parsing of what comes back, and that is now
-    // separable from the SSH call — including the failure defaults, which decide
-    // whether a node stays in scheduling at all.
+    // can actually be wrong is the reading of what comes back, and that is
+    // separable from the SSH call: the value, and the reason a fallback was
+    // taken. Synthetic `Output`s need a raw wait status, so these are unix-only.
 
-    #[test]
-    fn cpu_thread_count_is_parsed_from_nproc_output() {
-        assert_eq!(parse_cpu_threads(Some("16\n")), 16);
-        assert_eq!(parse_cpu_threads(Some("  8  ")), 8);
-        assert_eq!(parse_cpu_threads(Some("1")), 1);
+    #[cfg(unix)]
+    fn probe_out(code: i32, stdout: &[u8], stderr: &[u8]) -> std::io::Result<std::process::Output> {
+        use std::os::unix::process::ExitStatusExt;
+        Ok(std::process::Output {
+            status: std::process::ExitStatus::from_raw(code << 8),
+            stdout: stdout.to_vec(),
+            stderr: stderr.to_vec(),
+        })
     }
 
+    #[cfg(unix)]
     #[test]
-    fn an_unusable_nproc_answer_falls_back_rather_than_reporting_none() {
-        // A node reported as having 0 threads would be dropped from scheduling
-        // entirely, so every unusable answer must land on the default instead.
-        for answer in [None, Some(""), Some("   "), Some("not-a-number"), Some("0")] {
-            assert_eq!(
-                parse_cpu_threads(answer),
-                DEFAULT_REMOTE_CPU_THREADS,
-                "unusable nproc answer {answer:?} must fall back"
-            );
+    fn cpu_thread_count_is_read_from_nproc_output_with_no_note() {
+        for (stdout, n) in [(&b"16\n"[..], 16), (b"  8  ", 8), (b"1\n", 1)] {
+            assert_eq!(cpu_threads_from(&probe_out(0, stdout, b"")), (n, None));
         }
-        // The remote command is `nproc 2>/dev/null || echo 1`, so a failing nproc
-        // legitimately yields 1 — that is a real answer, not a fallback.
-        assert_eq!(parse_cpu_threads(Some("1\n")), 1);
     }
 
+    /// FND-445: every fallback says why it was taken. Each of these fell back to
+    /// the default with nothing said, so an ssh that never connected read as a
+    /// 4-thread host.
+    #[cfg(unix)]
     #[test]
-    fn gpu_availability_is_read_from_the_probe_marker() {
-        assert!(parse_gpu_available("has_gpu\n"));
-        // Anything else means no GPU — an unreachable or erroring probe must never
-        // promote a node to GPU-capable.
-        for answer in [
-            "no_gpu\n",
-            "",
-            "bash: lspci: command not found\n",
-            "HAS_GPU",
-        ] {
-            assert!(
-                !parse_gpu_available(answer),
-                "{answer:?} must not read as a GPU"
-            );
+    fn an_unusable_nproc_answer_falls_back_and_says_why() {
+        let cases: [(std::io::Result<std::process::Output>, &str); 6] = [
+            (
+                Err(std::io::Error::from(std::io::ErrorKind::NotFound)),
+                "the nproc probe could not start ssh (",
+            ),
+            (
+                probe_out(255, b"", b"Warning: banner\nuser@h: Permission denied (publickey).\n\n"),
+                "the nproc probe's ssh exited with exit status: 255 (\"user@h: Permission denied (publickey).\")",
+            ),
+            // Status first: stdout from a failed ssh is not an answer.
+            (probe_out(255, b"8\n", b""), "the nproc probe's ssh exited with exit status: 255; "),
+            (
+                probe_out(0, b"Welcome!\n8\n", b""),
+                "the nproc probe answered \"Welcome!\\x0a8\\x0a\", not a thread count",
+            ),
+            (probe_out(0, b"\xe9\n", b""), "answered \"\\xe9\\x0a\""),
+            (probe_out(0, b"0\n", b""), "answered \"0\\x0a\""),
+        ];
+        for (out, why) in cases {
+            let (n, note) = cpu_threads_from(&out);
+            assert_eq!(n, DEFAULT_REMOTE_CPU_THREADS);
+            let note = note.expect("a fallback must say why");
+            assert!(note.contains(why), "{note:?} does not say {why:?}");
+            assert!(note.ends_with("; assuming 4 threads"), "{note}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn gpu_availability_is_read_from_the_probe_marker_with_no_note() {
+        assert_eq!(
+            gpu_available_from(&probe_out(0, b"has_gpu\n", b"")),
+            (true, None)
+        );
+        assert_eq!(
+            gpu_available_from(&probe_out(0, b"no_gpu\n", b"")),
+            (false, None)
+        );
+        // A banner in Latin-1 before the marker does not hide it.
+        assert_eq!(
+            gpu_available_from(&probe_out(0, b"Gr\xfc\xdfe\nhas_gpu\n", b"")),
+            (true, None)
+        );
+    }
+
+    /// FND-445: a failed GPU probe never promotes a node, and now says it failed.
+    #[cfg(unix)]
+    #[test]
+    fn an_unusable_gpu_answer_reads_as_no_gpu_and_says_why() {
+        let cases: [(std::io::Result<std::process::Output>, &str); 4] = [
+            (
+                Err(std::io::Error::from(std::io::ErrorKind::NotFound)),
+                "the GPU probe could not start ssh (",
+            ),
+            // Status first: a marker from a failed ssh is not an answer.
+            (
+                probe_out(255, b"has_gpu\n", b""),
+                "the GPU probe's ssh exited with exit status: 255; ",
+            ),
+            (
+                probe_out(0, b"", b""),
+                "the GPU probe answered \"\", neither has_gpu nor no_gpu",
+            ),
+            (probe_out(0, b"HAS_GPU", b""), "answered \"HAS_GPU\""),
+        ];
+        for (out, why) in cases {
+            let (gpu, note) = gpu_available_from(&out);
+            assert!(!gpu);
+            let note = note.expect("a fallback must say why");
+            assert!(note.contains(why), "{note:?} does not say {why:?}");
+            assert!(note.ends_with("; assuming no GPU"), "{note}");
+        }
+    }
+
+    /// The lines `probe_capability` prints: one per note, naming the host.
+    #[test]
+    fn probe_warnings_name_the_host_once_per_note() {
+        let notes = [
+            "a; assuming 4 threads".to_string(),
+            "b; assuming no GPU".to_string(),
+        ];
+        assert_eq!(
+            probe_warnings("pi4", &notes),
+            [
+                "warning: worker 'pi4': a; assuming 4 threads",
+                "warning: worker 'pi4': b; assuming no GPU",
+            ]
+        );
+        assert!(probe_warnings("pi4", &[]).is_empty());
     }
 }

@@ -24,6 +24,18 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A worker whose task stream cannot be read says so and exits 1** (FND-446,
+  #745). `fnec worker --stdio` took a read error on stdin for the end of it,
+  exited 0 and said nothing. It now prints `error: fnec worker: reading the task
+  stream failed (…); the worker stops here` and exits 1. `nec_worker::run_worker_stdio`
+  returns `std::io::Result<()>` to carry it.
+
+- **The SSH capability probe says why it fell back** (FND-445, #745). A probe
+  whose ssh failed read as a 4-thread host with no GPU, silently, and ssh's exit
+  status was never read. `probe_capability` now reads the status first and prints
+  one `warning: worker '…': …; assuming …` line per fallback, quoting what came
+  back. It reaches library callers of `connect_all` only; the CLI does not probe.
+
 - **The calibration offer does not take an answer it could not read for a "no"
   it remembers** (FND-440, #744). The `[y/N]` prompt read
   `read_line(..).is_ok() && "y"`, so end of input (Ctrl-D), a read error or an

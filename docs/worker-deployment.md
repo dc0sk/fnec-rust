@@ -356,6 +356,10 @@ there rather than through the worker.
 
 - Confirm `fnec` is installed at the correct path on the worker node.
 - Run `fnec worker --stdio < /dev/null` — it should exit cleanly with code 0.
+- A worker that cannot read its stdin says
+  `error: fnec worker: reading the task stream failed (…); the worker stops here`
+  on stderr and exits 1 (FND-446). In a `--hosts` run that line reaches the
+  controller's terminal, before the pool's own line about the worker.
 
 ### SSH connection refused
 
