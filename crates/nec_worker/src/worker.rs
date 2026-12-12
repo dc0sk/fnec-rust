@@ -15,9 +15,17 @@ pub use crate::protocol::MAX_LINE_BYTES;
 /// Run the worker stdio event loop.
 ///
 /// Reads newline-delimited JSON task messages from `reader` and writes
-/// newline-delimited JSON result messages to `writer`.  Blocks until EOF or
-/// until a `{"cmd":"shutdown"}` message is received.
-pub fn run_worker_stdio<R: BufRead, W: Write>(reader: R, mut writer: W) {
+/// newline-delimited JSON result messages to `writer`.  Returns `Ok` at EOF or
+/// when a `{"cmd":"shutdown"}` message is received.
+///
+/// # Errors
+///
+/// A read error on `reader`, returned as it is and with nothing more written.
+/// It used to end the loop as EOF does, so a worker whose task stream failed
+/// exited 0 with nothing said (FND-446). No `"unknown"` error line is written
+/// for it: the controller would take that as the answer of the task in flight
+/// (FND-326) and file the worker's death as that task's fault.
+pub fn run_worker_stdio<R: BufRead, W: Write>(reader: R, mut writer: W) -> std::io::Result<()> {
     let mut reader = reader;
     let mut buf: Vec<u8> = Vec::new();
     loop {
@@ -28,7 +36,8 @@ pub fn run_worker_stdio<R: BufRead, W: Write>(reader: R, mut writer: W) {
         // controller's side (FND-331): it caps the read itself, so the
         // allocation never happens, and drains an over-long line's tail.
         match read_bounded_line(&mut reader, &mut buf) {
-            Ok(BoundedRead::Eof) | Err(_) => break,
+            Ok(BoundedRead::Eof) => return Ok(()),
+            Err(e) => return Err(e),
             Ok(BoundedRead::Line) => {}
             Ok(BoundedRead::TooLong) => {
                 // Through `json!`, like every other line this worker writes
@@ -81,7 +90,7 @@ pub fn run_worker_stdio<R: BufRead, W: Write>(reader: R, mut writer: W) {
         }
 
         if is_shutdown(trimmed) {
-            break;
+            return Ok(());
         }
 
         let result = process_task_caught(trimmed);
@@ -515,7 +524,7 @@ mod tests {
         // protocol, and the assertions are on the protocol stream.
         let prev = std::panic::take_hook();
         std::panic::set_hook(Box::new(|_| {}));
-        run_worker_stdio(std::io::BufReader::new(input.as_bytes()), &mut out);
+        run_worker_stdio(std::io::BufReader::new(input.as_bytes()), &mut out).unwrap();
         std::panic::set_hook(prev);
 
         let text = String::from_utf8_lossy(&out);
@@ -562,7 +571,7 @@ mod tests {
         input.push_str("{\"cmd\":\"shutdown\"}\n");
 
         let mut out: Vec<u8> = Vec::new();
-        run_worker_stdio(std::io::BufReader::new(input.as_bytes()), &mut out);
+        run_worker_stdio(std::io::BufReader::new(input.as_bytes()), &mut out).unwrap();
         let text = String::from_utf8_lossy(&out);
         let lines: Vec<&str> = text.lines().collect();
 
@@ -615,7 +624,7 @@ mod tests {
         input.extend_from_slice(b"{\"cmd\":\"shutdown\"}\n");
 
         let mut out: Vec<u8> = Vec::new();
-        run_worker_stdio(std::io::BufReader::new(&input[..]), &mut out);
+        run_worker_stdio(std::io::BufReader::new(&input[..]), &mut out).unwrap();
         let text = String::from_utf8(out).expect("the worker writes UTF-8");
         let lines: Vec<serde_json::Value> = text
             .lines()
@@ -987,7 +996,7 @@ mod tests {
     fn worker_stdio_loop_handles_empty_input() {
         let input = b"";
         let mut output = Vec::new();
-        run_worker_stdio(&input[..], &mut output);
+        run_worker_stdio(&input[..], &mut output).unwrap();
         assert!(output.is_empty());
     }
 
@@ -995,7 +1004,7 @@ mod tests {
     fn worker_stdio_loop_handles_shutdown() {
         let input = b"{\"cmd\":\"shutdown\"}\n";
         let mut output = Vec::new();
-        run_worker_stdio(&input[..], &mut output);
+        run_worker_stdio(&input[..], &mut output).unwrap();
         assert!(output.is_empty());
     }
 
@@ -1003,7 +1012,54 @@ mod tests {
     fn worker_stdio_loop_skips_empty_lines() {
         let input = b"\n\n{\"cmd\":\"shutdown\"}\n";
         let mut output = Vec::new();
-        run_worker_stdio(&input[..], &mut output);
+        run_worker_stdio(&input[..], &mut output).unwrap();
         assert!(output.is_empty());
+    }
+
+    /// Serves `data`, then fails every read after it. The failure is
+    /// `ErrorKind::Other`, not `Interrupted`: `read_until` retries an
+    /// interrupted read for ever.
+    struct FailsAfter {
+        data: std::io::Cursor<Vec<u8>>,
+    }
+
+    impl std::io::Read for FailsAfter {
+        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+            match self.data.read(out)? {
+                0 => Err(std::io::Error::other("the task stream broke")),
+                n => Ok(n),
+            }
+        }
+    }
+
+    fn failing_after(data: &[u8]) -> std::io::BufReader<FailsAfter> {
+        std::io::BufReader::new(FailsAfter {
+            data: std::io::Cursor::new(data.to_vec()),
+        })
+    }
+
+    /// FND-446: a read error on the task stream is returned, not taken for EOF.
+    /// It ended the loop as EOF does, so the worker exited 0 with nothing said.
+    /// The answer to a line read before the error is already written: the error
+    /// does not eat earlier work, and nothing is written after it.
+    #[test]
+    fn a_read_error_is_returned_not_taken_for_eof() {
+        let mut out = Vec::new();
+        let r = run_worker_stdio(failing_after(b"{\"task_id\":\"before\"}\n"), &mut out);
+        let e = r.expect_err("a read error must not read as the end of the stream");
+        assert_eq!(e.to_string(), "the task stream broke");
+        let text = String::from_utf8(out).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 1, "{text}");
+        assert!(lines[0].contains("\"task_id\":\"before\""), "{text}");
+    }
+
+    /// A line cut off by the error is not processed as if it were whole.
+    #[test]
+    fn a_line_cut_off_by_a_read_error_is_not_processed() {
+        let mut out = Vec::new();
+        let r = run_worker_stdio(failing_after(b"{\"task_id\":\"cut"), &mut out);
+        assert!(r.is_err());
+        assert!(out.is_empty(), "{}", String::from_utf8_lossy(&out));
     }
 }
