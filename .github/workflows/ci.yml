@@ -251,6 +251,13 @@ jobs:
         run: |
           python3 scripts/test-check-json-string-interpolation.py
           python3 scripts/check-json-string-interpolation.py
+      # Every environment override through one reader (FND-436): std::env::var
+      # took a value that is not Unicode for unset. The self-test plants every
+      # spelling, so a pattern matching nothing fails.
+      - name: Environment overrides are read through env_override
+        run: |
+          python3 scripts/test-check-env-var.py
+          python3 scripts/check-env-var.py
       # Whether a host must run the GPU tests is decided by scripts/gpu-host.sh
       # (FND-419); its self-test runs on fake sysfs trees, so it needs no GPU.
       - name: GPU-host decision self-test

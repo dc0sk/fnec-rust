@@ -32,6 +32,43 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   break is not written, since the record is one stderr line: a warning names the
   field, its value quoted, once per run, and `--bench-format json` carries it. The
   in-repo `scripts/pi-benchmark-history.sh` still splits on commas (FND-443).
+- **fnec as 4nec2's kernel names a file name it cannot read, instead of saying
+  there was none** (FND-435, #740). A line of `nec2d.tmp` that is not UTF-8 text,
+  as 4nec2 on Windows writes a deck name with a character outside ASCII, was
+  reported as "STDIN NAMED NO INPUT FILE", and an unreadable stdin as "did not
+  name an input and an output file". The input name's defect is now the failure
+  4nec2 shows (`FNEC: THE INPUT FILE NAME ON STDIN IS NOT UTF-8 TEXT:
+  ..\out\ANT\xc4.inp; USE AN ASCII FILE NAME`); an output name's is on stderr,
+  with nothing written, since no name can be trusted to be the one 4nec2 reads.
+  4nec2 shows no stderr, and both lines carry the deck's name, so for such a deck
+  4nec2 still shows no fnec message; reading the ANSI code page as the old kernel
+  does is FND-438. Each line is read to at most 4096 bytes.
+
+- **An environment override set to bytes that are not valid Unicode is refused
+  or warned about, not silently ignored** (FND-436, #739). `std::env::var`
+  reports such a value as an error, and every override reader took any error for
+  "unset", so `FNEC_HALLEN_REL_RESIDUAL_CAVEAT`, `FNEC_SIN_FALLBACK_REL_MAX`,
+  `FNEC_DEVICE_REL_RESIDUAL_MAX`, `FNEC_DEVICE_PATTERN_MAX_DB` and
+  `FNEC_SWEEP_MEMORY_BUDGET_MB` ran on their defaults with nothing said while a
+  malformed text value was refused. All five now read through one function,
+  `nec_solver::validate::env_override`, and treat such a value as malformed:
+  `invalid NAME="1e\xFF-3" (not valid Unicode)`, refused where a malformed
+  value is refused (exit 2 on a solve, 1 under `converge`, an error from the
+  worker, the GUI and `fnec_py`) and warned about where it is warned about (the
+  sweep budget, which then runs unbudgeted rather than on the host's budget). A
+  new gate, `scripts/check-env-var.py`, refuses an environment read that loses
+  such a value, with an allow-list of the reads where unset is the right reading.
+
+- **The GUI refuses a dialog-picked path that is not valid Unicode instead of
+  writing to, or reading, another file** (FND-434, #738). The three file dialogs
+  turned the picked path into text with `to_string_lossy()`, so a byte that is
+  not UTF-8 became U+FFFD: Browse… then failed "cannot read" on a name never
+  chosen, and Save as… to such a file name wrote the deck to a different file
+  from the one confirmed in the dialog and bound the document to it. Browse…
+  now shows the refusal under the path rows and leaves the paths as they were;
+  Save as… reports it as a failed save and writes nothing. Through the XDG
+  portal; where rfd falls back to zenity, such a pick still comes back as a
+  silent cancel (rfd reads zenity's answer as UTF-8).
 
 - **An argument that is not valid Unicode is a usage error, not a panic**
   (FND-433, #737). `fnec` read its arguments with `std::env::args()`, which

@@ -2672,7 +2672,9 @@ pub(super) fn sweep_parallelism(
 /// of what the host and the process's own cgroup leave available (Linux; `None`
 /// elsewhere, which is no cap). `Err` names a malformed override.
 pub(super) fn sweep_memory_budget() -> Result<Option<u64>, String> {
-    if let Ok(v) = std::env::var("FNEC_SWEEP_MEMORY_BUDGET_MB") {
+    // A value that is not Unicode is malformed like `lots` (FND-436): warned,
+    // and the sweep runs unbudgeted, not on the host's budget.
+    if let Some(v) = nec_solver::validate::env_override("FNEC_SWEEP_MEMORY_BUDGET_MB")? {
         return v
             .trim()
             .parse::<u64>()

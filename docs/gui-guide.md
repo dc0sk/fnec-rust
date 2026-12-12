@@ -34,6 +34,11 @@ At the top of the control pane:
 - **Vars file** — optional `.toml`/`.json` variable map for decks that use
   `$VAR` tokens. **Browse…** picks one.
 
+The GUI keeps paths as text, so a path picked in a dialog that is not valid
+Unicode (a file or folder name with a byte that is not UTF-8) is refused: under
+the path rows for **Browse…**, as a failed save for **Save as…**. Rename the file
+or folder whose name the message shows with an escaped byte.
+
 ## The 3-D viewport
 
 | Action | Gesture |
