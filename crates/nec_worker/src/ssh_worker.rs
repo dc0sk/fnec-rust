@@ -27,6 +27,28 @@ pub struct SshWorkerHandle {
     hostname: String,
     ssh_user: Option<String>,
     binary_path: Option<String>,
+    /// Where this worker's stderr is shown, with the line budget every
+    /// connection of this handle shares (FND-448).
+    stderr: crate::pipe::StderrSink,
+}
+
+/// Spawn `ssh … -- <user_part> <binary> worker --stdio`, the one spawn of a
+/// remote worker for `connect` and `reconnect` alike, its stderr shown through
+/// `stderr` rather than inherited (FND-448).
+fn spawn_worker(
+    user_part: &str,
+    binary_path: Option<&str>,
+    stderr: &crate::pipe::StderrSink,
+) -> std::io::Result<crate::pipe::WorkerPipe> {
+    let child = ssh_command(user_part)
+        .arg(binary_path.unwrap_or("fnec"))
+        .arg("worker")
+        .arg("--stdio")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    Ok(crate::pipe::WorkerPipe::new(child, stderr.clone()))
 }
 
 /// Thread count assumed when the remote `nproc` probe gives no usable answer.
@@ -187,19 +209,12 @@ impl SshWorkerHandle {
             Some(u) => format!("{u}@{}", entry.hostname),
             None => entry.hostname.clone(),
         };
-        let binary = entry.binary_path.as_deref().unwrap_or("fnec");
-
-        let child = ssh_command(&user_part)
-            .arg(binary)
-            .arg("worker")
-            .arg("--stdio")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()?;
+        let stderr = crate::pipe::StderrSink::to_stderr(&format!("ssh:{}", entry.hostname));
+        let pipe = spawn_worker(&user_part, entry.binary_path.as_deref(), &stderr)?;
 
         Ok(Self {
-            pipe: crate::pipe::WorkerPipe::new(child),
+            pipe,
+            stderr,
             deadline: crate::pipe::DEFAULT_SOLVE_DEADLINE,
             hostname: entry.hostname.clone(),
             ssh_user: entry.ssh_user.clone(),
@@ -220,7 +235,7 @@ impl SshWorkerHandle {
     /// The same JSON-line protocol as [`LocalWorkerHandle::dispatch`].
     /// Connection errors (SSH auth failure, host unreachable) surface here
     /// as an `Err(String)` — the ssh child process writes errors to stderr
-    /// (inherited) and closes stdout.
+    /// (shown labelled, FND-448) and closes stdout.
     ///
     /// If the connection drops mid-task, a single reconnection is attempted
     /// automatically before returning an error.
@@ -252,8 +267,7 @@ impl SshWorkerHandle {
             Err(e) => return Err(e.into()),
         }
 
-        let label = self.label();
-        match self.pipe.answer_to(task, &label, start, self.deadline) {
+        match self.pipe.answer_to(task, start, self.deadline) {
             Ok(result) => Ok(result),
             Err(e) => {
                 // Reconnect only for a DROPPED connection. A timeout means the
@@ -275,7 +289,7 @@ impl SshWorkerHandle {
                 // The fresh connection runs the same login shell, so it pairs
                 // the same way (FND-326).
                 self.pipe
-                    .answer_to(task, &label, start, self.deadline)
+                    .answer_to(task, start, self.deadline)
                     .map_err(|e| self.who_closed_it(e))
             }
         }
@@ -324,20 +338,8 @@ impl SshWorkerHandle {
     pub fn reconnect(&mut self) -> Result<(), String> {
         self.pipe.kill();
 
-        let user_part = self.user_part();
-        let binary = self.binary_path.as_deref().unwrap_or("fnec");
-
-        let child = ssh_command(&user_part)
-            .arg(binary)
-            .arg("worker")
-            .arg("--stdio")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
+        self.pipe = spawn_worker(&self.user_part(), self.binary_path.as_deref(), &self.stderr)
             .map_err(|e| format!("reconnect failed for '{}': {e}", self.hostname))?;
-
-        self.pipe = crate::pipe::WorkerPipe::new(child);
 
         Ok(())
     }

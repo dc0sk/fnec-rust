@@ -53,8 +53,10 @@ ssh <worker-host> fnec worker --stdio
 
 The worker reads newline-delimited JSON task messages from `stdin` and writes
 newline-delimited JSON result messages to `stdout`.  Errors and diagnostics are
-written to `stderr` (captured separately by the SSH channel and forwarded to the
-controller log).
+written to `stderr`, which the SSH channel carries separately. The controller
+reads it and shows each line labelled, one line at a time and at most 64 per
+worker, as `warning: worker '<label>' stderr: …`; it is never passed through as
+it was written, which let a worker write a line of its own (FND-448).
 
 This design avoids any custom port or daemon; the SSH connection itself is the
 only network socket.
