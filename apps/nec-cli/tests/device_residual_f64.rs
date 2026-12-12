@@ -162,3 +162,43 @@ fn a_residual_inside_the_bound_stays_on_the_device() {
     common::assert_diag_field(&stderr, "solve_exec", "gpu");
     assert!(!stderr.contains(DEVICE_RESIDUAL_DECLINE), "{stderr}");
 }
+
+/// FND-436: a residual bound that is not valid Unicode is refused as a malformed
+/// one is, not read as unset. The bound is read once the device has answered, so
+/// this needs an adapter; without one the device never answers and it says SKIP.
+/// Read as unset, the healthy point stays on the device (`OnDevice`): red.
+#[cfg(unix)]
+#[test]
+fn a_residual_bound_that_is_not_unicode_is_refused() {
+    use std::os::unix::ffi::OsStrExt;
+    let file = TempDeck::new("fnec-devres-not-unicode.nec", &dipole_801());
+    let refused = gpu_attempt("bound not unicode", || {
+        let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+            .args(["--solver", "hallen", "--exec", "gpu"])
+            .arg(&file)
+            .env(
+                nec_solver::validate::DEVICE_REL_RESIDUAL_MAX_ENV,
+                std::ffi::OsStr::from_bytes(b"1e\xff-4"),
+            )
+            .output()
+            .expect("run fnec");
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        if stderr.contains(r#"invalid FNEC_DEVICE_REL_RESIDUAL_MAX="1e\xFF-4" (not valid Unicode)"#)
+        {
+            return Ok(out);
+        }
+        match classify_gpu_stderr(&stderr) {
+            GpuRun::Missed(why) => Err(why),
+            _ => panic!("the device answered and the bound was not refused:\n{stderr}"),
+        }
+    });
+    let Ok(out) = refused else {
+        eprintln!("SKIP: no wgpu adapter on this host - the bound is never read");
+        return;
+    };
+    assert!(
+        !out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

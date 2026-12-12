@@ -40,6 +40,104 @@ fn kernel_path(line: &str) -> PathBuf {
     }
 }
 
+/// The longest file-name line the kernel reads; 4nec2 writes `..\\out\\` and an
+/// 8-character name, so a longer line is not a name it wrote.
+const MAX_KERNEL_LINE: usize = 4096;
+
+/// One of the two lines 4nec2 writes to the kernel's stdin (FND-435). Each way a
+/// line can fail to be a name is its own case, so neither the input's failure
+/// report nor the output's error says "no name" for a name that was there.
+#[derive(Debug)]
+enum KernelLine {
+    /// End of input: no line.
+    Missing,
+    /// A line, as a path.
+    Path(PathBuf),
+    /// A line that is not UTF-8 text, as read (line end stripped, at most
+    /// [`MAX_KERNEL_LINE`] bytes). On Windows 4nec2 writes the ANSI code page, so
+    /// a non-ASCII deck name lands here; decoding it is FND-438.
+    NotText(Vec<u8>),
+    /// A line longer than [`MAX_KERNEL_LINE`]; the rest of it was skipped.
+    TooLong,
+    /// Reading stdin failed.
+    Unreadable(std::io::Error),
+}
+
+impl KernelLine {
+    /// What is wrong with the line, as the end of a sentence naming it; `None`
+    /// for a path or no line.
+    fn defect(&self) -> Option<String> {
+        match self {
+            KernelLine::Missing | KernelLine::Path(_) => None,
+            KernelLine::NotText(raw) => Some(format!(
+                "is not UTF-8 text: {}; use an ASCII file name",
+                shown_bytes(raw)
+            )),
+            KernelLine::TooLong => Some(format!("is longer than {MAX_KERNEL_LINE} bytes")),
+            KernelLine::Unreadable(e) => Some(format!("could not be read: {e}")),
+        }
+    }
+}
+
+/// Read one line, bounded, and say what it is. The next read starts at the next
+/// line whatever this one held, as `lines()` did.
+fn read_kernel_line(r: &mut impl BufRead) -> KernelLine {
+    let mut buf = Vec::new();
+    let limit = MAX_KERNEL_LINE as u64 + 1;
+    match std::io::Read::take(&mut *r, limit).read_until(b'\n', &mut buf) {
+        Ok(0) => return KernelLine::Missing,
+        Ok(_) => {}
+        Err(e) => return KernelLine::Unreadable(e),
+    }
+    if buf.last() != Some(&b'\n') && buf.len() > MAX_KERNEL_LINE {
+        // The rest of the line, discarded (`skip_until` is past the MSRV).
+        loop {
+            let chunk = match r.fill_buf() {
+                Ok(chunk) => chunk,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return KernelLine::Unreadable(e),
+            };
+            if chunk.is_empty() {
+                return KernelLine::TooLong;
+            }
+            match chunk.iter().position(|&b| b == b'\n') {
+                Some(i) => {
+                    r.consume(i + 1);
+                    return KernelLine::TooLong;
+                }
+                None => {
+                    let n = chunk.len();
+                    r.consume(n);
+                }
+            }
+        }
+    }
+    match String::from_utf8(buf) {
+        Ok(line) => KernelLine::Path(kernel_path(&line)),
+        Err(e) => {
+            let mut raw = e.into_bytes();
+            while matches!(raw.last(), Some(b'\n' | b'\r')) {
+                raw.pop();
+            }
+            KernelLine::NotText(raw)
+        }
+    }
+}
+
+/// Bytes as ASCII for a message 4nec2 shows: printable ASCII as it stands
+/// (backslashes included, as in every kernel path), anything else `\xNN`.
+fn shown_bytes(raw: &[u8]) -> String {
+    raw.iter()
+        .map(|&b| {
+            if (0x20..0x7f).contains(&b) {
+                char::from(b).to_string()
+            } else {
+                format!("\\x{b:02x}")
+            }
+        })
+        .collect()
+}
+
 /// The report 4nec2 receives: CRLF line ends, and fnec's warnings — which the
 /// kernel has no other channel for — as text lines before `RUN TIME`, where 4nec2
 /// tolerates free text (the insertion ablation) and shows it on F8.
@@ -76,21 +174,48 @@ pub(crate) fn run() -> ExitCode {
     }
     // The kernel's prompts, which 4nec2 does not read.
     let mut stdout = std::io::stdout();
-    let mut lines = stdin.lock().lines();
+    let mut stdin = stdin.lock();
     let _ = write!(stdout, " ENTER NAME OF INPUT FILE > ");
-    let input = lines.next().and_then(Result::ok).map(|l| kernel_path(&l));
+    let input = read_kernel_line(&mut stdin);
     let _ = write!(stdout, "ENTER NAME OF OUTPUT FILE > ");
-    let output = lines.next().and_then(Result::ok).map(|l| kernel_path(&l));
+    let output = read_kernel_line(&mut stdin);
     let _ = writeln!(stdout);
-    let Some(output) = output else {
-        eprintln!("error: nec2d-kernel: stdin did not name an input and an output file");
-        return ExitCode::FAILURE;
+    let output = match output {
+        KernelLine::Path(p) => p,
+        KernelLine::Missing => {
+            eprintln!("error: nec2d-kernel: stdin did not name an input and an output file");
+            return ExitCode::FAILURE;
+        }
+        bad => {
+            // Nothing is written: no name can be trusted to be the one 4nec2 reads.
+            // 4nec2 shows no stderr, and both lines carry the deck's name, so a name
+            // fnec refuses usually spoils both; every defective line is named here.
+            if let Some(why) = input.defect() {
+                eprintln!("error: nec2d-kernel: the input file name on stdin {why}");
+            }
+            if let Some(why) = bad.defect() {
+                eprintln!(
+                    "error: nec2d-kernel: the output file name on stdin {why}; nothing was written"
+                );
+            }
+            return ExitCode::FAILURE;
+        }
     };
     // Whenever an output path was read, something is written there: left alone,
     // the previous run's file would be read as this one's result.
     let report = match input {
-        Some(input) if !input.as_os_str().is_empty() => solve(&input),
-        _ => failure("FNEC: STDIN NAMED NO INPUT FILE"),
+        KernelLine::Path(input) if !input.as_os_str().is_empty() => solve(&input),
+        KernelLine::Path(_) | KernelLine::Missing => failure("FNEC: STDIN NAMED NO INPUT FILE"),
+        KernelLine::NotText(raw) => failure(&format!(
+            "FNEC: THE INPUT FILE NAME ON STDIN IS NOT UTF-8 TEXT: {}; USE AN ASCII FILE NAME",
+            shown_bytes(&raw)
+        )),
+        KernelLine::TooLong => failure(&format!(
+            "FNEC: THE INPUT FILE NAME ON STDIN IS LONGER THAN {MAX_KERNEL_LINE} BYTES"
+        )),
+        KernelLine::Unreadable(e) => failure(&format!(
+            "FNEC: THE INPUT FILE NAME ON STDIN COULD NOT BE READ: {e}"
+        )),
     };
     match std::fs::write(&output, report) {
         Ok(()) => ExitCode::SUCCESS,
@@ -213,6 +338,86 @@ mod tests {
             !CONTRACT.contains("unless the host has been calibrated"),
             "the contract claims a calibrated default the kernel does not have (FND-348)"
         );
+    }
+
+    fn lines_of(bytes: &[u8]) -> Vec<KernelLine> {
+        let mut r = std::io::Cursor::new(bytes);
+        let mut out = Vec::new();
+        loop {
+            match read_kernel_line(&mut r) {
+                KernelLine::Missing => return out,
+                l => out.push(l),
+            }
+        }
+    }
+
+    /// FND-435: a line that is not UTF-8 is that, not "no line", and the line after
+    /// it is still the next name.
+    #[test]
+    fn a_line_that_is_not_text_is_named_and_the_next_is_read() {
+        let lines = lines_of(b"..\\out\\ANT\xc4.inp\r\n..\\out\\ok.out\r\n");
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        match &lines[0] {
+            KernelLine::NotText(raw) => assert_eq!(shown_bytes(raw), "..\\out\\ANT\\xc4.inp"),
+            l => panic!("{l:?}"),
+        }
+        assert_eq!(
+            lines[0].defect().unwrap(),
+            "is not UTF-8 text: ..\\out\\ANT\\xc4.inp; use an ASCII file name"
+        );
+        assert!(
+            matches!(&lines[1], KernelLine::Path(p) if p.ends_with("ok.out")),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn a_line_with_no_end_is_read_whole() {
+        let lines = lines_of(b"..\\out\\a.inp");
+        assert!(
+            matches!(&lines[..], [KernelLine::Path(p)] if p.ends_with("a.inp")),
+            "{lines:?}"
+        );
+    }
+
+    /// A line longer than the bound is refused and skipped; the next line is read.
+    #[test]
+    fn an_overlong_line_is_refused_and_skipped() {
+        let mut bytes = vec![b'a'; MAX_KERNEL_LINE + 10];
+        bytes.extend_from_slice(b"\r\nnext.out\r\n");
+        let lines = lines_of(&bytes);
+        assert!(
+            matches!(&lines[..], [KernelLine::TooLong, KernelLine::Path(p)] if p.ends_with("next.out")),
+            "{lines:?}"
+        );
+        let mut exact = vec![b'a'; MAX_KERNEL_LINE - 1];
+        exact.push(b'\n');
+        assert!(matches!(&lines_of(&exact)[..], [KernelLine::Path(_)]));
+    }
+
+    /// A read that fails is that, not "no line"; the next read is still tried.
+    #[test]
+    fn a_read_error_is_named() {
+        struct Fails(bool);
+        impl std::io::Read for Fails {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Ok(0)
+            }
+        }
+        impl BufRead for Fails {
+            fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+                if std::mem::replace(&mut self.0, false) {
+                    Err(std::io::Error::other("boom"))
+                } else {
+                    Ok(b"ok.out\n")
+                }
+            }
+            fn consume(&mut self, _: usize) {}
+        }
+        let mut r = Fails(true);
+        let first = read_kernel_line(&mut r);
+        assert_eq!(first.defect().unwrap(), "could not be read: boom");
+        assert!(matches!(read_kernel_line(&mut r), KernelLine::Path(p) if p.ends_with("ok.out")));
     }
 
     #[test]
