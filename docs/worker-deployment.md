@@ -363,7 +363,8 @@ there rather than through the worker.
 - Run `fnec worker --stdio < /dev/null` — it should exit cleanly with code 0.
 - A worker that cannot read its stdin says
   `error: fnec worker: reading the task stream failed (…); the worker stops here`
-  on stderr and exits 1 (FND-446). In a `--hosts` run that line reaches the
+  on stderr and exits 1 (FND-446); one that cannot write its answers to stdout
+  says `writing an answer failed (…)` instead, and exits 1 too (FND-447). In a `--hosts` run that line reaches the
   controller's terminal, before the pool's own line about the worker.
 
 ### SSH connection refused

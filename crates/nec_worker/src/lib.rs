@@ -21,7 +21,7 @@ pub use hosts::{HostEntry, HostsConfig, HostsConfigError};
 pub use pool::{DispatchOutcome, WorkerPool};
 pub use protocol::{ErrorCode, Impedance, TaskMessage, TaskResult, WorkerSolverConfig, MESH};
 pub use ssh_worker::{connect_all, SshWorkerHandle};
-pub use worker::run_worker_stdio;
+pub use worker::{run_worker_stdio, WorkerStreamError};
 
 /// Encode a NEC deck string as base64 for inclusion in a [`TaskMessage`].
 pub fn encode_deck(deck: &str) -> String {
