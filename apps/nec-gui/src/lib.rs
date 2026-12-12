@@ -7,6 +7,7 @@
 pub mod app_state;
 pub mod camera;
 pub mod deck_write;
+pub mod dialog_path;
 pub mod mesh;
 pub mod model_doc;
 pub mod plot;

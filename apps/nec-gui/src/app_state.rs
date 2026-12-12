@@ -121,6 +121,9 @@ pub struct AppState {
     /// Deck-level caveats, shown on every tab rather than only the Solve panel:
     /// they describe the deck, not the action that was run.
     pub deck_warnings: Vec<String>,
+    /// Why the last Browse… pick was refused (a path that is not valid Unicode,
+    /// FND-434), shown under the path rows until the next path change or Browse.
+    pub path_notice: Option<String>,
     /// The swept range (MHz) the strip was last refreshed FOR, when the action that
     /// refreshed it was a sweep (FND-344): the strip then describes the sweep and
     /// says so. `None` after any other refresh — the strip is the deck's, at its
@@ -340,6 +343,7 @@ impl Default for AppState {
             editor_save_run: None,
             phase: SolvePhase::default(),
             deck_warnings: Vec::new(),
+            path_notice: None,
             deck_warnings_range: None,
             solver: crate::solve::SolverKind::Hallen,
             sweep_start: "14.0".into(),
@@ -500,6 +504,9 @@ pub enum Message {
     BrowseDeck,
     /// Open a native file picker for the vars path (handled in the binary).
     BrowseVars,
+    /// A Browse… pick was refused: its path is not valid Unicode, and the GUI
+    /// keeps paths as text (FND-434). The path fields are left as they were.
+    PathRefused(String),
     /// Open a native save dialog for the edited deck (handled in the binary).
     BrowseSaveDeck,
     /// User clicked "Add ground / load / source" to insert a control card.
@@ -743,6 +750,7 @@ impl AppState {
         match msg {
             Message::DeckPathChanged(p) => {
                 self.deck_path = p.clone();
+                self.path_notice = None;
                 // A load in flight for the old path would land as the editor
                 // document for the new one — and `SaveDeck` writes that document
                 // to whatever `deck_path` says now, so deck A's contents would
@@ -761,6 +769,7 @@ impl AppState {
             }
             Message::VarsPathChanged(p) => {
                 self.vars_path = p.clone();
+                self.path_notice = None;
                 // The editor load substitutes vars, so it is keyed on this path
                 // too (see the binary's `spawn_edit_load`).
                 self.editor_load_run = None;
@@ -1045,8 +1054,9 @@ impl AppState {
             }
             // Native file dialogs are opened in the binary's update(); the
             // resulting path change arrives as DeckPathChanged/VarsPathChanged/
-            // DeckSaved, so these two carry no core state.
-            Message::BrowseDeck | Message::BrowseVars => {}
+            // DeckSaved (or PathRefused), so these two only clear a refusal.
+            Message::BrowseDeck | Message::BrowseVars => self.path_notice = None,
+            Message::PathRefused(why) => self.path_notice = Some(why.clone()),
             // "Save as…" is the exception, and the trap in this fix: it writes the
             // file inline and applies `DeckSaved` itself, with no preceding
             // `SaveDeck`. Without an id minted here the guard would swallow that

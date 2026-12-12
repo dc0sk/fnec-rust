@@ -504,7 +504,17 @@ fn main() -> ExitCode {
 
     let sin_fallback_rel_max = if let Some(v) = sin_fallback_rel_max_cli {
         v
-    } else if let Ok(raw) = std::env::var("FNEC_SIN_FALLBACK_REL_MAX") {
+    } else if let Some(raw) = match nec_solver::validate::env_override("FNEC_SIN_FALLBACK_REL_MAX")
+    {
+        Ok(raw) => raw,
+        Err(e) => {
+            // Not valid Unicode: refused as a malformed value is (FND-436).
+            eprintln!("fnec {}", VERSION);
+            eprintln!("{USAGE}");
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    } {
         match raw.parse::<f64>() {
             Ok(v) if v.is_finite() && v > 0.0 => v,
             _ => {
