@@ -24,6 +24,19 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A worker line that is not UTF-8 is refused or skipped, not decoded lossily
+  or read as the worker closing** (FND-439, FND-441, #743). The worker decoded its
+  task line lossily, so a byte that is not UTF-8 inside the task id came back as
+  U+FFFD; the controller filed the answer as a stray, waited out the task's
+  deadline and evicted a healthy worker. It now answers such a line with a
+  `parse_error` under `"unknown"` (`transport: the task line is not UTF-8 text
+  (byte \xff at offset N), so no deck was read`) and reads on. On the controller's
+  side a worker stdout line that is not UTF-8 ended the pipe's reader, so a
+  remote login banner in Latin-1 read as a closed worker (over SSH, a reconnect
+  and resend that met the same banner). It is now a stray line, skipped and
+  warned about with its bytes shown as `\xNN`, cut to 120 bytes; a corrupt answer
+  line costs the task's deadline, as any garbled answer does.
+
 - **fnec as 4nec2's kernel names a file name it cannot read, instead of saying
   there was none** (FND-435, #740). A line of `nec2d.tmp` that is not UTF-8 text,
   as 4nec2 on Windows writes a deck name with a character outside ASCII, was
