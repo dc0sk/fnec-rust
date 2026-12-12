@@ -1113,3 +1113,93 @@ fn a_bench_json_record_escapes_a_deck_path_holding_control_characters() {
         assert!(written.ends_with(name), "{name:?}: {written:?}");
     }
 }
+
+/// One CSV record's fields, quoted as RFC 4180 quotes them (no line breaks: the
+/// record is one line).
+fn csv_fields(row: &str) -> Vec<String> {
+    let mut fields = vec![String::new()];
+    let (mut quoted, mut chars) = (false, row.chars().peekable());
+    while let Some(c) = chars.next() {
+        match (quoted, c) {
+            (true, '"') if chars.peek() == Some(&'"') => {
+                chars.next();
+                fields.last_mut().unwrap().push('"');
+            }
+            (true, '"') => quoted = false,
+            (false, '"') => quoted = true,
+            (false, ',') => fields.push(String::new()),
+            (_, c) => fields.last_mut().unwrap().push(c),
+        }
+    }
+    assert!(!quoted, "an unterminated quote: {row}");
+    fields
+}
+
+/// A deck path is the user's and `target` is `$HOSTNAME`: a comma in either
+/// gave the `bench_csv:` row 16 fields against the header's 15, and a quote was
+/// written raw (FND-432). Now each is quoted and reads back whole. Unix only:
+/// the file name holds a quote.
+#[cfg(unix)]
+#[test]
+fn a_bench_csv_record_quotes_a_deck_path_and_target_holding_a_comma() {
+    let body =
+        "GW 1 11 0 0 -5.282 0 0 5.282 0.001\nGE\nEX 0 1 6 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";
+    let deck = TempDeck::new("a,\"b\".nec", body);
+    let output = Command::new(env!("CARGO_BIN_EXE_fnec"))
+        .args(["--solver", "hallen", "--bench-format", "csv"])
+        .arg(deck.path())
+        .env("HOSTNAME", "h,x")
+        .output()
+        .unwrap_or_else(|e| panic!("failed to run fnec: {e}"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "fnec failed:\n{stderr}");
+    let rows: Vec<&str> = stderr
+        .lines()
+        .filter_map(|l| l.strip_prefix("bench_csv:"))
+        .collect();
+    assert_eq!(rows.len(), 2, "a header and one record:\n{stderr}");
+    let header = csv_fields(rows[0]);
+    let record = csv_fields(rows[1]);
+    assert_eq!(record.len(), header.len(), "{}", rows[1]);
+    assert_eq!(record[1], "h,x");
+    assert_eq!(record[2], deck.path().to_str().expect("a UTF-8 path"));
+}
+
+/// A line break, LF or a lone CR, cannot be carried in a one-line record: the
+/// record is not written, a warning says so with the value quoted, and nothing
+/// the path holds starts a line of its own (FND-432).
+#[cfg(unix)]
+#[test]
+fn a_bench_csv_record_is_not_written_for_a_deck_path_holding_a_line_break() {
+    let body =
+        "GW 1 11 0 0 -5.282 0 0 5.282 0.001\nGE\nEX 0 1 6 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";
+    for name in ["a\nbench_json:{}.nec", "a\nbench_csv:1,2.nec", "a\rb.nec"] {
+        let deck = TempDeck::new(name, body);
+        let output = Command::new(env!("CARGO_BIN_EXE_fnec"))
+            .args(["--solver", "hallen", "--bench-format", "csv"])
+            .arg(deck.path())
+            .output()
+            .unwrap_or_else(|e| panic!("failed to run fnec: {e}"));
+        let raw = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{name:?}: fnec failed:\n{raw}");
+        // Split on CR too: a reader with universal newlines would.
+        let lines: Vec<&str> = raw.split(['\n', '\r']).collect();
+        let csv: Vec<&&str> = lines
+            .iter()
+            .filter(|l| l.starts_with("bench_csv:"))
+            .collect();
+        assert_eq!(csv.len(), 1, "{name:?}: the header alone:\n{raw}");
+        assert!(
+            csv[0].starts_with("bench_csv:timestamp_unix_ms,"),
+            "{name:?}: {raw}"
+        );
+        assert!(
+            !lines.iter().any(|l| l.starts_with("bench_json:")),
+            "{name:?}: {raw}"
+        );
+        assert!(
+            raw.contains("holds a line break, so its bench_csv records are not written"),
+            "{name:?}: {raw}"
+        );
+    }
+}
