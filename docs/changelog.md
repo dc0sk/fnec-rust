@@ -24,6 +24,14 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The calibration offer does not take an answer it could not read for a "no"
+  it remembers** (FND-440, #744). The `[y/N]` prompt read
+  `read_line(..).is_ok() && "y"`, so end of input (Ctrl-D), a read error or an
+  answer that is not UTF-8 went down the decline path and was recorded as "not
+  asking again on this host". Such an answer is now no answer: fnec says so,
+  remembers nothing, and asks again on the next run. An empty line is still "no",
+  the prompt's default.
+
 - **fnec as 4nec2's kernel names a file name it cannot read, instead of saying
   there was none** (FND-435, #740). A line of `nec2d.tmp` that is not UTF-8 text,
   as 4nec2 on Windows writes a deck name with a character outside ASCII, was
