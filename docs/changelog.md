@@ -24,6 +24,14 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A `bench_csv:` record quotes its text fields, so a comma or a quote in the
+  deck path or `$HOSTNAME` no longer shifts its columns** (FND-432, #741). Each of
+  `target`, `deck`, `solver`, `diag_mode`, `pulse_rhs` and `exec` is quoted as
+  RFC 4180 quotes a field (wrapped in `"`, each `"` doubled, when it holds a comma
+  or a quote); read the rows with a CSV reader. A record whose field holds a line
+  break is not written, since the record is one stderr line: a warning names the
+  field, its value quoted, once per run, and `--bench-format json` carries it. The
+  in-repo `scripts/pi-benchmark-history.sh` still splits on commas (FND-443).
 - **fnec as 4nec2's kernel names a file name it cannot read, instead of saying
   there was none** (FND-435, #740). A line of `nec2d.tmp` that is not UTF-8 text,
   as 4nec2 on Windows writes a deck name with a character outside ASCII, was
