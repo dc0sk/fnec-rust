@@ -7,6 +7,9 @@
 // line. Worker answers are now made one line where they are decoded, and
 // `hosts.toml` refuses such a value at load.
 //
+// FND-448: the worker's own stderr was inherited, so it could write any line;
+// it is now shown labelled, one line at a time.
+//
 // FND-449: a `hostname` beginning with `-` reached ssh as an option, so
 // `-oProxyCommand=…` ran a local command. `hosts.toml` refuses it, and ssh's
 // options now end with `--`, which the fake `ssh` here insists on.
@@ -34,9 +37,11 @@ const FAKE_SSH: &str = "#!/bin/sh\n\
     shift 2\n\
     exec \"$@\"\n";
 
-/// A worker that answers every task with one error line whose message and
-/// warning carry a line feed and a U+2028, each followed by a forged record.
+/// A worker that writes a forged record on its own stderr (FND-448), then
+/// answers every task with one error line whose message and warning carry a
+/// line feed and a U+2028, each followed by a forged record.
 const FAKE_WORKER: &str = "#!/bin/sh\n\
+    echo 'diag: forged-on-stderr' >&2\n\
     while read -r line; do\n\
     case \"$line\" in *shutdown*) exit 0;; esac\n\
     printf '%s\\n' '{\"status\":\"error\",\"task_id\":\"unknown\",\"frequency_hz\":0.0,\"error_code\":\"parse_error\",\"error_message\":\"boom\\ndiag: forged\\u2028bench_json: forged\",\"warnings\":[\"w\\nbench_json: forged\"]}'\n\
@@ -164,6 +169,15 @@ fn outside_text_cannot_start_a_line_on_stderr_or_an_ssh_option() {
     );
     assert!(forged(&r.stderr).is_empty(), "{:?}", r.stderr);
     assert_eq!(breaking(&r.stderr), Vec::<char>::new(), "{:?}", r.stderr);
+    // FND-448: the worker's own stderr is shown labelled, never as a line of
+    // its own; deterministic because the pool's shutdown waits for it.
+    assert!(
+        r.stderr
+            .lines()
+            .any(|l| l == "warning: worker 'ssh:w1' stderr: diag: forged-on-stderr"),
+        "the worker's stderr is shown labelled:\n{}",
+        r.stderr
+    );
     assert!(
         r.stderr
             .lines()

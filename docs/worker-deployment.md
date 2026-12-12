@@ -90,6 +90,15 @@ Check with `ssh dc0sk@worker1.example.com true | od -c`: it must print nothing.
 Guard an interactive greeting with `[[ $- == *i* ]]`, or send it to stderr. A
 host that writes 64 such lines for one task is removed from the pool (FND-326).
 
+A worker's stderr, and ssh's own, is shown on the controller's stderr one line
+at a time as `warning: worker 'ssh:<host>' stderr: …`, each line cut to 512
+bytes and with line breaks and bidi controls escaped (FND-448). At most 64 lines
+are shown per worker across all its reconnects, then one `further lines not
+shown`; the rest is read and dropped. A greeting on stderr is shown, and spent
+from those 64, on every connection, so once a host has used them a later
+reconnect's ssh error is not shown either: keep the greeting off. A line with no
+line ending (a `\r` progress line) is shown when it ends.
+
 ---
 
 ## `hosts.toml` Configuration
@@ -364,8 +373,11 @@ there rather than through the worker.
 - A worker that cannot read its stdin says
   `error: fnec worker: reading the task stream failed (…); the worker stops here`
   on stderr and exits 1 (FND-446); one that cannot write its answers to stdout
-  says `writing an answer failed (…)` instead, and exits 1 too (FND-447). In a `--hosts` run that line reaches the
-  controller's terminal, before the pool's own line about the worker.
+  says `writing an answer failed (…)` instead, and exits 1 too (FND-447). In a
+  `--hosts` run that line reaches the controller's terminal as
+  `warning: worker 'ssh:<host>' stderr: error: fnec worker: …`, before the
+  pool's own line about the worker: the controller waits up to 0.5 s for a
+  worker's stderr when its stdout closes (FND-448).
 
 ### SSH connection refused
 

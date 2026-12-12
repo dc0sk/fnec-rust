@@ -24,6 +24,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A worker's stderr, and ssh's, is shown labelled and bounded, not passed
+  through** (FND-448, #748). It was inherited, so the remote side could write any
+  line of its own on the controller's stderr (a forged `diag:` line, a terminal
+  escape), unlabelled and without limit. Each line now reads
+  `warning: worker '<label>' stderr: …`, cut to 512 bytes and made one line; 64
+  lines per worker are shown, then one `further lines not shown`, and the rest is
+  drained so the worker never blocks. The controller waits up to 0.5 s for a
+  worker's stderr when its stdout closes and when the worker is shut down or
+  killed, so the worker's own explanation comes before the pool's line about it.
+
 - **Text from a worker or `hosts.toml` can no longer start a line of its own on
   stderr** (FND-444, #747). A line break in a worker's error message, warning,
   `exec_used` or `mesh`, or in a host name, reached the controller's stderr as it

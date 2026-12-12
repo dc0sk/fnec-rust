@@ -108,10 +108,11 @@ impl LocalWorkerHandle {
             .arg("--stdio")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
+            // Shown labelled and bounded, not inherited (FND-448).
+            .stderr(Stdio::piped())
             .spawn()?;
         Ok(Self {
-            pipe: crate::pipe::WorkerPipe::new(child),
+            pipe: crate::pipe::WorkerPipe::new(child, crate::pipe::StderrSink::to_stderr("local")),
             deadline: crate::pipe::DEFAULT_SOLVE_DEADLINE,
         })
     }
@@ -140,8 +141,7 @@ impl LocalWorkerHandle {
         let json = serde_json::to_string(task).map_err(|e| DispatchError::Task(e.to_string()))?;
         let start = std::time::Instant::now();
         self.pipe.send(&json, self.deadline)?;
-        self.pipe
-            .answer_to(task, &self.label(), start, self.deadline)
+        self.pipe.answer_to(task, start, self.deadline)
     }
 
     /// The label the pool and its warnings name this worker by.

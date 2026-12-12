@@ -67,15 +67,15 @@
 //! would wait behind it.
 
 use std::io::{BufReader, Write};
-use std::process::Child;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::process::{Child, ChildStderr};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::protocol::{
-    one_line, quoted_bytes, read_bounded_line, readable_task_id, BoundedRead, TaskMessage,
-    TaskResult, MAX_LINE_BYTES, QUOTE_BYTES, UNKNOWN_TASK_ID,
+    one_line, quoted_bytes, read_bounded_line, readable_task_id, shown_bytes, BoundedRead,
+    TaskMessage, TaskResult, MAX_LINE_BYTES, QUOTE_BYTES, UNKNOWN_TASK_ID,
 };
 use crate::DispatchError;
 
@@ -320,6 +320,122 @@ fn classify(line: Line, task: &TaskMessage) -> Reading {
     Reading::Answer(result)
 }
 
+/// How long a pipe waits for its worker's stderr to reach its end: when the
+/// handle ends (`kill`, `shutdown`), and when the worker's stdout closes, so the
+/// worker's own explanation is printed before the pool's line about it
+/// (FND-448). Bounded because stderr need not end when the child does: a
+/// ProxyCommand or ControlMaster grandchild of ssh can hold it open.
+pub const STDERR_GRACE: Duration = Duration::from_millis(500);
+
+/// Lines of a worker's stderr shown per handle, across its reconnects; then
+/// one "further lines not shown", and the rest is read and dropped (FND-448).
+pub const MAX_STDERR_LINES: usize = 64;
+
+/// How much of one stderr line is shown: a whole diagnostic line, so larger
+/// than [`QUOTE_BYTES`], which is sized for a quote inside a message.
+const STDERR_LINE_BYTES: usize = 512;
+
+/// Where a worker's stderr goes, under which label, and the budget of lines
+/// it shares with every other connection of the same handle (FND-448).
+///
+/// Every line is written with one `write_all`, its error ignored: an
+/// `eprintln!` panics when stderr fails, which would end the reading thread
+/// and stop the drain, and a worker whose stderr is not drained blocks.
+#[derive(Clone)]
+pub struct StderrSink {
+    out: Arc<Mutex<dyn Write + Send>>,
+    spent: Arc<AtomicUsize>,
+    label: String,
+}
+
+impl std::fmt::Debug for StderrSink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "StderrSink({:?})", self.label)
+    }
+}
+
+impl StderrSink {
+    /// The controller's own stderr, for the worker called `label`.
+    pub fn to_stderr(label: &str) -> Self {
+        Self::new(label, Arc::new(Mutex::new(std::io::stderr())))
+    }
+
+    /// Any writer, for a test that reads what was shown. The label is made one
+    /// line here: a `HostEntry` built in code is not checked at load (FND-444).
+    pub fn new(label: &str, out: Arc<Mutex<dyn Write + Send>>) -> Self {
+        Self {
+            out,
+            spent: Arc::new(AtomicUsize::new(0)),
+            label: one_line(label),
+        }
+    }
+
+    /// Show one line, if the budget allows. One `fetch_add` decides, so an old
+    /// connection's thread still draining and a new one's cannot both print the
+    /// last line or the notice.
+    fn show(&self, shown: &str) {
+        let line = match self.spent.fetch_add(1, Ordering::Relaxed) {
+            n if n < MAX_STDERR_LINES => {
+                format!("warning: worker '{}' stderr: {shown}\n", self.label)
+            }
+            n if n == MAX_STDERR_LINES => format!(
+                "warning: worker '{}' stderr: further lines not shown\n",
+                self.label
+            ),
+            _ => return,
+        };
+        let mut out = self
+            .out
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _ = out.write_all(line.as_bytes());
+        let _ = out.flush();
+    }
+}
+
+/// One stderr line as shown: without its line ending, cut to
+/// [`STDERR_LINE_BYTES`] (on a character boundary when it is text) with `…`,
+/// and made one line — `one_line` for text, `\xNN` for bytes that are not.
+fn shown_stderr_line(raw: &[u8]) -> String {
+    let mut raw = raw;
+    if let Some(r) = raw.strip_suffix(b"\n") {
+        raw = r.strip_suffix(b"\r").unwrap_or(r);
+    }
+    match std::str::from_utf8(raw) {
+        Ok(text) => {
+            if text.len() <= STDERR_LINE_BYTES {
+                return one_line(text);
+            }
+            let mut end = STDERR_LINE_BYTES;
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            format!("{}…", one_line(&text[..end]))
+        }
+        Err(_) if raw.len() <= STDERR_LINE_BYTES => shown_bytes(raw),
+        Err(_) => format!("{}…", shown_bytes(&raw[..STDERR_LINE_BYTES])),
+    }
+}
+
+/// Read a worker's stderr to its end, showing each line through `sink` until
+/// `muted`, and say when the end is reached. Lines read while muted are
+/// dropped without spending the budget.
+fn pump_stderr(stderr: ChildStderr, sink: StderrSink, muted: Arc<AtomicBool>, done: Sender<()>) {
+    let mut reader = BufReader::new(stderr);
+    let mut buf = Vec::new();
+    loop {
+        let shown = match read_bounded_line(&mut reader, &mut buf) {
+            Ok(BoundedRead::Eof) | Err(_) => break,
+            Ok(BoundedRead::TooLong) => format!("a line past the {MAX_LINE_BYTES}-byte maximum"),
+            Ok(BoundedRead::Line) => shown_stderr_line(&buf),
+        };
+        if !muted.load(Ordering::Relaxed) {
+            sink.show(&shown);
+        }
+    }
+    let _ = done.send(());
+}
+
 /// One line for the writer thread, and where to say how the write went.
 struct Job {
     line: String,
@@ -342,6 +458,13 @@ pub struct WorkerPipe {
     /// Every line the reader thread has handed over — the tripwire for the
     /// queue's bound.
     queued: Arc<AtomicUsize>,
+    /// The worker's name in every line about it; one source (FND-448).
+    label: String,
+    /// Signalled (or dropped) when the stderr thread reaches the end.
+    stderr_done: Receiver<()>,
+    stderr_ended: bool,
+    /// Set when the handle ends: the stderr thread reads on and shows nothing.
+    muted: Arc<AtomicBool>,
 }
 
 impl std::fmt::Debug for Job {
@@ -351,10 +474,22 @@ impl std::fmt::Debug for Job {
 }
 
 impl WorkerPipe {
-    /// Take ownership of a spawned child and start pumping its stdout.
-    pub fn new(mut child: Child) -> Self {
+    /// Take ownership of a spawned child and start pumping its stdout, and its
+    /// stderr into `stderr` (FND-448: it was inherited, so a worker or ssh
+    /// could write any line of its own on the controller's stderr).
+    pub fn new(mut child: Child, stderr: StderrSink) -> Self {
         let mut stdin = child.stdin.take().expect("stdin must be piped");
         let stdout = child.stdout.take().expect("stdout must be piped");
+        let err = child.stderr.take().expect("stderr must be piped");
+        let label = stderr.label.clone();
+        let muted = Arc::new(AtomicBool::new(false));
+        let (done, stderr_done) = mpsc::channel();
+        {
+            let muted = Arc::clone(&muted);
+            // Detached; waited for, bounded, by `kill`, `shutdown` and a closed
+            // stdout (`end_of_stderr`).
+            std::thread::spawn(move || pump_stderr(err, stderr, muted, done));
+        }
         let (jobs, queue) = mpsc::channel::<Job>();
         // Detached, never joined (see the module doc).
         std::thread::spawn(move || {
@@ -411,7 +546,30 @@ impl WorkerPipe {
             strays: 0,
             warned: false,
             queued,
+            label,
+            stderr_done,
+            stderr_ended: false,
+            muted,
         }
+    }
+
+    /// Wait up to `grace` for the stderr thread to reach the end of the
+    /// worker's stderr. A signal and a dropped sender both mean it has.
+    fn end_of_stderr(&mut self, grace: Duration) {
+        if self.stderr_ended {
+            return;
+        }
+        match self.stderr_done.recv_timeout(grace) {
+            Ok(()) | Err(RecvTimeoutError::Disconnected) => self.stderr_ended = true,
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+    }
+
+    /// The handle is ending: wait for the stderr, bounded, then mute it, so no
+    /// line about this worker follows the handle's end.
+    fn finish_stderr(&mut self) {
+        self.end_of_stderr(STDERR_GRACE);
+        self.muted.store(true, Ordering::Relaxed);
     }
 
     /// Hand one line to the worker, waiting up to `deadline` for it to be written.
@@ -442,7 +600,7 @@ impl WorkerPipe {
 
     /// The answer to `task` — the line that names it — within `deadline` after
     /// `start`, the task's one deadline across its write and this read
-    /// (FND-101). `worker` labels the warning.
+    /// (FND-101). The pipe's label names the worker in the warning.
     ///
     /// Stray lines are skipped (see the module doc): the first time a worker
     /// writes any, one warning quotes them. A worker that writes
@@ -451,7 +609,6 @@ impl WorkerPipe {
     pub fn answer_to(
         &mut self,
         task: &TaskMessage,
-        worker: &str,
         start: Instant,
         deadline: Duration,
     ) -> Result<TaskResult, DispatchError> {
@@ -502,6 +659,7 @@ impl WorkerPipe {
             };
             if skipped > 0 && !self.warned {
                 self.warned = true;
+                let worker = &self.label;
                 eprintln!(
                     "warning: worker '{worker}' wrote {skipped} line{} that {} not the answer \
                      to task '{}' before answering it; ignored: {}{}. Keep the worker \
@@ -544,17 +702,31 @@ impl WorkerPipe {
                 "worker did not answer within {:.1}s",
                 deadline.as_secs_f64()
             ))),
-            Err(RecvTimeoutError::Disconnected) => Err(DispatchError::Worker(
-                "worker closed stdout unexpectedly".to_string(),
-            )),
+            Err(RecvTimeoutError::Disconnected) => {
+                // The worker's own explanation, if it wrote one, is shown
+                // before the pool's line about it. Not muted: the pipe is
+                // still alive, and a reconnect may follow.
+                self.end_of_stderr(STDERR_GRACE);
+                Err(DispatchError::Worker(
+                    "worker closed stdout unexpectedly".to_string(),
+                ))
+            }
         }
     }
 
     /// Ask the worker to exit, wait `SHUTDOWN_GRACE`, then kill it.
     ///
     /// Bounded on purpose: an unbounded `wait()` here hangs a run that has
-    /// already produced every answer it was asked for (FND-137).
+    /// already produced every answer it was asked for (FND-137). Then up to
+    /// [`STDERR_GRACE`] more for the worker's stderr (FND-448), so the bound is
+    /// the sum of the two.
     pub fn shutdown(&mut self) -> std::io::Result<std::process::ExitStatus> {
+        let status = self.shutdown_child();
+        self.finish_stderr();
+        status
+    }
+
+    fn shutdown_child(&mut self) -> std::io::Result<std::process::ExitStatus> {
         // One grace for the line and the exit together, so a handle whose writer
         // is stuck still keeps the promised bound.
         let start = Instant::now();
@@ -590,10 +762,12 @@ impl WorkerPipe {
         }
     }
 
-    /// Kill the child. Closing its stdout is what ends the reader thread.
+    /// Kill the child. Closing its stdout is what ends the reader thread. Its
+    /// stderr is waited for, bounded, then muted (FND-448).
     pub fn kill(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+        self.finish_stderr();
     }
 }
 
@@ -608,13 +782,22 @@ mod tests {
     const LONG_LINE: usize = 2 * 1024 * 1024;
 
     fn pipe_to(script: &str) -> WorkerPipe {
+        pipe_with_sink(script).0
+    }
+
+    /// A pipe to `sh -c script` whose stderr is shown into a buffer the test
+    /// reads, labelled `L`.
+    fn pipe_with_sink(script: &str) -> (WorkerPipe, Arc<Mutex<Vec<u8>>>) {
         let child = Command::new("sh")
             .args(["-c", script])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .spawn()
             .expect("spawn sh");
-        WorkerPipe::new(child)
+        let shown = Arc::new(Mutex::new(Vec::new()));
+        let sink = StderrSink::new("L", shown.clone());
+        (WorkerPipe::new(child, sink), shown)
     }
 
     /// FND-244: a child that never reads stdin. The write is bounded: it comes
@@ -730,12 +913,7 @@ mod tests {
     #[test]
     fn a_banner_before_the_answer_is_skipped_and_counted() {
         let mut pipe = printing(&["banner from .bashrc".to_string(), ok_line("t1", 14.2e6)]);
-        let r = pipe.answer_to(
-            &task("t1", 14.2e6),
-            "test",
-            Instant::now(),
-            Duration::from_secs(20),
-        );
+        let r = pipe.answer_to(&task("t1", 14.2e6), Instant::now(), Duration::from_secs(20));
         let strays = pipe.stray_lines();
         pipe.kill();
         let r = r.expect("the answer after a banner must be this task's");
@@ -747,12 +925,7 @@ mod tests {
     #[test]
     fn an_answer_with_no_banner_reads_no_stray() {
         let mut pipe = printing(&[ok_line("t1", 14.2e6)]);
-        let r = pipe.answer_to(
-            &task("t1", 14.2e6),
-            "test",
-            Instant::now(),
-            Duration::from_secs(20),
-        );
+        let r = pipe.answer_to(&task("t1", 14.2e6), Instant::now(), Duration::from_secs(20));
         let strays = pipe.stray_lines();
         pipe.kill();
         assert!(r.is_ok(), "{r:?}");
@@ -764,12 +937,7 @@ mod tests {
     #[test]
     fn a_result_for_another_task_is_a_stray() {
         let mut pipe = printing(&[ok_line("stale", 1.0e6), ok_line("t1", 14.2e6)]);
-        let r = pipe.answer_to(
-            &task("t1", 14.2e6),
-            "test",
-            Instant::now(),
-            Duration::from_secs(20),
-        );
+        let r = pipe.answer_to(&task("t1", 14.2e6), Instant::now(), Duration::from_secs(20));
         let strays = pipe.stray_lines();
         pipe.kill();
         let r = r.expect("the stale line must be skipped");
@@ -782,12 +950,7 @@ mod tests {
     #[test]
     fn the_right_id_at_another_frequency_is_refused() {
         let mut pipe = printing(&[ok_line("t1", 13.5e6)]);
-        let r = pipe.answer_to(
-            &task("t1", 14.2e6),
-            "test",
-            Instant::now(),
-            Duration::from_secs(20),
-        );
+        let r = pipe.answer_to(&task("t1", 14.2e6), Instant::now(), Duration::from_secs(20));
         pipe.kill();
         match r {
             Err(DispatchError::Task(m)) => assert!(m.contains("13500000"), "{m}"),
@@ -803,19 +966,14 @@ mod tests {
         let err = r#"{"status":"error","task_id":"unknown","frequency_hz":0.0,"error_code":"parse_error","error_message":"x"}"#;
         let mut pipe = printing(&[err.to_string()]);
         let start = Instant::now();
-        let r = pipe.answer_to(&task("t1", 14.2e6), "test", start, Duration::from_secs(20));
+        let r = pipe.answer_to(&task("t1", 14.2e6), start, Duration::from_secs(20));
         let took = start.elapsed();
         pipe.kill();
         assert!(matches!(&r, Ok(TaskResult::Error { .. })), "{r:?}");
         assert!(took < Duration::from_secs(5), "took {took:?}");
 
         let mut pipe = printing(&[ok_line("unknown", 14.2e6)]);
-        let r = pipe.answer_to(
-            &task("t1", 14.2e6),
-            "test",
-            Instant::now(),
-            Duration::from_secs(20),
-        );
+        let r = pipe.answer_to(&task("t1", 14.2e6), Instant::now(), Duration::from_secs(20));
         pipe.kill();
         assert!(matches!(&r, Err(DispatchError::Task(_))), "{r:?}");
     }
@@ -826,7 +984,7 @@ mod tests {
     fn an_unreadable_line_naming_the_task_is_a_task_fault() {
         let mut pipe = printing(&[r#"{"status":"ok","task_id":"t1"}"#.to_string()]);
         let start = Instant::now();
-        let r = pipe.answer_to(&task("t1", 14.2e6), "test", start, Duration::from_secs(20));
+        let r = pipe.answer_to(&task("t1", 14.2e6), start, Duration::from_secs(20));
         pipe.kill();
         assert!(
             matches!(&r, Err(DispatchError::Task(m)) if m.contains("unreadable")),
@@ -841,7 +999,7 @@ mod tests {
     fn a_worker_that_only_babbles_is_a_worker_fault() {
         let mut pipe = pipe_to("exec yes banner");
         let start = Instant::now();
-        let r = pipe.answer_to(&task("t1", 14.2e6), "test", start, Duration::from_secs(30));
+        let r = pipe.answer_to(&task("t1", 14.2e6), start, Duration::from_secs(30));
         let took = start.elapsed();
         let strays = pipe.stray_lines();
         pipe.kill();
@@ -887,12 +1045,7 @@ mod tests {
         // line missing, a build without the check also times out, on the gap.
         wait_until_queued(&pipe, lines.len());
         let start = Instant::now() - Duration::from_millis(200);
-        let r = pipe.answer_to(
-            &task("t1", 14.2e6),
-            "test",
-            start,
-            Duration::from_millis(100),
-        );
+        let r = pipe.answer_to(&task("t1", 14.2e6), start, Duration::from_millis(100));
         let strays = pipe.stray_lines();
         pipe.kill();
         assert!(
@@ -963,12 +1116,7 @@ mod tests {
             "printf '\\377banner\\n'; printf '%s\\n' '{}'; exec sleep 300",
             ok_line("t1", 14.2e6)
         ));
-        let r = pipe.answer_to(
-            &task("t1", 14.2e6),
-            "test",
-            Instant::now(),
-            Duration::from_secs(20),
-        );
+        let r = pipe.answer_to(&task("t1", 14.2e6), Instant::now(), Duration::from_secs(20));
         let strays = pipe.stray_lines();
         pipe.kill();
         let r = r.expect("the answer after a banner that is not text must be this task's");
@@ -1088,5 +1236,132 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    fn shown(sink: &Arc<Mutex<Vec<u8>>>) -> String {
+        String::from_utf8(sink.lock().unwrap().clone()).unwrap()
+    }
+
+    /// FND-448: one stderr line as shown — line ending stripped, cut on a
+    /// character boundary, made one line, bytes that are not text as `\xNN`.
+    #[test]
+    fn a_stderr_line_is_shown_cut_and_on_one_line() {
+        assert_eq!(shown_stderr_line(b"diag: x\r\n"), "diag: x");
+        assert_eq!(
+            shown_stderr_line("a\u{2028}diag: x\n".as_bytes()),
+            "a\\u{2028}diag: x"
+        );
+        assert_eq!(shown_stderr_line(b"\xffbad\n"), "\\xffbad");
+        let long = "é".repeat(STDERR_LINE_BYTES);
+        let cut = shown_stderr_line(long.as_bytes());
+        assert!(
+            cut.ends_with('…') && cut.len() <= STDERR_LINE_BYTES + '…'.len_utf8(),
+            "{cut}"
+        );
+    }
+
+    /// FND-448: a worker's stderr is shown labelled, through the sink, and
+    /// `kill` waits for it. It was inherited, so a worker could write any line.
+    #[test]
+    fn a_workers_stderr_is_shown_labelled() {
+        let (mut pipe, sink) = pipe_with_sink("echo 'diag: forged' >&2; exit 0");
+        // Exited on its own first: a kill could land before the `echo`.
+        pipe.exit_status_within(Duration::from_secs(10))
+            .expect("exited");
+        pipe.kill();
+        assert_eq!(shown(&sink), "warning: worker 'L' stderr: diag: forged\n");
+    }
+
+    /// FND-448: past [`MAX_STDERR_LINES`] one notice is shown and the rest is
+    /// read and dropped, so a worker writing more than any pipe buffer (1 MiB at
+    /// most) is never blocked and still answers. Bounded from outside, so a
+    /// drain that stops fails this test instead of hanging the suite. The line
+    /// after the flood is what catches a reader that stops by closing its end:
+    /// the write then kills the shell (EPIPE), as `eprintln!` would kill a
+    /// worker, and no answer comes.
+    #[test]
+    fn stderr_past_the_cap_is_drained_not_shown() {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut pipe, sink) = pipe_with_sink(
+                "yes 0123456789012345678901234567890 | head -n 40000 >&2; \
+                 echo after-the-flood >&2; read l; \
+                 echo '{\"status\":\"error\",\"task_id\":\"t1\",\"frequency_hz\":0.0,\
+                 \"error_code\":\"parse_error\",\"error_message\":\"m\"}'; exec sleep 300",
+            );
+            let start = Instant::now();
+            pipe.send("{}", Duration::from_secs(20)).expect("send");
+            let r = pipe.answer_to(&task("t1", 1.0), start, Duration::from_secs(20));
+            pipe.kill();
+            let _ = tx.send((r.is_ok(), shown(&sink)));
+        });
+        let (answered, text) = rx
+            .recv_timeout(Duration::from_secs(40))
+            .expect("a worker past the stderr cap was blocked");
+        assert!(answered);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), MAX_STDERR_LINES + 1);
+        assert_eq!(
+            lines[MAX_STDERR_LINES],
+            "warning: worker 'L' stderr: further lines not shown"
+        );
+    }
+
+    /// FND-448: when stdout closes, the worker's explanation on stderr is shown
+    /// before the pipe says so, so it precedes the pool's line. Stdout closes at
+    /// once and the explanation comes 200 ms later: only the wait shows it.
+    #[test]
+    fn the_workers_last_words_precede_the_closed_stdout() {
+        let (mut pipe, sink) = pipe_with_sink("exec 1>&-; sleep 0.2; echo boom >&2");
+        let r = pipe.answer_to(&task("t1", 1.0), Instant::now(), Duration::from_secs(20));
+        assert!(
+            matches!(&r, Err(DispatchError::Worker(m)) if m.contains("closed stdout")),
+            "{r:?}"
+        );
+        assert_eq!(shown(&sink), "warning: worker 'L' stderr: boom\n");
+        pipe.kill();
+    }
+
+    /// FND-448: stderr held open past the child's exit (a grandchild, as a
+    /// ProxyCommand can) bounds `kill` and is muted after it: nothing about
+    /// the worker is shown once its handle has ended.
+    #[test]
+    fn stderr_after_the_handle_ends_is_not_shown() {
+        let (mut pipe, sink) = pipe_with_sink("(sleep 1; echo late >&2) & exit 0");
+        // `sh` exited on its own, leaving the grandchild holding stderr.
+        pipe.exit_status_within(Duration::from_secs(10))
+            .expect("exited");
+        let start = Instant::now();
+        pipe.kill();
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            start.elapsed()
+        );
+        // Past the grandchild's line and the end of stderr.
+        pipe.stderr_done
+            .recv_timeout(Duration::from_secs(5))
+            .expect("stderr ended");
+        assert_eq!(shown(&sink), "");
+    }
+
+    /// FND-448: `shutdown` waits, bounded, for what the worker writes on
+    /// stderr as it goes. The line arrives 200 ms after the child exits (from a
+    /// grandchild), so only the wait shows it.
+    #[test]
+    fn shutdown_waits_for_the_workers_last_stderr() {
+        let (mut pipe, sink) = pipe_with_sink("read l; (sleep 0.2; echo bye >&2) & exit 0");
+        let _ = pipe.shutdown();
+        assert_eq!(shown(&sink), "warning: worker 'L' stderr: bye\n");
+    }
+
+    /// The same for `kill`, the end of every handle that is dropped or evicted.
+    #[test]
+    fn kill_waits_for_the_workers_last_stderr() {
+        let (mut pipe, sink) = pipe_with_sink("(sleep 0.2; echo bye >&2) & exit 0");
+        pipe.exit_status_within(Duration::from_secs(10))
+            .expect("exited");
+        pipe.kill();
+        assert_eq!(shown(&sink), "warning: worker 'L' stderr: bye\n");
     }
 }
