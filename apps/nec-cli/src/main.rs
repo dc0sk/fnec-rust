@@ -1064,10 +1064,11 @@ fn main() -> ExitCode {
     let mut max_parallel = usize::MAX;
     let mut chunk = usize::MAX;
     if sweeping {
-        let budget = solve_session::sweep_memory_budget().unwrap_or_else(|e| {
-            eprintln!("warning: {e}; the sweep's memory is not budgeted");
-            None
-        });
+        let memory = solve_session::sweep_memory_budget();
+        if let Some(w) = &memory.warning {
+            eprintln!("warning: {w}");
+        }
+        let budget = memory.bytes;
         let pool = if execution_mode == ExecutionMode::Gpu {
             1
         } else {
@@ -1087,10 +1088,17 @@ fn main() -> ExitCode {
                         mb(budget)
                     );
                 } else if b.threads < pool {
+                    // Named by its source: an explicit override is not "half the
+                    // available memory" (FND-437).
+                    let from = match memory.source {
+                        solve_session::BudgetSource::Override => {
+                            "set by FNEC_SWEEP_MEMORY_BUDGET_MB; FND-187"
+                        }
+                        _ => "half the available memory; FNEC_SWEEP_MEMORY_BUDGET_MB sets it; FND-187",
+                    };
                     eprintln!(
                         "info: the sweep solves {} of its points at a time, not {pool}: each holds \
-                         about {} MB and the memory budget is {} MB (half the available memory; \
-                         FNEC_SWEEP_MEMORY_BUDGET_MB sets it; FND-187)",
+                         about {} MB and the memory budget is {} MB ({from})",
                         b.threads,
                         mb(b.per_point),
                         mb(budget)
