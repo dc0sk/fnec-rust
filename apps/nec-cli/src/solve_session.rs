@@ -143,14 +143,15 @@ pub(super) struct BenchRecord {
 #[derive(Debug, Clone)]
 pub(super) struct PointFailure {
     pub(super) message: String,
-    pub(super) bench: BenchRecord,
+    /// Boxed: a `Result` carrying it inline is 168 bytes wider on every point.
+    pub(super) bench: Box<BenchRecord>,
 }
 
 impl PointFailure {
     pub(super) fn new(message: String, exec: &str, pulse_rhs: &str, freq_hz: f64) -> Self {
         Self {
             message,
-            bench: BenchRecord {
+            bench: Box::new(BenchRecord {
                 mode: String::new(),
                 pulse_rhs: pulse_rhs.to_string(),
                 exec: exec.to_string(),
@@ -159,7 +160,7 @@ impl PointFailure {
                 rel_res: None,
                 diag_spread: None,
                 sin_rel_res: None,
-            },
+            }),
         }
     }
 }

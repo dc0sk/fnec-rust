@@ -54,10 +54,10 @@ pub(super) fn emit_bench_record(
     match format {
         BenchFormat::Human => {}
         BenchFormat::Csv => {
-            emit_bench_record_csv(target, deck, solver, run, status, elapsed_ms, bench)
+            emit_bench_record_csv(target, deck, solver, run, status, elapsed_ms, bench);
         }
         BenchFormat::Json => {
-            emit_bench_record_json(target, deck, solver, run, status, elapsed_ms, bench)
+            emit_bench_record_json(target, deck, solver, run, status, elapsed_ms, bench);
         }
     }
 }
@@ -101,6 +101,7 @@ pub(super) fn csv_field(s: &str) -> std::borrow::Cow<'_, str> {
 /// worker's word (FND-432). `Err` names the fields holding a line break: quoting
 /// would keep the CSV valid, but the record is one prefixed stderr line, and a
 /// break would split it, the tail without its prefix or forging another record.
+#[allow(clippy::too_many_arguments)]
 fn bench_record_csv(
     timestamp_unix_ms: u128,
     target: &str,
@@ -198,6 +199,7 @@ fn emit_bench_record_json(
 /// [`json_str`](super::json_write::json_str): `deck` is the user's path and
 /// `target` is `$HOSTNAME`, and a tab or line feed in either wrote a record no
 /// strict parser reads, a line feed splitting it into two lines (FND-431).
+#[allow(clippy::too_many_arguments)]
 fn bench_record_json(
     timestamp_unix_ms: u128,
     target: &str,
