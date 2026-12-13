@@ -748,7 +748,14 @@ pub(crate) fn group_sections(
 ) -> PathGrouping {
     let k = 2.0 * std::f64::consts::PI * freq_hz / crate::constants::C0;
     let sources = corner_sources(segs, ground, freq_hz);
-    match section_layout(segs, paths, k, &sources, gaps) {
+    match section_layout(
+        segs,
+        paths,
+        k,
+        &sources,
+        gaps,
+        crate::section_graph::CORNER_PARALLEL_MIN_ROWS,
+    ) {
         Some((group_of, bends)) => (group_of, path_end_rows(segs, paths), bends),
         None => {
             let (path_of, free_ends) = group_paths(segs, paths);
@@ -861,6 +868,74 @@ pub(crate) fn corner_sources(
     out
 }
 
+/// The corner-term entries `(row, column, value)` of one straight section of a
+/// conductor path, `rows` its listed segments and `(s_ref, pt, tan)` its
+/// reference (FND-162 stage 4), from every source not parallel to it.
+///
+/// Entry `e` is source `e / rows.len()` (of the non-parallel ones, in `sources`
+/// order), row `e % rows.len()`: the source-outer, row-inner order of the loop
+/// this replaced (FND-413), which is the order the entries are applied in
+/// (`linear.rs`) and summed in by `ResidualInputs::residual`. With at least
+/// `par_min` segments they are formed across the rayon pool by an indexed map,
+/// which collects in index order; which thread forms an entry does not enter its
+/// bits.
+fn section_corner(
+    segs: &[Segment],
+    p: &ConductorPath,
+    rows: std::ops::Range<usize>,
+    (s_ref, pt, tan): (f64, [f64; 3], [f64; 3]),
+    sources: &[CornerSource],
+    k: f64,
+    par_min: usize,
+) -> Vec<(usize, usize, Complex64)> {
+    let at = |s: f64| {
+        [
+            pt[0] + (s - s_ref) * tan[0],
+            pt[1] + (s - s_ref) * tan[1],
+            pt[2] + (s - s_ref) * tan[2],
+        ]
+    };
+    let sec_len: f64 = rows.clone().map(|i| segs[p.segs[i]].length).sum();
+    // The non-parallel sources and their breakpoints, in `sources` order.
+    let live: Vec<(&CornerSource, Vec<f64>)> = sources
+        .iter()
+        .filter(|src| !crate::corner::parallel(tan, &src.seg))
+        .map(|src| {
+            let breaks: Vec<f64> =
+                crate::corner::source_breaks(s_ref, pt, tan, &src.seg, 0.1 * sec_len)
+                    .into_iter()
+                    .flatten()
+                    .collect();
+            (src, breaks)
+        })
+        .collect();
+    let n_rows = rows.len();
+    let entry = |e: usize| {
+        let (src, breaks) = &live[e / n_rows];
+        let i = rows.start + e % n_rows;
+        let s_m = p.s_mid[i];
+        // The kernel reads the observing segment's radius (FND-362); the grading
+        // stays on the source's, whose end it resolves.
+        let obs_radius = segs[p.segs[i]].radius;
+        let v = crate::corner::graded_breaks(s_ref, s_m, src.seg.radius, breaks, |s| {
+            crate::corner::f_n(at(s), tan, &src.seg, k, obs_radius) * (k * (s_m - s)).cos()
+        });
+        (p.segs[i], src.col, v * src.weight * p.signs[i])
+    };
+    let total = live.len() * n_rows;
+    if segs.len() >= par_min {
+        use rayon::prelude::*;
+        let mut formed = Vec::new();
+        (0..total)
+            .into_par_iter()
+            .map(entry)
+            .collect_into_vec(&mut formed);
+        formed
+    } else {
+        (0..total).map(entry).collect()
+    }
+}
+
 /// The per-segment homogeneous group, the free-end rows and the bend rows of a
 /// conductor-path solve.
 pub(crate) type PathGrouping = (Vec<usize>, Vec<ConstraintRow>, crate::linear::BendLayout);
@@ -872,12 +947,16 @@ pub(crate) type PathGrouping = (Vec<usize>, Vec<ConstraintRow>, crate::linear::B
 /// `None` when any section would be a single segment: its one collocation row
 /// cannot fix two constants, and the design review marked such sections as
 /// needing their own treatment, so the whole deck keeps one `(C, D)` per path.
+///
+/// With at least `par_min` segments the corner term is formed across the rayon
+/// pool, in the same order and to the same bits (FND-413).
 fn section_layout(
     segs: &[Segment],
     paths: &[ConductorPath],
     k: f64,
     sources: &[CornerSource],
     gaps: &NodeGaps,
+    par_min: usize,
 ) -> Option<(Vec<usize>, crate::linear::BendLayout)> {
     let mut group_of = vec![0usize; segs.len()];
     let mut bends = Vec::new();
@@ -944,38 +1023,15 @@ fn section_layout(
         // a reference on this section, and the section's own (C, D) absorbs the
         // reference's constant (FND-162 stage 4, FND-171, FND-174).
         for (sec, &(s_ref, pt, tan)) in refs.iter().enumerate() {
-            let at = |s: f64| {
-                [
-                    pt[0] + (s - s_ref) * tan[0],
-                    pt[1] + (s - s_ref) * tan[1],
-                    pt[2] + (s - s_ref) * tan[2],
-                ]
-            };
-            let sec_len: f64 = (starts[sec]..starts[sec + 1])
-                .map(|i| segs[p.segs[i]].length)
-                .sum();
-            for src in sources {
-                if crate::corner::parallel(tan, &src.seg) {
-                    continue;
-                }
-                let breaks: Vec<f64> =
-                    crate::corner::source_breaks(s_ref, pt, tan, &src.seg, 0.1 * sec_len)
-                        .into_iter()
-                        .flatten()
-                        .collect();
-                for i in starts[sec]..starts[sec + 1] {
-                    let s_m = p.s_mid[i];
-                    // The kernel reads the observing segment's radius (FND-362);
-                    // the grading stays on the source's, whose end it resolves.
-                    let obs_radius = segs[p.segs[i]].radius;
-                    let v =
-                        crate::corner::graded_breaks(s_ref, s_m, src.seg.radius, &breaks, |s| {
-                            crate::corner::f_n(at(s), tan, &src.seg, k, obs_radius)
-                                * (k * (s_m - s)).cos()
-                        });
-                    corner.push((p.segs[i], src.col, v * src.weight * p.signs[i]));
-                }
-            }
+            corner.extend(section_corner(
+                segs,
+                p,
+                starts[sec]..starts[sec + 1],
+                (s_ref, pt, tan),
+                sources,
+                k,
+                par_min,
+            ));
         }
         // A node between section `sec` and `sec + 1`: the far end of the last
         // segment of `sec`, at path arc length s_mid + h/2.
@@ -1427,6 +1483,10 @@ fn solve_planewave_on_plan(
         // loads as its columns: a caller's matrix may carry the plain basis's load
         // stamps, and a system built from it applied them in the wrong form,
         // silently — 25 % off nec2c on a loaded T (FND-197).
+        // The build forms rayon work (the matrix, and the corner term since
+        // FND-413). Safe while one plan is reached from one task at a time: a
+        // parallel loop over a SHARED plan would let a task stolen inside this
+        // init re-enter the same lock and wait on itself.
         let built = system.get_or_init(|| {
             let k = 2.0 * std::f64::consts::PI * freq_hz / crate::constants::C0;
             let z = crate::assemble_z_matrix_with_ground(segs, freq_hz, matrix_ground);
@@ -2658,5 +2718,136 @@ mod multiply_fed_port_tests {
         for (a, b) in two.iter().zip(&half) {
             assert!((a - b).norm() <= 1e-12 * b.norm().max(1e-9), "{a} vs {b}");
         }
+    }
+}
+
+#[cfg(test)]
+mod corner_parallel_tests {
+    use super::*;
+    use crate::geometry::{build_geometry, ground_model_from_deck};
+
+    const F_HZ: f64 = 7.1e6;
+
+    /// Bent paths (no junction) over PEC, over a finite ground, and in free
+    /// space with an acute bend and mixed radii, whose neighbour's endpoints
+    /// project inside the section and leave cuts for `graded_breaks`.
+    const DECKS: [&str; 3] = [
+        "CE\nGW 1 21 0 0 10 -7 0 3 .001\nGW 2 21 0 0 10 7 0 3 .001\nGE 1\nGN 1\nEX 0 1 1 0 1 0\nFR 0 1 0 0 7.1 0\nEN\n",
+        "CE\nGW 1 17 0 0 6 -5 0 2 .001\nGW 2 23 0 0 6 6 0 1 .0015\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 1 0 1 0\nFR 0 1 0 0 7.1 0\nEN\n",
+        "CE\nGW 1 15 0 0 0 5 0 0 .001\nGW 2 15 5 0 0 0.5 0 1 .002\nGW 3 9 0.5 0 1 0.5 3 1 .001\nGE\nEX 0 1 8 0 1 0\nFR 0 1 0 0 7.1 0\nEN\n",
+    ];
+
+    /// The loop `section_corner` replaced, verbatim (FND-413).
+    fn reference(
+        segs: &[Segment],
+        p: &ConductorPath,
+        rows: std::ops::Range<usize>,
+        (s_ref, pt, tan): (f64, [f64; 3], [f64; 3]),
+        sources: &[CornerSource],
+        k: f64,
+    ) -> Vec<(usize, usize, Complex64)> {
+        let mut corner = Vec::new();
+        let at = |s: f64| {
+            [
+                pt[0] + (s - s_ref) * tan[0],
+                pt[1] + (s - s_ref) * tan[1],
+                pt[2] + (s - s_ref) * tan[2],
+            ]
+        };
+        let sec_len: f64 = rows.clone().map(|i| segs[p.segs[i]].length).sum();
+        for src in sources {
+            if crate::corner::parallel(tan, &src.seg) {
+                continue;
+            }
+            let breaks: Vec<f64> =
+                crate::corner::source_breaks(s_ref, pt, tan, &src.seg, 0.1 * sec_len)
+                    .into_iter()
+                    .flatten()
+                    .collect();
+            for i in rows.clone() {
+                let s_m = p.s_mid[i];
+                let obs_radius = segs[p.segs[i]].radius;
+                let v = crate::corner::graded_breaks(s_ref, s_m, src.seg.radius, &breaks, |s| {
+                    crate::corner::f_n(at(s), tan, &src.seg, k, obs_radius) * (k * (s_m - s)).cos()
+                });
+                corner.push((p.segs[i], src.col, v * src.weight * p.signs[i]));
+            }
+        }
+        corner
+    }
+
+    fn bits(v: &[(usize, usize, Complex64)]) -> Vec<(usize, usize, u64, u64)> {
+        v.iter()
+            .map(|&(r, c, z)| (r, c, z.re.to_bits(), z.im.to_bits()))
+            .collect()
+    }
+
+    /// FND-413: the path route's corner entries, formed serially and across the
+    /// pool, are the old loop's entries in the old order, bit for bit.
+    #[test]
+    fn section_corner_is_the_serial_loop_on_one_thread_and_on_all() {
+        let k = 2.0 * std::f64::consts::PI * F_HZ / crate::constants::C0;
+        let (mut sections, mut entries, mut cut, mut shared) = (0, 0, 0, 0);
+        for deck_str in DECKS {
+            let deck = nec_parser::parse(deck_str).expect("deck parses").deck;
+            let segs = build_geometry(&deck).expect("geometry");
+            let ground = ground_model_from_deck(&deck);
+            let sources = corner_sources(&segs, &ground, F_HZ);
+            let paths = nontrivial_paths(&segs, &ground).expect("a bent path");
+            for p in &paths {
+                let starts = section_starts(&segs, p);
+                for w in starts.windows(2) {
+                    let first = w[0];
+                    let d = segs[p.segs[first]].direction;
+                    let tan = [
+                        d[0] * p.signs[first],
+                        d[1] * p.signs[first],
+                        d[2] * p.signs[first],
+                    ];
+                    let s_ref = p.s_mid[first] - segs[p.segs[first]].length / 2.0;
+                    let pt = if p.signs[first] > 0.0 {
+                        segs[p.segs[first]].start
+                    } else {
+                        segs[p.segs[first]].end
+                    };
+                    let r = (s_ref, pt, tan);
+                    let want = reference(&segs, p, w[0]..w[1], r, &sources, k);
+                    for par_min in [usize::MAX, 0] {
+                        let got = section_corner(&segs, p, w[0]..w[1], r, &sources, k, par_min);
+                        assert_eq!(bits(&got), bits(&want), "par_min {par_min}");
+                    }
+                    sections += 1;
+                    entries += want.len();
+                    // A cut `graded_breaks` keeps (inside the interval, more
+                    // than a radius from its ends), so dropped breaks would show.
+                    let sec_len: f64 = (w[0]..w[1]).map(|i| segs[p.segs[i]].length).sum();
+                    for src in sources
+                        .iter()
+                        .filter(|s| !crate::corner::parallel(tan, &s.seg))
+                    {
+                        for b in
+                            crate::corner::source_breaks(s_ref, pt, tan, &src.seg, 0.1 * sec_len)
+                                .into_iter()
+                                .flatten()
+                        {
+                            cut += (w[0]..w[1])
+                                .filter(|&i| {
+                                    let (lo, hi) = (s_ref.min(p.s_mid[i]), s_ref.max(p.s_mid[i]));
+                                    let a = src.seg.radius;
+                                    b > lo + a && b < hi - a
+                                })
+                                .count();
+                        }
+                    }
+                    // A cell reached twice: a segment and its image.
+                    let mut seen = std::collections::HashSet::new();
+                    shared += want.iter().filter(|e| !seen.insert((e.0, e.1))).count();
+                }
+            }
+        }
+        assert!(sections >= 6, "{sections} sections");
+        assert!(entries > 1000, "{entries} entries");
+        assert!(cut > 0, "no integral had a cut");
+        assert!(shared > 0, "no cell had two contributions");
     }
 }
