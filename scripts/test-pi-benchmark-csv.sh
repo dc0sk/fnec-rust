@@ -68,7 +68,9 @@ PY
 check "converter round-trips quotes, U+2028, a form feed, a non-UTF-8 byte and a trailing blank line" rt_ok
 
 refused_whole() { # csv-bytes-python-literal
-  python3 -I -c 'import sys, ast; open(sys.argv[1], "wb").write(ast.literal_eval(sys.argv[2]))' "${tmp}/bad.csv" "$1"
+  # Setup checked too: a missing file is refused with exit 1 and no output,
+  # which is this check's own pass condition.
+  python3 -I -c 'import sys, ast; open(sys.argv[1], "wb").write(ast.literal_eval(sys.argv[2]))' "${tmp}/bad.csv" "$1" || return 1
   local rc=0
   python3 -I "${io}" to-tsv "${tmp}/bad.csv" > "${tmp}/bad.out" 2>/dev/null || rc=$?
   [[ "${rc}" -eq 1 && ! -s "${tmp}/bad.out" ]]
@@ -240,7 +242,7 @@ EOF
 cat > "${stub}/ssh" <<'EOF'
 #!/bin/sh
 case "$*" in
-  *"bash -s"*) cat > /dev/null; cat "${STUB_CANNED}"; touch "${STUB_MARK}.ssh" ;;
+  *"bash -s"*) cat > /dev/null; cat "${STUB_CANNED}"; touch "${STUB_MARK}.ssh"; exit "${STUB_SSH_RC:-0}" ;;
 esac
 EOF
 chmod +x "${stub}/rsync" "${stub}/ssh"
@@ -252,30 +254,105 @@ printf '%s\n' \
   $'2026-01-01T00:00:01Z\tcorp,us/d.nec\thallen\t2\tfail\t3\t\t\t\t\t\tcpu\t\t' > "${tmp}/canned.tsv"
 printf '%s\n' $'2026-01-01T00:00:00Z\tshort\thallen' > "${tmp}/canned-bad.tsv"
 
-remote() { # canned-file, out-csv; stdout to ${tmp}/remote.out
+remote() { # canned-file, out-csv, [VAR=value ...]; stdout to ${tmp}/remote.out
+  local canned="$1" out="$2"
+  shift 2
+  rm -f "${tmp}/mark".*
   (
     unset FNEC_BENCH_HISTORY FNEC_BENCH_TARGET FNEC_REMOTE_REPO_SUBDIR
     cd "${tmp}"
-    PATH="${stub}:${PATH}" STUB_MARK="${tmp}/mark" STUB_CANNED="$1" \
-      FNEC_LOCAL_DIR="${tmp}/ws" FNEC_BENCH_OUT="$2" FNEC_BOOTSTRAP_RUST=0 \
+    env PATH="${stub}:${PATH}" STUB_MARK="${tmp}/mark" STUB_CANNED="${canned}" \
+      FNEC_LOCAL_DIR="${tmp}/ws" FNEC_BENCH_OUT="${out}" FNEC_BOOTSTRAP_RUST=0 "$@" \
       "${S}/pi-remote-benchmark.sh" 'u@h,x.invalid' < /dev/null > "${tmp}/remote.out" 2>&1
   )
 }
+out_has() { command grep -qxF "$1" "${tmp}/remote.out"; }
+# One && chain: `check` runs this inside `if`, where set -e is off, so a
+# statement on a line of its own would leave only the last one deciding (it
+# did: the exit status, the marks and the CSV assertions here decided nothing).
 remote_ok() {
-  rm -f "${tmp}/mark".*
-  remote "${tmp}/canned.tsv" "${tmp}/out/r.csv" &&
+  local rc=0
+  remote "${tmp}/canned.tsv" "${tmp}/out/r.csv" || rc=$?
+  [[ "${rc}" -eq 2 ]] &&
     [[ -e "${tmp}/mark.rsync" && -e "${tmp}/mark.ssh" ]] &&
-    pyc "${tmp}/out/r.csv" <<'PY'
+    pyc "${tmp}/out/r.csv" <<'PY' &&
 import csv, sys
 rows = list(csv.reader(open(sys.argv[1], newline="")))
 assert len(rows) == 3 and all(len(r) == 15 for r in rows), rows
 assert all(r[1] == "u@h,x.invalid" and r[2] == "corp,us/d.nec" for r in rows[1:]), rows
 assert rows[2][5] == "fail" and rows[2][12] == "cpu" and rows[2][7] == "", rows[2]
 PY
-  # The script's own summary reads the CSV back.
-  command grep -qF '  deck=corp,us/d.nec solver=hallen exec=cpu-single runs=1 avg_ms=12.0' "${tmp}/remote.out"
+    # The script's own summary reads the CSV back; a key whose runs all failed
+    # is listed (FND-465), and the failure is said and exits 2.
+    out_has '  deck=corp,us/d.nec solver=hallen exec=cpu-single runs=1 avg_ms=12.0 min_ms=12 max_ms=12 failed=0' &&
+    out_has '  deck=corp,us/d.nec solver=hallen exec=cpu runs=0 avg_ms=n/a min_ms=n/a max_ms=n/a failed=1' &&
+    out_has 'error: 1 of 2 runs failed; the CSV holds them as status=fail'
 }
-check "remote: target and deck with commas, a failed run's empty fields kept in place" remote_ok
+check "remote: target and deck with commas, a failed run's empty fields kept in place, exit 2" remote_ok
+ROK=$'2026-01-01T00:00:00Z\td.nec\thallen\t1\tok\t12\thallen\t\t14.2\t1e-3\t3e-3\tcpu\t0.5\t5e-5'
+# Any status but ok is a failed run, not only `fail`.
+RFAIL=$'2026-01-01T00:00:01Z\td.nec\thallen\t2\terror\t3\t\t\t\t\t\tcpu\t\t'
+printf '%s\n' "${ROK}" > "${tmp}/canned-ok.tsv"
+printf '%s\n' "${ROK}" "${RFAIL}" > "${tmp}/canned-mixed.tsv"
+: > "${tmp}/canned-empty.tsv"
+remote_all_ok() {
+  remote "${tmp}/canned-ok.tsv" "${tmp}/out/ok.csv" &&
+    out_has '  deck=d.nec solver=hallen exec=cpu runs=1 avg_ms=12.0 min_ms=12 max_ms=12 failed=0' &&
+    ! command grep -q '^error' "${tmp}/remote.out"
+}
+check "remote: every run ok exits 0 and says no failure (control)" remote_all_ok
+remote_mixed() {
+  local rc=0
+  remote "${tmp}/canned-mixed.tsv" "${tmp}/out/mx.csv" || rc=$?
+  [[ "${rc}" -eq 2 ]] &&
+    out_has '  deck=d.nec solver=hallen exec=cpu runs=1 avg_ms=12.0 min_ms=12 max_ms=12 failed=1'
+}
+check "remote: an ok and a failed run of one key: the average over the ok one, failed=1, exit 2" remote_mixed
+remote_refused_1() { # name, canned, VAR=value...; exit 1, no CSV
+  local name="$1" canned="$2" rc=0
+  shift 2
+  remote "${canned}" "${tmp}/out/${name}.csv" "$@" || rc=$?
+  [[ "${rc}" -eq 1 && ! -e "${tmp}/out/${name}.csv" ]] && command grep -q '^error: ' "${tmp}/remote.out"
+}
+empty_list() {
+  remote_refused_1 el "${tmp}/canned-ok.tsv" FNEC_BENCH_SOLVERS=' ' && [[ ! -e "${tmp}/mark.rsync" ]] &&
+    out_has 'error: FNEC_BENCH_SOLVERS is empty: no benchmark runs'
+}
+check "remote: an empty solver list is refused before any sync, exit 1" empty_list
+bad_exec() {
+  remote_refused_1 be "${tmp}/canned-ok.tsv" FNEC_BENCH_EXECS='cpu bogus' && [[ ! -e "${tmp}/mark.rsync" ]] &&
+    command grep -qF 'error: unsupported benchmark exec scenario: bogus' "${tmp}/remote.out"
+}
+check "remote: an unknown scenario is refused before any sync, exit 1 (it was the remote's exit 2)" bad_exec
+remote_died() {
+  remote_refused_1 rd "${tmp}/canned-ok.tsv" STUB_SSH_RC=255 &&
+    command grep -qF 'did not complete (exit 255); no CSV written' "${tmp}/remote.out"
+}
+check "remote: a remote run that does not complete is exit 1, not its own status" remote_died
+no_rows() {
+  remote_refused_1 nr "${tmp}/canned-empty.tsv" && command grep -qF 'returned no rows; no CSV written' "${tmp}/remote.out"
+}
+check "remote: a remote run with no rows is exit 1, not a pass" no_rows
+history_kept() {
+  local rc=0 h="${tmp}/out/hist.csv"
+  rm -f "${h}"
+  remote "${tmp}/canned-mixed.tsv" "${tmp}/out/hk.csv" FNEC_BENCH_HISTORY="${h}" || rc=$?
+  [[ "${rc}" -eq 2 ]] &&
+    command grep -qF "note: appended to ${h}, including 1 failed rows" "${tmp}/remote.out" &&
+    pyc "${h}" <<'PY'
+import csv, sys
+rows = list(csv.DictReader(open(sys.argv[1], newline="")))
+assert sorted(r["status"] for r in rows) == ["error", "ok"], rows
+PY
+}
+check "remote: a failed run is appended to the history, said, and exits 2" history_kept
+history_refused() {
+  local rc=0 h="${tmp}/out/badhist.csv"
+  printf 'not,a,history\n' > "${h}"
+  remote "${tmp}/canned-mixed.tsv" "${tmp}/out/hr.csv" FNEC_BENCH_HISTORY="${h}" || rc=$?
+  [[ "${rc}" -eq 1 ]] && out_has 'error: 1 of 2 runs failed; the CSV holds them as status=fail'
+}
+check "remote: failed runs and a refused history append: both said, exit 1" history_refused
 remote_refused() {
   local rc=0
   remote "${tmp}/canned-bad.tsv" "${tmp}/out/bad.csv" || rc=$?
@@ -319,6 +396,7 @@ echo "diag: mode=m-$2 pulse_rhs=Nec2 exec=cpu freq_mhz=7.100000 abs_res=1.1e-3 r
 EOF
 chmod +x "${real}/bin/"* "${real}/home/rr/target/debug/fnec"
 remote_real() {
+  local rc=0
   (
     unset FNEC_BENCH_HISTORY FNEC_BENCH_TARGET
     cd "${tmp}"
@@ -326,8 +404,10 @@ remote_real() {
       FNEC_LOCAL_DIR="${tmp}/ws" FNEC_BENCH_OUT="${tmp}/out/real.csv" FNEC_BOOTSTRAP_RUST=0 \
       FNEC_BENCH_DECKS="a.nec fails.nec" FNEC_BENCH_SOLVERS="hallen" FNEC_BENCH_EXECS="cpu-single gpu" \
       FNEC_BENCH_RUNS=1 "${S}/pi-remote-benchmark.sh" h rr < /dev/null > "${tmp}/real.out" 2>&1
-  ) || return 1
-  command grep -qx 'build -q -p nec-cli' "${real}/home/cargo.log" &&
+  ) || rc=$?
+  # fails.nec fails, so the run exits 2 (FND-465), the CSV written.
+  [[ "${rc}" -eq 2 ]] &&
+    command grep -qx 'build -q -p nec-cli' "${real}/home/cargo.log" &&
     [[ -s "${real}/home/fnec.log" ]] &&
     [[ -z "$(ls -A "${real}/rtmp")" ]] &&
     pyc "${tmp}/out/real.csv" "${real}/home/fnec.log" "${real}/rtmp" <<'PY'
@@ -540,7 +620,7 @@ assert (r["base_diag_spread"], r["cand_sin_rel_res"]) == ("n/a", "n/a"), r
 check "compare: an empty diag_spread or sin_rel_res cell is n/a, not 0" empty_cells_ok
 empty_base_sides_ok() {
   local rc=0
-  fx "${tmp}/eb.csv" remote "[{'deck':'b.nec','elapsed_ms':'77'}]"
+  fx "${tmp}/eb.csv" remote "[{'deck':'b.nec','elapsed_ms':'77'}]" || return 1
   "${S}/pi-benchmark-compare.sh" "${tmp}/empty.csv" "${tmp}/eb.csv" > "${tmp}/ebo.csv" 2>/dev/null || rc=$?
   [[ "${rc}" -eq 3 ]] && pyr '
 r = key(sys.argv[1], "b.nec", "hallen", "cpu")

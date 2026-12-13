@@ -24,6 +24,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`pi-remote-benchmark.sh` says when runs failed, and exits 2** (FND-465,
+  #763). It exited 0 when runs failed and its summary listed ok runs only, so
+  a key whose every run failed was absent. The summary now gives `failed=N`
+  per key (a key whose runs all failed with `n/a` averages), an `error:` line
+  counts the failed runs, the CSV and history keep them as `status=fail`, and
+  the run exits 2. Exit 1 now means refused or not completed only: an unknown
+  scenario or an empty list is refused before the sync (an unknown scenario
+  was the remote's own exit 2, losing the rows already run), and a failed
+  sync, toolchain check or remote run is exit 1, not its own status.
+
 - **`pi-remote-benchmark.sh` keeps each run's output in a directory of its
   own on the target** (FND-466, #762). Every run wrote to fixed
   `/tmp/fnec_out.txt` and `/tmp/fnec_err.txt`, so two runs against one host
