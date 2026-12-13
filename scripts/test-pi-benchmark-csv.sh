@@ -369,11 +369,16 @@ check "remote: rows that are not 14 fields are refused, raw rows kept beside the
 real="${tmp}/real"
 mkdir -p "${real}/bin" "${real}/home/.cargo" "${real}/home/rr/target/debug" "${real}/rtmp"
 : > "${real}/home/.cargo/env"
+# ssh joins every argument after the host with spaces and hands the line to the
+# remote login shell (FND-470): so does this stub, after its options and host.
 cat > "${real}/bin/ssh" <<'EOF'
 #!/bin/sh
-for last; do :; done
-case "${last}" in
-  *"bash -s"*) HOME="${REAL_HOME}" TMPDIR="${REAL_TMP}" PATH="${REAL_BIN}:/usr/bin:/bin" exec sh -c "${last}" ;;
+while [ "$#" -gt 0 ]; do
+  case "$1" in -o) shift 2 ;; -*) shift ;; *) break ;; esac
+done
+shift
+case "$*" in
+  *"bash -s"*) HOME="${REAL_HOME}" TMPDIR="${REAL_TMP}" PATH="${REAL_BIN}:/usr/bin:/bin" exec sh -c "$*" ;;
 esac
 EOF
 cat > "${real}/bin/rsync" <<'EOF'
@@ -391,6 +396,8 @@ cat > "${real}/home/rr/target/debug/fnec" <<'EOF'
 #!/bin/sh
 printf '%s|%s|%s|%s|%s\n' "$*" "${RAYON_NUM_THREADS-unset}" "${FNEC_ACCEL_STUB_GPU-unset}" \
   "$(readlink /proc/$$/fd/1)" "$(readlink /proc/$$/fd/2)" >> "${HOME}/fnec.log"
+for deck; do :; done
+printf '%s\n' "${deck}" >> "${HOME}/decks.log"
 case "$*" in *fails.nec*) exit 1 ;; esac
 echo "diag: mode=m-$2 pulse_rhs=Nec2 exec=cpu freq_mhz=7.100000 abs_res=1.1e-3 rel_res=2.2e-3 diag_spread=3.3e-1 sin_rel_res=4.4e-5 sin_fallback_rel_max=1.000000e-02 route=plain" >&2
 EOF
@@ -436,6 +443,50 @@ for r in bad:
 PY
 }
 check "remote: the body run for real, each run's output in a directory of its own, removed after" remote_real
+# real_run decks: the real body once, hallen on cpu, one run; leaves the exit
+# status in real_rc and the decks fnec was given in decks.log.
+real_run() {
+  real_rc=0
+  rm -f "${real}/home/fnec.log" "${real}/home/decks.log" "${real}/home/pwned"*
+  (
+    unset FNEC_BENCH_HISTORY FNEC_BENCH_TARGET
+    cd "${tmp}"
+    PATH="${real}/bin:${PATH}" REAL_HOME="${real}/home" REAL_TMP="${real}/rtmp" REAL_BIN="${real}/bin" \
+      FNEC_LOCAL_DIR="${tmp}/ws" FNEC_BENCH_OUT="${tmp}/out/rq.csv" FNEC_BOOTSTRAP_RUST=0 \
+      FNEC_BENCH_DECKS="$1" FNEC_BENCH_SOLVERS="hallen" FNEC_BENCH_EXECS="cpu" \
+      FNEC_BENCH_RUNS=1 "${S}/pi-remote-benchmark.sh" h rr < /dev/null > "${tmp}/real.out" 2>&1
+  ) || real_rc=$?
+}
+real_quote() { # a quote in a deck name reaches fnec and the CSV verbatim
+  real_run "o'neil.nec" &&
+    [[ "${real_rc}" -eq 0 ]] && [[ "$(cat "${real}/home/decks.log")" == "o'neil.nec" ]] &&
+    pyc "${tmp}/out/rq.csv" <<'PY'
+import csv, sys
+rows = list(csv.DictReader(open(sys.argv[1], newline="")))
+assert [r["deck"] for r in rows] == ["o'neil.nec"], rows
+PY
+}
+check "remote: a deck with a quote reaches the remote body verbatim (FND-470)" real_quote
+real_inject() { # a list that would close the quote is deck names, run nothing else
+  # shellcheck disable=SC2016 # the $HOME is the payload, not to expand here
+  real_run 'x.nec'"'"'; touch $HOME/pwned; '"'" &&
+    [[ "${real_rc}" -eq 0 ]] && [[ ! -e "${real}/home/pwned" ]] &&
+    [[ "$(cat "${real}/home/decks.log")" == "x.nec';"$'\n'"touch"$'\n''$HOME/pwned;'$'\n'"'" ]]
+}
+check "remote: a deck list holding a quote and a command runs no command, its words are decks" real_inject
+subdir_refused() { # value; refused before any sync
+  rm -f "${tmp}/out/sd.csv"
+  remote_refused_1 sd "${tmp}/canned-ok.tsv" FNEC_REMOTE_REPO_SUBDIR="$1" && [[ ! -e "${tmp}/mark.rsync" ]] &&
+    command grep -qF 'error: remote repo subdir must be a relative path' "${tmp}/remote.out"
+}
+# (An empty value is the default subdir, as an unset one.)
+for v in . .. git/.. ./git /abs "o'neil" "a b" "git//x" "git/"; do
+  check "remote: subdir '${v}' is refused before any sync, exit 1 (FND-470)" subdir_refused "${v}"
+done
+subdir_ok() {
+  remote "${tmp}/canned-ok.tsv" "${tmp}/out/sdok.csv" FNEC_REMOTE_REPO_SUBDIR=git/fnec-rust.v2_x && [[ -e "${tmp}/mark.rsync" ]]
+}
+check "remote: a plain subdir path is accepted (control)" subdir_ok
 
 # --- 8. columns by name (FND-450) ---------------------------------------------
 # Every fixture is written by name from per-record values, and every column a

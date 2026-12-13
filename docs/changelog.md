@@ -24,6 +24,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`pi-remote-benchmark.sh` quotes the values it passes to the remote shell**
+  (FND-470, #766). The decks, solvers, scenarios, run count and subdir were
+  spliced into the remote command between plain single quotes, so a deck
+  named `o'neil.nec` broke the command, and a list holding a quote and a
+  command ran that command on the target. Each value is now one POSIX
+  single-quoted word. The remote subdir, synced with `--delete`, must be a
+  relative path of plain names with no `.` or `..` component, or the run is
+  refused before the sync: a subdir of `.` pointed the sync at the remote
+  home itself.
+
 - **`pi-remote-benchmark.sh` says when runs failed, and exits 2** (FND-465,
   #763). It exited 0 when runs failed and its summary listed ok runs only, so
   a key whose every run failed was absent. The summary now gives `failed=N`
