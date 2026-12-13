@@ -8,6 +8,23 @@ pub(super) enum BenchFormat {
     Json,
 }
 
+/// A bench record's `status` (FND-467): `ok` for a solved point, `fail` for one
+/// that did not solve, the word `pi-remote-benchmark.sh` writes for a failed run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BenchStatus {
+    Ok,
+    Fail,
+}
+
+impl BenchStatus {
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            BenchStatus::Ok => "ok",
+            BenchStatus::Fail => "fail",
+        }
+    }
+}
+
 pub(super) fn epoch_millis_now() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -21,11 +38,36 @@ pub(super) fn emit_bench_csv_header() {
     );
 }
 
-pub(super) fn emit_bench_record_csv(
+/// One bench record in the run's format; nothing for `human` (FND-467: the ok
+/// and the fail record of a sweep point go out through this one call).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn emit_bench_record(
+    format: BenchFormat,
     target: &str,
     deck: &str,
     solver: &str,
     run: usize,
+    status: BenchStatus,
+    elapsed_ms: u128,
+    bench: &BenchRecord,
+) {
+    match format {
+        BenchFormat::Human => {}
+        BenchFormat::Csv => {
+            emit_bench_record_csv(target, deck, solver, run, status, elapsed_ms, bench);
+        }
+        BenchFormat::Json => {
+            emit_bench_record_json(target, deck, solver, run, status, elapsed_ms, bench);
+        }
+    }
+}
+
+fn emit_bench_record_csv(
+    target: &str,
+    deck: &str,
+    solver: &str,
+    run: usize,
+    status: BenchStatus,
     elapsed_ms: u128,
     bench: &BenchRecord,
 ) {
@@ -35,6 +77,7 @@ pub(super) fn emit_bench_record_csv(
         deck,
         solver,
         run,
+        status,
         elapsed_ms,
         bench,
     ) {
@@ -58,12 +101,14 @@ pub(super) fn csv_field(s: &str) -> std::borrow::Cow<'_, str> {
 /// worker's word (FND-432). `Err` names the fields holding a line break: quoting
 /// would keep the CSV valid, but the record is one prefixed stderr line, and a
 /// break would split it, the tail without its prefix or forging another record.
+#[allow(clippy::too_many_arguments)]
 fn bench_record_csv(
     timestamp_unix_ms: u128,
     target: &str,
     deck: &str,
     solver: &str,
     run: usize,
+    status: BenchStatus,
     elapsed_ms: u128,
     bench: &BenchRecord,
 ) -> Result<String, Vec<(&'static str, String)>> {
@@ -84,12 +129,13 @@ fn bench_record_csv(
         return Err(broken);
     }
     Ok(format!(
-        "{},{},{},{},{},ok,{},{},{},{},{:.6},{},{},{},{}",
+        "{},{},{},{},{},{},{},{},{},{},{:.6},{},{},{},{}",
         timestamp_unix_ms,
         csv_field(target),
         csv_field(deck),
         csv_field(solver),
         run,
+        status.as_str(),
         elapsed_ms,
         csv_field(&bench.mode),
         csv_field(&bench.pulse_rhs),
@@ -127,11 +173,12 @@ fn csv_line_break_warning(name: &str, value: &str) -> String {
     )
 }
 
-pub(super) fn emit_bench_record_json(
+fn emit_bench_record_json(
     target: &str,
     deck: &str,
     solver: &str,
     run: usize,
+    status: BenchStatus,
     elapsed_ms: u128,
     bench: &BenchRecord,
 ) {
@@ -141,6 +188,7 @@ pub(super) fn emit_bench_record_json(
         deck,
         solver,
         run,
+        status,
         elapsed_ms,
         bench,
     );
@@ -151,23 +199,26 @@ pub(super) fn emit_bench_record_json(
 /// [`json_str`](super::json_write::json_str): `deck` is the user's path and
 /// `target` is `$HOSTNAME`, and a tab or line feed in either wrote a record no
 /// strict parser reads, a line feed splitting it into two lines (FND-431).
+#[allow(clippy::too_many_arguments)]
 fn bench_record_json(
     timestamp_unix_ms: u128,
     target: &str,
     deck: &str,
     solver: &str,
     run: usize,
+    status: BenchStatus,
     elapsed_ms: u128,
     bench: &BenchRecord,
 ) -> String {
     use super::json_write::json_str;
     format!(
-        "{{\"timestamp_unix_ms\":{},\"target\":{},\"deck\":{},\"solver\":{},\"run\":{},\"status\":\"ok\",\"elapsed_ms\":{},\"diag_mode\":{},\"pulse_rhs\":{},\"exec\":{},\"freq_mhz\":{},\"abs_res\":{},\"rel_res\":{},\"diag_spread\":{},\"sin_rel_res\":{}}}",
+        "{{\"timestamp_unix_ms\":{},\"target\":{},\"deck\":{},\"solver\":{},\"run\":{},\"status\":{},\"elapsed_ms\":{},\"diag_mode\":{},\"pulse_rhs\":{},\"exec\":{},\"freq_mhz\":{},\"abs_res\":{},\"rel_res\":{},\"diag_spread\":{},\"sin_rel_res\":{}}}",
         timestamp_unix_ms,
         json_str(target),
         json_str(deck),
         json_str(solver),
         run,
+        json_str(status.as_str()),
         elapsed_ms,
         json_str(&bench.mode),
         json_str(&bench.pulse_rhs),
@@ -192,7 +243,7 @@ fn freq_json(mhz: f64) -> String {
 
 #[cfg(test)]
 mod csv_tests {
-    use super::{bench_record_csv, csv_field, csv_line_break_warning, BenchRecord};
+    use super::{bench_record_csv, csv_field, csv_line_break_warning, BenchRecord, BenchStatus};
 
     fn bench(exec: &str) -> BenchRecord {
         BenchRecord {
@@ -227,16 +278,56 @@ mod csv_tests {
     /// the header's 15 fields.
     #[test]
     fn target_deck_and_exec_are_each_quoted() {
-        let plain = bench_record_csv(7, "h", "d.nec", "hallen", 1, 3, &bench("cpu")).unwrap();
+        let plain = bench_record_csv(
+            7,
+            "h",
+            "d.nec",
+            "hallen",
+            1,
+            BenchStatus::Ok,
+            3,
+            &bench("cpu"),
+        )
+        .unwrap();
         assert_eq!(
             plain,
             "7,h,d.nec,hallen,1,ok,3,full,n/a,cpu,14.200000,1.500000e-3,n/a,n/a,n/a"
         );
-        let row = bench_record_csv(7, "h,x", "d.nec", "hallen", 1, 3, &bench("cpu")).unwrap();
+        let row = bench_record_csv(
+            7,
+            "h,x",
+            "d.nec",
+            "hallen",
+            1,
+            BenchStatus::Ok,
+            3,
+            &bench("cpu"),
+        )
+        .unwrap();
         assert!(row.starts_with("7,\"h,x\",d.nec,"), "{row}");
-        let row = bench_record_csv(7, "h", "a,\"b\".nec", "hallen", 1, 3, &bench("cpu")).unwrap();
+        let row = bench_record_csv(
+            7,
+            "h",
+            "a,\"b\".nec",
+            "hallen",
+            1,
+            BenchStatus::Ok,
+            3,
+            &bench("cpu"),
+        )
+        .unwrap();
         assert!(row.starts_with("7,h,\"a,\"\"b\"\".nec\",hallen,"), "{row}");
-        let row = bench_record_csv(7, "h", "d.nec", "hallen", 1, 3, &bench("ssh-c,pu")).unwrap();
+        let row = bench_record_csv(
+            7,
+            "h",
+            "d.nec",
+            "hallen",
+            1,
+            BenchStatus::Ok,
+            3,
+            &bench("ssh-c,pu"),
+        )
+        .unwrap();
         assert!(row.contains(",n/a,\"ssh-c,pu\",14.200000,"), "{row}");
     }
 
@@ -250,9 +341,54 @@ mod csv_tests {
             ("h\n", "d.nec", "cpu", "target"),
             ("h", "d.nec", "ssh-\rx", "exec"),
         ] {
-            let err = bench_record_csv(7, target, deck, "hallen", 1, 3, &bench(exec)).unwrap_err();
+            let err = bench_record_csv(
+                7,
+                target,
+                deck,
+                "hallen",
+                1,
+                BenchStatus::Ok,
+                3,
+                &bench(exec),
+            )
+            .unwrap_err();
             assert_eq!(err.len(), 1, "{err:?}");
             assert_eq!(err[0].0, field);
+        }
+    }
+
+    /// A point that did not solve (FND-467): status `fail`, its frequency in MHz
+    /// (Hz in, as the solve closure has it), the lane and `pulse_rhs` it was
+    /// given, no mode, no residuals. Non-zero, which no failing point of the
+    /// integration tests renders.
+    #[test]
+    fn a_failed_point_s_record_says_fail_and_its_frequency_in_mhz() {
+        let f =
+            super::super::solve_session::PointFailure::new("x".to_string(), "gpu", "Nec2", 14.2e6);
+        let row =
+            bench_record_csv(7, "h", "d.nec", "hallen", 2, BenchStatus::Fail, 5, &f.bench).unwrap();
+        assert_eq!(
+            row,
+            "7,h,d.nec,hallen,2,fail,5,,Nec2,gpu,14.200000,n/a,n/a,n/a,n/a"
+        );
+        let v: serde_json::Value = serde_json::from_str(&super::bench_record_json(
+            7,
+            "h",
+            "d.nec",
+            "hallen",
+            2,
+            BenchStatus::Fail,
+            5,
+            &f.bench,
+        ))
+        .unwrap();
+        assert_eq!(
+            (v["status"].as_str(), v["diag_mode"].as_str()),
+            (Some("fail"), Some(""))
+        );
+        assert_eq!(v["freq_mhz"].as_f64(), Some(14.2));
+        for k in ["abs_res", "rel_res", "diag_spread", "sin_rel_res"] {
+            assert!(v[k].is_null(), "{k}: {v}");
         }
     }
 
@@ -267,7 +403,7 @@ mod csv_tests {
 
 #[cfg(test)]
 mod json_number_tests {
-    use super::{bench_record_json, freq_json, residual_json, BenchRecord};
+    use super::{bench_record_json, freq_json, residual_json, BenchRecord, BenchStatus};
 
     #[test]
     fn a_bench_record_escapes_every_string_it_writes() {
@@ -284,7 +420,7 @@ mod json_number_tests {
             sin_rel_res: None,
         };
         let deck = "dir/a\tb\"c\\d\ne.nec";
-        let line = bench_record_json(7, "h\nost", deck, "hallen", 1, 3, &bench);
+        let line = bench_record_json(7, "h\nost", deck, "hallen", 1, BenchStatus::Ok, 3, &bench);
         assert!(!line.contains('\n') && !line.contains('\t'), "{line:?}");
         let v: serde_json::Value = serde_json::from_str(&line).expect("strict JSON");
         assert_eq!(v["deck"], deck);

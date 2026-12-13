@@ -65,6 +65,10 @@ struct Run {
 }
 
 fn run(dir: &std::path::Path, hosts: &str) -> Run {
+    run_with(dir, hosts, &[])
+}
+
+fn run_with(dir: &std::path::Path, hosts: &str, args: &[&str]) -> Run {
     std::fs::write(dir.join("hosts.toml"), hosts).expect("write hosts.toml");
     let _ = std::fs::remove_file(dir.join("ssh-ran"));
     let path = format!(
@@ -75,6 +79,7 @@ fn run(dir: &std::path::Path, hosts: &str) -> Run {
     let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
         .arg("--hosts")
         .arg(dir.join("hosts.toml"))
+        .args(args)
         .arg(dir.join("dipole.nec"))
         .env("PATH", path)
         .env("SSH_RAN", dir.join("ssh-ran"))
@@ -191,4 +196,34 @@ fn outside_text_cannot_start_a_line_on_stderr_or_an_ssh_option() {
         "the error message is shown, escaped:\n{}",
         r.stderr
     );
+
+    // FND-467: the failed remote point is a `fail` bench record. The worker's
+    // error carries no lane and no pulse_rhs, so the record says so rather than
+    // guess; the frequency is the controller's 14 MHz, not the 0 Hz the worker
+    // answered at.
+    let r = run_with(
+        &dir,
+        &format!(
+            "[[worker]]\nhostname = \"w1\"\nbinary_path = \"{}\"\n",
+            worker.display()
+        ),
+        &["--bench", "--bench-format", "csv"],
+    );
+    let recs: Vec<&str> = r
+        .stderr
+        .lines()
+        .filter_map(|l| l.strip_prefix("bench_csv:"))
+        .collect();
+    assert_eq!(recs.len(), 2, "a header and one record:\n{}", r.stderr);
+    let f: Vec<&str> = recs[1].rsplitn(10, ',').collect();
+    // From the end: sin_rel_res, diag_spread, rel_res, abs_res, freq_mhz, exec,
+    // pulse_rhs, diag_mode, elapsed_ms, then the rest up to status.
+    assert_eq!(
+        (f[4], f[5], f[6], f[7]),
+        ("14.000000", "ssh-unknown", "unknown", ""),
+        "{}",
+        recs[1]
+    );
+    assert!(f[9].ends_with(",fail"), "{}", recs[1]);
+    assert_ne!(r.status, Some(0), "{}", r.stderr);
 }

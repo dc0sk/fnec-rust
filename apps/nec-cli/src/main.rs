@@ -19,7 +19,7 @@ mod sweep_config;
 mod vars_config;
 mod warnings;
 
-use bench::{emit_bench_csv_header, emit_bench_record_csv, emit_bench_record_json, BenchFormat};
+use bench::{emit_bench_csv_header, emit_bench_record, BenchFormat, BenchStatus};
 use cli_args::{parse_args, OutputFormat, ParsedArgs, USAGE};
 use exec_profile::{
     auto_select_execution_mode, detect_compatibility_profile, CompatibilityProfile, ExecutionMode,
@@ -110,7 +110,11 @@ fn input_impedance_json(t: &nec_report::InputImpedanceTable, i: usize) -> String
 /// unaffected, while a human gets the 499 points that worked.
 #[allow(clippy::too_many_arguments)]
 fn emit_sweep_points(
-    solved: &mut [(usize, Result<FrequencySolveResult, String>, u128)],
+    solved: &mut [(
+        usize,
+        Result<FrequencySolveResult, solve_session::PointFailure>,
+        u128,
+    )],
     output_format: OutputFormat,
     sweep_rows: &mut Vec<SweepPointSummary>,
     nec2d_points: &mut Vec<(nec_report::PointReport, f64, bool)>,
@@ -130,6 +134,20 @@ fn emit_sweep_points(
                 // of the sweep.
                 eprintln!("error: {e}");
                 failed.push(fidx);
+                // A failed point is a `fail` record, not a missing one, so a
+                // benchmark compare can count it (FND-467).
+                if enable_benchmarking {
+                    emit_bench_record(
+                        bench_format,
+                        bench_target,
+                        bench_deck,
+                        bench_solver,
+                        fidx + 1,
+                        BenchStatus::Fail,
+                        elapsed_ms,
+                        &e.bench,
+                    );
+                }
                 continue;
             }
         };
@@ -166,26 +184,25 @@ fn emit_sweep_points(
         eprintln!("{}", solved_point.diag_line);
 
         if enable_benchmarking {
-            let run = fidx + 1;
-            match bench_format {
-                BenchFormat::Human => {}
-                BenchFormat::Csv => emit_bench_record_csv(
-                    bench_target,
-                    bench_deck,
-                    bench_solver,
-                    run,
-                    elapsed_ms,
-                    &solved_point.bench,
-                ),
-                BenchFormat::Json => emit_bench_record_json(
-                    bench_target,
-                    bench_deck,
-                    bench_solver,
-                    run,
-                    elapsed_ms,
-                    &solved_point.bench,
-                ),
-            }
+            // `run` is the point's 1-based index in the whole sweep, not a
+            // repeat. The status is read from `failed`, the list the exit code
+            // is read from, so a point the nec2d branch above refused is a
+            // `fail` record, never an `ok` one beside a failing exit (FND-467).
+            let status = if failed.last() == Some(&fidx) {
+                BenchStatus::Fail
+            } else {
+                BenchStatus::Ok
+            };
+            emit_bench_record(
+                bench_format,
+                bench_target,
+                bench_deck,
+                bench_solver,
+                fidx + 1,
+                status,
+                elapsed_ms,
+                &solved_point.bench,
+            );
         }
         // What the run-level lines read stays; the tables go now, so a sweep
         // holds one batch of them and not every frequency's (FND-332).
@@ -1054,6 +1071,14 @@ fn main() -> ExitCode {
             pattern_fields,
             device,
         )
+        .map_err(|message| {
+            solve_session::PointFailure::new(
+                message,
+                point_mode.as_cli_str(),
+                pulse_rhs_mode.as_contract_str(),
+                freq_hz,
+            )
+        })
     };
 
     // FND-187: every CPU point holds its own matrices, so the points in flight are
@@ -1118,7 +1143,11 @@ fn main() -> ExitCode {
     let mut nec2d_points: Vec<(nec_report::PointReport, f64, bool)> = Vec::new();
     let mut failed: Vec<usize> = Vec::new();
     // What the run-level lines read, kept after each batch's tables are dropped.
-    let mut kept: Vec<(usize, Result<FrequencySolveResult, String>, u128)> = Vec::new();
+    let mut kept: Vec<(
+        usize,
+        Result<FrequencySolveResult, solve_session::PointFailure>,
+        u128,
+    )> = Vec::new();
 
     // The run-level lines, said once per run: how many points the device solved
     // (each can decline on its own — a stamp at that frequency, a rejected f32
@@ -1126,7 +1155,11 @@ fn main() -> ExitCode {
     // ΔZ on the solve's V/I, so the row's I is not V/Z and the currents and
     // pattern are the rcm solve's, with the FND-325 caveat where it ran below its
     // measured band) and the two caveats that need every point.
-    let run_level_lines = |solved: &[(usize, Result<FrequencySolveResult, String>, u128)]| {
+    let run_level_lines = |solved: &[(
+        usize,
+        Result<FrequencySolveResult, solve_session::PointFailure>,
+        u128,
+    )]| {
         if (execution_mode == ExecutionMode::Gpu || gpu_lane) && solved.len() > 1 {
             let on_device = solved
                 .iter()
@@ -1396,12 +1429,26 @@ fn refuse_misattributed_result(
     }
 }
 
+/// A `--hosts` point that did not solve, with its bench record (FND-467). A
+/// worker's error carries no lane and no `pulse_rhs`, and a transport failure
+/// carries nothing, so the record says `ssh-unknown` and `unknown` rather than
+/// guess; an ok remote row reads `ssh-` and the worker's lane, and `unknown`. The
+/// frequency is the controller's: a worker that could not read its task
+/// answers at 0 Hz.
+fn remote_failure(message: String, freq_hz: f64) -> solve_session::PointFailure {
+    solve_session::PointFailure::new(message, "ssh-unknown", "unknown", freq_hz)
+}
+
 /// Print the run's FND-302 caveat once, at its worst judged residual: the
 /// residual is a property of the solve, and a sweep should not repeat it per
 /// point. Local runs only — a `--hosts` point carries no residual, and the
 /// worker sends its own caveat among its warnings.
 fn warn_residual_for_run<T>(
-    solved: &[(usize, Result<FrequencySolveResult, String>, T)],
+    solved: &[(
+        usize,
+        Result<FrequencySolveResult, solve_session::PointFailure>,
+        T,
+    )],
     threshold: f64,
 ) {
     let worst = solved
@@ -1421,7 +1468,11 @@ fn warn_residual_for_run<T>(
 /// local and the distributed sweep, called just before their shared
 /// `emit_sweep_points`.
 fn warn_negative_resistance_for_run<T>(
-    solved: &[(usize, Result<FrequencySolveResult, String>, T)],
+    solved: &[(
+        usize,
+        Result<FrequencySolveResult, solve_session::PointFailure>,
+        T,
+    )],
     deck: &nec_model::deck::NecDeck,
     segs: &[nec_solver::Segment],
     solver_mode: SolverMode,
@@ -1611,8 +1662,11 @@ fn run_distributed_solve(
     };
 
     let n = freqs_hz.len();
-    let mut solved: Vec<(usize, Result<FrequencySolveResult, String>, u128)> =
-        Vec::with_capacity(n);
+    let mut solved: Vec<(
+        usize,
+        Result<FrequencySolveResult, solve_session::PointFailure>,
+        u128,
+    )> = Vec::with_capacity(n);
 
     // Dispatch the whole sweep at once so every worker is busy: one task at a
     // time would leave N-1 workers idle and cost M x latency instead of
@@ -1773,11 +1827,14 @@ fn run_distributed_solve(
                 for line in worker_warning_lines(&label, &warnings, &mut seen_worker_warnings) {
                     eprintln!("{line}");
                 }
-                Err(format!(
-                    "worker '{label}' failed at {frequency_hz} Hz: {error_code:?} — {error_message}"
+                Err(remote_failure(
+                    format!(
+                        "worker '{label}' failed at {frequency_hz} Hz: {error_code:?} — {error_message}"
+                    ),
+                    freq_hz,
                 ))
             }
-            Err(e) => Err(e),
+            Err(e) => Err(remote_failure(e, freq_hz)),
         };
         solved.push((fidx, result, elapsed_ms));
     }

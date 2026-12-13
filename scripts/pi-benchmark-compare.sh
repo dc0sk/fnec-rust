@@ -37,9 +37,10 @@ Notes:
       --max-delta-pct or --fail-on-mode-drift. In the G5 form a non-ok gpu or
       cpu-single row, or a non-ok cpu row where cpu is the baseline, always
       fails. A failed-runs violation (2) wins over nothing compared (3). A
-      local `fnec --bench` file has no non-ok rows: a failed point writes no
-      row, so this cannot see it; --max-delta-pct sees it as a missing row
-      (below).
+      local `fnec --bench` file writes a "fail" row for a frequency point that
+      did not solve (FND-467), so this counts it; a run that failed before its
+      points were solved writes no row, and --max-delta-pct sees that as
+      missing rows (below).
     - Under --max-delta-pct, rows on one side only fail (exit 2, FND-464): a
       key with ok rows on one side only ("no ok rows violation ... side=" the
       side without), a frequency point on one side only within a key on both
