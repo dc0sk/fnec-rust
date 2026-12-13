@@ -25,9 +25,9 @@ Notes:
   - The benchmark CSV must be produced by scripts/pi-remote-benchmark.sh.
   - Supports both current header (`timestamp_utc,...,exec_mode,...`) and
     legacy local header (`timestamp_unix_ms,...,exec,...`). The legacy form is
-    what `fnec --bench-csv` prints on stderr, after its `bench_csv:` line
-    prefix is stripped; a header repeated mid-file (one per fnec run) is
-    skipped.
+    what `fnec --bench-csv` prints on stderr; its `bench_csv:` line prefix
+    is stripped when the header carries it (every record must then carry
+    it), and a header repeated mid-file (one per fnec run) is skipped.
   - CSV is read and written quote-aware (python3 required), so a deck or path
     holding a comma or quote survives (FND-443). A file with a record whose
     field count differs from its header's is refused whole, exit 1, and the

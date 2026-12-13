@@ -97,7 +97,8 @@ kernel measurements and the GPU-beats-CPU crossover, see
 
 ## Method Notes
 
-- Local and remote CSV headers differ slightly (`exec` vs `exec_mode`, timestamp naming). `pi-benchmark-history.sh append` reorders the local form; `pi-benchmark-compare.sh` and `-summary.sh` read columns by position and expect the remote form (FND-450).
+- Local and remote CSV headers differ (`exec` vs `exec_mode`, timestamp naming, column order). `pi-benchmark-history.sh append` reorders the local form; `pi-benchmark-compare.sh` and `-summary.sh` find their columns by name in each file's header, so the local, remote (12 or 15 columns) and history forms are all read alike (FND-450).
+- `elapsed_ms` is not one quantity across forms: in a local (`fnec --bench-csv`) file it is fnec's own solve time per frequency point, in a remote file the wall clock of the whole run. `pi-benchmark-compare.sh` warns when its two files are of different forms and refuses `--max-delta-pct` between them. A history file can hold both (FND-454).
 - Timing includes full CLI invocation path, not just kernel-only execution.
 - `hybrid` and `gpu` can include fallback paths; mode counts are included to guard against drift.
 
