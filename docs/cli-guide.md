@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/cli-guide.md
 status: living
-last_updated: 2026-12-08
+last_updated: 2026-12-13
 ---
 
 # CLI Guide — fnec (v0.26.0)
@@ -1094,6 +1094,19 @@ a remote one, so two files of different forms are reported with a warning and
 `--max-delta-pct` between them is refused (exit 1). `--fail-on-mode-drift`
 refuses a file with no `diag_mode` column and fails (exit 2) a key whose mode
 is unknown, an `ok` row with an empty `diag_mode`, on either side (FND-450).
+It checks `pulse_rhs` the same way, and also fails a key whose rows disagree
+on it ("mixed"): a file without a `pulse_rhs` column is refused, and a
+`fnec --hosts` file, whose rows say `unknown`, fails every key (FND-453). The
+report carries `base_pulse_rhs` and `cand_pulse_rhs` (25 columns).
+
+A file whose rows name more than one `target` is refused (exit 1) unless
+`--target NAME` selects one; it applies to both files, to the single-file G5
+form and to `pi-benchmark-summary.sh`. A file with no `target` column counts as
+one target. Base and candidate naming different targets are compared, with a
+warning that the timings compare two machines. The target is a label, the ssh
+string or the host's `$HOSTNAME` (`unknown` where that is not exported), not a
+machine identity: one machine under two names is two targets, and two machines
+both labelled `unknown` raise no warning (FND-452).
 
 ### Summarise a benchmark CSV
 

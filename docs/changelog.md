@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 ---
 
 # Changelog
@@ -23,6 +23,19 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   through it instead of a copied match arm.
 
 ### Fixed
+
+- **The benchmark compare, summary and history trend keep targets apart, and
+  the drift gate sees `pulse_rhs`** (FND-452, FND-453, #754). A file whose rows
+  named two targets averaged both machines into one key, and
+  `pi-benchmark-history.sh trend` did so for every history. Compare and summary
+  now refuse such a file (exit 1, naming the targets) unless the new
+  `--target NAME` selects one; trend reports each target on its own row, under a
+  new `target` column. Base and candidate naming different targets are still
+  compared, with a warning. `--fail-on-mode-drift` now also fails a key whose
+  `pulse_rhs` differs between the files, or is unknown or mixed on either side,
+  and refuses a file without the column; a file from `fnec --hosts`, whose rows
+  say `unknown`, fails every key. The compare report gains `base_pulse_rhs` and
+  `cand_pulse_rhs`.
 
 - **`pi-benchmark-compare.sh` and `pi-benchmark-summary.sh` find their columns
   by name** (FND-450, #751). They read columns by position in the remote
