@@ -1092,9 +1092,17 @@ reads as `cpu`, one without a residual column as `n/a`. `elapsed_ms` means
 fnec's per-point solve time in a local file and the whole run's wall clock in
 a remote one, so two files of different forms are reported with a warning and
 `--max-delta-pct` between them is refused (exit 1). `--fail-on-mode-drift`
-refuses a file with no `diag_mode` column and fails (exit 2) a key whose mode
-is unknown, an `ok` row with an empty `diag_mode`, on either side (FND-450).
-It checks `pulse_rhs` the same way, and also fails a key whose rows disagree
+refuses a file with no `diag_mode` column and compares the mode per
+frequency point (`freq_mhz`; a file without that column is one point per key),
+since the solver picks it per point: a `--solver sinusoidal` sweep that falls
+back to Hallén at some frequencies holds two modes in one key and still
+matches itself. It fails (exit 2) a point whose mode differs between the two
+sides, is unknown on either side (an `ok` row with an empty `diag_mode`,
+FND-450), is mixed (the point's own rows disagree), or is on one side only, as
+is a key on one side only (`missing`, FND-457); the violation line names the
+point. The report's `base_mode` and `cand_mode` stay the key's, so a sweep
+shows `mixed` there.
+It checks `pulse_rhs` per key, and also fails a key whose rows disagree
 on it ("mixed"): a file without a `pulse_rhs` column is refused, and a
 `fnec --hosts` file, whose rows say `unknown`, fails every key (FND-453). The
 report carries `base_pulse_rhs` and `cand_pulse_rhs` (25 columns).

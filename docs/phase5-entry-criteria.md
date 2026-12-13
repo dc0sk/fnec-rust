@@ -86,6 +86,11 @@ no mode drift.
 > 2026-04-27 baselines are not refused; a baseline taken with `fnec --hosts`
 > would fail every key. Each criterion compares one target, so the new
 > multi-target refusal does not apply to it.
+>
+> **Since FND-457 (2026-12-13).** The mode is compared per frequency point,
+> and a point whose rows disagree, or that is on one side only, fails. The
+> criterion's decks are single-frequency, so for them this is the key-level
+> check with "mixed" now failing; not re-run against the `tmp/` baselines.
 
 ---
 
