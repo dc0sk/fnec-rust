@@ -896,6 +896,83 @@ g5_cpu_baseline() {
 }
 check "failed runs G5: a failed cpu row where cpu is the baseline fails" g5_cpu_baseline
 
+# --- 12. rows on one side only (FND-464) --------------------------------------
+# pt2: deck, then freq:count pairs; one ok row per count at that point.
+pt2() {
+  local d="$1" out="" f n i
+  shift
+  while [[ $# -gt 0 ]]; do
+    f="${1%%:*}"; n="${1##*:}"; shift
+    for ((i = 0; i < n; i++)); do out+="{'deck':'${d}','freq_mhz':'${f}'},"; done
+  done
+  printf '[%s]' "${out%,}"
+}
+GK="$(pt2 g.nec 10:1)"
+both() { printf '[%s,%s]' "${1:1:${#1}-2}" "${2:1:${#2}-2}"; }
+one_sided_cand() {
+  # Uneven base points: a one-sided key gets its key line only, no point or
+  # uneven line.
+  fr 2 "$(both "$(pt2 a.nec 10:2 12:1)" "${GK}")" "${GK}" --max-delta-pct 1000 &&
+    err_has 'no ok rows violation: deck=a.nec solver=hallen exec=cpu side=candidate' &&
+    [[ "$(command grep -c 'deck=a.nec' "${tmp}/fr.err")" -eq 1 ]] &&
+    pyr '
+r = key(sys.argv[1], "a.nec", "hallen", "cpu")
+assert (r["cand_runs"], r["cand_avg_ms"], r["delta_ms"], r["delta_pct"], r["base_avg_ms"]) == ("0", "n/a", "n/a", "n/a", "100.000"), r
+' "${tmp}/fr.out"
+}
+check "one side: a key with no ok row on the candidate fails --max-delta-pct, once, its cells n/a" one_sided_cand
+one_sided_base() {
+  fr 2 "${GK}" "$(both "$(pt2 a.nec 10:1)" "${GK}")" --max-delta-pct 1000 &&
+    err_has 'no ok rows violation: deck=a.nec solver=hallen exec=cpu side=base' &&
+    pyr '
+r = key(sys.argv[1], "a.nec", "hallen", "cpu")
+assert (r["base_runs"], r["base_avg_ms"], r["delta_ms"], r["delta_pct"], r["cand_avg_ms"]) == ("0", "n/a", "n/a", "n/a", "100.000"), r
+' "${tmp}/fr.out"
+}
+check "one side: a key with no ok row on the base fails --max-delta-pct" one_sided_base
+one_sided_plain() {
+  fr 0 "$(both "$(pt2 a.nec 10:1)" "${GK}")" "${GK}" - &&
+    err_has 'warning: no ok rows: deck=a.nec solver=hallen exec=cpu side=candidate' &&
+    ! command grep -q 'violation' "${tmp}/fr.err"
+}
+check "one side: a plain report warns and exits 0" one_sided_plain
+one_sided_precedence() {
+  fr 2 "[]" "${GK}" --max-delta-pct 1000 &&
+    err_has 'no ok rows violation: deck=g.nec solver=hallen exec=cpu side=base' &&
+    fr 3 "[]" "${GK}" - &&
+    err_has 'warning: no ok rows: deck=g.nec solver=hallen exec=cpu side=base'
+}
+check "one side: an empty base is a violation (2) under --max-delta-pct, nothing compared (3) without" one_sided_precedence
+point_one_sided() {
+  fr 2 "$(pt2 a.nec 10:1 12:1)" "$(pt2 a.nec 10:1)" --max-delta-pct 1000 &&
+    err_has 'no ok rows at point violation: deck=a.nec solver=hallen exec=cpu freq_mhz=12 side=candidate' &&
+    fr 2 "$(pt2 a.nec 10:1)" "$(pt2 a.nec 10:1 12:1)" --max-delta-pct 1000 &&
+    err_has 'no ok rows at point violation: deck=a.nec solver=hallen exec=cpu freq_mhz=12 side=base'
+}
+check "one side: a frequency point on one side only fails, each side" point_one_sided
+uneven() {
+  fr 2 "$(pt2 a.nec 10:3 12:3)" "$(pt2 a.nec 10:3 12:2)" --max-delta-pct 1000 &&
+    err_has 'uneven points violation: deck=a.nec solver=hallen exec=cpu side=candidate min_rows=2 max_rows=3' &&
+    ! command grep -q 'at point' "${tmp}/fr.err" &&
+    fr 2 "$(pt2 a.nec 10:1 12:2)" "$(pt2 a.nec 10:1 12:1)" --max-delta-pct 1000 &&
+    err_has 'uneven points violation: deck=a.nec solver=hallen exec=cpu side=base min_rows=1 max_rows=2'
+}
+check "one side: a point that lost a run (unequal rows per point) fails, each side" uneven
+runs_differ() { # control: each side is even within itself
+  fr 0 "$(pt2 a.nec 10:3 12:3)" "$(pt2 a.nec 12:5 10:5)" --max-delta-pct 1000 && [[ ! -s "${tmp}/fr.err" ]]
+}
+check "one side: --runs 3 against 5 at every point passes (control)" runs_differ
+blank_freq() {
+  fr 0 "[{'deck':'a.nec','freq_mhz':''}]" "[{'deck':'a.nec','freq_mhz':'7.100000'}]" --max-delta-pct 1000 &&
+    [[ ! -s "${tmp}/fr.err" ]]
+}
+check "one side: no freq_mhz on one side compares the key as one point" blank_freq
+other_target_sided() {
+  fr 0 "[{'target':'A','deck':'g.nec'},{'target':'B','deck':'b.nec'}]" "[{'target':'A','deck':'g.nec'}]" \
+    --target A --max-delta-pct 1000 && [[ ! -s "${tmp}/fr.err" ]]
+}
+check "one side: a key of a target --target did not select is not counted" other_target_sided
+
 if [[ "${failures}" -ne 0 ]]; then
   echo "${failures} check(s) failed"
   exit 1
