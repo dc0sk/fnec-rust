@@ -85,7 +85,9 @@ Options:
                                 run at some points: FND-464) and on non-ok rows (FND-463).
   --fail-on-mode-drift          Fail if candidate diag_mode differs from base diag_mode
                                 at any frequency point (freq_mhz; a file without it is
-                                one point per key), or is unknown at a point on either
+                                one point per key, as is a key without it on one side,
+                                FND-468: a sweep whose points hold different modes
+                                cannot pass against it), or is unknown at a point on either
                                 side (an ok row with no mode), or mixed at one point
                                 (its rows disagree), or a point or key is on one side
                                 only ("missing", FND-457); a key may hold several modes
@@ -420,6 +422,11 @@ else
     }
     END {
         fail = 0
+        # A key on both sides whose rows carry no freq_mhz on one side is one
+        # point there, so its points cannot be paired: the point checks below
+        # compare it at key level (FND-464, FND-468). One predicate, read by
+        # each check.
+        for (k in all) kl[k] = (b_c[k] > 0 && c_c[k] > 0 && !(b_fq[k] && c_fq[k]))
         # Failed rows on either side (FND-463): a gate averaged over the
         # survivors is not the gate asked for, so under a gate flag they fail;
         # a plain report warns.
@@ -450,7 +457,7 @@ else
             k = q[1]
             if (!(b_c[k] > 0 && c_c[k] > 0)) continue
             nb = b_pc[pk] + 0; nc = c_pc[pk] + 0
-            if ((nb == 0 || nc == 0) && b_fq[k] && c_fq[k]) {
+            if ((nb == 0 || nc == 0) && !kl[k]) {
                 split(k, p, "\t")
                 printf "%s: deck=%s solver=%s exec=%s freq_mhz=%s side=%s\n", (dg ? "no ok rows at point violation" : "warning: no ok rows at point"), p[1], p[2], p[3], q[2], ((nb > 0) ? "candidate" : "base") > "/dev/stderr"
                 if (dg) fail = 1
@@ -476,15 +483,28 @@ else
         # point fails where its modes differ, where it is on one side only,
         # where its mode is unknown, or where its own rows disagree (two
         # routes averaged into one point). A file with no freq_mhz column is
-        # one point per key.
+        # one point per key, and so is a key whose rows carry no freq_mhz on
+        # one side (FND-468): its merged modes are compared once, freq_mhz=n/a.
+        # A sweep whose points hold different modes is mixed there, so it
+        # cannot pass against a side with no freq_mhz: which point fell back
+        # cannot be told.
         if (fail_mode_drift == "1") {
             for (pk in pts) {
                 split(pk, q, SUBSEP)
+                if (kl[q[1]]) continue
                 split(q[1], p, "\t")
                 pbm = (b_pc[pk] > 0) ? b_pm[pk] : "missing"
                 pcm = (c_pc[pk] > 0) ? c_pm[pk] : "missing"
                 if (pbm != pcm || pbm == "unknown" || pbm == "mixed") {
                     printf "mode drift violation: deck=%s solver=%s exec=%s base_mode=%s cand_mode=%s freq_mhz=%s\n", p[1], p[2], p[3], pbm, pcm, (q[2] == "" ? "n/a" : q[2]) > "/dev/stderr"
+                    fail = 1
+                }
+            }
+            for (k in kl) {
+                if (!kl[k]) continue
+                split(k, p, "\t")
+                if (b_m[k] != c_m[k] || b_m[k] == "unknown" || b_m[k] == "mixed") {
+                    printf "mode drift violation: deck=%s solver=%s exec=%s base_mode=%s cand_mode=%s freq_mhz=n/a\n", p[1], p[2], p[3], b_m[k], c_m[k] > "/dev/stderr"
                     fail = 1
                 }
             }

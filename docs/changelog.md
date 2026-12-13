@@ -24,6 +24,13 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`pi-benchmark-compare.sh --fail-on-mode-drift` compares a key with no
+  `freq_mhz` on one side at key level** (FND-468, #764). Its rows became two
+  disjoint points, each reported `missing`, even when the modes agreed. The
+  key's modes are now compared once (`freq_mhz=n/a`), as the FND-464 point
+  check already did; a sweep whose points hold different modes is `mixed`
+  there and cannot pass against such a side.
+
 - **`pi-remote-benchmark.sh` says when runs failed, and exits 2** (FND-465,
   #763). It exited 0 when runs failed and its summary listed ok runs only, so
   a key whose every run failed was absent. The summary now gives `failed=N`
