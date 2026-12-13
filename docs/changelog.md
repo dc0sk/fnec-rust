@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 ---
 
 # Changelog
@@ -710,6 +710,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   point reports instead of cloning each one beside the original.
 
 ### Changed
+
+- **The pre-push gate and CI check that no apostrophe ends a single-quoted
+  program in a shell script** (FND-459, #755), with `shellcheck -i SC1011`: an
+  apostrophe in an awk comment did so twice, and with two of them the script
+  still parses and the program is spliced silently. `scripts/check-all.sh`
+  now needs `shellcheck` installed.
 
 - **`--solver sinusoidal` forms its Galerkin projection about twelve times
   faster** (FND-414, #752). The projection `Tᵀ·Z·T` summed each element down a
