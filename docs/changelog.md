@@ -24,6 +24,14 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`pi-remote-benchmark.sh` keeps each run's output in a directory of its
+  own on the target** (FND-466, #762). Every run wrote to fixed
+  `/tmp/fnec_out.txt` and `/tmp/fnec_err.txt`, so two runs against one host
+  read each other's diag line, and another user's file there made every
+  redirect fail, recording every run as failed with no diagnostic. The remote
+  body now uses a `mktemp -d` directory, removed when it exits. Its first test
+  runs the remote body for real through a stub `ssh`.
+
 - **A `--bench` run writes a `fail` record for a point that did not solve**
   (FND-467, #761). A failed frequency point printed its error and wrote no
   `bench_csv:` / `bench_json:` record, so a benchmark compare could not count
