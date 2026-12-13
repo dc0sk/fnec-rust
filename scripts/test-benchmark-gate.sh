@@ -187,7 +187,8 @@ run_test "baseline that is not JSON is refused" 1 \
 run_test "candidate sharing no entry with the baseline is refused" 1 \
     "${baseline}" "${tmpdir}/unmatched.json"
 
-# --- pi-benchmark-compare.sh (CSV): the same rule, exit 3 ---
+# --- pi-benchmark-compare.sh (CSV): the same rule, exit 3; a failed run is a
+# violation (exit 2, FND-463), which wins over nothing compared ---
 pi="scripts/pi-benchmark-compare.sh"
 hdr="timestamp_utc,target,deck,solver,run,status,elapsed_ms,diag_mode,pulse_rhs,freq_mhz,abs_res,rel_res,exec_mode,diag_spread,sin_rel_res"
 row() { # deck exec status ms
@@ -214,7 +215,7 @@ pi_test() { # desc expected-exit args...
 pi_test "G5: GPU 10% slower passes 25%" 0 --gpu-vs-cpu-max-pct 25 "${tmpdir}/gpu-ok.csv"
 pi_test "G5: GPU 100% slower fails 25%" 2 --gpu-vs-cpu-max-pct 25 "${tmpdir}/gpu-slow.csv"
 pi_test "G5: empty CSV compares nothing" 3 --gpu-vs-cpu-max-pct 25 "${tmpdir}/empty.csv"
-pi_test "G5: all-error GPU rows compare nothing" 3 --gpu-vs-cpu-max-pct 25 "${tmpdir}/gpu-all-error.csv"
+pi_test "G5: all-error GPU rows fail as failed runs (FND-463), not nothing compared" 2 --gpu-vs-cpu-max-pct 25 "${tmpdir}/gpu-all-error.csv"
 pi_test "two-file: same CSV passes" 0 --max-delta-pct 15 --fail-on-mode-drift "${tmpdir}/gpu-ok.csv" "${tmpdir}/gpu-ok.csv"
 pi_test "two-file: +100% fails 15%" 2 --max-delta-pct 15 "${tmpdir}/gpu-ok.csv" "${tmpdir}/gpu-slow.csv"
 pi_test "two-file: two empty CSVs compare nothing" 3 --max-delta-pct 15 --fail-on-mode-drift "${tmpdir}/empty.csv" "${tmpdir}/empty.csv"

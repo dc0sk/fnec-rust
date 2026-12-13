@@ -432,12 +432,15 @@ g5_ok() { # form
    {'deck':'g.nec','exec':'cpu','elapsed_ms':'100'}, {'deck':'g.nec','exec':'cpu','elapsed_ms':'140'},
    {'deck':'g.nec','exec':'gpu','elapsed_ms':'60'},
    {'deck':'g.nec','exec':'gpu','status':'fail','elapsed_ms':'99999'}]" &&
-    "${S}/pi-benchmark-compare.sh" --gpu-vs-cpu-max-pct 25 "${tmp}/g5-$1.csv" > "${tmp}/g5o.csv" 2>/dev/null &&
+    { local rc=0; "${S}/pi-benchmark-compare.sh" --gpu-vs-cpu-max-pct 25 "${tmp}/g5-$1.csv" > "${tmp}/g5o.csv" 2>/dev/null || rc=$?
+      [[ "${rc}" -eq 2 ]]; } &&
     pyr '
 r = key(sys.argv[1], "g.nec", "hallen")
 assert (r["cpu_runs"], r["gpu_runs"], r["cpu_avg_ms"], r["gpu_avg_ms"]) == ("2", "1", "120.000", "60.000"), r
 ' "${tmp}/g5o.csv"
 }
+# The failed gpu row fails G5 (FND-463, exit 2) and its poison value stays out
+# of the averages.
 check "compare G5: history form, cpu and gpu averages from their columns" g5_ok history
 check "compare G5: local form (fnec --bench-csv), cpu and gpu averages" g5_ok local
 
@@ -791,6 +794,107 @@ check "mode per point: no freq_mhz column is one point per key, and mixed there 
   mode_case 2 "hdr:deck,solver,status,elapsed_ms,diag_mode,pulse_rhs" \
   "$(pt 10 $SN 12 "$FB")" "$(pt 10 $SN 12 "$FB")" --fail-on-mode-drift \
   'base_mode=mixed cand_mode=mixed freq_mhz=n/a'
+
+# --- 11. failed runs are counted, not dropped (FND-463) -----------------------
+# fr: expected-exit, base-recs, cand-recs, then compare flags ("-" for none).
+# Leaves fr.out / fr.err. A failed row's elapsed_ms is a poison value, so an
+# average that took it in shows in the report.
+fr() {
+  local want="$1" b="$2" c="$3" rc=0
+  shift 3
+  [[ "${1:-}" == "-" ]] && shift
+  fx "${tmp}/frb.csv" remote "${b}" && fx "${tmp}/frc.csv" remote "${c}" &&
+    { "${CMP}" "$@" "${tmp}/frb.csv" "${tmp}/frc.csv" > "${tmp}/fr.out" 2> "${tmp}/fr.err" || rc=$?; }
+  [[ "${rc}" -eq "${want}" ]]
+}
+err_has() { command grep -qxF "$1" "${tmp}/fr.err"; }
+FOK="{'deck':'f.nec','elapsed_ms':'100'}"
+FBAD="{'deck':'f.nec','status':'fail','elapsed_ms':'99999'}"
+FERR="{'deck':'f.nec','status':'error','elapsed_ms':'99999'}"
+cand_partial() { # gate flags
+  fr 2 "[${FOK}]" "[${FOK},${FBAD},${FERR}]" "$@" &&
+    err_has 'failed runs violation: deck=f.nec solver=hallen exec=cpu base_failed=0 cand_failed=2' &&
+    pyr '
+r = key(sys.argv[1], "f.nec", "hallen", "cpu")
+assert (r["cand_runs"], r["cand_avg_ms"]) == ("1", "100.000"), r
+' "${tmp}/fr.out"
+}
+check "failed runs: two of three candidate runs failed under --max-delta-pct, exit 2" \
+  cand_partial --max-delta-pct 1000
+check "failed runs: the same under --fail-on-mode-drift, exit 2" \
+  cand_partial --fail-on-mode-drift
+cand_partial_plain() {
+  fr 0 "[${FOK}]" "[${FOK},${FBAD},${FERR}]" - &&
+    err_has 'warning: failed runs: deck=f.nec solver=hallen exec=cpu base_failed=0 cand_failed=2' &&
+    ! command grep -q 'violation' "${tmp}/fr.err"
+}
+check "failed runs: a plain report warns and exits 0" cand_partial_plain
+base_failed() {
+  fr 2 "[${FOK},${FBAD}]" "[${FOK}]" --max-delta-pct 1000 &&
+    err_has 'failed runs violation: deck=f.nec solver=hallen exec=cpu base_failed=1 cand_failed=0'
+}
+check "failed runs: a failed base row fails too, naming the side" base_failed
+cand_all_failed() {
+  fr 2 "[${FOK}]" "[${FBAD}]" --max-delta-pct 15 &&
+    err_has 'failed runs violation: deck=f.nec solver=hallen exec=cpu base_failed=0 cand_failed=1'
+}
+check "failed runs: an all-failed candidate no longer passes --max-delta-pct as -100%" cand_all_failed
+both_failed_report() {
+  local g="{'deck':'g.nec','elapsed_ms':'100'}"
+  fr 2 "[${FBAD},${g}]" "[${FBAD},${g}]" --max-delta-pct 1000 &&
+    err_has 'failed runs violation: deck=f.nec solver=hallen exec=cpu base_failed=1 cand_failed=1' &&
+    ! command grep -q '^mode drift violation' "${tmp}/fr.err" &&
+    pyr 'assert [r["deck"] for r in rows(sys.argv[1])] == ["g.nec"], rows(sys.argv[1])' "${tmp}/fr.out" &&
+    fr 2 "[${FBAD},${g}]" "[${g}]" --fail-on-mode-drift &&
+    err_has 'failed runs violation: deck=f.nec solver=hallen exec=cpu base_failed=1 cand_failed=0' &&
+    ! command grep -q 'deck=f.nec.*missing' "${tmp}/fr.err" &&
+    pyr 'assert [r["deck"] for r in rows(sys.argv[1])] == ["g.nec"], rows(sys.argv[1])' "${tmp}/fr.out"
+}
+check "failed runs: a key failed on both sides, or failed and absent, is named but adds no row or mode violation" \
+  both_failed_report
+precedence() {
+  fr 2 "[${FBAD}]" "[${FBAD}]" --max-delta-pct 15 &&
+    err_has 'failed runs violation: deck=f.nec solver=hallen exec=cpu base_failed=1 cand_failed=1' &&
+    fr 3 "[${FBAD}]" "[${FBAD}]" - &&
+    err_has 'warning: failed runs: deck=f.nec solver=hallen exec=cpu base_failed=1 cand_failed=1'
+}
+check "failed runs: a violation (2) wins over nothing compared (3); a plain report is 3 with the warning" precedence
+all_ok_quiet() { # control: passes before the change too
+  fr 0 "[${FOK},${FOK}]" "[${FOK}]" --max-delta-pct 1000 --fail-on-mode-drift && [[ ! -s "${tmp}/fr.err" ]]
+}
+check "failed runs: all rows ok, no warning (control)" all_ok_quiet
+other_target() {
+  fr 0 "[{'target':'A','deck':'f.nec'},{'target':'B','deck':'f.nec','status':'fail'}]" \
+    "[{'target':'A','deck':'f.nec'}]" --target A --max-delta-pct 1000 && [[ ! -s "${tmp}/fr.err" ]]
+}
+check "failed runs: a failed row of a target --target did not select is not counted" other_target
+
+# G5: g5: expected-exit, recs; leaves g5.out / g5.err.
+g5() {
+  local rc=0
+  fx "${tmp}/g5f.csv" remote "$2" &&
+    { "${CMP}" --gpu-vs-cpu-max-pct 1000 "${tmp}/g5f.csv" > "${tmp}/g5.out" 2> "${tmp}/g5.err" || rc=$?; }
+  [[ "${rc}" -eq "$1" ]]
+}
+g5_err() { command grep -qxF "$1" "${tmp}/g5.err"; }
+GG="{'deck':'g.nec','exec':'gpu','elapsed_ms':'60'}"
+GS="{'deck':'g.nec','exec':'cpu-single','elapsed_ms':'100'}"
+GC="{'deck':'g.nec','exec':'cpu','elapsed_ms':'10'}"
+g5_cs_failed() {
+  g5 2 "[${GG},${GC},{'deck':'g.nec','exec':'cpu-single','status':'fail'}]" &&
+    g5_err 'failed runs violation: deck=g.nec solver=hallen gpu_failed=0 cpu_single_failed=1 cpu_failed=0'
+}
+check "failed runs G5: every cpu-single run failed, the cpu fallback baseline does not pass" g5_cs_failed
+g5_cpu_not_baseline() {
+  g5 0 "[${GG},${GS},{'deck':'g.nec','exec':'cpu','status':'fail'},{'deck':'g.nec','exec':'hybrid','status':'fail'}]" &&
+    [[ ! -s "${tmp}/g5.err" ]]
+}
+check "failed runs G5: a failed cpu or hybrid row beside cpu-single is not read, exit 0" g5_cpu_not_baseline
+g5_cpu_baseline() {
+  g5 2 "[${GG},${GC},{'deck':'g.nec','exec':'cpu','status':'fail'}]" &&
+    g5_err 'failed runs violation: deck=g.nec solver=hallen gpu_failed=0 cpu_single_failed=0 cpu_failed=1'
+}
+check "failed runs G5: a failed cpu row where cpu is the baseline fails" g5_cpu_baseline
 
 if [[ "${failures}" -ne 0 ]]; then
   echo "${failures} check(s) failed"

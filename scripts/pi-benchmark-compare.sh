@@ -30,7 +30,15 @@ Columns in output (single-file mode):
     deck, solver, cpu_runs, gpu_runs, cpu_avg_ms, gpu_avg_ms, ratio
 
 Notes:
-    - Rows with status != ok are ignored.
+    - Rows with status != ok are not averaged, but are counted (FND-463):
+      in the two-file form a (deck, solver, exec) with a non-ok row on either
+      side is named on stderr ("warning: failed runs: ... base_failed=N
+      cand_failed=M"), and fails (exit 2, "failed runs violation") under
+      --max-delta-pct or --fail-on-mode-drift. In the G5 form a non-ok gpu or
+      cpu-single row, or a non-ok cpu row where cpu is the baseline, always
+      fails. A failed-runs violation (2) wins over nothing compared (3). A
+      local `fnec --bench` file has no non-ok rows: a failed point writes no
+      row, so this cannot see it.
     - Ratio columns are candidate/base (two-file) or gpu/cpu (single-file).
     - If a base value is zero, percentage/ratio fields are reported as n/a.
     - Exit 1 on a usage error or a file that is missing or not valid CSV (a
@@ -219,16 +227,37 @@ if [[ -n "${gpu_vs_cpu_max_pct}" ]]; then
     rc=0
     awk -F'\t' -v max_pct="${gpu_vs_cpu_max_pct}" '
     FNR == 1 { next }
-    $3 != "ok" { next }
+    # A non-ok row is counted before it is skipped (FND-463): G5 on the
+    # survivors of a failed run is not the gate asked for.
     {
         ex = $8
         k = $1 "\t" $2
+        if (ex == "gpu") g_any[k] = 1
+        else if (ex == "cpu-single") cs_any[k] = 1
+        if ($3 != "ok") {
+            if (ex == "gpu") g_f[k]++
+            else if (ex == "cpu-single") cs_f[k]++
+            else if (ex == "cpu") cl_f[k]++
+            next
+        }
         if (ex == "cpu-single") { cpu_single_c[k]++; cpu_single_t[k] += $4 }
         else if (ex == "cpu") { cpu_legacy_c[k]++; cpu_legacy_t[k] += $4 }
         else if (ex == "gpu") { gpu_c[k]++; gpu_t[k] += $4 }
     }
     END {
         fail = 0
+        # A non-ok gpu or cpu-single row always counts; a non-ok cpu row only
+        # where cpu is the baseline (no cpu-single row of any status): with
+        # every cpu-single row failed the baseline would silently become the
+        # multi-thread cpu scenario. Other execs are not read by G5.
+        for (k in g_any) {
+            nf = g_f[k] + cs_f[k] + ((k in cs_any) ? 0 : cl_f[k])
+            if (nf > 0) {
+                split(k, p, "\t")
+                printf "failed runs violation: deck=%s solver=%s gpu_failed=%d cpu_single_failed=%d cpu_failed=%d\n", p[1], p[2], g_f[k], cs_f[k], ((k in cs_any) ? 0 : cl_f[k]) > "/dev/stderr"
+                fail = 1
+            }
+        }
         for (k in gpu_c) {
             if (gpu_c[k] == 0) continue
             if (k in cpu_single_c && cpu_single_c[k] > 0) {
@@ -333,7 +362,15 @@ else
 
     # The side comes from the operand assignment before each file, not NR == FNR,
     # which an empty base file would make true for the candidate (FND-450).
-    FNR == 1 || $3 != "ok" { next }
+    FNR == 1 { next }
+    # A non-ok row is counted before it is skipped (FND-463), on its own key
+    # set: a key with only failed rows must not enter all[] or pts[].
+    $3 != "ok" {
+        fk[$1 "\t" $2 "\t" $8] = 1
+        if (side == "b") b_f[$1 "\t" $2 "\t" $8]++
+        else c_f[$1 "\t" $2 "\t" $8]++
+        next
+    }
     side == "b" {
         k = $1 "\t" $2 "\t" $8
         all[k] = 1
@@ -369,6 +406,15 @@ else
     }
     END {
         fail = 0
+        # Failed rows on either side (FND-463): a gate averaged over the
+        # survivors is not the gate asked for, so under a gate flag they fail;
+        # a plain report warns.
+        gate = (max_delta_pct != "" || fail_mode_drift == "1")
+        for (k in fk) {
+            split(k, p, "\t")
+            printf "%s: deck=%s solver=%s exec=%s base_failed=%d cand_failed=%d\n", (gate ? "failed runs violation" : "warning: failed runs"), p[1], p[2], p[3], b_f[k], c_f[k] > "/dev/stderr"
+            if (gate) fail = 1
+        }
         # diag_mode is compared per frequency point (FND-457): the solver picks
         # it per point (a sinusoidal sweep falls back to hallen at some
         # frequencies), so a key may hold several modes and still match. A

@@ -1079,7 +1079,16 @@ The `--max-delta-pct` gate fails if candidate timing regresses beyond the
 threshold. The `--gpu-vs-cpu-max-pct` single-file form compares GPU vs CPU
 rows within one CSV (PH5-CHK-005 G5 gate). Exit 2 is a violation; exit 3
 means nothing was compared (an empty CSV, or no `ok` row pair), which is not a
-pass (FND-351). Exit 1 is a usage error or a file that is missing or not valid
+pass (FND-351). A row whose status is not `ok` is not averaged, but it is
+counted (FND-463): a (deck, solver, exec) with such a row on either side is
+named on stderr (`base_failed=N cand_failed=M`), as a warning in a plain
+report and as a violation (exit 2) under `--max-delta-pct` or
+`--fail-on-mode-drift`, since a gate over the surviving runs is not the gate
+asked for. In the G5 form a non-`ok` `gpu` or `cpu-single` row, or a non-`ok`
+`cpu` row where `cpu` is the baseline, always fails. A violation (2) wins over
+nothing compared (3). A local `fnec --bench` file never holds a non-`ok` row
+(a point that fails writes no row), so a local failure shows only as an
+absent point. Exit 1 is a usage error or a file that is missing or not valid
 CSV: a record whose field count differs from its header's is refused whole.
 The CSV is read quote-aware and the report is written as CSV, so a deck name
 holding a comma or a quote survives; the scripts need `python3` (FND-443).

@@ -24,6 +24,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`pi-benchmark-compare.sh` counts failed runs instead of dropping them**
+  (FND-463, #759). A row whose status was not `ok` was skipped, so a candidate
+  with two of three runs failed was gated on the survivor, and an all-failed
+  candidate read as a 100 % speed-up that passed `--max-delta-pct`. Such a key
+  is now named on stderr, as a warning in a plain report and as a violation
+  (exit 2) under `--max-delta-pct`, `--fail-on-mode-drift` or the G5
+  `--gpu-vs-cpu-max-pct` form, where a failed `cpu-single` baseline no longer
+  falls back silently to the multi-thread `cpu` row. Report columns are
+  unchanged.
+
 - **`pulse_rhs` has one spelling** (FND-458, #758). The stderr diag line,
   which `pi-remote-benchmark.sh` reads for remote rows, formatted it with
   `Debug`, while the report and the `--bench` rows used the contract string:
