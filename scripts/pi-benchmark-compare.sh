@@ -63,9 +63,13 @@ Notes:
 Options:
   --max-delta-pct <number>      Fail if candidate timing regression exceeds this percentage.
                                 Only positive (slower) regressions are checked.
-  --fail-on-mode-drift          Fail if candidate diag_mode differs from base diag_mode,
-                                or is unknown on either side (an ok row with no mode);
-                                likewise pulse_rhs, which also fails when it is unknown
+  --fail-on-mode-drift          Fail if candidate diag_mode differs from base diag_mode
+                                at any frequency point (freq_mhz; a file without it is
+                                one point per key), or is unknown at a point on either
+                                side (an ok row with no mode), or mixed at one point
+                                (its rows disagree), or a point or key is on one side
+                                only ("missing", FND-457); a key may hold several modes
+                                across its points. Likewise pulse_rhs, per key, which also fails when it is unknown
                                 or mixed on either side (FND-453). A file without a
                                 diag_mode or pulse_rhs column is refused (exit 1).
                                 Not checked in the single-file (G5) form.
@@ -341,6 +345,10 @@ else
         acc(b_s, b_sn, k, $10)
         b_m[k] = m_merge(b_c[k], b_m[k], $5)
         b_h[k] = m_merge(b_c[k], b_h[k], $12)
+        pk = k SUBSEP $13
+        pts[pk] = 1
+        b_pc[pk] += 1
+        b_pm[pk] = m_merge(b_pc[pk], b_pm[pk], $5)
         next
     }
     side == "c" {
@@ -354,9 +362,32 @@ else
         acc(c_s, c_sn, k, $10)
         c_m[k] = m_merge(c_c[k], c_m[k], $5)
         c_h[k] = m_merge(c_c[k], c_h[k], $12)
+        pk = k SUBSEP $13
+        pts[pk] = 1
+        c_pc[pk] += 1
+        c_pm[pk] = m_merge(c_pc[pk], c_pm[pk], $5)
     }
     END {
         fail = 0
+        # diag_mode is compared per frequency point (FND-457): the solver picks
+        # it per point (a sinusoidal sweep falls back to hallen at some
+        # frequencies), so a key may hold several modes and still match. A
+        # point fails where its modes differ, where it is on one side only,
+        # where its mode is unknown, or where its own rows disagree (two
+        # routes averaged into one point). A file with no freq_mhz column is
+        # one point per key.
+        if (fail_mode_drift == "1") {
+            for (pk in pts) {
+                split(pk, q, SUBSEP)
+                split(q[1], p, "\t")
+                pbm = (b_pc[pk] > 0) ? b_pm[pk] : "missing"
+                pcm = (c_pc[pk] > 0) ? c_pm[pk] : "missing"
+                if (pbm != pcm || pbm == "unknown" || pbm == "mixed") {
+                    printf "mode drift violation: deck=%s solver=%s exec=%s base_mode=%s cand_mode=%s freq_mhz=%s\n", p[1], p[2], p[3], pbm, pcm, (q[2] == "" ? "n/a" : q[2]) > "/dev/stderr"
+                    fail = 1
+                }
+            }
+        }
         for (k in all) {
             split(k, p, "\t")
             br = b_c[k]+0; cr = c_c[k]+0
@@ -375,10 +406,6 @@ else
                     printf "threshold violation: deck=%s solver=%s exec=%s delta_pct=%+.2f%% exceeds max %s%%\n", p[1], p[2], p[3], delta_pct_num, max_delta_pct > "/dev/stderr"
                     fail = 1
                 }
-            }
-            if (fail_mode_drift == "1" && (bm != cm || bm == "unknown")) {
-                printf "mode drift violation: deck=%s solver=%s exec=%s base_mode=%s cand_mode=%s\n", p[1], p[2], p[3], bm, cm > "/dev/stderr"
-                fail = 1
             }
             # A mixed pulse_rhs fails too: two right-hand sides averaged into one
             # key are not one route, whatever the other side holds (FND-453).

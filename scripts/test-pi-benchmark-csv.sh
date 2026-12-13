@@ -328,23 +328,23 @@ PY
 pyr() { python3 -I -c "import sys; sys.path.insert(0, '${tmp}'); from rep import *; $1" "${@:2}"; }
 
 # 8a. project, one file per form, checked cell by cell.
-REC="{'deck':'p.nec','solver':'sinusoidal','status':'ok','elapsed_ms':'123','diag_mode':'sinusoidal','abs_res':'5e-3','rel_res':'6e-3','exec':'gpu','diag_spread':'7e-1','sin_rel_res':'8e-5'}"
+REC="{'deck':'p.nec','solver':'sinusoidal','status':'ok','elapsed_ms':'123','diag_mode':'sinusoidal','abs_res':'5e-3','rel_res':'6e-3','exec':'gpu','diag_spread':'7e-1','sin_rel_res':'8e-5','freq_mhz':'7.100000'}"
 project_is() { # form, expected canonical row (tab-joined), expected form word
   local f="${tmp}/pj-$1.csv"
   fx "${f}" "$1" "[${REC}]" &&
     python3 -I "${io}" project "${f}" > "${tmp}/pj.tsv" &&
-    [[ "$(sed -n 1p "${tmp}/pj.tsv")" == $'deck\tsolver\tstatus\telapsed_ms\tdiag_mode\tabs_res\trel_res\texec\tdiag_spread\tsin_rel_res\ttarget\tpulse_rhs' ]] &&
+    [[ "$(sed -n 1p "${tmp}/pj.tsv")" == $'deck\tsolver\tstatus\telapsed_ms\tdiag_mode\tabs_res\trel_res\texec\tdiag_spread\tsin_rel_res\ttarget\tpulse_rhs\tfreq_mhz' ]] &&
     [[ "$(sed -n 2p "${tmp}/pj.tsv")" == "$2" ]] && [[ "$(wc -l < "${tmp}/pj.tsv")" -eq 2 ]] &&
     [[ "$(python3 -I "${io}" form "${f}")" == "$3" ]]
 }
-FULL=$'p.nec\tsinusoidal\tok\t123\tsinusoidal\t5e-3\t6e-3\tgpu\t7e-1\t8e-5\tu@h\tP'
+FULL=$'p.nec\tsinusoidal\tok\t123\tsinusoidal\t5e-3\t6e-3\tgpu\t7e-1\t8e-5\tu@h\tP\t7.100000'
 check "project: local form by name" project_is local "${FULL}" local
 check "project: remote form by name" project_is remote "${FULL}" remote
 check "project: history form by name, every column shifted" project_is history "${FULL}" history
 check "project: 12-column remote form, exec cpu, residuals n/a" \
-  project_is remote12 $'p.nec\tsinusoidal\tok\t123\tsinusoidal\t5e-3\t6e-3\tcpu\tn/a\tn/a\tu@h\tP' remote
+  project_is remote12 $'p.nec\tsinusoidal\tok\t123\tsinusoidal\t5e-3\t6e-3\tcpu\tn/a\tn/a\tu@h\tP\t7.100000' remote
 check "project: a header of only the four required names" \
-  project_is "hdr:elapsed_ms,status,solver,deck" $'p.nec\tsinusoidal\tok\t123\t\tn/a\tn/a\tcpu\tn/a\tn/a\t\t' unknown
+  project_is "hdr:elapsed_ms,status,solver,deck" $'p.nec\tsinusoidal\tok\t123\t\tn/a\tn/a\tcpu\tn/a\tn/a\t\t\t' unknown
 
 project_refused() { # header (comma list) [--require-mode]
   local rc=0
@@ -743,6 +743,54 @@ assert got == [("A", "10.000"), ("B", "1000.000")], rows
 PY
 }
 check "trend: two targets are two trends, never averaged" trend_targets
+
+# --- 10. diag_mode per frequency point (FND-457) -----------------------------
+# A sinusoidal sweep picks its mode per point (a fallback at some frequencies),
+# so one key may hold several modes and still match; a point whose own rows
+# disagree, a point on one side only, or a differing point fails.
+SN=sinusoidal; FB='sinusoidal->hallen(residual)'
+pt() { # freq mode ... -> a python list of remote records, one per pair
+  local out="[" sep=""
+  while [[ $# -gt 0 ]]; do
+    out+="${sep}{'solver':'sinusoidal','freq_mhz':'$1','diag_mode':'$2'}"; sep=","; shift 2
+  done
+  printf '%s]' "${out}"
+}
+mode_case() { # expected-exit form base-recs cand-recs flag(or -) [line fragment ...]
+  local rc=0 want="$1" form="$2" b="$3" c="$4" flag="$5"; shift 5
+  fx "${tmp}/mb.csv" "${form}" "${b}" && fx "${tmp}/mc.csv" "${form}" "${c}" &&
+    { if [[ "${flag}" == - ]]; then "${CMP}" "${tmp}/mb.csv" "${tmp}/mc.csv"; else "${CMP}" "${flag}" "${tmp}/mb.csv" "${tmp}/mc.csv"; fi > "${tmp}/m.out" 2> "${tmp}/m.err" || rc=$?; }
+  [[ "${rc}" -eq "${want}" ]] || return 1
+  if [[ "${want}" -eq 0 ]]; then [[ ! -s "${tmp}/m.err" ]] || return 1; fi
+  local frag
+  for frag in "$@"; do command grep -F -- "${frag}" "${tmp}/m.err" | command grep -q '^mode drift violation' || return 1; done
+}
+check "mode per point: one point mixed on both sides fails, exit 2, naming mixed and the point" \
+  mode_case 2 remote "$(pt 10 $SN 10 "$FB")" "$(pt 10 $SN 10 "$FB")" --fail-on-mode-drift \
+  'base_mode=mixed cand_mode=mixed freq_mhz=10'
+check "mode per point: a sweep with a fallback at the same points on both sides passes" \
+  mode_case 0 remote "$(pt 10 $SN 12 "$FB" 14 $SN)" "$(pt 14 $SN 10 $SN 12 "$FB")" --fail-on-mode-drift
+check "mode per point: the same share of fallbacks at other points fails" \
+  mode_case 2 remote "$(pt 10 $SN 12 "$FB")" "$(pt 10 "$FB" 12 $SN)" --fail-on-mode-drift \
+  "base_mode=${SN} cand_mode=${FB} freq_mhz=10" "base_mode=${FB} cand_mode=${SN} freq_mhz=12"
+check "mode per point: 2 of 5 points falling back against 4 of 5 fails" \
+  mode_case 2 remote "$(pt 10 $SN 12 "$FB" 14 "$FB" 16 $SN 18 $SN)" \
+  "$(pt 10 "$FB" 12 "$FB" 14 "$FB" 16 "$FB" 18 $SN)" --fail-on-mode-drift \
+  'freq_mhz=10' 'freq_mhz=16'
+check "mode per point: mixed on one side only fails" \
+  mode_case 2 remote "$(pt 10 $SN 10 "$FB")" "$(pt 10 $SN)" --fail-on-mode-drift \
+  "base_mode=mixed cand_mode=${SN} freq_mhz=10"
+check "mode per point: a point on one side only fails as missing" \
+  mode_case 2 remote "$(pt 10 $SN 12 $SN)" "$(pt 10 $SN)" --fail-on-mode-drift \
+  "base_mode=${SN} cand_mode=missing freq_mhz=12"
+check "mode per point: one mode at every point passes (control)" \
+  mode_case 0 remote "$(pt 10 $SN 12 $SN)" "$(pt 12 $SN 10 $SN)" --fail-on-mode-drift
+check "mode per point: without --fail-on-mode-drift a mixed point does not fail" \
+  mode_case 0 remote "$(pt 10 $SN 10 "$FB")" "$(pt 10 $SN 10 "$FB")" -
+check "mode per point: no freq_mhz column is one point per key, and mixed there fails" \
+  mode_case 2 "hdr:deck,solver,status,elapsed_ms,diag_mode,pulse_rhs" \
+  "$(pt 10 $SN 12 "$FB")" "$(pt 10 $SN 12 "$FB")" --fail-on-mode-drift \
+  'base_mode=mixed cand_mode=mixed freq_mhz=n/a'
 
 if [[ "${failures}" -ne 0 ]]; then
   echo "${failures} check(s) failed"

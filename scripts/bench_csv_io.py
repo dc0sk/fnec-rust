@@ -155,7 +155,7 @@ def to_tsv(path, target=None):
 # (FND-450): every input form is projected onto it by column name.
 CANON = ["deck", "solver", "status", "elapsed_ms", "diag_mode",
          "abs_res", "rel_res", "exec", "diag_spread", "sin_rel_res",
-         "target", "pulse_rhs"]
+         "target", "pulse_rhs", "freq_mhz"]
 REQUIRED = ["deck", "solver", "status", "elapsed_ms"]
 NOT_COMPUTED = ["abs_res", "rel_res", "diag_spread", "sin_rel_res"]
 
