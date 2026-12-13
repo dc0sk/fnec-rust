@@ -49,6 +49,11 @@ Notes:
       points violation", a point that lost a run). Each side is checked
       against itself, so --runs may differ. A plain report warns. A side with
       no ok row reports avg_ms, delta_ms and delta_pct as n/a.
+    - avg_ms and the residual means are row means: base_runs and cand_runs
+      are row counts. On a side whose points hold unequal ok-row counts they
+      are the mean of its per-point means instead (FND-469), so a point that
+      lost a run does not shift them. Base and candidate can still be averaged
+      over different point sets (a point on one side only, warned above).
     - Ratio columns are candidate/base (two-file) or gpu/cpu (single-file).
     - If a base value is zero, percentage/ratio fields are reported as n/a.
     - Exit 1 on a usage error or a file that is missing or not valid CSV (a
@@ -85,7 +90,9 @@ Options:
                                 run at some points: FND-464) and on non-ok rows (FND-463).
   --fail-on-mode-drift          Fail if candidate diag_mode differs from base diag_mode
                                 at any frequency point (freq_mhz; a file without it is
-                                one point per key), or is unknown at a point on either
+                                one point per key, as is a key without it on one side,
+                                FND-468: a sweep whose points hold different modes
+                                cannot pass against it), or is unknown at a point on either
                                 side (an ok row with no mode), or mixed at one point
                                 (its rows disagree), or a point or key is on one side
                                 only ("missing", FND-457); a key may hold several modes
@@ -361,6 +368,24 @@ else
     function acc(arr, cnt, k, v) { if (isnum(v)) { arr[k] += v; cnt[k] += 1 } }
     function mean(arr, cnt, k) { return (cnt[k] > 0) ? arr[k] / cnt[k] : "n/a" }
     function fmt(v) { return (v == "n/a") ? "n/a" : sprintf("%.6e", v) }
+    # A side mean (FND-469). A side whose points hold equal ok-row counts keeps
+    # the row mean, verbatim: it equals the mean of per-point means in real
+    # arithmetic but not always in floating point, and the --max-delta-pct
+    # compare is strict. A side with unequal counts (a point that failed in
+    # some runs) takes the mean of its per-point means, so a point that lost a
+    # run does not shift the average toward the others. tot/n are the per-key sums of
+    # the side, ptot/pn its per-point ones; a point with no numeric sample
+    # for the field is not a point for it, and none at all is n/a.
+    function side_mean(tot, n, ptot, pn, k, uneven,    pk, q, s, m) {
+        if (!uneven) return mean(tot, n, k)
+        s = 0; m = 0
+        for (pk in pts) {
+            split(pk, q, SUBSEP)
+            if (q[1] != k || !(pn[pk] > 0)) continue
+            s += ptot[pk] / pn[pk]; m++
+        }
+        return (m > 0) ? s / m : "n/a"
+    }
     # An ok row with no diag_mode makes the mode of its key "unknown", whatever the
     # other rows say: a mode the gate cannot read does not match (FND-450).
     function m_merge(n, curr, nxt) {
@@ -397,6 +422,11 @@ else
         pk = k SUBSEP $13
         pts[pk] = 1
         b_pc[pk] += 1
+        b_pt[pk] += $4
+        acc(b_pa, b_pan, pk, $6)
+        acc(b_pr, b_prn, pk, $7)
+        acc(b_pd, b_pdn, pk, $9)
+        acc(b_ps, b_psn, pk, $10)
         b_pm[pk] = m_merge(b_pc[pk], b_pm[pk], $5)
         if ($13 != "") b_fq[k] = 1
         next
@@ -415,11 +445,31 @@ else
         pk = k SUBSEP $13
         pts[pk] = 1
         c_pc[pk] += 1
+        c_pt[pk] += $4
+        acc(c_pa, c_pan, pk, $6)
+        acc(c_pr, c_prn, pk, $7)
+        acc(c_pd, c_pdn, pk, $9)
+        acc(c_ps, c_psn, pk, $10)
         c_pm[pk] = m_merge(c_pc[pk], c_pm[pk], $5)
         if ($13 != "") c_fq[k] = 1
     }
     END {
         fail = 0
+        # A key on both sides whose rows carry no freq_mhz on one side is one
+        # point there, so its points cannot be paired: the point checks below
+        # compare it at key level (FND-464, FND-468). One predicate, read by
+        # each check.
+        for (k in all) kl[k] = (b_c[k] > 0 && c_c[k] > 0 && !(b_fq[k] && c_fq[k]))
+        # The ok-row counts of each side per point, over every key (a key on
+        # one side only included): unequal counts make the means of that
+        # side per point (FND-469). The warnings below keep their own pass.
+        for (pk in pts) {
+            split(pk, q, SUBSEP)
+            k = q[1]
+            if (b_pc[pk] > 0) { if (!(k in b_mn) || b_pc[pk] < b_mn[k]) b_mn[k] = b_pc[pk]; if (b_pc[pk] > b_mx[k]) b_mx[k] = b_pc[pk] }
+            if (c_pc[pk] > 0) { if (!(k in c_mn) || c_pc[pk] < c_mn[k]) c_mn[k] = c_pc[pk]; if (c_pc[pk] > c_mx[k]) c_mx[k] = c_pc[pk] }
+        }
+        for (k in all) { b_un[k] = (b_mn[k] != b_mx[k]); c_un[k] = (c_mn[k] != c_mx[k]) }
         # Failed rows on either side (FND-463): a gate averaged over the
         # survivors is not the gate asked for, so under a gate flag they fail;
         # a plain report warns.
@@ -450,7 +500,7 @@ else
             k = q[1]
             if (!(b_c[k] > 0 && c_c[k] > 0)) continue
             nb = b_pc[pk] + 0; nc = c_pc[pk] + 0
-            if ((nb == 0 || nc == 0) && b_fq[k] && c_fq[k]) {
+            if ((nb == 0 || nc == 0) && !kl[k]) {
                 split(k, p, "\t")
                 printf "%s: deck=%s solver=%s exec=%s freq_mhz=%s side=%s\n", (dg ? "no ok rows at point violation" : "warning: no ok rows at point"), p[1], p[2], p[3], q[2], ((nb > 0) ? "candidate" : "base") > "/dev/stderr"
                 if (dg) fail = 1
@@ -476,10 +526,15 @@ else
         # point fails where its modes differ, where it is on one side only,
         # where its mode is unknown, or where its own rows disagree (two
         # routes averaged into one point). A file with no freq_mhz column is
-        # one point per key.
+        # one point per key, and so is a key whose rows carry no freq_mhz on
+        # one side (FND-468): its merged modes are compared once, freq_mhz=n/a.
+        # A sweep whose points hold different modes is mixed there, so it
+        # cannot pass against a side with no freq_mhz: which point fell back
+        # cannot be told.
         if (fail_mode_drift == "1") {
             for (pk in pts) {
                 split(pk, q, SUBSEP)
+                if (kl[q[1]]) continue
                 split(q[1], p, "\t")
                 pbm = (b_pc[pk] > 0) ? b_pm[pk] : "missing"
                 pcm = (c_pc[pk] > 0) ? c_pm[pk] : "missing"
@@ -488,15 +543,24 @@ else
                     fail = 1
                 }
             }
+            for (k in kl) {
+                if (!kl[k]) continue
+                split(k, p, "\t")
+                if (b_m[k] != c_m[k] || b_m[k] == "unknown" || b_m[k] == "mixed") {
+                    printf "mode drift violation: deck=%s solver=%s exec=%s base_mode=%s cand_mode=%s freq_mhz=n/a\n", p[1], p[2], p[3], b_m[k], c_m[k] > "/dev/stderr"
+                    fail = 1
+                }
+            }
         }
         for (k in all) {
             split(k, p, "\t")
             br = b_c[k]+0; cr = c_c[k]+0
-            ba = (br>0)?b_t[k]/br:0; ca = (cr>0)?c_t[k]/cr:0
-            babs = mean(b_a, b_an, k); cabs = mean(c_a, c_an, k)
-            brel = mean(b_r, b_rn, k); crel = mean(c_r, c_rn, k)
-            bdiag = mean(b_d, b_dn, k); cdiag = mean(c_d, c_dn, k)
-            bsin = mean(b_s, b_sn, k); csin = mean(c_s, c_sn, k)
+            ba = (br>0)?side_mean(b_t, b_c, b_pt, b_pc, k, b_un[k]):0
+            ca = (cr>0)?side_mean(c_t, c_c, c_pt, c_pc, k, c_un[k]):0
+            babs = side_mean(b_a, b_an, b_pa, b_pan, k, b_un[k]); cabs = side_mean(c_a, c_an, c_pa, c_pan, k, c_un[k])
+            brel = side_mean(b_r, b_rn, b_pr, b_prn, k, b_un[k]); crel = side_mean(c_r, c_rn, c_pr, c_prn, k, c_un[k])
+            bdiag = side_mean(b_d, b_dn, b_pd, b_pdn, k, b_un[k]); cdiag = side_mean(c_d, c_dn, c_pd, c_pdn, k, c_un[k])
+            bsin = side_mean(b_s, b_sn, b_ps, b_psn, k, b_un[k]); csin = side_mean(c_s, c_sn, c_ps, c_psn, k, c_un[k])
             bm = (br>0)?b_m[k]:"missing"; cm = (cr>0)?c_m[k]:"missing"
             bh = (br>0)?b_h[k]:"missing"; ch = (cr>0)?c_h[k]:"missing"
 
