@@ -24,6 +24,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`pi-benchmark-compare.sh --max-delta-pct` fails rows one side lacks**
+  (FND-464, #760). A key with `ok` rows on one side only was never checked, so
+  a candidate missing a deck passed (reported as `-100.00%`), and a frequency
+  point missing on one side, or lost in some runs, shifted the key's average
+  unseen. Such a key, point or uneven side is now a violation under
+  `--max-delta-pct` and a warning in a plain report; each side is checked
+  against itself, so `--runs` may differ. Report format change: a side with no
+  `ok` row reads `n/a` in `*_avg_ms`, `delta_ms` and `delta_pct`, not `0.000`
+  / `-100.00%`.
+
 - **`pi-benchmark-compare.sh` counts failed runs instead of dropping them**
   (FND-463, #759). A row whose status was not `ok` was skipped, so a candidate
   with two of three runs failed was gated on the survivor, and an all-failed
