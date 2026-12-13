@@ -152,6 +152,9 @@ rsync -az --delete \
 }
 
 echo "[2/4] Ensuring Rust toolchain on ${ssh_target}"
+# ssh forwards its stdin to the remote command: these checks get none, or a
+# caller looping `while read host; do ...; done < hosts` would lose the rest
+# of its list to the first host (FND-471).
 if [[ "${bootstrap_rust}" == "1" ]]; then
   ssh -o BatchMode=yes "${ssh_target}" '
     set -e
@@ -161,7 +164,7 @@ if [[ "${bootstrap_rust}" == "1" ]]; then
     . "$HOME/.cargo/env"
     rustc -V
     cargo -V
-  ' || {
+  ' </dev/null || {
     echo "error: the Rust toolchain check on ${ssh_target} failed" >&2
     exit 1
   }
@@ -171,7 +174,7 @@ else
     . "$HOME/.cargo/env"
     rustc -V
     cargo -V
-  ' || {
+  ' </dev/null || {
     echo "error: the Rust toolchain check on ${ssh_target} failed" >&2
     exit 1
   }
@@ -203,7 +206,9 @@ extract_field() {
 
 . "$HOME/.cargo/env"
 cd "$HOME/${REMOTE_REPO_SUBDIR}"
-cargo build -q -p nec-cli
+# The body arrives on stdin (bash -s): a child that read stdin here, before
+# the loop, would eat the loop and the run would return no rows (FND-471).
+cargo build -q -p nec-cli </dev/null
 
 for deck in ${BENCH_DECKS}; do
   for solver in ${BENCH_SOLVERS}; do
@@ -248,7 +253,7 @@ for deck in ${BENCH_DECKS}; do
         fi
         export FNEC_ACCEL_STUB_GPU="${bench_stub_gpu}"
 
-        if ! target/debug/fnec --solver "${solver}" --experimental-solver --exec "${exec_arg}" "${deck}" >"${scratch}/out.txt" 2>"${scratch}/err.txt"; then
+        if ! target/debug/fnec --solver "${solver}" --experimental-solver --exec "${exec_arg}" "${deck}" </dev/null >"${scratch}/out.txt" 2>"${scratch}/err.txt"; then
           status="fail"
         fi
 

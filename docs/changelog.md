@@ -24,6 +24,14 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`pi-remote-benchmark.sh` gives no stdin to the commands that must not
+  read it** (FND-471, #768). The remote body arrives on stdin (`bash -s`), so
+  a `cargo build` that read it would have eaten the benchmark loop and
+  returned no rows; the toolchain checks' `ssh` forwarded the caller's stdin,
+  so a `while read host; do …; done < hosts` loop lost its list to the first
+  host. The two `ssh` checks, the remote build and the remote fnec now read
+  `/dev/null`.
+
 - **`pi-remote-benchmark.sh` quotes the values it passes to the remote shell**
   (FND-470, #766). The decks, solvers, scenarios, run count and subdir were
   spliced into the remote command between plain single quotes, so a deck
