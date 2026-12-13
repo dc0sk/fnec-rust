@@ -24,6 +24,15 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`pi-remote-benchmark.sh` appends to the history whatever the helper's
+  mode, and refuses a run whose history append cannot happen** (FND-474,
+  #769). With `FNEC_BENCH_HISTORY` set and `pi-benchmark-history.sh` not
+  executable, it warned, skipped the append and exited as if it had appended.
+  The helper now runs under `bash`, so the exec bit no longer matters; a
+  missing helper is refused before the sync (exit 1); and an append that
+  fails is exit 1 whatever the helper's own status (its 2 had read as "runs
+  failed").
+
 - **`pi-remote-benchmark.sh` gives no stdin to the commands that must not
   read it** (FND-471, #768). The remote body arrives on stdin (`bash -s`), so
   a `cargo build` that read it would have eaten the benchmark loop and

@@ -43,8 +43,9 @@ Exit status (FND-465):
   0  every run solved; the CSV (and the history, if set) is written
   1  refused or not completed: a usage or input error, an empty deck, solver
      or scenario list, an unknown scenario, a failed sync, toolchain check or
-     remote run, rows that are not 14 fields, or a history append refused;
-     no CSV, or a CSV written but the history append refused
+     remote run, rows that are not 14 fields, the history helper missing
+     (refused before the sync), or a history append that did not complete;
+     no CSV, or a CSV written but the history append not
   2  the CSV (and the history, if set) is written, and some runs failed: they
      are in it as status=fail, counted in the summary as failed=N
 EOF
@@ -134,6 +135,14 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 if [[ ! -f "${csv_io}" ]]; then
   echo "error: missing ${csv_io}" >&2
+  exit 1
+fi
+# A requested history append that cannot happen is refused here, not after
+# the run (FND-474). The helper is run with bash, as this script is
+# documented to be, so it needs no exec bit.
+history_script="${script_dir}/pi-benchmark-history.sh"
+if [[ -n "${history_csv}" && ! -f "${history_script}" ]]; then
+  echo "error: FNEC_BENCH_HISTORY is set but the history helper is missing: ${history_script}" >&2
   exit 1
 fi
 
@@ -355,16 +364,17 @@ if [[ "${failed_runs}" -gt 0 ]]; then
 fi
 
 if [[ -n "${history_csv}" ]]; then
-  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  history_script="${script_dir}/pi-benchmark-history.sh"
-  if [[ ! -x "${history_script}" ]]; then
-    echo "warning: history append requested but helper is not executable: ${history_script}" >&2
-  else
-    "${history_script}" append "${out_csv}" "${history_csv}"
-    # The history is the record: a failed run is kept in it, not left out.
-    if [[ "${failed_runs}" -gt 0 ]]; then
-      echo "note: appended to ${history_csv}, including ${failed_runs} failed rows" >&2
-    fi
+  # Its own status is not passed through: 2 means "written, with failed
+  # runs" here (FND-474), and a failure inside it can be any status.
+  history_rc=0
+  bash "${history_script}" append "${out_csv}" "${history_csv}" || history_rc=$?
+  if [[ "${history_rc}" -ne 0 ]]; then
+    echo "error: the history append to ${history_csv} did not complete (exit ${history_rc}); the CSV is written: ${out_csv}" >&2
+    exit 1
+  fi
+  # The history is the record: a failed run is kept in it, not left out.
+  if [[ "${failed_runs}" -gt 0 ]]; then
+    echo "note: appended to ${history_csv}, including ${failed_runs} failed rows" >&2
   fi
 fi
 
