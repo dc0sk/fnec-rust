@@ -24,6 +24,13 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`pulse_rhs` has one spelling** (FND-458, #758). The stderr diag line,
+  which `pi-remote-benchmark.sh` reads for remote rows, formatted it with
+  `Debug`, while the report and the `--bench` rows used the contract string:
+  `Raw` / `Nec2` in both today, but nothing tied them, and no test named the
+  bench rows' value. The diag line now prints the contract string, and a test
+  holds every surface to it. Output is unchanged.
+
 - **The benchmark compare, summary and history trend keep targets apart, and
   the drift gate sees `pulse_rhs`** (FND-452, FND-453, #754). A file whose rows
   named two targets averaged both machines into one key, and
