@@ -132,6 +132,13 @@ ssh -o BatchMode=yes "${ssh_target}" \
   "REMOTE_REPO_SUBDIR='${remote_repo_subdir}' BENCH_DECKS='${bench_decks}' BENCH_SOLVERS='${bench_solvers}' BENCH_EXECS='${bench_execs}' BENCH_RUNS='${bench_runs}' bash -s" <<'EOF' > "${raw_tsv}"
 set -euo pipefail
 
+# Each run's output goes to a directory of this run's own (FND-466). A fixed
+# /tmp/fnec_out.txt was shared by every run on the host: a concurrent run read
+# the other's diag line, and another user's file made every redirect fail, so
+# every run read as failed with no diagnostic.
+scratch="$(mktemp -d)"
+trap 'rm -rf "${scratch}"' EXIT
+
 extract_field() {
   local key="$1"
   local diag_line="$2"
@@ -185,14 +192,14 @@ for deck in ${BENCH_DECKS}; do
         fi
         export FNEC_ACCEL_STUB_GPU="${bench_stub_gpu}"
 
-        if ! target/debug/fnec --solver "${solver}" --experimental-solver --exec "${exec_arg}" "${deck}" >/tmp/fnec_out.txt 2>/tmp/fnec_err.txt; then
+        if ! target/debug/fnec --solver "${solver}" --experimental-solver --exec "${exec_arg}" "${deck}" >"${scratch}/out.txt" 2>"${scratch}/err.txt"; then
           status="fail"
         fi
 
         end_ns="$(date +%s%N)"
         elapsed_ms="$(( (end_ns - start_ns) / 1000000 ))"
 
-        diag_line="$(awk '/^diag: / { print; exit }' /tmp/fnec_err.txt || true)"
+        diag_line="$(awk '/^diag: / { print; exit }' "${scratch}/err.txt" || true)"
         mode="$(extract_field mode "${diag_line}")"
         pulse_rhs="$(extract_field pulse_rhs "${diag_line}")"
         freq_mhz="$(extract_field freq_mhz "${diag_line}")"

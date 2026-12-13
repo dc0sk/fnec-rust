@@ -283,6 +283,80 @@ remote_refused() {
 }
 check "remote: rows that are not 14 fields are refused, raw rows kept beside the CSV" remote_refused
 
+# 7b. The remote body, run for real (FND-466). The ssh stub runs its last
+# argument, the remote command, in a shell as ssh would, with a fake HOME, a
+# TMPDIR of the body's own and a PATH that holds no real cargo: a stub missing
+# from it would otherwise fall through to a real `cargo build` of this tree.
+# Each run's output must go to a directory of the run's own (a fixed
+# /tmp/fnec_out.txt was shared by every run on the host), removed at the end.
+real="${tmp}/real"
+mkdir -p "${real}/bin" "${real}/home/.cargo" "${real}/home/rr/target/debug" "${real}/rtmp"
+: > "${real}/home/.cargo/env"
+cat > "${real}/bin/ssh" <<'EOF'
+#!/bin/sh
+for last; do :; done
+case "${last}" in
+  *"bash -s"*) HOME="${REAL_HOME}" TMPDIR="${REAL_TMP}" PATH="${REAL_BIN}:/usr/bin:/bin" exec sh -c "${last}" ;;
+esac
+EOF
+cat > "${real}/bin/rsync" <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+cat > "${real}/bin/cargo" <<'EOF'
+#!/bin/sh
+echo "$*" >> "${HOME}/cargo.log"
+EOF
+# fnec: logs its argv, the scenario's variables and where its stdout and stderr
+# go (/proc/$$: inside $(...) /proc/self/fd/1 is the substitution's pipe), then
+# fails for fails.nec or prints a diag line in solve_session's field order.
+cat > "${real}/home/rr/target/debug/fnec" <<'EOF'
+#!/bin/sh
+printf '%s|%s|%s|%s|%s\n' "$*" "${RAYON_NUM_THREADS-unset}" "${FNEC_ACCEL_STUB_GPU-unset}" \
+  "$(readlink /proc/$$/fd/1)" "$(readlink /proc/$$/fd/2)" >> "${HOME}/fnec.log"
+case "$*" in *fails.nec*) exit 1 ;; esac
+echo "diag: mode=m-$2 pulse_rhs=Nec2 exec=cpu freq_mhz=7.100000 abs_res=1.1e-3 rel_res=2.2e-3 diag_spread=3.3e-1 sin_rel_res=4.4e-5 sin_fallback_rel_max=1.000000e-02 route=plain" >&2
+EOF
+chmod +x "${real}/bin/"* "${real}/home/rr/target/debug/fnec"
+remote_real() {
+  (
+    unset FNEC_BENCH_HISTORY FNEC_BENCH_TARGET
+    cd "${tmp}"
+    PATH="${real}/bin:${PATH}" REAL_HOME="${real}/home" REAL_TMP="${real}/rtmp" REAL_BIN="${real}/bin" \
+      FNEC_LOCAL_DIR="${tmp}/ws" FNEC_BENCH_OUT="${tmp}/out/real.csv" FNEC_BOOTSTRAP_RUST=0 \
+      FNEC_BENCH_DECKS="a.nec fails.nec" FNEC_BENCH_SOLVERS="hallen" FNEC_BENCH_EXECS="cpu-single gpu" \
+      FNEC_BENCH_RUNS=1 "${S}/pi-remote-benchmark.sh" h rr < /dev/null > "${tmp}/real.out" 2>&1
+  ) || return 1
+  command grep -qx 'build -q -p nec-cli' "${real}/home/cargo.log" &&
+    [[ -s "${real}/home/fnec.log" ]] &&
+    [[ -z "$(ls -A "${real}/rtmp")" ]] &&
+    pyc "${tmp}/out/real.csv" "${real}/home/fnec.log" "${real}/rtmp" <<'PY'
+import csv, re, sys
+rows = [dict(zip(r[0], x)) for r in [list(csv.reader(open(sys.argv[1], newline="")))] for x in r[1:]]
+log = [l.rstrip("\n").split("|") for l in open(sys.argv[2])]
+assert len(rows) == 4 and len(log) == 4, (rows, log)
+own = re.compile(re.escape(sys.argv[3]) + r"/tmp\.[^/]+/(out|err)\.txt$")
+for argv, rayon, stub, out, err in log:
+    assert own.match(out) and out.endswith("/out.txt"), out
+    assert own.match(err) and err.endswith("/err.txt"), err
+    # Scenario mapping: cpu-single is --exec cpu on one thread; gpu sets the stub.
+    if "--exec gpu" in argv:
+        assert (rayon, stub) == ("unset", "1"), (argv, rayon, stub)
+    else:
+        assert "--exec cpu" in argv and (rayon, stub) == ("1", "0"), (argv, rayon, stub)
+ok = [r for r in rows if r["deck"] == "a.nec"]
+bad = [r for r in rows if r["deck"] == "fails.nec"]
+assert [r["exec_mode"] for r in ok] == ["cpu-single", "gpu"], ok
+for r in ok:
+    assert (r["status"], r["diag_mode"], r["pulse_rhs"], r["freq_mhz"]) == ("ok", "m-hallen", "Nec2", "7.100000"), r
+    # rel_res and sin_rel_res differ, so a prefix match of one on the other shows.
+    assert (r["abs_res"], r["rel_res"], r["diag_spread"], r["sin_rel_res"]) == ("1.1e-3", "2.2e-3", "3.3e-1", "4.4e-5"), r
+for r in bad:
+    assert r["status"] == "fail" and r["diag_mode"] == "" and r["rel_res"] == "", r
+PY
+}
+check "remote: the body run for real, each run's output in a directory of its own, removed after" remote_real
+
 # --- 8. columns by name (FND-450) ---------------------------------------------
 # Every fixture is written by name from per-record values, and every column a
 # reader uses holds a value no other column holds, so a positional read of any
