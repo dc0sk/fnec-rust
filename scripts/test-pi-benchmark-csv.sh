@@ -68,7 +68,9 @@ PY
 check "converter round-trips quotes, U+2028, a form feed, a non-UTF-8 byte and a trailing blank line" rt_ok
 
 refused_whole() { # csv-bytes-python-literal
-  python3 -I -c 'import sys, ast; open(sys.argv[1], "wb").write(ast.literal_eval(sys.argv[2]))' "${tmp}/bad.csv" "$1"
+  # Setup checked too: a missing file is refused with exit 1 and no output,
+  # which is this check's own pass condition.
+  python3 -I -c 'import sys, ast; open(sys.argv[1], "wb").write(ast.literal_eval(sys.argv[2]))' "${tmp}/bad.csv" "$1" || return 1
   local rc=0
   python3 -I "${io}" to-tsv "${tmp}/bad.csv" > "${tmp}/bad.out" 2>/dev/null || rc=$?
   [[ "${rc}" -eq 1 && ! -s "${tmp}/bad.out" ]]
@@ -618,7 +620,7 @@ assert (r["base_diag_spread"], r["cand_sin_rel_res"]) == ("n/a", "n/a"), r
 check "compare: an empty diag_spread or sin_rel_res cell is n/a, not 0" empty_cells_ok
 empty_base_sides_ok() {
   local rc=0
-  fx "${tmp}/eb.csv" remote "[{'deck':'b.nec','elapsed_ms':'77'}]"
+  fx "${tmp}/eb.csv" remote "[{'deck':'b.nec','elapsed_ms':'77'}]" || return 1
   "${S}/pi-benchmark-compare.sh" "${tmp}/empty.csv" "${tmp}/eb.csv" > "${tmp}/ebo.csv" 2>/dev/null || rc=$?
   [[ "${rc}" -eq 3 ]] && pyr '
 r = key(sys.argv[1], "b.nec", "hallen", "cpu")
