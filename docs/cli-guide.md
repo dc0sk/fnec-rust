@@ -1059,6 +1059,15 @@ scripts/pi-remote-benchmark.sh user@host
 Syncs the workspace to a remote Linux host, builds release, and runs a
 configurable benchmark sweep. Results are written as CSV in `tmp/`.
 
+Exit status (FND-465): `0` every run solved; `2` the CSV (and the history, if
+set) is written and some runs failed: they are in it as `status=fail`, the
+summary counts them per deck, solver and scenario (`failed=N`, a key whose
+runs all failed listed with `n/a` averages), and an `error:` line says how
+many; `1` refused or not completed: an empty deck, solver or scenario list,
+an unknown scenario (refused before the sync), a failed sync, toolchain check
+or remote run, no rows, malformed rows, or a refused history append. Before
+it, a run with failed runs exited 0, and its summary listed ok runs only.
+
 **Key env overrides**: `FNEC_BENCH_DECKS`, `FNEC_BENCH_SOLVERS`,
 `FNEC_BENCH_EXECS`, `FNEC_BENCH_RUNS`, `FNEC_BENCH_HISTORY`.
 
