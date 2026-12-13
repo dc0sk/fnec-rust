@@ -88,7 +88,13 @@ pub(super) enum GroundSolver {
     Sommerfeld,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The pulse right-hand side. Its one spelling is [`Self::as_contract_str`]:
+/// the report's `PULSE_RHS` line, the bench CSV and JSON rows, and the stderr
+/// diag line (which `pi-remote-benchmark.sh` reads for remote rows) all print
+/// it, and `Debug` writes it too, so a `{:?}` cannot spell it another way
+/// (FND-458). Renaming it changes a contract: benchmark baselines taken before
+/// would show `pulse_rhs` drift.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PulseRhsMode {
     Raw,
     Nec2,
@@ -100,6 +106,12 @@ impl PulseRhsMode {
             PulseRhsMode::Raw => "Raw",
             PulseRhsMode::Nec2 => "Nec2",
         }
+    }
+}
+
+impl std::fmt::Debug for PulseRhsMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_contract_str())
     }
 }
 
@@ -2338,8 +2350,8 @@ pub(super) fn solve_frequency_point(
         power_budget,
     }));
     let diag_line = format!(
-        "diag: mode={diag_label} pulse_rhs={:?} exec={} freq_mhz={:.6} abs_res={} rel_res={} diag_spread={:.6e} sin_rel_res={} sin_fallback_rel_max={:.6e} {}",
-        pulse_rhs_mode,
+        "diag: mode={diag_label} pulse_rhs={} exec={} freq_mhz={:.6} abs_res={} rel_res={} diag_spread={:.6e} sin_rel_res={} sin_fallback_rel_max={:.6e} {}",
+        pulse_rhs_mode.as_contract_str(),
         exec_label(execution_mode, ran_on_gpu),
         freq_hz / 1e6,
         residual_field(diag_res.map(|((a, _), _)| a)),

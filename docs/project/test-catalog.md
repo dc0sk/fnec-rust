@@ -111,6 +111,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `apps/nec-cli/tests/parser_warnings.rs` | 23 | A card that cannot change the antenna warns and solves, one that would (`GX`) or an unknown one is refused by name (FND-236); `TL` segments, each deck shown to solve, and the retired TL layout refused with its rewrite (FND-296); well-formed NT solved and shown to move Z, malformed NT refused | COMP-001, PRT-002 |
 | `apps/nec-cli/tests/project_cmd.rs` | 5 | GAP-015's acceptance criterion names "explicit CLI/API entry points" for Markdown project import and export. | FND-006, FND-016, GAP-015 |
 | `apps/nec-cli/tests/pt_print_control.rs` | 4 | PH9-CHK-004, FND-299: PT (print-control) card runtime semantics as NEC-2 reads it — filter the segment current output by mode / tag / segment range. | PH9-CHK-004 |
+| `apps/nec-cli/tests/pulse_rhs_spelling.rs` | 3 | FND-458 — `pulse_rhs` is spelled `Raw` / `Nec2` on every surface a script reads: the stderr diag line (remote benchmark rows), the `--bench-format csv` and `json` rows (local rows) and the report's `PULSE_RHS` line, each held to the literal for `--pulse-rhs raw`, `nec2` and no flag (the case the compare gate reads); a rename is a contract change | FND-453, FND-458 |
 | `apps/nec-cli/tests/receive_junction.rs` | 2 | CLI junctioned receive: split-dipole receive sweep has dipole shape and matches transmit by reciprocity (0.025 dB) | PH9-CHK-002 |
 | `apps/nec-cli/tests/receive_pattern.rs` | 2 | PH9-CHK-001: incident-plane-wave receive-pattern sweep. | PH9-CHK-001 |
 | `apps/nec-cli/tests/report_contract.rs` | 7 | Report v1 headers/rows; RP/sweep/load tables; section ordering | FR-005, PH2-CHK-004 |
@@ -210,7 +211,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/interior_joins.rs` | 4 | FND-192: a T drawn with its stem on a bar joint is the T (equal to the T drawn as halves, against nec2c), an X crossing at a shared joint is four arms, the merged wire list sees the junction, a plane wave on it is received exactly as on the T drawn as halves | FND-192 |
 | `crates/nec_worker/tests/gpu_exec.rs` | 2 | Worker-level GPU execution vs CPU parity | PH7-CHK-004 |
 
-Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1148 --> **1148** test
+Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1151 --> **1151** test
 functions across the `tests/` binaries listed above.
 
 ## Unit tests (in `src/`)
@@ -235,7 +236,7 @@ Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=960 --> **960** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=2115 --> **2115** = 960 unit + 1148 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=2118 --> **2118** = 960 unit + 1151 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 
