@@ -795,6 +795,35 @@ check "mode per point: no freq_mhz column is one point per key, and mixed there 
   "$(pt 10 $SN 12 "$FB")" "$(pt 10 $SN 12 "$FB")" --fail-on-mode-drift \
   'base_mode=mixed cand_mode=mixed freq_mhz=n/a'
 
+# A key with no freq_mhz on one side (a blank cell) is compared at key level
+# (FND-468): before, its rows on each side were disjoint points, two "missing".
+# mode_one: as mode_case, and exactly one violation line, none "missing".
+mode_one() {
+  mode_case "$@" &&
+    [[ "$(command grep -c '^mode drift violation' "${tmp}/m.err")" -eq 1 ]] &&
+    ! command grep -q 'missing' "${tmp}/m.err"
+}
+check "mode, no freq_mhz on one side: the same mode passes" \
+  mode_case 0 remote "$(pt '' $SN)" "$(pt 7.1 $SN)" --fail-on-mode-drift
+check "mode, no freq_mhz on one side: a differing mode fails once, at key level" \
+  mode_one 2 remote "$(pt '' $SN)" "$(pt 7.1 "$FB")" --fail-on-mode-drift \
+  "base_mode=${SN} cand_mode=${FB} freq_mhz=n/a"
+check "mode, no freq_mhz on one side: two modes there fail as mixed" \
+  mode_one 2 remote "$(pt '' $SN '' "$FB")" "$(pt 7.1 $SN)" --fail-on-mode-drift \
+  "base_mode=mixed cand_mode=${SN} freq_mhz=n/a"
+check "mode, no freq_mhz on one side: a sweep of one mode against it passes" \
+  mode_case 0 remote "$(pt '' $SN)" "$(pt 10 $SN 12 $SN)" --fail-on-mode-drift
+check "mode, no freq_mhz on one side: a sweep with a fallback cannot pass against it (mixed)" \
+  mode_one 2 remote "$(pt '' $SN)" "$(pt 10 $SN 12 "$FB")" --fail-on-mode-drift \
+  "base_mode=${SN} cand_mode=mixed freq_mhz=n/a"
+one_side_blank_key() { # a key on one side only, its rows without freq_mhz: still missing
+  mode_case 2 remote "[{'deck':'x.nec','solver':'sinusoidal','freq_mhz':'','diag_mode':'${SN}'},{'solver':'sinusoidal','freq_mhz':'10','diag_mode':'${SN}'}]" \
+    "$(pt 10 $SN)" --fail-on-mode-drift \
+    "deck=x.nec solver=sinusoidal exec=cpu base_mode=${SN} cand_mode=missing freq_mhz=n/a" &&
+    [[ "$(command grep -c '^mode drift violation' "${tmp}/m.err")" -eq 1 ]]
+}
+check "mode, no freq_mhz: a key on one side only is still missing" one_side_blank_key
+
 # --- 11. failed runs are counted, not dropped (FND-463) -----------------------
 # fr: expected-exit, base-recs, cand-recs, then compare flags ("-" for none).
 # Leaves fr.out / fr.err. A failed row's elapsed_ms is a poison value, so an
