@@ -476,3 +476,45 @@ pub fn assert_hybrid_lane_reported(stderr: &str, points: usize, mut rerun: impl 
         );
     }
 }
+
+/// The pool size a "threaded" run is pinned to in the thread-invariance tests
+/// (FND-460). Not the host's default: on a one-core host or container an unset
+/// `RAYON_NUM_THREADS` is one thread, and one thread against "all" compares a
+/// run with itself.
+pub const POOL_THREADS: &str = "4";
+
+/// Asserts that a feedpoint report solved something: `current_rows` rows under
+/// `CURRENTS`, and a feedpoint current that is finite and not zero. A
+/// header-only or NaN report would otherwise compare equal on both runs of a
+/// thread-invariance test.
+pub fn assert_report_solved(report: &str, current_rows: usize) {
+    let section = |name: &str| -> Vec<&str> {
+        report
+            .lines()
+            .skip_while(|l| l.trim() != name)
+            .skip(2)
+            .take_while(|l| !l.trim().is_empty())
+            .collect()
+    };
+    let currents = section("CURRENTS");
+    assert_eq!(
+        currents.len(),
+        current_rows,
+        "rows under CURRENTS:\n{report}"
+    );
+    let feed = section("FEEDPOINTS");
+    let row = feed
+        .first()
+        .unwrap_or_else(|| panic!("no feedpoint row:\n{report}"));
+    let field = |i: usize| -> f64 {
+        row.split_whitespace()
+            .nth(i)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or_else(|| panic!("feedpoint field {i} in {row:?}"))
+    };
+    let (re, im) = (field(4), field(5));
+    assert!(
+        re.is_finite() && im.is_finite() && (re != 0.0 || im != 0.0),
+        "feedpoint current {re} {im}: {row:?}"
+    );
+}

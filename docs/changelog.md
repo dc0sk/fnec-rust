@@ -732,6 +732,14 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Changed
 
+- **The thread-invariance tests no longer compare a report with a digest taken
+  on another host** (FND-460, #756): a report's last printed digit depends on the
+  host's libm and the CPU it dispatches on, so the two committed digests in
+  `dense_cpu_threads.rs` held on CI only by chance. Each test now compares one
+  thread with a pool pinned to four (an unset pool is one thread on a one-core
+  host) and checks the report solved; bit identity to the old code stays with
+  the `nec_solver` unit tests.
+
 - **The Hallén solver forms the corner term of a bent or junctioned wire across
   all cores** (FND-413, #753): the integral of every source over every observing
   segment, which was nearly all of such a point's time, is formed row by row on
