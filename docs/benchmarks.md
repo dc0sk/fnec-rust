@@ -185,7 +185,7 @@ Rows per mode: 15 (5 frequencies $\times$ 3 runs)
 | GPU | `RAYON_NUM_THREADS=$(nproc)`, `FNEC_ACCEL_STUB_GPU=1`, `--exec gpu` | 14.1 |
 | Hybrid (CPU multithread + GPU) | `RAYON_NUM_THREADS=$(nproc)`, `FNEC_ACCEL_STUB_GPU=1`, `--exec hybrid` | 16.8 |
 
-For regression checks, compare candidate runs against baseline with `scripts/pi-benchmark-compare.sh --fail-on-mode-drift`. Since FND-453 it compares `pulse_rhs` as well as `diag_mode`, since FND-457 the mode per frequency point, and since FND-452 a file holding several targets needs `--target NAME` (see the CLI guide).
+For regression checks, compare candidate runs against baseline with `scripts/pi-benchmark-compare.sh --fail-on-mode-drift`. Since FND-453 it compares `pulse_rhs` as well as `diag_mode`, since FND-457 the mode per frequency point, since FND-463 a non-`ok` run on either side fails it rather than being dropped, and since FND-452 a file holding several targets needs `--target NAME` (see the CLI guide).
 
 ## G5 Gate: CPU-vs-GPU Benchmark Gate (PH5-CHK-005)
 
@@ -211,7 +211,10 @@ scripts/pi-benchmark-compare.sh --gpu-vs-cpu-max-pct 25 <candidate.csv>
 
 Fails (exit 2) if any (deck, solver) combination has GPU avg time > 1.25× CPU avg time,
 and exits 3 when it compared nothing: no (deck, solver) has both an `ok` GPU row and
-an `ok` CPU row (FND-351).
+an `ok` CPU row (FND-351). A non-`ok` GPU or `cpu-single` row, or a non-`ok`
+`cpu` row where `cpu` is the baseline, fails it (exit 2, FND-463): the gate is
+not run on the surviving runs, and a failed `cpu-single` baseline does not
+silently become the multi-thread `cpu` row.
 
 ### Implementation notes
 
