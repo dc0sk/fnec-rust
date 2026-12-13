@@ -24,6 +24,19 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The benchmark compare, summary and history trend keep targets apart, and
+  the drift gate sees `pulse_rhs`** (FND-452, FND-453, #754). A file whose rows
+  named two targets averaged both machines into one key, and
+  `pi-benchmark-history.sh trend` did so for every history. Compare and summary
+  now refuse such a file (exit 1, naming the targets) unless the new
+  `--target NAME` selects one; trend reports each target on its own row, under a
+  new `target` column. Base and candidate naming different targets are still
+  compared, with a warning. `--fail-on-mode-drift` now also fails a key whose
+  `pulse_rhs` differs between the files, or is unknown or mixed on either side,
+  and refuses a file without the column; a file from `fnec --hosts`, whose rows
+  say `unknown`, fails every key. The compare report gains `base_pulse_rhs` and
+  `cand_pulse_rhs`.
+
 - **`pi-benchmark-compare.sh` and `pi-benchmark-summary.sh` find their columns
   by name** (FND-450, #751). They read columns by position in the remote
   layout, so a file from `fnec --bench-csv` was compared under its `rel_res`
@@ -719,6 +732,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   frequency: 3.17 s → 0.22 s on 32 threads; the same V as a bend, 1.22 s →
   0.09 s. A sweep with more points than cores gains little, since its points
   already run in parallel. The report is byte-identical on one thread and on all.
+
+- **The pre-push gate and CI check that no apostrophe ends a single-quoted
+  program in a shell script** (FND-459, #755), with `shellcheck -i SC1011`: an
+  apostrophe in an awk comment did so twice, and with two of them the script
+  still parses and the program is spliced silently. `scripts/check-all.sh`
+  now needs `shellcheck` installed.
 
 - **`--solver sinusoidal` forms its Galerkin projection about twelve times
   faster** (FND-414, #752). The projection `Tᵀ·Z·T` summed each element down a

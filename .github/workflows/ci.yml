@@ -265,6 +265,12 @@ jobs:
         run: |
           awk -W version 2>/dev/null | head -n 1 || awk --version | head -n 1
           bash scripts/test-pi-benchmark-csv.sh
+      # An apostrophe inside a single-quoted awk or python program ends the
+      # shell quoting; with two the program is spliced silently (FND-459).
+      - name: No apostrophe ends a single-quoted program (shellcheck SC1011)
+        run: |
+          shellcheck --version | head -n 2
+          git ls-files -z '*.sh' | xargs -0 shellcheck -i SC1011
       # Whether a host must run the GPU tests is decided by scripts/gpu-host.sh
       # (FND-419); its self-test runs on fake sysfs trees, so it needs no GPU.
       - name: GPU-host decision self-test

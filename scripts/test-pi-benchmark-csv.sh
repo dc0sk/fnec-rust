@@ -152,8 +152,8 @@ import csv, sys
 rows = list(csv.reader(open(sys.argv[1], newline="")))
 assert rows[0][0] == "deck" and len(rows) == 2, rows
 r = rows[1]
-assert len(r) == 10 and r[0] == sys.argv[2] and r[3] == "2", r
-assert r[4] == "10.000" and r[5] == "20.000" and r[9] == sys.argv[3], r
+assert len(r) == 11 and r[0] == sys.argv[2] and r[3] == "u@h,x" and r[4] == "2", r
+assert r[5] == "10.000" and r[6] == "20.000" and r[10] == sys.argv[3], r
 PY
 }
 check "trend reads a quoted deck and writes its row as CSV" trend_ok
@@ -333,18 +333,18 @@ project_is() { # form, expected canonical row (tab-joined), expected form word
   local f="${tmp}/pj-$1.csv"
   fx "${f}" "$1" "[${REC}]" &&
     python3 -I "${io}" project "${f}" > "${tmp}/pj.tsv" &&
-    [[ "$(sed -n 1p "${tmp}/pj.tsv")" == $'deck\tsolver\tstatus\telapsed_ms\tdiag_mode\tabs_res\trel_res\texec\tdiag_spread\tsin_rel_res' ]] &&
+    [[ "$(sed -n 1p "${tmp}/pj.tsv")" == $'deck\tsolver\tstatus\telapsed_ms\tdiag_mode\tabs_res\trel_res\texec\tdiag_spread\tsin_rel_res\ttarget\tpulse_rhs' ]] &&
     [[ "$(sed -n 2p "${tmp}/pj.tsv")" == "$2" ]] && [[ "$(wc -l < "${tmp}/pj.tsv")" -eq 2 ]] &&
     [[ "$(python3 -I "${io}" form "${f}")" == "$3" ]]
 }
-FULL=$'p.nec\tsinusoidal\tok\t123\tsinusoidal\t5e-3\t6e-3\tgpu\t7e-1\t8e-5'
+FULL=$'p.nec\tsinusoidal\tok\t123\tsinusoidal\t5e-3\t6e-3\tgpu\t7e-1\t8e-5\tu@h\tP'
 check "project: local form by name" project_is local "${FULL}" local
 check "project: remote form by name" project_is remote "${FULL}" remote
 check "project: history form by name, every column shifted" project_is history "${FULL}" history
 check "project: 12-column remote form, exec cpu, residuals n/a" \
-  project_is remote12 $'p.nec\tsinusoidal\tok\t123\tsinusoidal\t5e-3\t6e-3\tcpu\tn/a\tn/a' remote
+  project_is remote12 $'p.nec\tsinusoidal\tok\t123\tsinusoidal\t5e-3\t6e-3\tcpu\tn/a\tn/a\tu@h\tP' remote
 check "project: a header of only the four required names" \
-  project_is "hdr:elapsed_ms,status,solver,deck" $'p.nec\tsinusoidal\tok\t123\t\tn/a\tn/a\tcpu\tn/a\tn/a' unknown
+  project_is "hdr:elapsed_ms,status,solver,deck" $'p.nec\tsinusoidal\tok\t123\t\tn/a\tn/a\tcpu\tn/a\tn/a\t\t' unknown
 
 project_refused() { # header (comma list) [--require-mode]
   local rc=0
@@ -359,7 +359,9 @@ done
 check "project: a column named twice is refused" project_refused "deck,solver,status,elapsed_ms,deck"
 check "project: exec beside exec_mode is refused" project_refused "deck,solver,status,elapsed_ms,exec,exec_mode"
 check "project: --require-mode refuses a header without diag_mode" \
-  project_refused "deck,solver,status,elapsed_ms" --require-mode
+  project_refused "deck,solver,status,elapsed_ms,pulse_rhs" --require-mode
+check "project: --require-mode refuses a header without pulse_rhs (FND-453)" \
+  project_refused "deck,solver,status,elapsed_ms,diag_mode" --require-mode
 check "project: both timestamps is refused as ambiguous" \
   project_refused "timestamp_unix_ms,timestamp_utc,deck,solver,status,elapsed_ms"
 check "project: a history header with exec is refused as ambiguous" \
@@ -552,6 +554,195 @@ assert body(3) == "None found." and body(4) == "" and body(5) == "", sec
 PY
 }
 check "summary: a 12-column file keys exec cpu and prints no residual rows" summary_r12_ok
+
+# --- 9. target (FND-452) and pulse_rhs (FND-453) -----------------------------
+# Runs a script and keeps its exit status, stdout and stderr.
+run() { # out-prefix, script, args...
+  local o="$1" rc=0
+  shift
+  "$@" > "${tmp}/${o}.out" 2> "${tmp}/${o}.err" || rc=$?
+  echo "${rc}" > "${tmp}/${o}.rc"
+}
+rc_is() { [[ "$(cat "${tmp}/$1.rc")" -eq "$2" ]]; }
+CMP="${S}/pi-benchmark-compare.sh"
+SUM="${S}/pi-benchmark-summary.sh"
+# Two targets; B's rows first, each value distinct, so a row of the wrong
+# target shows in every average.
+fx "${tmp}/two.csv" remote "[
+ {'target':'B','deck':'t.nec','elapsed_ms':'900','solver':'sinusoidal','diag_mode':'pulse','run':'rB1'},
+ {'target':'B','deck':'t.nec','elapsed_ms':'700','solver':'sinusoidal','diag_mode':'pulse','run':'rB2'},
+ {'target':'A','deck':'t.nec','elapsed_ms':'100','solver':'sinusoidal','diag_mode':'pulse','run':'rA1'},
+ {'target':'A','deck':'t.nec','elapsed_ms':'300','solver':'sinusoidal','diag_mode':'sinusoidal','run':'rA2'}]"
+fx "${tmp}/oneA.csv" remote "[{'target':'A','deck':'t.nec','elapsed_ms':'400','solver':'sinusoidal','diag_mode':'pulse'}]"
+fx "${tmp}/oneB.csv" remote "[{'target':'B','deck':'t.nec','elapsed_ms':'400','solver':'sinusoidal','diag_mode':'pulse'}]"
+
+two_refused() { # out-prefix, script, args...
+  run "$@" && rc_is "$1" 1 && [[ ! -s "${tmp}/$1.out" ]] &&
+    command grep -q 'records name 2 targets ("A", "B"); select one with --target NAME' "${tmp}/$1.err"
+}
+check "target: compare refuses a base naming two targets, exit 1, names both" \
+  two_refused tb "${CMP}" "${tmp}/two.csv" "${tmp}/oneA.csv"
+check "target: compare refuses a candidate naming two targets" \
+  two_refused tc "${CMP}" "${tmp}/oneA.csv" "${tmp}/two.csv"
+check "target: G5 refuses a file naming two targets" \
+  two_refused tg "${CMP}" --gpu-vs-cpu-max-pct 25 "${tmp}/two.csv"
+check "target: summary refuses a file naming two targets" two_refused ts "${SUM}" "${tmp}/two.csv"
+fail_row_counts() {
+  fx "${tmp}/tf.csv" remote "[{'target':'A','deck':'f.nec'},{'target':'B','deck':'f.nec','status':'fail'}]" &&
+    run tf "${CMP}" "${tmp}/tf.csv" "${tmp}/tf.csv" && rc_is tf 1
+}
+check "target: a target named only by a fail row still counts" fail_row_counts
+
+select_compare() {
+  run sc "${CMP}" --target A "${tmp}/two.csv" "${tmp}/oneA.csv" && rc_is sc 0 &&
+    pyr '
+r = key(sys.argv[1], "t.nec", "sinusoidal", "cpu")
+assert (r["base_runs"], r["base_avg_ms"], r["cand_avg_ms"]) == ("2", "200.000", "400.000"), r
+' "${tmp}/sc.out"
+}
+check "target: compare --target A reads only A's rows of a two-target file" select_compare
+select_g5() {
+  fx "${tmp}/g2.csv" remote "[
+   {'target':'B','deck':'g.nec','exec':'cpu','elapsed_ms':'1000'},{'target':'B','deck':'g.nec','exec':'gpu','elapsed_ms':'9000'},
+   {'target':'A','deck':'g.nec','exec':'cpu','elapsed_ms':'100'},{'target':'A','deck':'g.nec','exec':'gpu','elapsed_ms':'90'}]" &&
+    run sg "${CMP}" --target A --gpu-vs-cpu-max-pct 25 "${tmp}/g2.csv" && rc_is sg 0 &&
+    pyr '
+r = key(sys.argv[1], "g.nec", "hallen")
+assert (r["cpu_avg_ms"], r["gpu_avg_ms"]) == ("100.000", "90.000"), r
+' "${tmp}/sg.out"
+}
+check "target: G5 --target A reads only A's rows" select_g5
+select_summary() {
+  run ss "${SUM}" --target A "${tmp}/two.csv" && rc_is ss 0 &&
+    pyc "${tmp}/ss.out" <<'PY'
+import csv, sys
+sec = open(sys.argv[1]).read().split("--- ")
+body = lambda i: sec[i].split("\n", 1)[1].strip()
+assert [l.split() for l in body(1).splitlines()] == [["t.nec", "sinusoidal", "cpu", "200.0000"]], body(1)
+# Section 3 prints A's fallback row from the plain conversion: B's rows come
+# first in the file, so an unfiltered copy would print rB1 here.
+fb = list(csv.reader(body(3).splitlines()))
+assert [r[4] for r in fb] == ["rA1"] and fb[0][1] == "A", fb
+PY
+}
+check "target: summary --target A, every section A's, section 3 aligned" select_summary
+
+absent_refused() {
+  run ta "${CMP}" --target C "${tmp}/two.csv" "${tmp}/oneA.csv" && rc_is ta 1 && [[ ! -s "${tmp}/ta.out" ]] &&
+    command grep -q 'no records for target "C"; targets present: "A", "B"' "${tmp}/ta.err"
+}
+check "target: --target C with no C rows is refused, naming the targets present" absent_refused
+header_only_3() {
+  fx "${tmp}/ho.csv" remote "[]" &&
+    run h1 "${CMP}" --target A "${tmp}/ho.csv" "${tmp}/ho.csv" && rc_is h1 3 &&
+    run h2 "${CMP}" --target A "${tmp}/empty.csv" "${tmp}/oneA.csv" && rc_is h2 3 &&
+    fx "${tmp}/hn.csv" "hdr:deck,solver,status,elapsed_ms" "[]" &&
+    run h3 "${CMP}" --target A "${tmp}/hn.csv" "${tmp}/hn.csv" && rc_is h3 3
+}
+check "target: an empty or header-only file under --target is exit 3, not refused" header_only_3
+no_column() {
+  fx "${tmp}/nc2.csv" "hdr:deck,solver,status,elapsed_ms" "[{'deck':'t.nec','solver':'sinusoidal'}]" &&
+    run n2 "${CMP}" "${tmp}/nc2.csv" "${tmp}/oneA.csv" && rc_is n2 0 &&
+    ! command grep -q 'compare two machines' "${tmp}/n2.err" &&
+    run n3 "${CMP}" --target A "${tmp}/nc2.csv" "${tmp}/oneA.csv" && rc_is n3 1 &&
+    command grep -q 'has no target column, so --target cannot select rows' "${tmp}/n3.err"
+}
+check "target: a file with no target column is one target; --target on it is refused" no_column
+empty_target() {
+  fx "${tmp}/et.csv" remote "[{'target':'','deck':'e.nec','elapsed_ms':'11'},{'target':'A','deck':'e.nec','elapsed_ms':'99'}]" &&
+    run et "${CMP}" --target "" "${tmp}/et.csv" "${tmp}/et.csv" && rc_is et 0 &&
+    pyr '
+r = key(sys.argv[1], "e.nec", "hallen", "cpu")
+assert (r["base_runs"], r["base_avg_ms"]) == ("1", "11.000"), r
+' "${tmp}/et.out"
+}
+check 'target: --target "" selects the rows with an empty target' empty_target
+odd_names() {
+  local q='u@h,x"y'
+  fx "${tmp}/on.csv" remote "[{'target':'${q//\'/}','deck':'o.nec','elapsed_ms':'5'},{'target':'B','deck':'o.nec','elapsed_ms':'50'}]" &&
+    run o1 "${CMP}" --target "${q}" "${tmp}/on.csv" "${tmp}/on.csv" && rc_is o1 0 &&
+    pyr 'r = key(sys.argv[1], "o.nec", "hallen", "cpu"); assert r["base_avg_ms"] == "5.000", r' "${tmp}/o1.out" ||
+    return 1
+  # A literal backslash-t reaches the warning verbatim (no escape reading); a
+  # byte that is not UTF-8 is shown escaped, not dropped.
+  fx "${tmp}/bs.csv" remote "[{'target':'p\\\\tq','deck':'t.nec','solver':'sinusoidal'}]" &&
+    run o2 "${CMP}" "${tmp}/bs.csv" "${tmp}/oneA.csv" && rc_is o2 0 &&
+    command grep -qF 'warning: base is target "p\tq", candidate target "A"' "${tmp}/o2.err" ||
+    return 1
+  python3 -I -c '
+import sys
+open(sys.argv[1], "wb").write(b"target,deck,solver,status,elapsed_ms\nA,d,h,ok,1\nz\xff,d,h,ok,2\n")' "${tmp}/nu.csv" &&
+    run o3 "${CMP}" "${tmp}/nu.csv" "${tmp}/nu.csv" && rc_is o3 1 &&
+    command grep -qF '("A", "z\xff")' "${tmp}/o3.err"
+}
+check "target: names with a comma, quote, backslash or non-UTF-8 byte survive" odd_names
+cross_warned() {
+  run cw "${CMP}" "${tmp}/oneA.csv" "${tmp}/oneB.csv" && rc_is cw 0 &&
+    command grep -qF 'warning: base is target "A", candidate target "B": the timings compare two machines' "${tmp}/cw.err" &&
+    pyr 'key(sys.argv[1], "t.nec", "sinusoidal", "cpu")' "${tmp}/cw.out" &&
+    run cx "${CMP}" --max-delta-pct 1000 "${tmp}/oneA.csv" "${tmp}/oneB.csv" && rc_is cx 0 &&
+    command grep -qF 'compare two machines' "${tmp}/cx.err"
+}
+check "target: base A against candidate B is compared, with a warning (also with a threshold)" cross_warned
+same_target_quiet() { # control: passes before the change too
+  run sq "${CMP}" "${tmp}/oneA.csv" "${tmp}/oneA.csv" && rc_is sq 0 && [[ ! -s "${tmp}/sq.err" ]]
+}
+check "target: same target on both sides warns nothing (control)" same_target_quiet
+
+# pulse_rhs: diag_mode is equal and known in every case, so only pulse_rhs
+# can fail; the violation must name pulse_rhs and the mode check stay quiet.
+rhs_case() { # expected-exit base-recs cand-recs [flag]
+  local rc=0
+  fx "${tmp}/rb.csv" remote "$2" && fx "${tmp}/rc.csv" remote "$3" &&
+    { "${CMP}" ${4:+"$4"} "${tmp}/rb.csv" "${tmp}/rc.csv" > "${tmp}/rh.out" 2> "${tmp}/rh.err" || rc=$?; }
+  [[ "${rc}" -eq "$1" ]] && ! command grep -q '^mode drift violation' "${tmp}/rh.err" &&
+    if [[ "$1" -eq 2 ]]; then command grep -q '^pulse_rhs drift violation' "${tmp}/rh.err"; else [[ ! -s "${tmp}/rh.err" ]]; fi
+}
+check "pulse_rhs: drift fails --fail-on-mode-drift, exit 2, naming pulse_rhs" \
+  rhs_case 2 "[{'pulse_rhs':'Nec2'}]" "[{'pulse_rhs':'Raw'}]" --fail-on-mode-drift
+check "pulse_rhs: an empty pulse_rhs on both sides fails, exit 2" \
+  rhs_case 2 "[{'pulse_rhs':''}]" "[{'pulse_rhs':''}]" --fail-on-mode-drift
+check "pulse_rhs: a literal unknown (fnec --hosts rows) fails, exit 2" \
+  rhs_case 2 "[{'pulse_rhs':'unknown'}]" "[{'pulse_rhs':'unknown'}]" --fail-on-mode-drift
+check "pulse_rhs: mixed on both sides fails, exit 2" \
+  rhs_case 2 "[{'pulse_rhs':'Raw'},{'pulse_rhs':'Nec2'}]" "[{'pulse_rhs':'Nec2'},{'pulse_rhs':'Raw'}]" --fail-on-mode-drift
+check "pulse_rhs: equal on both sides passes (control)" \
+  rhs_case 0 "[{'pulse_rhs':'Nec2'}]" "[{'pulse_rhs':'Nec2'}]" --fail-on-mode-drift
+rhs_reported() {
+  rhs_case 0 "[{'pulse_rhs':'Nec2'}]" "[{'pulse_rhs':'Raw'}]" &&
+    pyr '
+r = key(sys.argv[1], "d.nec", "hallen", "cpu")
+assert (r["base_pulse_rhs"], r["cand_pulse_rhs"]) == ("Nec2", "Raw"), r
+' "${tmp}/rh.out"
+}
+check "pulse_rhs: without the flag a drift is reported in its columns, exit 0, quiet" rhs_reported
+rhs_unknown_reported() {
+  rhs_case 0 "[{'pulse_rhs':'Nec2'},{'pulse_rhs':'unknown'}]" "[{'pulse_rhs':'Nec2'},{'pulse_rhs':''}]" &&
+    pyr '
+r = key(sys.argv[1], "d.nec", "hallen", "cpu")
+assert (r["base_pulse_rhs"], r["cand_pulse_rhs"]) == ("unknown", "unknown"), r
+' "${tmp}/rh.out"
+}
+check "pulse_rhs: a row saying unknown makes the key unknown, as an empty one does" rhs_unknown_reported
+g5_no_rhs() {
+  fx "${tmp}/g5r.csv" remote "[{'deck':'g.nec','exec':'cpu','elapsed_ms':'100','pulse_rhs':'Nec2'},{'deck':'g.nec','exec':'gpu','elapsed_ms':'90','pulse_rhs':'Raw'}]" &&
+    run gr "${CMP}" --gpu-vs-cpu-max-pct 25 "${tmp}/g5r.csv" && rc_is gr 0
+}
+check "pulse_rhs: G5 does not compare pulse_rhs between gpu and cpu rows (by design)" g5_no_rhs
+
+trend_targets() {
+  fx "${tmp}/ht.csv" history "[
+   {'target':'A','deck':'h.nec','elapsed_ms':'10'},{'target':'B','deck':'h.nec','elapsed_ms':'1000'}]" &&
+    "${S}/pi-benchmark-history.sh" trend "${tmp}/ht.csv" > "${tmp}/ht.out" &&
+    pyc "${tmp}/ht.out" <<'PY'
+import csv, sys
+rows = list(csv.reader(open(sys.argv[1], newline="")))
+assert rows[0][3] == "target", rows[0]
+got = sorted((r[3], r[5]) for r in rows[1:])
+assert got == [("A", "10.000"), ("B", "1000.000")], rows
+PY
+}
+check "trend: two targets are two trends, never averaged" trend_targets
 
 if [[ "${failures}" -ne 0 ]]; then
   echo "${failures} check(s) failed"

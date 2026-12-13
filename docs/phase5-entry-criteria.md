@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/phase5-entry-criteria.md
 status: living
-last_updated: 2026-09-25
+last_updated: 2026-12-13
 ---
 
 # Phase 5 Entry Criteria
@@ -79,6 +79,13 @@ no mode drift.
 > with an empty `diag_mode`), so re-running criterion 3 can exit 2 on a
 > baseline that passed before. The baseline files are in `tmp/`, not in the
 > repository, so neither effect has been checked against them.
+>
+> **Since FND-452/453 (2026-12-13).** `--fail-on-mode-drift` also compares
+> `pulse_rhs` and fails a key where it is unknown or mixed. Every form has
+> carried the column since `pi-remote-benchmark.sh`'s first version, so the
+> 2026-04-27 baselines are not refused; a baseline taken with `fnec --hosts`
+> would fail every key. Each criterion compares one target, so the new
+> multi-target refusal does not apply to it.
 
 ---
 

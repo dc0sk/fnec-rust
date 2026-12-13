@@ -11,9 +11,10 @@ Commands:
   append  Append one benchmark CSV into a persistent history CSV.
           If history.csv is omitted, defaults to benchmarks/pi-benchmark-history.csv.
 
-  trend   Summarize trend per (deck, solver, exec_mode) from history CSV snapshots.
+  trend   Summarize trend per (deck, solver, exec_mode, target) from history CSV
+          snapshots; two targets are two trends, never averaged (FND-452).
           Output columns:
-            deck, solver, exec_mode, snapshots,
+            deck, solver, exec_mode, target, snapshots,
             first_avg_ms, latest_avg_ms, delta_pct,
             latest_timestamp_utc, latest_git_sha, latest_source_csv
 
@@ -193,12 +194,13 @@ case "${cmd}" in
     to_tsv "${history_csv}" "${work_dir}/history.tsv"
     tmp_agg="${work_dir}/agg.tsv"
 
-    # Aggregate one snapshot row per (source_csv, git_sha, deck, solver, exec_mode).
+    # Aggregate one snapshot row per (source_csv, git_sha, deck, solver,
+    # exec_mode, target); the target goes last, after the timestamp.
     awk -F'\t' '
       NR == 1 { next }
       $9 != "ok" { next }
       {
-        snapshot = $3 "\t" $2 "\t" $6 "\t" $7 "\t" $16
+        snapshot = $3 "\t" $2 "\t" $6 "\t" $7 "\t" $16 "\t" $5
         count[snapshot] += 1
         sum[snapshot] += $10
         if (!(snapshot in min) || $10 < min[snapshot]) {
@@ -215,13 +217,13 @@ case "${cmd}" in
         for (k in count) {
           split(k, p, "\t")
           avg = sum[k] / count[k]
-          printf "%s\t%s\t%s\t%s\t%s\t%.6f\t%s\n", p[1], p[2], p[3], p[4], p[5], avg, latest_ts[k]
+          printf "%s\t%s\t%s\t%s\t%s\t%.6f\t%s\t%s\n", p[1], p[2], p[3], p[4], p[5], avg, latest_ts[k], p[6]
         }
       }
-    ' "${work_dir}/history.tsv" | LC_ALL=C sort -t $'\t' -k3,3 -k4,4 -k5,5 -k7,7 > "${tmp_agg}"
+    ' "${work_dir}/history.tsv" | LC_ALL=C sort -t $'\t' -k3,3 -k4,4 -k5,5 -k8,8 -k7,7 > "${tmp_agg}"
 
     {
-      echo "deck,solver,exec_mode,snapshots,first_avg_ms,latest_avg_ms,delta_pct,latest_timestamp_utc,latest_git_sha,latest_source_csv" | tr ',' '\t'
+      echo "deck,solver,exec_mode,target,snapshots,first_avg_ms,latest_avg_ms,delta_pct,latest_timestamp_utc,latest_git_sha,latest_source_csv" | tr ',' '\t'
       awk -F'\t' '
         {
           src = $1
@@ -231,7 +233,8 @@ case "${cmd}" in
           exec_mode = $5
           avg = $6 + 0.0
           ts = $7
-          combo = deck "\t" solver "\t" exec_mode
+          target = $8
+          combo = deck "\t" solver "\t" exec_mode "\t" target
 
           if (!(combo in seen)) {
             seen[combo] = 1
@@ -257,11 +260,11 @@ case "${cmd}" in
             if (first[combo] != 0) {
               delta = sprintf("%+.2f%%", ((latest[combo] - first[combo]) / first[combo]) * 100.0)
             }
-            printf "%s\t%s\t%s\t%d\t%.3f\t%.3f\t%s\t%s\t%s\t%s\n", p[1], p[2], p[3], snaps[combo], first[combo], latest[combo], delta, latest_ts[combo], latest_sha[combo], latest_src[combo]
+            printf "%s\t%s\t%s\t%s\t%d\t%.3f\t%.3f\t%s\t%s\t%s\t%s\n", p[1], p[2], p[3], p[4], snaps[combo], first[combo], latest[combo], delta, latest_ts[combo], latest_sha[combo], latest_src[combo]
           }
         }
       ' "${tmp_agg}" | LC_ALL=C sort
-    } | from_tsv 10
+    } | from_tsv 11
     ;;
 
   *)
