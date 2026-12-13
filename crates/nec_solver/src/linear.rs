@@ -870,20 +870,7 @@ pub fn solve_hallen_sinusoidal_basis(
         );
     }
 
-    let mut global_t = vec![vec![0.0f64; m]; n];
-    let mut col_offset = 0usize;
-    for &(first, last) in endpoints.iter() {
-        let n_w = last - first + 1;
-        let m_w = n_w - 1;
-        for local_row in 0..n_w {
-            let pos = (local_row as f64 + 0.5) / (n_w as f64); // 0 < pos < 1
-            for p in 0..m_w {
-                let coeff = std::f64::consts::PI * ((p + 1) as f64) * pos;
-                global_t[first + local_row][col_offset + p] = coeff.sin();
-            }
-        }
-        col_offset += m_w;
-    }
+    let global_t = global_sine_transform(n, m, endpoints);
 
     // Determine which wire each segment belongs to.
     let mut seg_wire = vec![0usize; n];
@@ -902,43 +889,8 @@ pub fn solve_hallen_sinusoidal_basis(
     let crows = hallen_constraint_rows(endpoints, junction_constraints, z.seg_lengths());
     let constraint_rows = crows.len();
 
-    // --- Galerkin projection ---
-    // Step 1: ZT = Z @ T  (n × m, complex).
-    let mut zt = vec![vec![Complex64::new(0.0, 0.0); m]; n];
-    for r in 0..n {
-        for c in 0..m {
-            let mut sum = Complex64::new(0.0, 0.0);
-            for (j, t_row) in global_t.iter().enumerate() {
-                let coeff = t_row[c];
-                if coeff != 0.0 {
-                    sum += z.get(r, j) * coeff;
-                }
-            }
-            zt[r][c] = sum;
-        }
-    }
-
-    // Step 2: A = T^T @ ZT  (m × m, complex).
-    let mut a_mat = vec![vec![Complex64::new(0.0, 0.0); m]; m];
-    for i in 0..m {
-        for j in 0..m {
-            let mut sum = Complex64::new(0.0, 0.0);
-            for r in 0..n {
-                sum += global_t[r][i] * zt[r][j];
-            }
-            a_mat[i][j] = sum;
-        }
-    }
-
-    // Step 3: b = T^T @ rhs  (m).
-    let mut b_proj = vec![Complex64::new(0.0, 0.0); m];
-    for i in 0..m {
-        let mut sum = Complex64::new(0.0, 0.0);
-        for r in 0..n {
-            sum += global_t[r][i] * rhs[r];
-        }
-        b_proj[i] = sum;
-    }
+    // --- Galerkin projection: steps 1-3 (FND-414) ---
+    let (a_mat, b_proj) = sine_galerkin_projection(z, &global_t, rhs, m);
 
     // Step 4: For each wire k, cos_proj[k] = T^T (indicator_k · cos_vec)  (m).
     // The C_k column in the projected system is -cos_proj[k].
@@ -1059,6 +1011,140 @@ pub(crate) fn solve_normal_equations(
     }
     let scaled = solve_square_in_place(&mut ata, &mut aty)?;
     Ok(scaled.iter().zip(&d).map(|(v, s)| v * s).collect())
+}
+
+/// The global-sine basis transform `T` (n × m) of
+/// [`solve_hallen_sinusoidal_basis`], block-diagonal by wire: for wire `k` with
+/// `n_k` segments, `T[first_k + j][col_offset + p] = sin((p+1)·π·(j+½)/n_k)`.
+/// Each wire must have at least two segments, and `m` is `Σ (n_k − 1)`.
+fn global_sine_transform(n: usize, m: usize, endpoints: &[(usize, usize)]) -> Vec<Vec<f64>> {
+    let mut global_t = vec![vec![0.0f64; m]; n];
+    let mut col_offset = 0usize;
+    for &(first, last) in endpoints {
+        let n_w = last - first + 1;
+        let m_w = n_w - 1;
+        for local_row in 0..n_w {
+            let pos = (local_row as f64 + 0.5) / (n_w as f64); // 0 < pos < 1
+            for p in 0..m_w {
+                let coeff = std::f64::consts::PI * ((p + 1) as f64) * pos;
+                global_t[first + local_row][col_offset + p] = coeff.sin();
+            }
+        }
+        col_offset += m_w;
+    }
+    global_t
+}
+
+/// Output rows formed per pass over the shared operand in
+/// [`sine_galerkin_projection`]: each pass reads one operand row once for this
+/// many output rows, so the operand is streamed a quarter as often. A pure
+/// scheduling choice; every element's sum keeps its terms and their order.
+const PROJECTION_ROWS_PER_PASS: usize = 4;
+
+/// Steps 1-3 of the sine-basis Galerkin projection of
+/// [`solve_hallen_sinusoidal_basis`]: `ZT = Z·T`, `A = Tᵀ·ZT` and `b = Tᵀ·rhs`,
+/// bit for bit what the plain loops gave before FND-414.
+///
+/// - `ZT[r][c]` is `Σ_j z(r,j)·t[j][c]` over `j` ascending, skipping a zero
+///   `t[j][c]`, summed from `+0.0`, as before;
+/// - `A[i][c]` is `Σ_r t[r][i]·ZT[r][c]` over `r` ascending, every term, from
+///   `+0.0`, as before;
+/// - `b[i]` is `Σ_r t[r][i]·rhs[r]`, the same loop as before.
+///
+/// Only the memory order changes. The old loops summed one element at a time
+/// down a column of row-major arrays (`t[j][c]` for every `j`, `zt[r][j]` for
+/// every `r`), a cache miss per term in one dependent add chain: 3.52 s of a
+/// 4.40 s single-thread solve of a 1201-segment dipole (2026-12-12, 9950X3D).
+/// Here each output row is accumulated as an `axpy` along an operand row, which
+/// is contiguous, for [`PROJECTION_ROWS_PER_PASS`] output rows at once; every
+/// element still receives its terms in the original order, and Rust neither
+/// contracts to FMA nor reassociates. Output rows are independent, so above
+/// [`NORMAL_MATRIX_PARALLEL_MIN_COLS`] basis functions they are formed across
+/// the pool, and which thread forms a row does not enter its bits.
+fn sine_galerkin_projection(
+    z: &ZMatrix,
+    t: &[Vec<f64>],
+    rhs: &[Complex64],
+    m: usize,
+) -> (Vec<Vec<Complex64>>, Vec<Complex64>) {
+    sine_galerkin_projection_with(z, t, rhs, m, NORMAL_MATRIX_PARALLEL_MIN_COLS)
+}
+
+/// [`sine_galerkin_projection`] with its parallel threshold as a parameter, so
+/// a test can force either arm.
+fn sine_galerkin_projection_with(
+    z: &ZMatrix,
+    t: &[Vec<f64>],
+    rhs: &[Complex64],
+    m: usize,
+    par_min: usize,
+) -> (Vec<Vec<Complex64>>, Vec<Complex64>) {
+    let n = z.n;
+    let zero = Complex64::new(0.0, 0.0);
+    let parallel = m >= par_min;
+
+    // Step 1: ZT = Z·T (n × m). Block `k` holds rows `k·B ..`; for each `j`,
+    // the `t[j]` row is read once and added into every row of the block.
+    let mut zt = vec![vec![zero; m]; n];
+    let step1 = |(blk, rows): (usize, &mut [Vec<Complex64>])| {
+        let r0 = blk * PROJECTION_ROWS_PER_PASS;
+        for (j, t_row) in t.iter().enumerate() {
+            for (dr, zt_row) in rows.iter_mut().enumerate() {
+                let zrj = z.get(r0 + dr, j);
+                for (cell, &coeff) in zt_row.iter_mut().zip(t_row) {
+                    if coeff != 0.0 {
+                        *cell += zrj * coeff;
+                    }
+                }
+            }
+        }
+    };
+    if parallel {
+        zt.par_chunks_mut(PROJECTION_ROWS_PER_PASS)
+            .enumerate()
+            .for_each(step1);
+    } else {
+        zt.chunks_mut(PROJECTION_ROWS_PER_PASS)
+            .enumerate()
+            .for_each(step1);
+    }
+
+    // Step 2: A = Tᵀ·ZT (m × m). For each `r`, the `zt[r]` row is read once and
+    // added, scaled by `t[r][i]`, into every row `i` of the block.
+    let mut a_mat = vec![vec![zero; m]; m];
+    let step2 = |(blk, rows): (usize, &mut [Vec<Complex64>])| {
+        let i0 = blk * PROJECTION_ROWS_PER_PASS;
+        for (t_row, zt_row) in t.iter().zip(&zt) {
+            for (di, a_row) in rows.iter_mut().enumerate() {
+                let coeff = t_row[i0 + di];
+                for (cell, &v) in a_row.iter_mut().zip(zt_row) {
+                    *cell += coeff * v;
+                }
+            }
+        }
+    };
+    if parallel {
+        a_mat
+            .par_chunks_mut(PROJECTION_ROWS_PER_PASS)
+            .enumerate()
+            .for_each(step2);
+    } else {
+        a_mat
+            .chunks_mut(PROJECTION_ROWS_PER_PASS)
+            .enumerate()
+            .for_each(step2);
+    }
+
+    // Step 3: b = Tᵀ·rhs (m), O(n·m): left as it was.
+    let mut b_proj = vec![zero; m];
+    for (i, b) in b_proj.iter_mut().enumerate() {
+        let mut sum = zero;
+        for r in 0..n {
+            sum += t[r][i] * rhs[r];
+        }
+        *b = sum;
+    }
+    (a_mat, b_proj)
 }
 
 /// Below this many unknowns [`normal_matrix`] forms its rows on one thread, and
@@ -1696,6 +1782,108 @@ mod tests {
                     + usize::from(x.im.to_bits() != y.im.to_bits())
             })
             .sum()
+    }
+
+    /// Steps 1-3 of the sine-basis projection exactly as they were before
+    /// FND-414: the reference [`sine_galerkin_projection`] must match bit for bit.
+    fn sine_galerkin_projection_reference(
+        z: &ZMatrix,
+        global_t: &[Vec<f64>],
+        rhs: &[Complex64],
+        m: usize,
+    ) -> (Vec<Vec<Complex64>>, Vec<Complex64>) {
+        let n = z.n;
+        let mut zt = vec![vec![Complex64::new(0.0, 0.0); m]; n];
+        for r in 0..n {
+            for c in 0..m {
+                let mut sum = Complex64::new(0.0, 0.0);
+                for (j, t_row) in global_t.iter().enumerate() {
+                    let coeff = t_row[c];
+                    if coeff != 0.0 {
+                        sum += z.get(r, j) * coeff;
+                    }
+                }
+                zt[r][c] = sum;
+            }
+        }
+        let mut a_mat = vec![vec![Complex64::new(0.0, 0.0); m]; m];
+        for i in 0..m {
+            for j in 0..m {
+                let mut sum = Complex64::new(0.0, 0.0);
+                for r in 0..n {
+                    sum += global_t[r][i] * zt[r][j];
+                }
+                a_mat[i][j] = sum;
+            }
+        }
+        let mut b_proj = vec![Complex64::new(0.0, 0.0); m];
+        for i in 0..m {
+            let mut sum = Complex64::new(0.0, 0.0);
+            for r in 0..n {
+                sum += global_t[r][i] * rhs[r];
+            }
+            b_proj[i] = sum;
+        }
+        (a_mat, b_proj)
+    }
+
+    /// FND-414: the blocked projection is the old one bit for bit, on the `T`
+    /// the solver builds, with one to three wires (other wires' blocks are the
+    /// only exact zeros in `T`: no `sin((p+1)π(j+½)/n_w)` is), wire lengths
+    /// around the 4-row block remainder, and both arms of the parallel
+    /// threshold. `Z` is random with some entries of exactly `±0.0`, so a term
+    /// of either sign of zero is summed.
+    #[test]
+    fn sine_galerkin_projection_is_bit_identical_to_the_reference() {
+        let layouts: Vec<Vec<usize>> = vec![
+            vec![2],
+            vec![3],
+            vec![5],
+            vec![8],
+            vec![9],
+            vec![2, 3],
+            vec![7, 6],
+            vec![4, 9, 5],
+            vec![40, 33],
+            vec![61, 2, 30],
+        ];
+        for (seed, wires) in layouts.iter().enumerate() {
+            let mut endpoints = Vec::new();
+            let mut first = 0;
+            for &len in wires {
+                endpoints.push((first, first + len - 1));
+                first += len;
+            }
+            let n = first;
+            let m: usize = wires.iter().map(|w| w - 1).sum();
+            let (mat, rhs) = test_matrix(n, n, 0x5eed_0414 + seed as u64);
+            let mut z = ZMatrix::new(n);
+            for (r, row) in mat.iter().enumerate() {
+                for (c, &v) in row.iter().enumerate() {
+                    let v = match (r * 7 + c * 3) % 11 {
+                        0 => Complex64::new(0.0, -0.0),
+                        1 => Complex64::new(-0.0, 0.0),
+                        _ => v,
+                    };
+                    z.set(r, c, v);
+                }
+            }
+            let t = global_sine_transform(n, m, &endpoints);
+            let (ref_a, ref_b) = sine_galerkin_projection_reference(&z, &t, &rhs, m);
+            for par_min in [usize::MAX, 0] {
+                let (a, b) = sine_galerkin_projection_with(&z, &t, &rhs, m, par_min);
+                let bad: usize = a
+                    .iter()
+                    .zip(&ref_a)
+                    .map(|(x, y)| bit_mismatches(x, y))
+                    .sum::<usize>()
+                    + bit_mismatches(&b, &ref_b);
+                assert_eq!(
+                    bad, 0,
+                    "wires {wires:?}, par_min {par_min}: {bad} words differ from the reference"
+                );
+            }
+        }
     }
 
     /// FND-404: the fast normal matrix is the old one bit for bit. Square and

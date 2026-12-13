@@ -711,6 +711,15 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Changed
 
+- **`--solver sinusoidal` forms its Galerkin projection about twelve times
+  faster** (FND-414, #752). The projection `Tᵀ·Z·T` summed each element down a
+  column of row-major arrays, one cache miss per term, on one thread: 3.5 s of a
+  4.4 s single-thread solve of a 1201-segment dipole. It is now accumulated
+  along contiguous rows, four output rows per pass, and formed across the
+  thread pool from 128 basis functions. Every element keeps its terms and
+  their order, so the results are the same bits: a 1201-segment dipole takes
+  0.31 s instead of 3.8–4.0 s (1.78 s instead of 4.6 s on one thread).
+
 - **A malformed `FNEC_SWEEP_MEMORY_BUDGET_MB` budgets the sweep as if it were
   unset** (FND-437, #742): on half of what the host and the process's cgroup
   leave available (Linux), or with no cap where that is not known. A value that
