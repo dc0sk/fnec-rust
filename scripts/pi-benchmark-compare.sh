@@ -37,8 +37,18 @@ Notes:
       --max-delta-pct or --fail-on-mode-drift. In the G5 form a non-ok gpu or
       cpu-single row, or a non-ok cpu row where cpu is the baseline, always
       fails. A failed-runs violation (2) wins over nothing compared (3). A
-      local `fnec --bench` file has no non-ok rows: a failed point writes no
-      row, so this cannot see it.
+      local `fnec --bench` file writes a "fail" row for a frequency point that
+      did not solve (FND-467), so this counts it; a run that failed before its
+      points were solved writes no row, and --max-delta-pct sees that as
+      missing rows (below).
+    - Under --max-delta-pct, rows on one side only fail (exit 2, FND-464): a
+      key with ok rows on one side only ("no ok rows violation ... side=" the
+      side without), a frequency point on one side only within a key on both
+      ("no ok rows at point violation"; skipped for a key with no freq_mhz on
+      one side), and a side whose points hold unequal ok-row counts ("uneven
+      points violation", a point that lost a run). Each side is checked
+      against itself, so --runs may differ. A plain report warns. A side with
+      no ok row reports avg_ms, delta_ms and delta_pct as n/a.
     - Ratio columns are candidate/base (two-file) or gpu/cpu (single-file).
     - If a base value is zero, percentage/ratio fields are reported as n/a.
     - Exit 1 on a usage error or a file that is missing or not valid CSV (a
@@ -70,7 +80,9 @@ Notes:
 
 Options:
   --max-delta-pct <number>      Fail if candidate timing regression exceeds this percentage.
-                                Only positive (slower) regressions are checked.
+                                Only positive (slower) regressions are checked. Also fails
+                                on rows one side lacks (a key, a frequency point, or a
+                                run at some points: FND-464) and on non-ok rows (FND-463).
   --fail-on-mode-drift          Fail if candidate diag_mode differs from base diag_mode
                                 at any frequency point (freq_mhz; a file without it is
                                 one point per key), or is unknown at a point on either
@@ -386,6 +398,7 @@ else
         pts[pk] = 1
         b_pc[pk] += 1
         b_pm[pk] = m_merge(b_pc[pk], b_pm[pk], $5)
+        if ($13 != "") b_fq[k] = 1
         next
     }
     side == "c" {
@@ -403,6 +416,7 @@ else
         pts[pk] = 1
         c_pc[pk] += 1
         c_pm[pk] = m_merge(c_pc[pk], c_pm[pk], $5)
+        if ($13 != "") c_fq[k] = 1
     }
     END {
         fail = 0
@@ -414,6 +428,47 @@ else
             split(k, p, "\t")
             printf "%s: deck=%s solver=%s exec=%s base_failed=%d cand_failed=%d\n", (gate ? "failed runs violation" : "warning: failed runs"), p[1], p[2], p[3], b_f[k], c_f[k] > "/dev/stderr"
             if (gate) fail = 1
+        }
+        # Rows on one side only (FND-464). --max-delta-pct compares averages,
+        # and an average over a key or point the other side lacks is not the
+        # same quantity: a key with ok rows on one side only fails, as does,
+        # within a key on both sides, a frequency point on one side only or a
+        # side whose points hold unequal ok-row counts (a point that failed in
+        # some runs, which skews the per-row average). Each side is checked
+        # against itself, so --runs may differ between sides. A key whose rows
+        # carry no freq_mhz on one side is one point there: the point check
+        # is skipped for it. A plain report warns.
+        dg = (max_delta_pct != "")
+        for (k in all) {
+            if (b_c[k] > 0 && c_c[k] > 0) continue
+            split(k, p, "\t")
+            printf "%s: deck=%s solver=%s exec=%s side=%s\n", (dg ? "no ok rows violation" : "warning: no ok rows"), p[1], p[2], p[3], ((b_c[k] > 0) ? "candidate" : "base") > "/dev/stderr"
+            if (dg) fail = 1
+        }
+        for (pk in pts) {
+            split(pk, q, SUBSEP)
+            k = q[1]
+            if (!(b_c[k] > 0 && c_c[k] > 0)) continue
+            nb = b_pc[pk] + 0; nc = c_pc[pk] + 0
+            if ((nb == 0 || nc == 0) && b_fq[k] && c_fq[k]) {
+                split(k, p, "\t")
+                printf "%s: deck=%s solver=%s exec=%s freq_mhz=%s side=%s\n", (dg ? "no ok rows at point violation" : "warning: no ok rows at point"), p[1], p[2], p[3], q[2], ((nb > 0) ? "candidate" : "base") > "/dev/stderr"
+                if (dg) fail = 1
+            }
+            if (nb > 0) { if (!(k in b_lo) || nb < b_lo[k]) b_lo[k] = nb; if (nb > b_hi[k]) b_hi[k] = nb }
+            if (nc > 0) { if (!(k in c_lo) || nc < c_lo[k]) c_lo[k] = nc; if (nc > c_hi[k]) c_hi[k] = nc }
+        }
+        for (k in b_lo) {
+            if (b_lo[k] == b_hi[k]) continue
+            split(k, p, "\t")
+            printf "%s: deck=%s solver=%s exec=%s side=base min_rows=%d max_rows=%d\n", (dg ? "uneven points violation" : "warning: uneven points"), p[1], p[2], p[3], b_lo[k], b_hi[k] > "/dev/stderr"
+            if (dg) fail = 1
+        }
+        for (k in c_lo) {
+            if (c_lo[k] == c_hi[k]) continue
+            split(k, p, "\t")
+            printf "%s: deck=%s solver=%s exec=%s side=candidate min_rows=%d max_rows=%d\n", (dg ? "uneven points violation" : "warning: uneven points"), p[1], p[2], p[3], c_lo[k], c_hi[k] > "/dev/stderr"
+            if (dg) fail = 1
         }
         # diag_mode is compared per frequency point (FND-457): the solver picks
         # it per point (a sinusoidal sweep falls back to hallen at some
@@ -460,8 +515,13 @@ else
                 fail = 1
             }
 
-            printf "%s\t%s\t%s\t%d\t%d\t%.3f\t%.3f\t%+.3f\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-                p[1],p[2],p[3],br,cr,ba,ca,ca-ba,pct(ca-ba,ba),bm,cm,fmt(babs),fmt(cabs),ratio(cabs,babs),fmt(brel),fmt(crel),ratio(crel,brel),fmt(bdiag),fmt(cdiag),ratio(cdiag,bdiag),fmt(bsin),fmt(csin),ratio(csin,bsin),bh,ch
+            # A side with no ok row has no average: n/a, not 0 (FND-464).
+            bas = (br > 0) ? sprintf("%.3f", ba) : "n/a"
+            cas = (cr > 0) ? sprintf("%.3f", ca) : "n/a"
+            dms = (br > 0 && cr > 0) ? sprintf("%+.3f", ca - ba) : "n/a"
+            dps = (br > 0 && cr > 0) ? pct(ca - ba, ba) : "n/a"
+            printf "%s\t%s\t%s\t%d\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+                p[1],p[2],p[3],br,cr,bas,cas,dms,dps,bm,cm,fmt(babs),fmt(cabs),ratio(cabs,babs),fmt(brel),fmt(crel),ratio(crel,brel),fmt(bdiag),fmt(cdiag),ratio(cdiag,bdiag),fmt(bsin),fmt(csin),ratio(csin,bsin),bh,ch
         }
         if (fail) {
             exit 2

@@ -1088,9 +1088,16 @@ report and as a violation (exit 2) under `--max-delta-pct` or
 `--fail-on-mode-drift`, since a gate over the surviving runs is not the gate
 asked for. In the G5 form a non-`ok` `gpu` or `cpu-single` row, or a non-`ok`
 `cpu` row where `cpu` is the baseline, always fails. A violation (2) wins over
-nothing compared (3). A local `fnec --bench` file never holds a non-`ok` row
-(a point that fails writes no row), so a local failure shows only as an
-absent point. Exit 1 is a usage error or a file that is missing or not valid
+nothing compared (3). A local `fnec --bench` file writes a `fail` row for a
+frequency point that did not solve (FND-467; before it, none), so that is
+counted; a run that failed before its points were solved writes no row and
+shows only as absent rows, and `--max-delta-pct` fails such rows (FND-464): a key with
+`ok` rows on one side only, a frequency point on one side only, or a side
+whose points hold unequal `ok`-row counts (a point that lost a run, which
+skews the per-row average) is a violation, each side checked against itself
+so `--runs` may differ; a plain report warns. A side with no `ok` row reports
+`avg_ms`, `delta_ms` and `delta_pct` as `n/a`, not `0.000` / `-100.00%`.
+Exit 1 is a usage error or a file that is missing or not valid
 CSV: a record whose field count differs from its header's is refused whole.
 The CSV is read quote-aware and the report is written as CSV, so a deck name
 holding a comma or a quote survives; the scripts need `python3` (FND-443).
