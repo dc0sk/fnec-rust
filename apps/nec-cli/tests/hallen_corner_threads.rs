@@ -3,15 +3,16 @@
 
 //! FND-413: the Hallén corner term of a bent or junctioned deck is formed across
 //! the rayon pool at 128 segments and above, and on one thread below. On each of
-//! the two routes that form it, the report on one thread and on all must be the
-//! same, to the byte, and the route the one named. Both decks are above the
-//! threshold, so both runs take the pooled arm: what varies is the pool's size,
+//! the two routes that form it, the report on one thread and on
+//! [`common::POOL_THREADS`] must be the same, to the byte, and the route the one
+//! named. Both decks are above the threshold, so both runs take the pooled arm: what varies is the pool's size,
 //! which must not enter the bits. The serial arm against the pooled one is the
 //! unit tests' (`par_min` 0 and `usize::MAX`).
 //!
 //! That the report is also the one the serial loop gave before the change is
 //! not asserted here: no committed digest can say it on every host. The report
-//! depends on the host's libm in its last printed digit: `0411436`'s own report
+//! depends on the host's libm, and the CPU it dispatches on, in its last printed
+//! digit: `0411436`'s own report
 //! on [`JUNCTION`] differs between glibc 2.44 and 2.36 in three currents
 //! (`1.678374e-7` against `1.678375e-7`), while on each host the pre- and
 //! post-FND-413 binaries agree (measured 2026-12-13); a digest taken on one host
@@ -40,13 +41,10 @@ const BEND: &str = "CM FND-413 bend: inverted V, finite ground\nCE\n\
                     GN 2 0 0 0 13 0.005\nEX 0 1 1 0 1.0 0.0\nFR 0 1 0 0 7.1 0\nEN\n";
 
 /// stdout without `FNEC_BUILD`, and the route the diag line names.
-fn report(deck: &common::TempDeck, threads: Option<&str>) -> (String, String) {
+fn report(deck: &common::TempDeck, threads: &str) -> (String, String) {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_fnec"));
     cmd.args(["--solver", "hallen"]).arg(deck.path());
-    match threads {
-        Some(t) => cmd.env("RAYON_NUM_THREADS", t),
-        None => cmd.env_remove("RAYON_NUM_THREADS"),
-    };
+    cmd.env("RAYON_NUM_THREADS", threads);
     let out = cmd.output().expect("run fnec");
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(out.status.success(), "{stderr}");
@@ -63,28 +61,32 @@ fn report(deck: &common::TempDeck, threads: Option<&str>) -> (String, String) {
     (stdout, route)
 }
 
-fn check(name: &str, text: &str, route: &str) {
+fn check(name: &str, text: &str, route: &str, current_rows: usize) {
     let deck = common::TempDeck::new(name, text);
-    let (one, one_route) = report(&deck, Some("1"));
-    let (all, all_route) = report(&deck, None);
+    let (one, one_route) = report(&deck, "1");
+    let (pool, pool_route) = report(&deck, common::POOL_THREADS);
     assert_eq!(one_route, route, "{name}: one thread");
-    assert_eq!(all_route, route, "{name}: all threads");
-    assert!(
-        one.contains("CURRENTS"),
-        "{name}: no currents table:\n{one}"
-    );
     assert_eq!(
-        one, all,
-        "{name}: the threaded report differs from the one-thread report"
+        pool_route,
+        route,
+        "{name}: {} threads",
+        common::POOL_THREADS
+    );
+    common::assert_report_solved(&one, current_rows);
+    assert_eq!(
+        one,
+        pool,
+        "{name}: the report on {} threads differs from the one on one thread",
+        common::POOL_THREADS
     );
 }
 
 #[test]
-fn the_junction_report_is_the_same_on_one_thread_and_on_all() {
-    check("hallen-corner-junction.nec", JUNCTION, "route=graph");
+fn the_junction_report_is_the_same_on_one_thread_and_on_four() {
+    check("hallen-corner-junction.nec", JUNCTION, "route=graph", 143);
 }
 
 #[test]
-fn the_bend_report_is_the_same_on_one_thread_and_on_all() {
-    check("hallen-corner-bend.nec", BEND, "route=paths");
+fn the_bend_report_is_the_same_on_one_thread_and_on_four() {
+    check("hallen-corner-bend.nec", BEND, "route=paths", 142);
 }
