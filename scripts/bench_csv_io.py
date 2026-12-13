@@ -4,11 +4,20 @@
 The scripts keep their logic in awk, which cannot read quoted CSV. They read
 through this converter and write through it:
 
-  bench_csv_io.py to-tsv FILE        CSV (RFC 4180) -> one TSV line per record
-  bench_csv_io.py project FILE [--require-mode]
+  bench_csv_io.py to-tsv FILE [--target NAME]
+                                     CSV (RFC 4180) -> one TSV line per record
+  bench_csv_io.py project FILE [--require-mode] [--target NAME]
                                      the benchmark columns by name, in one
                                      canonical TSV layout (CANON), header first
   bench_csv_io.py form FILE          local / remote / history / unknown / empty
+  bench_csv_io.py cross-target BASE CAND
+                                     a warning on stderr when the two files
+                                     each name one target and they differ
+
+--target NAME keeps only the records whose `target` is NAME (FND-452): a file
+with records but none for NAME, or with no target column, is refused. project
+without --target refuses a file whose records name more than one target;
+to-tsv without it keeps every record (the history reads several targets).
   bench_csv_io.py from-tsv --fields N TSV on stdin -> CSV on stdout
 
 to-tsv takes the field count from the file's own header: every record must
@@ -33,8 +42,9 @@ import sys
 
 ENC = "utf-8"
 ERRORS = "surrogateescape"
-USAGE = ("usage: bench_csv_io.py to-tsv FILE | project FILE [--require-mode] | form FILE"
-         " | from-tsv --fields N")
+USAGE = ("usage: bench_csv_io.py to-tsv FILE [--target NAME]"
+         " | project FILE [--require-mode] [--target NAME] | form FILE"
+         " | cross-target BASE CAND | from-tsv --fields N")
 
 
 class Refused(Exception):
@@ -98,17 +108,54 @@ def read_records(path):
     return header, rows
 
 
-def to_tsv(path):
+def quoted(s):
+    return '"' + shown(s) + '"'
+
+
+def targets_of(header, rows):
+    """The distinct targets the records name, sorted; None with no target column."""
+    if "target" not in header:
+        return None
+    i = header.index("target")
+    return sorted({rec[i] for _, rec in rows})
+
+
+def selected(path, header, rows, target):
+    """The records of target `target` (FND-452); every record when it is None.
+
+    A target is a label (the ssh string, or the host's $HOSTNAME), not a machine
+    identity: one machine under two names is two targets.
+    """
+    # No records selects nothing and refuses nothing: the gate's own "nothing
+    # compared" (exit 3) speaks for an empty or header-only file.
+    if target is None or not rows:
+        return rows
+    present = targets_of(header, rows)
+    if present is None:
+        raise Refused(f"{shown(path)}: has no target column, so --target cannot select rows")
+    i = header.index("target")
+    kept = [(n, rec) for n, rec in rows if rec[i] == target]
+    if not kept:
+        raise Refused(
+            f"{shown(path)}: no records for target {quoted(target)}; targets present: "
+            + ", ".join(quoted(t) for t in present)
+        )
+    return kept
+
+
+def to_tsv(path, target=None):
     header, rows = read_records(path)
     if header is None:
         return ""
+    rows = selected(path, header, rows, target)
     return "".join("\t".join(rec) + "\n" for rec in [header] + [r for _, r in rows])
 
 
 # The canonical layout the compare and summary awk programs read, by position
 # (FND-450): every input form is projected onto it by column name.
 CANON = ["deck", "solver", "status", "elapsed_ms", "diag_mode",
-         "abs_res", "rel_res", "exec", "diag_spread", "sin_rel_res"]
+         "abs_res", "rel_res", "exec", "diag_spread", "sin_rel_res",
+         "target", "pulse_rhs"]
 REQUIRED = ["deck", "solver", "status", "elapsed_ms"]
 NOT_COMPUTED = ["abs_res", "rel_res", "diag_spread", "sin_rel_res"]
 
@@ -138,12 +185,14 @@ def checked_header(path, header, require_mode):
         seen.add(name)
     if "exec" in seen and "exec_mode" in seen:
         raise Refused(f"{shown(path)}: header has both exec and exec_mode")
-    for name in REQUIRED + (["diag_mode"] if require_mode else []):
+    # The mode the drift gate compares is the solver's route and its right-hand
+    # side: diag_mode (FND-450) and pulse_rhs (FND-453).
+    for name in REQUIRED + (["diag_mode", "pulse_rhs"] if require_mode else []):
         if name not in seen:
             raise Refused(f"{shown(path)}: header has no {name} column")
 
 
-def project(path, require_mode):
+def project(path, require_mode, target=None):
     header, rows = read_records(path)
     if header is None:
         return ""
@@ -151,10 +200,21 @@ def project(path, require_mode):
     checked_header(path, header, require_mode)
     at = {name: i for i, name in enumerate(header)}
     exec_col = at.get("exec_mode", at.get("exec"))
-    out = ["\t".join(CANON) + "\n"]
     for n, rec in rows:
         if rec[at["status"]] == "status":
             raise Refused(f"{shown(path)}: record {n} is another header (a different form concatenated)")
+    # Several targets would average into one key (FND-452). Counted over every
+    # record, ok or not; a file with no target column is one target.
+    present = targets_of(header, rows)
+    if target is None and present is not None and len(present) > 1:
+        raise Refused(
+            f"{shown(path)}: records name {len(present)} targets ("
+            + ", ".join(quoted(t) for t in present)
+            + "); select one with --target NAME"
+        )
+    rows = selected(path, header, rows, target)
+    out = ["\t".join(CANON) + "\n"]
+    for n, rec in rows:
         cells = []
         for name in CANON:
             if name == "exec":
@@ -174,6 +234,25 @@ def form(path):
     return (form_of(path, header) if header is not None else "empty") + "\n"
 
 
+def cross_target(base, cand):
+    """Warn when base and candidate each name one target and they differ: the
+    timings then compare two machines (FND-452). A file with no target column,
+    or no records, names none, and nothing is said. Only reached without
+    --target, so project has already refused a file naming several."""
+    named = []
+    for path in (base, cand):
+        header, rows = read_records(path)
+        present = targets_of(header, rows) if header is not None else None
+        named.append(present[0] if present and len(present) == 1 else None)
+    if named[0] is not None and named[1] is not None and named[0] != named[1]:
+        sys.stderr.write(
+            f"warning: base is target {quoted(named[0])}, candidate target {quoted(named[1])}:"
+            " the timings compare two machines\n"
+        )
+        sys.stderr.flush()
+    return ""
+
+
 def from_tsv(fields):
     data = sys.stdin.buffer.read().decode(ENC, ERRORS)
     lines = data.split("\n")
@@ -191,12 +270,23 @@ def from_tsv(fields):
 
 
 def main(argv):
-    if len(argv) == 2 and argv[0] == "to-tsv":
-        text = to_tsv(argv[1])
-    elif len(argv) in (2, 3) and argv[0] == "project" and argv[2:] in ([], ["--require-mode"]):
-        text = project(argv[1], argv[2:] == ["--require-mode"])
+    if len(argv) >= 2 and argv[0] in ("to-tsv", "project"):
+        require_mode, target, rest = False, None, argv[2:]
+        while rest:
+            if rest[0] == "--require-mode" and argv[0] == "project" and not require_mode:
+                require_mode, rest = True, rest[1:]
+            elif rest[0] == "--target" and len(rest) >= 2 and target is None:
+                target, rest = rest[1], rest[2:]
+            else:
+                raise Refused(USAGE)
+        if argv[0] == "to-tsv":
+            text = to_tsv(argv[1], target)
+        else:
+            text = project(argv[1], require_mode, target)
     elif len(argv) == 2 and argv[0] == "form":
         text = form(argv[1])
+    elif len(argv) == 3 and argv[0] == "cross-target":
+        text = cross_target(argv[1], argv[2])
     elif len(argv) == 3 and argv[0] == "from-tsv" and argv[1] == "--fields":
         try:
             fields = int(argv[2])

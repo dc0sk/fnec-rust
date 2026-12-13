@@ -23,7 +23,8 @@ Columns in output (two-file mode):
     base_mode, cand_mode, base_abs_res, cand_abs_res, abs_res_ratio,
     base_rel_res, cand_rel_res, rel_res_ratio,
     base_diag_spread, cand_diag_spread, diag_spread_ratio,
-    base_sin_rel_res, cand_sin_rel_res, sin_rel_res_ratio
+    base_sin_rel_res, cand_sin_rel_res, sin_rel_res_ratio,
+    base_pulse_rhs, cand_pulse_rhs
 
 Columns in output (single-file mode):
     deck, solver, cpu_runs, gpu_runs, cpu_avg_ms, gpu_avg_ms, ratio
@@ -49,13 +50,28 @@ Notes:
     - elapsed_ms is fnec's per-point solve time in a local file and the whole
       run's wall clock in a remote one: two files of different forms are
       reported with a warning, and --max-delta-pct between them is refused.
+    - A file whose rows name more than one target is refused (exit 1) unless
+      --target selects one (FND-452); a file with no target column is one
+      target. Base and candidate naming different targets are compared, with a
+      warning that the timings compare two machines. A target is a label (the
+      ssh string, or the host's $HOSTNAME, "unknown" where it is not exported),
+      not a machine identity: no warning does not prove one machine.
+    - base_pulse_rhs / cand_pulse_rhs are the key's pulse_rhs on each side,
+      merged as the mode is: "unknown" where an ok row has none (or says
+      "unknown", as `fnec --hosts` rows do), "mixed" where its rows disagree.
 
 Options:
   --max-delta-pct <number>      Fail if candidate timing regression exceeds this percentage.
                                 Only positive (slower) regressions are checked.
   --fail-on-mode-drift          Fail if candidate diag_mode differs from base diag_mode,
-                                or is unknown on either side (an ok row with no mode).
-                                A file without a diag_mode column is refused (exit 1).
+                                or is unknown on either side (an ok row with no mode);
+                                likewise pulse_rhs, which also fails when it is unknown
+                                or mixed on either side (FND-453). A file without a
+                                diag_mode or pulse_rhs column is refused (exit 1).
+                                Not checked in the single-file (G5) form.
+  --target <name>               Read only the rows of this target, in both files (and
+                                in the single-file form); a file with rows but none
+                                for it, or with no target column, is refused (exit 1).
   --gpu-vs-cpu-max-pct <number> Single-file mode: fail if GPU avg exceeds CPU avg by more
                                 than this percentage for any (deck, solver) combo.
                                 Use 25 for the G5 gate (GPU ≥ 0.8× CPU).
@@ -71,6 +87,9 @@ fi
 max_delta_pct=""
 fail_on_mode_drift=0
 gpu_vs_cpu_max_pct=""
+# Whether --target was given is its own flag: an empty target is a target.
+target_given=0
+target=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -84,6 +103,15 @@ while [[ $# -gt 0 ]]; do
             ;;
         --fail-on-mode-drift)
             fail_on_mode_drift=1
+            ;;
+        --target)
+            shift
+            if [[ $# -eq 0 ]]; then
+                echo "error: --target requires a name" >&2
+                exit 1
+            fi
+            target_given=1
+            target="$1"
             ;;
         --gpu-vs-cpu-max-pct)
             shift
@@ -153,9 +181,11 @@ trap 'rm -rf "${work_dir}"' EXIT
 # FND-450: the columns are found by name in each file's own header and projected
 # onto one canonical layout, so a local (`fnec --bench-csv`), remote or history
 # file is read alike: deck solver status elapsed_ms diag_mode abs_res rel_res
-# exec diag_spread sin_rel_res ($1..$10 below).
+# exec diag_spread sin_rel_res target pulse_rhs ($1..$12 below).
+target_args=()
+[[ "${target_given}" == "1" ]] && target_args=(--target "${target}")
 project() {
-    python3 -I "${csv_io}" project "$1" ${3:+"$3"} > "$2" || {
+    python3 -I "${csv_io}" project "$1" ${3:+"$3"} ${target_args[@]+"${target_args[@]}"} > "$2" || {
         echo "error: cannot read benchmark CSV $1" >&2
         exit 1
     }
@@ -263,6 +293,12 @@ else
         fi
         echo "warning: base is ${base_form}-form, candidate ${cand_form}-form: elapsed_ms measures different things in each" >&2
     fi
+    if [[ "${target_given}" != "1" ]]; then
+        python3 -I "${csv_io}" cross-target "${base_csv}" "${cand_csv}" || {
+            echo "error: cannot read benchmark CSV" >&2
+            exit 1
+        }
+    fi
     rc=0
     awk -F'\t' -v max_delta_pct="${max_delta_pct}" -v fail_mode_drift="${fail_on_mode_drift}" '
     function pct(delta, base) {
@@ -288,6 +324,8 @@ else
         if (curr == nxt) return curr
         return (curr == "unknown" || nxt == "unknown") ? "unknown" : "mixed"
     }
+    # pulse_rhs merges the same way (FND-453). A cell saying "unknown", as
+    # `fnec --hosts` rows do, already is the unknown of m_merge.
 
     # The side comes from the operand assignment before each file, not NR == FNR,
     # which an empty base file would make true for the candidate (FND-450).
@@ -302,6 +340,7 @@ else
         acc(b_d, b_dn, k, $9)
         acc(b_s, b_sn, k, $10)
         b_m[k] = m_merge(b_c[k], b_m[k], $5)
+        b_h[k] = m_merge(b_c[k], b_h[k], $12)
         next
     }
     side == "c" {
@@ -314,6 +353,7 @@ else
         acc(c_d, c_dn, k, $9)
         acc(c_s, c_sn, k, $10)
         c_m[k] = m_merge(c_c[k], c_m[k], $5)
+        c_h[k] = m_merge(c_c[k], c_h[k], $12)
     }
     END {
         fail = 0
@@ -326,6 +366,7 @@ else
             bdiag = mean(b_d, b_dn, k); cdiag = mean(c_d, c_dn, k)
             bsin = mean(b_s, b_sn, k); csin = mean(c_s, c_sn, k)
             bm = (br>0)?b_m[k]:"missing"; cm = (cr>0)?c_m[k]:"missing"
+            bh = (br>0)?b_h[k]:"missing"; ch = (cr>0)?c_h[k]:"missing"
 
             if (br > 0 && cr > 0) compared++
             if (br > 0 && cr > 0 && ba > 0) {
@@ -339,9 +380,15 @@ else
                 printf "mode drift violation: deck=%s solver=%s exec=%s base_mode=%s cand_mode=%s\n", p[1], p[2], p[3], bm, cm > "/dev/stderr"
                 fail = 1
             }
+            # A mixed pulse_rhs fails too: two right-hand sides averaged into one
+            # key are not one route, whatever the other side holds (FND-453).
+            if (fail_mode_drift == "1" && (bh != ch || bh == "unknown" || bh == "mixed")) {
+                printf "pulse_rhs drift violation: deck=%s solver=%s exec=%s base_pulse_rhs=%s cand_pulse_rhs=%s\n", p[1], p[2], p[3], bh, ch > "/dev/stderr"
+                fail = 1
+            }
 
-            printf "%s\t%s\t%s\t%d\t%d\t%.3f\t%.3f\t%+.3f\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-                p[1],p[2],p[3],br,cr,ba,ca,ca-ba,pct(ca-ba,ba),bm,cm,fmt(babs),fmt(cabs),ratio(cabs,babs),fmt(brel),fmt(crel),ratio(crel,brel),fmt(bdiag),fmt(cdiag),ratio(cdiag,bdiag),fmt(bsin),fmt(csin),ratio(csin,bsin)
+            printf "%s\t%s\t%s\t%d\t%d\t%.3f\t%.3f\t%+.3f\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+                p[1],p[2],p[3],br,cr,ba,ca,ca-ba,pct(ca-ba,ba),bm,cm,fmt(babs),fmt(cabs),ratio(cabs,babs),fmt(brel),fmt(crel),ratio(crel,brel),fmt(bdiag),fmt(cdiag),ratio(cdiag,bdiag),fmt(bsin),fmt(csin),ratio(csin,bsin),bh,ch
         }
         if (fail) {
             exit 2
@@ -353,8 +400,8 @@ else
     }
     ' side=b "${work_dir}/base.tsv" side=c "${work_dir}/cand.tsv" > "${work_dir}/rows.tsv" || rc=$?
     {
-        echo "deck,solver,exec,base_runs,cand_runs,base_avg_ms,cand_avg_ms,delta_ms,delta_pct,base_mode,cand_mode,base_abs_res,cand_abs_res,abs_res_ratio,base_rel_res,cand_rel_res,rel_res_ratio,base_diag_spread,cand_diag_spread,diag_spread_ratio,base_sin_rel_res,cand_sin_rel_res,sin_rel_res_ratio" | tr ',' '\t'
+        echo "deck,solver,exec,base_runs,cand_runs,base_avg_ms,cand_avg_ms,delta_ms,delta_pct,base_mode,cand_mode,base_abs_res,cand_abs_res,abs_res_ratio,base_rel_res,cand_rel_res,rel_res_ratio,base_diag_spread,cand_diag_spread,diag_spread_ratio,base_sin_rel_res,cand_sin_rel_res,sin_rel_res_ratio,base_pulse_rhs,cand_pulse_rhs" | tr ',' '\t'
         LC_ALL=C sort "${work_dir}/rows.tsv"
-    } | from_tsv 23
+    } | from_tsv 25
     exit "${rc}"
 fi
