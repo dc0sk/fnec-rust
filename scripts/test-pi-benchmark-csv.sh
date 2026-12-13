@@ -949,6 +949,35 @@ check "mode per point: no freq_mhz column is one point per key, and mixed there 
   "$(pt 10 $SN 12 "$FB")" "$(pt 10 $SN 12 "$FB")" --fail-on-mode-drift \
   'base_mode=mixed cand_mode=mixed freq_mhz=n/a'
 
+# A key with no freq_mhz on one side (a blank cell) is compared at key level
+# (FND-468): before, its rows on each side were disjoint points, two "missing".
+# mode_one: as mode_case, and exactly one violation line, none "missing".
+mode_one() {
+  mode_case "$@" &&
+    [[ "$(command grep -c '^mode drift violation' "${tmp}/m.err")" -eq 1 ]] &&
+    ! command grep -q 'missing' "${tmp}/m.err"
+}
+check "mode, no freq_mhz on one side: the same mode passes" \
+  mode_case 0 remote "$(pt '' $SN)" "$(pt 7.1 $SN)" --fail-on-mode-drift
+check "mode, no freq_mhz on one side: a differing mode fails once, at key level" \
+  mode_one 2 remote "$(pt '' $SN)" "$(pt 7.1 "$FB")" --fail-on-mode-drift \
+  "base_mode=${SN} cand_mode=${FB} freq_mhz=n/a"
+check "mode, no freq_mhz on one side: two modes there fail as mixed" \
+  mode_one 2 remote "$(pt '' $SN '' "$FB")" "$(pt 7.1 $SN)" --fail-on-mode-drift \
+  "base_mode=mixed cand_mode=${SN} freq_mhz=n/a"
+check "mode, no freq_mhz on one side: a sweep of one mode against it passes" \
+  mode_case 0 remote "$(pt '' $SN)" "$(pt 10 $SN 12 $SN)" --fail-on-mode-drift
+check "mode, no freq_mhz on one side: a sweep with a fallback cannot pass against it (mixed)" \
+  mode_one 2 remote "$(pt '' $SN)" "$(pt 10 $SN 12 "$FB")" --fail-on-mode-drift \
+  "base_mode=${SN} cand_mode=mixed freq_mhz=n/a"
+one_side_blank_key() { # a key on one side only, its rows without freq_mhz: still missing
+  mode_case 2 remote "[{'deck':'x.nec','solver':'sinusoidal','freq_mhz':'','diag_mode':'${SN}'},{'solver':'sinusoidal','freq_mhz':'10','diag_mode':'${SN}'}]" \
+    "$(pt 10 $SN)" --fail-on-mode-drift \
+    "deck=x.nec solver=sinusoidal exec=cpu base_mode=${SN} cand_mode=missing freq_mhz=n/a" &&
+    [[ "$(command grep -c '^mode drift violation' "${tmp}/m.err")" -eq 1 ]]
+}
+check "mode, no freq_mhz: a key on one side only is still missing" one_side_blank_key
+
 # --- 11. failed runs are counted, not dropped (FND-463) -----------------------
 # fr: expected-exit, base-recs, cand-recs, then compare flags ("-" for none).
 # Leaves fr.out / fr.err. A failed row's elapsed_ms is a poison value, so an
@@ -1126,6 +1155,52 @@ other_target_sided() {
     --target A --max-delta-pct 1000 && [[ ! -s "${tmp}/fr.err" ]]
 }
 check "one side: a key of a target --target did not select is not counted" other_target_sided
+
+# --- 13. a side with unequal rows per point averages per point (FND-469) ------
+# pe: deck, then freq:elapsed:abs_res triples, one ok row each.
+pe() {
+  local d="$1" out="" f e r
+  shift
+  for t in "$@"; do
+    IFS=: read -r f e r <<<"${t}"
+    out+="{'deck':'${d}','freq_mhz':'${f}','elapsed_ms':'${e}','abs_res':'${r}'},"
+  done
+  printf '[%s]' "${out%,}"
+}
+# Point 10 kept three runs, point 12 one: the row mean is 20 ms and 2.575e-2,
+# the mean of the point means 30 ms and 5.05e-2.
+UNEV="$(pe a.nec 10:10:1e-3 10:10:1e-3 10:10:1e-3 12:50:1e-1)"
+EVEN="$(pe a.nec 10:10:1e-3 12:50:1e-1)"
+uneven_side_avg() { # side whose points are uneven: base or cand
+  local b="${EVEN}" c="${EVEN}" col=cand
+  if [[ "$1" == base ]]; then b="${UNEV}"; col=base; else c="${UNEV}"; fi
+  fr 0 "${b}" "${c}" - &&
+    err_has "warning: uneven points: deck=a.nec solver=hallen exec=cpu side=$( [[ "$1" == base ]] && echo base || echo candidate) min_rows=1 max_rows=3" &&
+    COL="${col}" pyr '
+import os
+c = os.environ["COL"]
+r = key(sys.argv[1], "a.nec", "hallen", "cpu")
+assert (r[c + "_runs"], r[c + "_avg_ms"], r[c + "_abs_res"]) == ("4", "30.000", "5.050000e-02"), r
+assert (r["delta_ms"], r["abs_res_ratio"]) == ("+0.000", "1"), r
+' "${tmp}/fr.out"
+}
+check "uneven points: the base averages per point, timing and residual" uneven_side_avg base
+check "uneven points: the candidate averages per point, timing and residual" uneven_side_avg cand
+# Control: an even side keeps the row mean, byte for byte (it can differ from
+# the mean of point means in the last ulp, and the delta gate is strict). With
+# timing that difference hangs on summation order, so the control is a
+# residual: two rows at each point, one of them n/a at point 12. The row mean
+# of the numeric samples is 3.4e-2; the mean of point means would be 5.05e-2.
+even_row_mean() {
+  local e
+  e="$(pe a.nec 10:10:1e-3 10:10:1e-3 12:50:1e-1 12:50:n/a)"
+  fr 0 "${e}" "${e}" - && [[ ! -s "${tmp}/fr.err" ]] &&
+    pyr '
+r = key(sys.argv[1], "a.nec", "hallen", "cpu")
+assert (r["base_runs"], r["base_avg_ms"], r["base_abs_res"], r["cand_abs_res"]) == ("4", "30.000", "3.400000e-02", "3.400000e-02"), r
+' "${tmp}/fr.out"
+}
+check "even points: the row mean, unchanged (a residual with an n/a reads 3.4e-2, not 5.05e-2)" even_row_mean
 
 if [[ "${failures}" -ne 0 ]]; then
   echo "${failures} check(s) failed"
