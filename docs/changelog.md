@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 ---
 
 # Changelog
@@ -710,6 +710,15 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   point reports instead of cloning each one beside the original.
 
 ### Changed
+
+- **The Hallén solver forms the corner term of a bent or junctioned wire across
+  all cores** (FND-413, #753): the integral of every source over every observing
+  segment, which was nearly all of such a point's time, is formed row by row on
+  the rayon pool from 128 segments up, bit for bit what the serial loop gave. An
+  inverted V on a vertical feeder over PEC (443 segments, a junction), one
+  frequency: 3.17 s → 0.22 s on 32 threads; the same V as a bend, 1.22 s →
+  0.09 s. A sweep with more points than cores gains little, since its points
+  already run in parallel. The report is byte-identical on one thread and on all.
 
 - **A malformed `FNEC_SWEEP_MEMORY_BUDGET_MB` budgets the sweep as if it were
   unset** (FND-437, #742): on half of what the host and the process's cgroup

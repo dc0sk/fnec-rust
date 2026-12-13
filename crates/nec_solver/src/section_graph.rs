@@ -512,6 +512,98 @@ pub(crate) struct GraphSystem {
     k: f64,
 }
 
+/// Below this many collocation rows the Hallén corner term is formed on one
+/// thread ([`add_corner_terms`], [`crate::hallen_session`]'s path route). A pure
+/// scheduling choice: both arms give the same bits. The value is the one
+/// `linear.rs` measured for the normal matrix (FND-404); FND-413 measured it here.
+pub(crate) const CORNER_PARALLEL_MIN_ROWS: usize = 128;
+
+/// The corner term of every section from every non-parallel source, added into
+/// the collocation rows `m[..at.len()]` (FND-162 stage 4; `refs[j]` is section
+/// `j`'s reference `(s, point)`).
+///
+/// Each row is formed whole by one task, its sources in `sources` order, so
+/// every cell receives the same additions in the same order as the section →
+/// source → row loop this replaced (FND-413): a row's cells are touched by its
+/// own section only, and two sources share a column only as a segment and its
+/// image, added in `sources` order either way. With `n ≥ par_min` rows the rows
+/// are formed across the rayon pool; which thread forms a row does not enter its
+/// bits. Requires every segment in exactly one section (checked by the caller).
+#[allow(clippy::too_many_arguments)]
+fn add_corner_terms(
+    m: &mut [Vec<Complex64>],
+    at: &[(usize, usize)],
+    graph: &SectionGraph,
+    segs: &[Segment],
+    sources: &[CornerSource],
+    k: f64,
+    refs: &[(f64, [f64; 3])],
+    par_min: usize,
+) {
+    use rayon::prelude::*;
+    let n = at.len();
+    // Per section, per source: the source's breakpoints along the section, or
+    // `None` for a source parallel to it (no corner term).
+    let breaks: Vec<Vec<Option<Vec<f64>>>> = graph
+        .sections
+        .iter()
+        .enumerate()
+        .map(|(j, sec)| {
+            let (s0, p0) = refs[j];
+            sources
+                .iter()
+                .map(|src| {
+                    (!crate::corner::parallel(sec.tangent, &src.seg)).then(|| {
+                        crate::corner::source_breaks(
+                            s0,
+                            p0,
+                            sec.tangent,
+                            &src.seg,
+                            0.1 * sec.length,
+                        )
+                        .into_iter()
+                        .flatten()
+                        .collect()
+                    })
+                })
+                .collect()
+        })
+        .collect();
+    let form_row = |r: usize, row: &mut Vec<Complex64>| {
+        let (j, i) = at[r];
+        let sec = &graph.sections[j];
+        let ((s0, p0), tan) = (refs[j], sec.tangent);
+        let at_s = |s: f64| {
+            [
+                p0[0] + (s - s0) * tan[0],
+                p0[1] + (s - s0) * tan[1],
+                p0[2] + (s - s0) * tan[2],
+            ]
+        };
+        let sm = sec.s_mid[i];
+        // The kernel reads the observing segment's radius (FND-362); the grading
+        // stays on the source's, whose end it resolves.
+        let obs_radius = segs[r].radius;
+        for (src, brk) in sources.iter().zip(&breaks[j]) {
+            let Some(brk) = brk else { continue };
+            let v = crate::corner::graded_breaks(s0, sm, src.seg.radius, brk, |s| {
+                crate::corner::f_n(at_s(s), tan, &src.seg, k, obs_radius) * (k * (sm - s)).cos()
+            });
+            row[src.col] += v * src.weight * sec.signs[i];
+        }
+    };
+    if n >= par_min {
+        m[..n]
+            .par_iter_mut()
+            .enumerate()
+            .for_each(|(r, row)| form_row(r, row));
+    } else {
+        for (r, row) in m[..n].iter_mut().enumerate() {
+            form_row(r, row);
+        }
+    }
+}
+
 impl GraphSystem {
     /// Build the system: `z` with ground images, `sources` the corner sources.
     pub(crate) fn build(
@@ -528,7 +620,12 @@ impl GraphSystem {
         let c_col = |j: usize| n + j;
         let d_col = |j: usize| n + ns + j;
         let at = locate(graph, n);
-        if at.iter().any(|&(j, _)| j == usize::MAX) {
+        // Every segment in exactly one section: `at` covers them all, and the sections
+        // list no more than `n` between them. The corner term forms each row from
+        // its one section (`add_corner_terms`), so a segment listed twice would
+        // lose a section's share, where the loop it replaced added both (FND-413).
+        let listed: usize = graph.sections.iter().map(|s| s.segs.len()).sum();
+        if listed != n || at.iter().any(|&(j, _)| j == usize::MAX) {
             return Err(SolveError::HallenDimensionMismatch {
                 z_n: n,
                 rhs_len: 0,
@@ -572,37 +669,17 @@ impl GraphSystem {
             m[r][d_col(j)] = Complex64::new(-sg * (k * s).sin(), 0.0);
         }
         // The corner term on every section, from every non-parallel source.
-        for (j, sec) in graph.sections.iter().enumerate() {
-            let (s0, p0, tan) = (ref_s(j), ref_pt(j), sec.tangent);
-            let at_s = |s: f64| {
-                [
-                    p0[0] + (s - s0) * tan[0],
-                    p0[1] + (s - s0) * tan[1],
-                    p0[2] + (s - s0) * tan[2],
-                ]
-            };
-            for src in sources {
-                if crate::corner::parallel(tan, &src.seg) {
-                    continue;
-                }
-                let breaks: Vec<f64> =
-                    crate::corner::source_breaks(s0, p0, tan, &src.seg, 0.1 * sec.length)
-                        .into_iter()
-                        .flatten()
-                        .collect();
-                for (i, &r) in sec.segs.iter().enumerate() {
-                    let sm = sec.s_mid[i];
-                    // The kernel reads the observing segment's radius (FND-362);
-                    // the grading stays on the source's, whose end it resolves.
-                    let obs_radius = segs[r].radius;
-                    let v = crate::corner::graded_breaks(s0, sm, src.seg.radius, &breaks, |s| {
-                        crate::corner::f_n(at_s(s), tan, &src.seg, k, obs_radius)
-                            * (k * (sm - s)).cos()
-                    });
-                    m[r][src.col] += v * src.weight * sec.signs[i];
-                }
-            }
-        }
+        let refs: Vec<(f64, [f64; 3])> = (0..ns).map(|j| (ref_s(j), ref_pt(j))).collect();
+        add_corner_terms(
+            &mut m,
+            &at,
+            graph,
+            segs,
+            sources,
+            k,
+            &refs,
+            CORNER_PARALLEL_MIN_ROWS,
+        );
 
         // Node rows.
         let mut extra: Vec<Vec<Complex64>> = Vec::new();
@@ -831,5 +908,163 @@ impl GraphSystem {
         }
         let x = crate::linear::solve_normal_equations(&self.m, &y, self.cols)?;
         Ok(x[..self.n].to_vec())
+    }
+}
+
+#[cfg(test)]
+mod corner_parallel_tests {
+    use super::*;
+    use crate::geometry::{build_geometry, ground_model_from_deck};
+    use crate::hallen_session::corner_sources;
+
+    const F_HZ: f64 = 7.1e6;
+
+    /// Junctions over PEC, over a finite ground, and in free space with acute
+    /// angles and mixed radii (cuts that survive `graded_breaks`' filter).
+    const DECKS: [&str; 3] = [
+        "CE\nGW 1 21 0 0 10 -7 0 3 .001\nGW 2 21 0 0 10 7 0 3 .001\nGW 3 9 0 0 0.5 0 0 10 .001\nGE 1\nGN 1\nEX 0 3 1 0 1 0\nFR 0 1 0 0 7.1 0\nEN\n",
+        "CE\nGW 1 17 0 0 6 -5 0 2 .001\nGW 2 23 0 0 6 6 0 1 .0015\nGW 3 7 0 0 1 0 0 6 .001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 3 1 0 1 0\nFR 0 1 0 0 7.1 0\nEN\n",
+        "CE\nGW 1 15 0 0 0 5 0 0 .001\nGW 2 15 5 0 0 0.5 0 1 .002\nGW 3 11 5 0 0 5 3 0 .001\nGE\nEX 0 3 2 0 1 0\nFR 0 1 0 0 7.1 0\nEN\n",
+    ];
+
+    /// The loop `add_corner_terms` replaced, verbatim (FND-413).
+    fn reference(
+        m: &mut [Vec<Complex64>],
+        graph: &SectionGraph,
+        segs: &[Segment],
+        sources: &[CornerSource],
+        k: f64,
+        refs: &[(f64, [f64; 3])],
+    ) -> usize {
+        let mut cut = 0;
+        for (j, sec) in graph.sections.iter().enumerate() {
+            let ((s0, p0), tan) = (refs[j], sec.tangent);
+            let at_s = |s: f64| {
+                [
+                    p0[0] + (s - s0) * tan[0],
+                    p0[1] + (s - s0) * tan[1],
+                    p0[2] + (s - s0) * tan[2],
+                ]
+            };
+            for src in sources {
+                if crate::corner::parallel(tan, &src.seg) {
+                    continue;
+                }
+                let breaks: Vec<f64> =
+                    crate::corner::source_breaks(s0, p0, tan, &src.seg, 0.1 * sec.length)
+                        .into_iter()
+                        .flatten()
+                        .collect();
+                for (i, &r) in sec.segs.iter().enumerate() {
+                    let sm = sec.s_mid[i];
+                    let a = src.seg.radius;
+                    let (lo, hi) = (s0.min(sm), s0.max(sm));
+                    cut += breaks.iter().filter(|&&b| b > lo + a && b < hi - a).count();
+                    let obs_radius = segs[r].radius;
+                    let v = crate::corner::graded_breaks(s0, sm, src.seg.radius, &breaks, |s| {
+                        crate::corner::f_n(at_s(s), tan, &src.seg, k, obs_radius)
+                            * (k * (sm - s)).cos()
+                    });
+                    m[r][src.col] += v * src.weight * sec.signs[i];
+                }
+            }
+        }
+        cut
+    }
+
+    /// A start matrix with signed zeros and distinct values, so a lost, doubled
+    /// or reordered addition shows in the bits.
+    fn start(n: usize, cols: usize) -> Vec<Vec<Complex64>> {
+        (0..n)
+            .map(|r| {
+                (0..cols)
+                    .map(|c| match (r + 2 * c) % 4 {
+                        0 => Complex64::new(0.0, -0.0),
+                        1 => Complex64::new(-0.0, 0.0),
+                        _ => Complex64::new(1.0 / (1 + r + c) as f64, -((r * c) as f64).sqrt()),
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn bits(m: &[Vec<Complex64>]) -> Vec<(u64, u64)> {
+        m.iter()
+            .flatten()
+            .map(|z| (z.re.to_bits(), z.im.to_bits()))
+            .collect()
+    }
+
+    fn refs(graph: &SectionGraph) -> Vec<(f64, [f64; 3])> {
+        graph
+            .sections
+            .iter()
+            .map(|s| {
+                if graph.nodes[s.start_node].ends.len() < 2 {
+                    (s.length, graph.nodes[s.end_node].point)
+                } else {
+                    (0.0, graph.nodes[s.start_node].point)
+                }
+            })
+            .collect()
+    }
+
+    /// FND-413: the graph route's corner term, formed row by row serially and
+    /// across the pool, is the section → source → row loop's, bit for bit.
+    #[test]
+    fn add_corner_terms_is_the_serial_loop_on_one_thread_and_on_all() {
+        let k = 2.0 * std::f64::consts::PI * F_HZ / crate::constants::C0;
+        let (mut cut, mut shared, mut junctions) = (0, 0, 0);
+        for deck_str in DECKS {
+            let deck = nec_parser::parse(deck_str).expect("deck parses").deck;
+            let segs = build_geometry(&deck).expect("geometry");
+            let ground = ground_model_from_deck(&deck);
+            let sources = corner_sources(&segs, &ground, F_HZ);
+            let graph = build_section_graph(&segs).expect("a section graph");
+            junctions += graph.nodes.iter().filter(|nd| nd.ends.len() > 2).count();
+            let n = segs.len();
+            let cols = n + 2 * graph.sections.len();
+            let refs = refs(&graph);
+            let mut want = start(n, cols);
+            cut += reference(&mut want, &graph, &segs, &sources, k, &refs);
+            let mut cols_per_row = vec![0usize; n];
+            for src in &sources {
+                cols_per_row[src.col] += 1;
+            }
+            shared += cols_per_row.iter().filter(|&&c| c > 1).count();
+            let at = locate(&graph, n);
+            for par_min in [usize::MAX, 0] {
+                let mut got = start(n, cols);
+                add_corner_terms(&mut got, &at, &graph, &segs, &sources, k, &refs, par_min);
+                assert!(bits(&got) == bits(&want), "par_min {par_min}");
+            }
+        }
+        assert!(junctions >= 3, "{junctions} junctions");
+        assert!(cut > 0, "no integral had a cut");
+        assert!(shared > 0, "no column had two sources");
+    }
+
+    /// FND-413: a segment listed in two sections is refused, not half-formed.
+    #[test]
+    fn a_segment_in_two_sections_is_refused() {
+        let deck = nec_parser::parse(DECKS[2]).expect("deck parses").deck;
+        let segs = build_geometry(&deck).expect("geometry");
+        let ground = ground_model_from_deck(&deck);
+        let sources = corner_sources(&segs, &ground, F_HZ);
+        let z = crate::matrix::assemble_z_matrix_with_ground(&segs, F_HZ, &ground);
+        let k = 2.0 * std::f64::consts::PI * F_HZ / crate::constants::C0;
+        let gaps = NodeGaps::new(&segs, vec![0], &[]);
+        let graph = build_section_graph(&segs).expect("a section graph");
+        assert!(GraphSystem::build(&z, &segs, &graph, &sources, k, &gaps).is_ok());
+        let mut twice = graph.clone();
+        let (seg, sign, s_mid) = (
+            twice.sections[0].segs[0],
+            twice.sections[0].signs[0],
+            twice.sections[0].s_mid[0],
+        );
+        twice.sections[1].segs.push(seg);
+        twice.sections[1].signs.push(sign);
+        twice.sections[1].s_mid.push(s_mid);
+        assert!(GraphSystem::build(&z, &segs, &twice, &sources, k, &gaps).is_err());
     }
 }
