@@ -24,6 +24,24 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`pi-benchmark-compare.sh` and `pi-benchmark-summary.sh` find their columns
+  by name** (FND-450, #751). They read columns by position in the remote
+  layout, so a file from `fnec --bench-csv` was compared under its `rel_res`
+  value as the exec and with its residuals read from the wrong columns, and a
+  `pi-benchmark-history.sh` file was not read at all. Both now project each
+  file's header onto one layout through `bench_csv_io.py project`; a header
+  without `deck`, `solver`, `status` or `elapsed_ms`, a name given twice, or
+  another form's header inside the file is refused (exit 1). A missing
+  residual column, or an empty residual cell, is reported `n/a`, where a
+  12-column file's `diag_spread` and `sin_rel_res` were reported 0 and the
+  summary's minima read an empty cell as 0. Compare warns when its two files
+  are of different forms, since `elapsed_ms` is per point in one and per run
+  in the other, and refuses `--max-delta-pct` between them.
+  `--fail-on-mode-drift` refuses a file without `diag_mode` and now fails a
+  key whose mode is unknown on either side, so a run that passed with empty
+  modes can now exit 2. An empty base file no longer has the candidate's rows
+  read as the base's.
+
 - **`scripts/par011-wine-e2e.sh` no longer clicks at fixed screen positions**
   (FND-442, #750). It clicked 4nec2's menu where it sat on one host, so on
   another the deck loaded, nothing was generated, and the run said only "no

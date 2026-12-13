@@ -68,6 +68,18 @@ Four-mode single-deck verification (`frequency-sweep-dipole`, Hallen, 3 repeats)
 replace the CSV references, and re-run `pi-benchmark-compare.sh` to confirm
 no mode drift.
 
+> **Since FND-450 (2026-12-12).** Until then `pi-benchmark-compare.sh` read
+> columns by position in the remote layout. A local-form file (the
+> `local-workstation` baseline, if it came from `fnec --bench-csv`) was then
+> grouped under its `rel_res` value as the exec and its residuals were read
+> from the wrong columns; its `diag_mode` (column 8 in both forms) was read
+> correctly, so criterion 3's mode comparison was right in value and wrong
+> only in grouping. The compare now reads columns by name, and
+> `--fail-on-mode-drift` also fails a key whose mode is unknown (an `ok` row
+> with an empty `diag_mode`), so re-running criterion 3 can exit 2 on a
+> baseline that passed before. The baseline files are in `tmp/`, not in the
+> repository, so neither effect has been checked against them.
+
 ---
 
 ## Criterion 2 — Solver numerical tolerance validated on 4+ corpus decks

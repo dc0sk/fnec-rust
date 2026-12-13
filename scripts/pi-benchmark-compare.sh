@@ -41,11 +41,21 @@ Notes:
       samples are averaged, and a key with none reports n/a, never 0.
     - The CSV is read quote-aware (python3 required) and the report is written
       as CSV, so a deck name holding a comma or quote survives (FND-443).
+    - Columns are found by name in each file's header (FND-450), so a file from
+      `fnec --bench-csv`, from pi-remote-benchmark.sh (12 or 15 columns) or from
+      pi-benchmark-history.sh is read alike; a header without deck, solver,
+      status or elapsed_ms is refused (exit 1). A missing exec column reads as
+      cpu, a missing residual column as n/a.
+    - elapsed_ms is fnec's per-point solve time in a local file and the whole
+      run's wall clock in a remote one: two files of different forms are
+      reported with a warning, and --max-delta-pct between them is refused.
 
 Options:
   --max-delta-pct <number>      Fail if candidate timing regression exceeds this percentage.
                                 Only positive (slower) regressions are checked.
-  --fail-on-mode-drift          Fail if candidate diag_mode differs from base diag_mode.
+  --fail-on-mode-drift          Fail if candidate diag_mode differs from base diag_mode,
+                                or is unknown on either side (an ok row with no mode).
+                                A file without a diag_mode column is refused (exit 1).
   --gpu-vs-cpu-max-pct <number> Single-file mode: fail if GPU avg exceeds CPU avg by more
                                 than this percentage for any (deck, solver) combo.
                                 Use 25 for the G5 gate (GPU ≥ 0.8× CPU).
@@ -140,8 +150,18 @@ if [[ ! -f "${csv_io}" ]]; then
 fi
 work_dir="$(mktemp -d)"
 trap 'rm -rf "${work_dir}"' EXIT
-to_tsv() {
-    python3 -I "${csv_io}" to-tsv "$1" > "$2" || {
+# FND-450: the columns are found by name in each file's own header and projected
+# onto one canonical layout, so a local (`fnec --bench-csv`), remote or history
+# file is read alike: deck solver status elapsed_ms diag_mode abs_res rel_res
+# exec diag_spread sin_rel_res ($1..$10 below).
+project() {
+    python3 -I "${csv_io}" project "$1" ${3:+"$3"} > "$2" || {
+        echo "error: cannot read benchmark CSV $1" >&2
+        exit 1
+    }
+}
+form_of() {
+    python3 -I "${csv_io}" form "$1" || {
         echo "error: cannot read benchmark CSV $1" >&2
         exit 1
     }
@@ -161,17 +181,17 @@ if [[ -n "${gpu_vs_cpu_max_pct}" ]]; then
         exit 1
     fi
 
-    to_tsv "${cand_csv}" "${work_dir}/cand.tsv"
+    project "${cand_csv}" "${work_dir}/cand.tsv"
     rc=0
     awk -F'\t' -v max_pct="${gpu_vs_cpu_max_pct}" '
     FNR == 1 { next }
-    $6 != "ok" { next }
+    $3 != "ok" { next }
     {
-        ex = (NF >= 13 && $13 != "") ? $13 : "cpu"
-        k = $3 "\t" $4
-        if (ex == "cpu-single") { cpu_single_c[k]++; cpu_single_t[k] += $7 }
-        else if (ex == "cpu") { cpu_legacy_c[k]++; cpu_legacy_t[k] += $7 }
-        else if (ex == "gpu") { gpu_c[k]++; gpu_t[k] += $7 }
+        ex = $8
+        k = $1 "\t" $2
+        if (ex == "cpu-single") { cpu_single_c[k]++; cpu_single_t[k] += $4 }
+        else if (ex == "cpu") { cpu_legacy_c[k]++; cpu_legacy_t[k] += $4 }
+        else if (ex == "gpu") { gpu_c[k]++; gpu_t[k] += $4 }
     }
     END {
         fail = 0
@@ -226,8 +246,23 @@ else
         exit 1
     fi
 
-    to_tsv "${base_csv}" "${work_dir}/base.tsv"
-    to_tsv "${cand_csv}" "${work_dir}/cand.tsv"
+    require_mode=""
+    [[ "${fail_on_mode_drift}" == "1" ]] && require_mode="--require-mode"
+    project "${base_csv}" "${work_dir}/base.tsv" "${require_mode}"
+    project "${cand_csv}" "${work_dir}/cand.tsv" "${require_mode}"
+    # A local file times each frequency point inside fnec; a remote one times the
+    # whole run from outside; a history can hold either (pi-benchmark-history.sh
+    # append takes both). Across forms elapsed_ms is not one quantity, so a timing
+    # threshold between them is refused, and a plain report is warned about.
+    base_form="$(form_of "${base_csv}")"
+    cand_form="$(form_of "${cand_csv}")"
+    if [[ "${base_form}" != "empty" && "${cand_form}" != "empty" && "${base_form}" != "${cand_form}" ]]; then
+        if [[ -n "${max_delta_pct}" ]]; then
+            echo "error: base is ${base_form}-form, candidate ${cand_form}-form: elapsed_ms measures different things, so --max-delta-pct cannot compare them" >&2
+            exit 1
+        fi
+        echo "warning: base is ${base_form}-form, candidate ${cand_form}-form: elapsed_ms measures different things in each" >&2
+    fi
     rc=0
     awk -F'\t' -v max_delta_pct="${max_delta_pct}" -v fail_mode_drift="${fail_on_mode_drift}" '
     function pct(delta, base) {
@@ -245,42 +280,40 @@ else
     function acc(arr, cnt, k, v) { if (isnum(v)) { arr[k] += v; cnt[k] += 1 } }
     function mean(arr, cnt, k) { return (cnt[k] > 0) ? arr[k] / cnt[k] : "n/a" }
     function fmt(v) { return (v == "n/a") ? "n/a" : sprintf("%.6e", v) }
-    function m_merge(curr, nxt) {
-        if (curr == "") return nxt
+    # An ok row with no diag_mode makes the mode of its key "unknown", whatever the
+    # other rows say: a mode the gate cannot read does not match (FND-450).
+    function m_merge(n, curr, nxt) {
+        if (nxt == "") nxt = "unknown"
+        if (n == 1) return nxt
         if (curr == nxt) return curr
-        return "mixed"
+        return (curr == "unknown" || nxt == "unknown") ? "unknown" : "mixed"
     }
 
-    NR == FNR {
-        if (FNR == 1 || $6 != "ok") next
-        ex = (NF >= 13 && $13 != "") ? $13 : "cpu"
-        ds = (NF >= 14 && $14 != "") ? $14 : 0
-        sr = (NF >= 15 && $15 != "") ? $15 : 0
-        k = $3 "\t" $4 "\t" ex
+    # The side comes from the operand assignment before each file, not NR == FNR,
+    # which an empty base file would make true for the candidate (FND-450).
+    FNR == 1 || $3 != "ok" { next }
+    side == "b" {
+        k = $1 "\t" $2 "\t" $8
         all[k] = 1
         b_c[k] += 1
-        b_t[k] += $7
-        acc(b_a, b_an, k, $11)
-        acc(b_r, b_rn, k, $12)
-        acc(b_d, b_dn, k, ds)
-        acc(b_s, b_sn, k, sr)
-        b_m[k] = m_merge(b_m[k], $8)
+        b_t[k] += $4
+        acc(b_a, b_an, k, $6)
+        acc(b_r, b_rn, k, $7)
+        acc(b_d, b_dn, k, $9)
+        acc(b_s, b_sn, k, $10)
+        b_m[k] = m_merge(b_c[k], b_m[k], $5)
         next
     }
-    {
-        if (FNR == 1 || $6 != "ok") next
-        ex = (NF >= 13 && $13 != "") ? $13 : "cpu"
-        ds = (NF >= 14 && $14 != "") ? $14 : 0
-        sr = (NF >= 15 && $15 != "") ? $15 : 0
-        k = $3 "\t" $4 "\t" ex
+    side == "c" {
+        k = $1 "\t" $2 "\t" $8
         all[k] = 1
         c_c[k] += 1
-        c_t[k] += $7
-        acc(c_a, c_an, k, $11)
-        acc(c_r, c_rn, k, $12)
-        acc(c_d, c_dn, k, ds)
-        acc(c_s, c_sn, k, sr)
-        c_m[k] = m_merge(c_m[k], $8)
+        c_t[k] += $4
+        acc(c_a, c_an, k, $6)
+        acc(c_r, c_rn, k, $7)
+        acc(c_d, c_dn, k, $9)
+        acc(c_s, c_sn, k, $10)
+        c_m[k] = m_merge(c_c[k], c_m[k], $5)
     }
     END {
         fail = 0
@@ -302,7 +335,7 @@ else
                     fail = 1
                 }
             }
-            if (fail_mode_drift == "1" && bm != cm) {
+            if (fail_mode_drift == "1" && (bm != cm || bm == "unknown")) {
                 printf "mode drift violation: deck=%s solver=%s exec=%s base_mode=%s cand_mode=%s\n", p[1], p[2], p[3], bm, cm > "/dev/stderr"
                 fail = 1
             }
@@ -318,7 +351,7 @@ else
             exit 3
         }
     }
-    ' "${work_dir}/base.tsv" "${work_dir}/cand.tsv" > "${work_dir}/rows.tsv" || rc=$?
+    ' side=b "${work_dir}/base.tsv" side=c "${work_dir}/cand.tsv" > "${work_dir}/rows.tsv" || rc=$?
     {
         echo "deck,solver,exec,base_runs,cand_runs,base_avg_ms,cand_avg_ms,delta_ms,delta_pct,base_mode,cand_mode,base_abs_res,cand_abs_res,abs_res_ratio,base_rel_res,cand_rel_res,rel_res_ratio,base_diag_spread,cand_diag_spread,diag_spread_ratio,base_sin_rel_res,cand_sin_rel_res,sin_rel_res_ratio" | tr ',' '\t'
         LC_ALL=C sort "${work_dir}/rows.tsv"

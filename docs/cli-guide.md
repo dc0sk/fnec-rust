@@ -1084,6 +1084,17 @@ CSV: a record whose field count differs from its header's is refused whole.
 The CSV is read quote-aware and the report is written as CSV, so a deck name
 holding a comma or a quote survives; the scripts need `python3` (FND-443).
 
+Columns are found by name in each file's header, so a file from
+`fnec --bench-csv`, from `pi-remote-benchmark.sh` or from
+`pi-benchmark-history.sh` is read alike; a header without `deck`, `solver`,
+`status` or `elapsed_ms` is refused (exit 1). A file without an exec column
+reads as `cpu`, one without a residual column as `n/a`. `elapsed_ms` means
+fnec's per-point solve time in a local file and the whole run's wall clock in
+a remote one, so two files of different forms are reported with a warning and
+`--max-delta-pct` between them is refused (exit 1). `--fail-on-mode-drift`
+refuses a file with no `diag_mode` column and fails (exit 2) a key whose mode
+is unknown, an `ok` row with an empty `diag_mode`, on either side (FND-450).
+
 ### Summarise a benchmark CSV
 
 ```bash
