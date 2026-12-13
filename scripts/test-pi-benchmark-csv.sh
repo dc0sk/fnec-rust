@@ -1002,6 +1002,52 @@ other_target_sided() {
 }
 check "one side: a key of a target --target did not select is not counted" other_target_sided
 
+# --- 13. a side with unequal rows per point averages per point (FND-469) ------
+# pe: deck, then freq:elapsed:abs_res triples, one ok row each.
+pe() {
+  local d="$1" out="" f e r
+  shift
+  for t in "$@"; do
+    IFS=: read -r f e r <<<"${t}"
+    out+="{'deck':'${d}','freq_mhz':'${f}','elapsed_ms':'${e}','abs_res':'${r}'},"
+  done
+  printf '[%s]' "${out%,}"
+}
+# Point 10 kept three runs, point 12 one: the row mean is 20 ms and 2.575e-2,
+# the mean of the point means 30 ms and 5.05e-2.
+UNEV="$(pe a.nec 10:10:1e-3 10:10:1e-3 10:10:1e-3 12:50:1e-1)"
+EVEN="$(pe a.nec 10:10:1e-3 12:50:1e-1)"
+uneven_side_avg() { # side whose points are uneven: base or cand
+  local b="${EVEN}" c="${EVEN}" col=cand
+  if [[ "$1" == base ]]; then b="${UNEV}"; col=base; else c="${UNEV}"; fi
+  fr 0 "${b}" "${c}" - &&
+    err_has "warning: uneven points: deck=a.nec solver=hallen exec=cpu side=$( [[ "$1" == base ]] && echo base || echo candidate) min_rows=1 max_rows=3" &&
+    COL="${col}" pyr '
+import os
+c = os.environ["COL"]
+r = key(sys.argv[1], "a.nec", "hallen", "cpu")
+assert (r[c + "_runs"], r[c + "_avg_ms"], r[c + "_abs_res"]) == ("4", "30.000", "5.050000e-02"), r
+assert (r["delta_ms"], r["abs_res_ratio"]) == ("+0.000", "1"), r
+' "${tmp}/fr.out"
+}
+check "uneven points: the base averages per point, timing and residual" uneven_side_avg base
+check "uneven points: the candidate averages per point, timing and residual" uneven_side_avg cand
+# Control: an even side keeps the row mean, byte for byte (it can differ from
+# the mean of point means in the last ulp, and the delta gate is strict). With
+# timing that difference hangs on summation order, so the control is a
+# residual: two rows at each point, one of them n/a at point 12. The row mean
+# of the numeric samples is 3.4e-2; the mean of point means would be 5.05e-2.
+even_row_mean() {
+  local e
+  e="$(pe a.nec 10:10:1e-3 10:10:1e-3 12:50:1e-1 12:50:n/a)"
+  fr 0 "${e}" "${e}" - && [[ ! -s "${tmp}/fr.err" ]] &&
+    pyr '
+r = key(sys.argv[1], "a.nec", "hallen", "cpu")
+assert (r["base_runs"], r["base_avg_ms"], r["base_abs_res"], r["cand_abs_res"]) == ("4", "30.000", "3.400000e-02", "3.400000e-02"), r
+' "${tmp}/fr.out"
+}
+check "even points: the row mean, unchanged (a residual with an n/a reads 3.4e-2, not 5.05e-2)" even_row_mean
+
 if [[ "${failures}" -ne 0 ]]; then
   echo "${failures} check(s) failed"
   exit 1

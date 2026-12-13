@@ -24,6 +24,15 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`pi-benchmark-compare.sh` averages per point on a side whose points hold
+  unequal ok-row counts** (FND-469, #765). A point that failed in some runs
+  kept fewer rows, so the per-row `avg_ms` and residual means shifted toward
+  the other points with no change in any point's time; a plain report printed
+  the skewed value. Such a side now reports the mean of its per-point means.
+  A side with equal counts keeps the row mean, byte for byte. Base and
+  candidate can still be averaged over different point sets (a point on one
+  side only), which stays a warning in a plain report.
+
 - **`pi-benchmark-compare.sh --fail-on-mode-drift` compares a key with no
   `freq_mhz` on one side at key level** (FND-468, #764). Its rows became two
   disjoint points, each reported `missing`, even when the modes agreed. The
