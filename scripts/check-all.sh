@@ -184,6 +184,13 @@ run "physical-constants self-test" python3 scripts/test-check-physical-constants
 run "benchmark-gate self-test" bash scripts/test-benchmark-gate.sh
 # The Pi benchmark scripts read and write CSV quote-aware (FND-443).
 run "pi-benchmark CSV self-test" bash scripts/test-pi-benchmark-csv.sh
+# An apostrophe inside a single-quoted program (awk, python -c) ends the shell
+# quoting. With an even number the shell still parses and the program is
+# spliced silently, so `bash -n` and a self-test may not see it (FND-459).
+# Only SC1011; a host without shellcheck fails here rather than skip.
+run "shellcheck SC1011 (quote ended)" bash -c \
+    'command -v shellcheck >/dev/null || { echo "shellcheck is not installed"; exit 1; }
+     git ls-files -z "*.sh" | xargs -0 shellcheck -i SC1011'
 run "findings-ledger self-test" python3 scripts/test-check-findings-ledger.py
 run "scratch-paths self-test" python3 scripts/test-check-scratch-paths.py
 run "json-string-interpolation self-test" python3 scripts/test-check-json-string-interpolation.py
