@@ -650,7 +650,7 @@ diag: mode=hallen pulse_rhs=Nec2 exec=cpu freq_mhz=14.200000 abs_res=3.456789e-1
 
 The decision fields (`route` onward) are what the parity sweep (`apps/nec-cli/tests/parity_sweep.rs`) classifies runs by: they record what the run did, read from the values it used.
 
-When `--bench-format csv` is enabled, one header plus one machine-readable line per solved frequency point is emitted to stderr:
+When `--bench-format csv` is enabled, one header plus one machine-readable line per frequency point is emitted to stderr:
 
 ```
 bench_csv:timestamp_unix_ms,target,deck,solver,run,status,elapsed_ms,diag_mode,pulse_rhs,exec,freq_mhz,abs_res,rel_res,diag_spread,sin_rel_res
@@ -659,7 +659,9 @@ bench_csv:1714212345678,host,corpus/dipole-freesp-51seg.nec,hallen,1,ok,19,halle
 
 Each text field is quoted as RFC 4180 quotes one: a field holding a comma or a `"` is wrapped in `"`, each `"` in it doubled, so read the rows with a CSV reader, not by splitting on `,` (FND-432; before it a comma in the deck path or `$HOSTNAME` shifted every later column). A record ends in LF, not CRLF. A record whose `target`, `deck` or `exec` holds a line break (LF or CR) is not written: the record is one prefixed line, and a break would split it; a warning names the field, with its value quoted, once per run. `--bench-format json` carries any value.
 
-When `--bench-format json` is enabled, one JSON object per solved frequency point is emitted to stderr with the same fields under a `bench_json:` prefix. A residual field the route did not compute (`abs_res`, `rel_res`, `sin_rel_res`; and `diag_spread` on a `--hosts` record, which the worker does not send) is `n/a` in the CSV and `null` in the JSON — never `0`, which read as a perfect solve (FND-306).
+`run` is the point's 1-based index in the sweep (one point: `1`), not a repeat count. `status` is `ok` for a point that solved and `fail` for one that did not (FND-467; before it a failed point wrote no record, so a benchmark compare could not count it). A `fail` record carries what is known without a solve: `elapsed_ms` is the time to the failure, `exec` the lane the point was given (`cpu` or `gpu`, as on an `ok` record; a GPU-lane point that failed after a fallback still reads `gpu`), `pulse_rhs` the run's, `freq_mhz` the point's; `diag_mode` is empty and the residuals are `n/a`. On a `--hosts` run a worker's error carries no lane and no `pulse_rhs`, so its `fail` record reads `exec=ssh-unknown`, `pulse_rhs=unknown`. A run that fails before its points are solved (a deck that does not parse, a geometry or excitation error, no reachable worker) writes no record at all.
+
+When `--bench-format json` is enabled, one JSON object per frequency point is emitted to stderr with the same fields under a `bench_json:` prefix; on a `fail` record `diag_mode` is `""` (a string, as on every record) and the residuals are `null`. A residual field the route did not compute (`abs_res`, `rel_res`, `sin_rel_res`; and `diag_spread` on a `--hosts` record, which the worker does not send) is `n/a` in the CSV and `null` in the JSON — never `0`, which read as a perfect solve (FND-306).
 
 ### GPU diagnostics (environment)
 

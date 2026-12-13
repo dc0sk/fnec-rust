@@ -24,6 +24,15 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A `--bench` run writes a `fail` record for a point that did not solve**
+  (FND-467, #761). A failed frequency point printed its error and wrote no
+  `bench_csv:` / `bench_json:` record, so a benchmark compare could not count
+  a local failure. It now writes one with `status=fail`, the time to the
+  failure, the lane the point was given, the run's `pulse_rhs` and the point's
+  frequency; `diag_mode` is empty and the residuals `n/a` (JSON: `""` and
+  `null`). A `--hosts` failure reads `exec=ssh-unknown`, `pulse_rhs=unknown`.
+  A run that fails before its points are solved still writes no record.
+
 - **`pi-benchmark-compare.sh` counts failed runs instead of dropping them**
   (FND-463, #759). A row whose status was not `ok` was skipped, so a candidate
   with two of three runs failed was gated on the survivor, and an all-failed

@@ -133,6 +133,43 @@ pub(super) struct BenchRecord {
     pub(super) sin_rel_res: Option<f64>,
 }
 
+/// A sweep point that did not solve: the message printed as `error: ...`, and
+/// the bench record a `--bench` run writes for it with status `fail` (FND-467),
+/// so a failed point is a row a benchmark compare can count, not a row that is
+/// missing. The record holds what is known without a solve: the lane the point
+/// was given (`cpu` or `gpu`, as an ok row's `exec`; a GPU-lane point that died
+/// after a fallback still reads `gpu`), the run's `pulse_rhs`, and the frequency
+/// the caller asked for. No mode (empty) and no residuals.
+#[derive(Debug, Clone)]
+pub(super) struct PointFailure {
+    pub(super) message: String,
+    pub(super) bench: BenchRecord,
+}
+
+impl PointFailure {
+    pub(super) fn new(message: String, exec: &str, pulse_rhs: &str, freq_hz: f64) -> Self {
+        Self {
+            message,
+            bench: BenchRecord {
+                mode: String::new(),
+                pulse_rhs: pulse_rhs.to_string(),
+                exec: exec.to_string(),
+                freq_mhz: freq_hz / 1e6,
+                abs_res: None,
+                rel_res: None,
+                diag_spread: None,
+                sin_rel_res: None,
+            },
+        }
+    }
+}
+
+impl std::fmt::Display for PointFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
 /// A residual for the diag line and the bench CSV: `{:.6e}`, or `n/a` when the
 /// route computed none (FND-306).
 pub(super) fn residual_field(v: Option<f64>) -> String {
@@ -2521,7 +2558,7 @@ pub(super) trait LaneResult {
     fn ran_on_gpu(&self) -> bool;
 }
 
-impl LaneResult for Result<FrequencySolveResult, String> {
+impl LaneResult for Result<FrequencySolveResult, PointFailure> {
     fn ran_on_gpu(&self) -> bool {
         self.as_ref().is_ok_and(|p| p.ran_on_gpu)
     }
