@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/benchmarks.md
 status: living
-last_updated: 2026-11-18
+last_updated: 2026-12-13
 ---
 
 # Benchmarks
@@ -185,7 +185,7 @@ Rows per mode: 15 (5 frequencies $\times$ 3 runs)
 | GPU | `RAYON_NUM_THREADS=$(nproc)`, `FNEC_ACCEL_STUB_GPU=1`, `--exec gpu` | 14.1 |
 | Hybrid (CPU multithread + GPU) | `RAYON_NUM_THREADS=$(nproc)`, `FNEC_ACCEL_STUB_GPU=1`, `--exec hybrid` | 16.8 |
 
-For regression checks, compare candidate runs against baseline with `scripts/pi-benchmark-compare.sh --fail-on-mode-drift`.
+For regression checks, compare candidate runs against baseline with `scripts/pi-benchmark-compare.sh --fail-on-mode-drift`. Since FND-453 it compares `pulse_rhs` as well as `diag_mode`, and since FND-452 a file holding several targets needs `--target NAME` (see the CLI guide).
 
 ## G5 Gate: CPU-vs-GPU Benchmark Gate (PH5-CHK-005)
 

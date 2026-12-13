@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: scripts/pi-benchmark-summary.sh <benchmark.csv>
+Usage: scripts/pi-benchmark-summary.sh [--target <name>] <benchmark.csv>
 
 Summarize a benchmark CSV produced by scripts/pi-remote-benchmark.sh,
 `fnec --bench-csv` or scripts/pi-benchmark-history.sh: columns are found by
@@ -24,6 +24,11 @@ Notes:
   - A header without deck, solver, status or elapsed_ms is refused, exit 1.
     A missing exec column reads as cpu; sections 4 and 5 count only numeric
     values, never n/a or an empty cell.
+  - A file whose rows name more than one target is refused, exit 1, unless
+    --target selects one (FND-452); a file with no target column is one target.
+    With --target, a file with rows but none for it, or with no target column,
+    is refused. A target is a label (the ssh string or $HOSTNAME), not a
+    machine identity.
 EOF
 }
 
@@ -38,6 +43,17 @@ format_table() {
 if [[ ${1:-} == "-h" || ${1:-} == "--help" ]]; then
   usage
   exit 0
+fi
+
+# Whether --target was given is its own flag: an empty target is a target.
+target_args=()
+if [[ ${1:-} == "--target" ]]; then
+  if [[ $# -lt 2 ]]; then
+    echo "error: --target requires a name" >&2
+    exit 1
+  fi
+  target_args=(--target "$2")
+  shift 2
 fi
 
 if [[ $# -ne 1 ]]; then
@@ -67,12 +83,13 @@ trap 'rm -rf "${work_dir}"' EXIT
 # FND-450: the columns are found by name in the header and projected onto one
 # canonical layout, so a local, remote or history file is read alike:
 # deck solver status elapsed_ms diag_mode abs_res rel_res exec diag_spread
-# sin_rel_res ($1..$10 below). Section 3 prints the rows as they were read,
-# from the plain conversion: both come from one reader, line for line.
+# sin_rel_res target pulse_rhs ($1..$12 below). Section 3 prints the rows as
+# they were read, from the plain conversion: both come from one reader and one
+# --target selection, line for line (FND-452).
 tsv="${work_dir}/in.tsv"
 orig="${work_dir}/orig.tsv"
-python3 -I "${csv_io}" project "${csv}" > "${tsv}" &&
-  python3 -I "${csv_io}" to-tsv "${csv}" > "${orig}" || {
+python3 -I "${csv_io}" project "${csv}" ${target_args[@]+"${target_args[@]}"} > "${tsv}" &&
+  python3 -I "${csv_io}" to-tsv "${csv}" ${target_args[@]+"${target_args[@]}"} > "${orig}" || {
   echo "error: cannot read benchmark CSV ${csv}" >&2
   exit 1
 }
