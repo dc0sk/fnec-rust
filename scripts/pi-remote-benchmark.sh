@@ -36,6 +36,15 @@ Environment overrides:
 
 The CSV is written and read quote-aware (python3 required), so a deck or
 target holding a comma or quote survives (FND-443).
+
+Exit status (FND-465):
+  0  every run solved; the CSV (and the history, if set) is written
+  1  refused or not completed: a usage or input error, an empty deck, solver
+     or scenario list, an unknown scenario, a failed sync, toolchain check or
+     remote run, rows that are not 14 fields, or a history append refused;
+     no CSV, or a CSV written but the history append refused
+  2  the CSV (and the history, if set) is written, and some runs failed: they
+     are in it as status=fail, counted in the summary as failed=N
 EOF
 }
 
@@ -77,6 +86,26 @@ if ! [[ "${bench_runs}" =~ ^[0-9]+$ ]] || [[ "${bench_runs}" -lt 1 ]]; then
   exit 1
 fi
 
+# FND-465: checked here, before any sync, so an unknown scenario or an empty
+# list is a refusal (exit 1), never a remote exit that loses the rows already
+# run, and a run of nothing is not reported as a run that passed.
+for pair in "FNEC_BENCH_DECKS=${bench_decks}" "FNEC_BENCH_SOLVERS=${bench_solvers}" "FNEC_BENCH_EXECS=${bench_execs}"; do
+  read -r -a words <<<"${pair#*=}"
+  if [[ ${#words[@]} -eq 0 ]]; then
+    echo "error: ${pair%%=*} is empty: no benchmark runs" >&2
+    exit 1
+  fi
+done
+for bench_exec in ${bench_execs}; do
+  case "${bench_exec}" in
+    cpu-single | cpu | hybrid | gpu) ;;
+    *)
+      echo "error: unsupported benchmark exec scenario: ${bench_exec} (FNEC_BENCH_EXECS: cpu-single cpu hybrid gpu)" >&2
+      exit 1
+      ;;
+  esac
+done
+
 case "${ssh_target}" in
   *$'\t'* | *$'\r'* | *$'\n'*)
     echo "error: ssh-target holds a tab or line break" >&2
@@ -105,7 +134,10 @@ echo "[1/4] Syncing workspace to ${ssh_target}:~/${remote_repo_subdir}"
 rsync -az --delete \
   --exclude target \
   --exclude .git \
-  "${local_dir}/" "${ssh_target}:~/${remote_repo_subdir}/"
+  "${local_dir}/" "${ssh_target}:~/${remote_repo_subdir}/" || {
+  echo "error: syncing the workspace to ${ssh_target} failed" >&2
+  exit 1
+}
 
 echo "[2/4] Ensuring Rust toolchain on ${ssh_target}"
 if [[ "${bootstrap_rust}" == "1" ]]; then
@@ -117,19 +149,26 @@ if [[ "${bootstrap_rust}" == "1" ]]; then
     . "$HOME/.cargo/env"
     rustc -V
     cargo -V
-  '
+  ' || {
+    echo "error: the Rust toolchain check on ${ssh_target} failed" >&2
+    exit 1
+  }
 else
   ssh -o BatchMode=yes "${ssh_target}" '
     set -e
     . "$HOME/.cargo/env"
     rustc -V
     cargo -V
-  '
+  ' || {
+    echo "error: the Rust toolchain check on ${ssh_target} failed" >&2
+    exit 1
+  }
 fi
 
 echo "[3/4] Running remote benchmarks"
+remote_rc=0
 ssh -o BatchMode=yes "${ssh_target}" \
-  "REMOTE_REPO_SUBDIR='${remote_repo_subdir}' BENCH_DECKS='${bench_decks}' BENCH_SOLVERS='${bench_solvers}' BENCH_EXECS='${bench_execs}' BENCH_RUNS='${bench_runs}' bash -s" <<'EOF' > "${raw_tsv}"
+  "REMOTE_REPO_SUBDIR='${remote_repo_subdir}' BENCH_DECKS='${bench_decks}' BENCH_SOLVERS='${bench_solvers}' BENCH_EXECS='${bench_execs}' BENCH_RUNS='${bench_runs}' bash -s" <<'EOF' > "${raw_tsv}" || remote_rc=$?
 set -euo pipefail
 
 # Each run's output goes to a directory of this run's own (FND-466). A fixed
@@ -218,6 +257,18 @@ for deck in ${BENCH_DECKS}; do
   done
 done
 EOF
+# The remote body's own status (cargo's 101, ssh's 255, a scenario guard's 2)
+# is not passed through: 2 means "written, with failed runs" (FND-465).
+if [[ "${remote_rc}" -ne 0 ]]; then
+  echo "error: the remote benchmark run on ${ssh_target} did not complete (exit ${remote_rc}); no CSV written" >&2
+  exit 1
+fi
+# A run of nothing is not a run that passed (FND-465); the lists are checked
+# above, so this is the remote side returning no rows.
+if [[ ! -s "${raw_tsv}" ]]; then
+  echo "error: the remote benchmark run on ${ssh_target} returned no rows; no CSV written" >&2
+  exit 1
+fi
 
 echo "[4/4] Writing CSV to ${out_csv}"
 # The remote rows are TSV with 14 fields; the target goes in as field 2. awk on
@@ -236,16 +287,20 @@ if ! python3 -I "${csv_io}" from-tsv --fields 15 < "${work_dir}/rows.tsv" > "${w
 fi
 mv "${work_dir}/out.csv" "${out_csv}"
 
-echo "Benchmark summary (ok rows only):"
+echo "Benchmark summary (averages over ok runs; failed runs counted, FND-465):"
 python3 -I "${csv_io}" to-tsv "${out_csv}" > "${work_dir}/out.tsv" || {
   echo "error: cannot read back ${out_csv}" >&2
   exit 1
 }
 awk -F'\t' '
   NR == 1 { next }
-  $6 != "ok" { next }
   {
     key = $3 "\t" $4 "\t" ((NF >= 13 && $13 != "") ? $13 : "cpu")
+    seen[key] = 1
+  }
+  # Any status but ok is a failed run: counted, never averaged.
+  $6 != "ok" { failed[key] += 1; next }
+  {
     count[key] += 1
     total[key] += $7
     if (!(key in min) || $7 < min[key]) {
@@ -256,15 +311,26 @@ awk -F'\t' '
     }
   }
   END {
-    for (k in count) {
+    # runs= is the ok runs the average is over; a key whose runs all failed
+    # is listed too, with n/a, not left out.
+    for (k in seen) {
       split(k, parts, "\t")
-      avg = total[k] / count[k]
-      printf "  deck=%s solver=%s exec=%s runs=%d avg_ms=%.1f min_ms=%d max_ms=%d\n", parts[1], parts[2], parts[3], count[k], avg, min[k], max[k]
+      if (count[k] > 0) {
+        printf "  deck=%s solver=%s exec=%s runs=%d avg_ms=%.1f min_ms=%d max_ms=%d failed=%d\n", parts[1], parts[2], parts[3], count[k], total[k] / count[k], min[k], max[k], failed[k]
+      } else {
+        printf "  deck=%s solver=%s exec=%s runs=0 avg_ms=n/a min_ms=n/a max_ms=n/a failed=%d\n", parts[1], parts[2], parts[3], failed[k]
+      }
     }
   }
 ' "${work_dir}/out.tsv"
 
 echo "CSV written: ${out_csv}"
+
+# Said before the history append, which can refuse under set -e (FND-465).
+read -r failed_runs all_runs < <(awk -F'\t' 'NR > 1 { n++; if ($6 != "ok") f++ } END { print f + 0, n + 0 }' "${work_dir}/out.tsv")
+if [[ "${failed_runs}" -gt 0 ]]; then
+  echo "error: ${failed_runs} of ${all_runs} runs failed; the CSV holds them as status=fail" >&2
+fi
 
 if [[ -n "${history_csv}" ]]; then
   script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -273,5 +339,13 @@ if [[ -n "${history_csv}" ]]; then
     echo "warning: history append requested but helper is not executable: ${history_script}" >&2
   else
     "${history_script}" append "${out_csv}" "${history_csv}"
+    # The history is the record: a failed run is kept in it, not left out.
+    if [[ "${failed_runs}" -gt 0 ]]; then
+      echo "note: appended to ${history_csv}, including ${failed_runs} failed rows" >&2
+    fi
   fi
+fi
+
+if [[ "${failed_runs}" -gt 0 ]]; then
+  exit 2
 fi
