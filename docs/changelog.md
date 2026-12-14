@@ -865,6 +865,17 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Changed
 
+- **Two projections skip the work they always threw away** (FND-455, #782).
+  `--solver sinusoidal`'s projection summed every row of `T` for every basis
+  function, though `T` is zero outside each wire's own block; it now sums only
+  over the nonzero span it reads from `T`, and takes the whole range when any
+  element of `Z·T` is not finite, where a skipped `0·∞` would have been a NaN.
+  `--solver continuity` walked every row of a column to find its few nonzero
+  coefficients; it now lists them once. Both give the same bits: a 5-wire,
+  1205-segment yagi solves in 1.23 s instead of 1.93 s on one thread with
+  `--solver sinusoidal`, and a 1201-segment dipole with `--solver continuity`
+  (which then falls back to pulse) in 0.96 s instead of 3.0 s.
+
 - **A benchmark history holds one timing form, and says which** (FND-454,
   #773). Each `pi-benchmark-history.sh` row ends in a new column,
   `elapsed_form`: `point` for a local `fnec --bench-csv` file (fnec's solve time
