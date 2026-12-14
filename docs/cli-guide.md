@@ -1070,6 +1070,16 @@ or remote run, no rows, malformed rows, a history helper missing (refused
 before the sync, FND-474), or a history append that did not complete. Before
 it, a run with failed runs exited 0, and its summary listed ok runs only.
 
+One row is one fnec run, timed from outside, so it describes one frequency
+point: the remote form takes single-frequency decks only (FND-462). A run that
+printed more than one `diag:` line solved a sweep; its row is `status=fail`
+with the per-point fields (`diag_mode`, `pulse_rhs`, `freq_mhz`, residuals)
+blank, whatever fnec's own status, an `error:` line names the deck and the
+point count once per deck, solver and scenario, and that combination's
+remaining repeats are skipped. Before it the row kept the first point's mode
+and frequency, so a fallback at a later point was invisible to
+`--fail-on-mode-drift`. Benchmark a sweep locally (`fnec --bench-csv`).
+
 **Key env overrides**: `FNEC_BENCH_DECKS`, `FNEC_BENCH_SOLVERS`,
 `FNEC_BENCH_EXECS`, `FNEC_BENCH_RUNS`, `FNEC_BENCH_HISTORY`.
 
@@ -1120,7 +1130,12 @@ Columns are found by name in each file's header, so a file from
 reads as `cpu`, one without a residual column as `n/a`. `elapsed_ms` means
 fnec's per-point solve time in a local file and the whole run's wall clock in
 a remote one, so two files of different forms are reported with a warning and
-`--max-delta-pct` between them is refused (exit 1). `--fail-on-mode-drift`
+`--max-delta-pct` between them is refused (exit 1). A history is the form its
+`elapsed_form` column names (`point`: local, `run`: remote); one whose rows
+carry both is refused (exit 1) by compare in either form and by the summary
+(FND-454). A history written before FND-454 has no `elapsed_form` and equals
+no form, another such history included: compared with a warning, and refused
+under `--max-delta-pct`. `--fail-on-mode-drift`
 refuses a file with no `diag_mode` column and compares the mode per
 frequency point (`freq_mhz`; a file without that column is one point per key),
 since the solver picks it per point: a `--solver sinusoidal` sweep that falls
@@ -1155,7 +1170,8 @@ Prints average elapsed_ms grouped by (deck, solver, exec_mode) over the ok
 runs, with `runs=N` (ok) and `failed=N` (status other than ok) per key, a key
 whose runs all failed listed with `n/a`; unique `diag_mode` counts; the ok
 sinusoidal rows that fell back to another mode; and `sin_rel_res` and
-`diag_spread` min/max. Before FND-473 a failed run was dropped without a
+`diag_spread` min/max. A history whose rows carry both `elapsed_form` values
+is refused (exit 1, FND-454). Before FND-473 a failed run was dropped without a
 word, and a key whose runs all failed was missing.
 
 ### Benchmark history tracking
@@ -1168,9 +1184,26 @@ scripts/pi-benchmark-history.sh append results.csv benchmarks/pi-benchmark-histo
 scripts/pi-benchmark-history.sh trend benchmarks/pi-benchmark-history.csv
 ```
 
+`append` takes a remote CSV (`pi-remote-benchmark.sh`) or a local one
+(`fnec --bench-csv`, with or without the `bench_csv:` line prefix its stderr
+carries; before FND-477 the prefixed file was refused, against the help). Each
+history row ends in `elapsed_form`, what its `elapsed_ms` timed (FND-454):
+`point` for a local file (fnec's solve time of one frequency point), `run` for
+a remote one (the wall clock of a whole run). A history holds one form:
+`append` refuses a file of the other form (exit 1, the history untouched), and
+`trend` refuses a history whose rows carry both, so keep one history per form.
+Before FND-454 both went into one history and `trend` averaged them together.
+A history written before then has no `elapsed_form` column; `append` and
+`trend` refuse it, since nothing in its rows tells the forms apart. If you
+know which form it holds, add the column with that value on every row:
+
+```bash
+sed '1s/$/,elapsed_form/; 2,$s/$/,run/' old-history.csv > history.csv
+```
+
 The trend command shows `snapshots`, `first_avg_ms`, `latest_avg_ms`,
 `delta_pct`, `latest_timestamp_utc`, `latest_git_sha`, `latest_source_csv`,
-`first_failed` and `latest_failed`. A snapshot is one appended CSV at one git
+`first_failed`, `latest_failed` and `elapsed_form`. A snapshot is one appended CSV at one git
 sha; its average is over its ok runs and its failed runs are counted. The
 latest snapshot is the latest even when all its runs failed (`latest_avg_ms`
 `n/a`, its sha and source named); `first_avg_ms` is the earliest snapshot

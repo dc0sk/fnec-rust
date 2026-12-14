@@ -25,6 +25,9 @@ Notes:
   - The CSV is read quote-aware (python3 required); a record whose field
     count differs from the header's is refused, exit 1 (FND-443).
   - A header without deck, solver, status or elapsed_ms is refused, exit 1.
+  - A history whose rows carry both elapsed_form values (per-point and
+    per-run timings) is refused, exit 1 (FND-454): section 1 would average
+    two different quantities.
     A missing exec column reads as cpu; sections 4 and 5 count only numeric
     values, never n/a or an empty cell.
   - A file whose rows name more than one target is refused, exit 1, unless

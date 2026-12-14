@@ -10,6 +10,8 @@ through this converter and write through it:
                                      the benchmark columns by name, in one
                                      canonical TSV layout (CANON), header first
   bench_csv_io.py form FILE          local / remote / history / unknown / empty
+                                     (a history with elapsed_form: local or
+                                     remote, the form its rows came from)
   bench_csv_io.py cross-target BASE CAND
                                      a warning on stderr when the two files
                                      each name one target and they differ
@@ -160,16 +162,44 @@ REQUIRED = ["deck", "solver", "status", "elapsed_ms"]
 NOT_COMPUTED = ["abs_res", "rel_res", "diag_spread", "sin_rel_res"]
 
 
-def form_of(path, header):
+# A history row's elapsed_form (FND-454): what its elapsed_ms timed, and so
+# the form of the file it came from.
+ELAPSED_FORMS = {"point": "local", "run": "remote"}
+
+
+def form_of(path, header, rows=()):
     """local (fnec --bench-csv), remote (pi-remote-benchmark.sh), history
-    (pi-benchmark-history.sh) or unknown; a header matching two is refused."""
+    (pi-benchmark-history.sh) or unknown; a header matching two is refused.
+
+    A history whose header has elapsed_form is the form its rows came from:
+    local for `point`, remote for `run` (FND-454). One whose rows carry both is
+    mixed, and refused: a history holds one form, and elapsed_ms averaged over
+    both is not one quantity. One with no elapsed_form column (written before
+    FND-454) is "history": what its rows timed is not recorded."""
     names = set(header)
     if "timestamp_unix_ms" in names and "timestamp_utc" in names:
         raise Refused(f"{shown(path)}: header has both timestamp_unix_ms and timestamp_utc")
     if "ingested_at_utc" in names:
         if "timestamp_unix_ms" in names or "exec" in names:
             raise Refused(f"{shown(path)}: header mixes the history form with the local one")
-        return "history"
+        if "elapsed_form" not in names:
+            return "history"
+        i = header.index("elapsed_form")
+        found = set()
+        for n, rec in rows:
+            if rec[i] not in ELAPSED_FORMS:
+                raise Refused(
+                    f"{shown(path)}: record {n} elapsed_form is {quoted(rec[i])}, not point or run"
+                )
+            found.add(rec[i])
+        if len(found) > 1:
+            raise Refused(
+                f"{shown(path)}: holds per-point (local) and per-run (remote) timings;"
+                " elapsed_ms is not one quantity across them: keep one form per history (FND-454)"
+            )
+        if not found:
+            return "empty"
+        return ELAPSED_FORMS[found.pop()]
     if "timestamp_unix_ms" in names:
         return "local"
     if "timestamp_utc" in names:
@@ -196,7 +226,7 @@ def project(path, require_mode, target=None):
     header, rows = read_records(path)
     if header is None:
         return ""
-    form_of(path, header)
+    form_of(path, header, rows)
     checked_header(path, header, require_mode)
     at = {name: i for i, name in enumerate(header)}
     exec_col = at.get("exec_mode", at.get("exec"))
@@ -230,8 +260,8 @@ def project(path, require_mode, target=None):
 
 
 def form(path):
-    header, _ = read_records(path)
-    return (form_of(path, header) if header is not None else "empty") + "\n"
+    header, rows = read_records(path)
+    return (form_of(path, header, rows) if header is not None else "empty") + "\n"
 
 
 def cross_target(base, cand):

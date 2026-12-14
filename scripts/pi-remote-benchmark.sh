@@ -22,7 +22,11 @@ Environment overrides:
   FNEC_REMOTE_REPO_SUBDIR
                        Default remote path under HOME (default: git/fnec-rust)
   FNEC_BOOTSTRAP_RUST  Install rustup if cargo is missing (default: 1)
-  FNEC_BENCH_DECKS     Space-separated deck paths relative to workspace
+  FNEC_BENCH_DECKS     Space-separated deck paths relative to workspace.
+                       Single-frequency decks only: a row is one run, timed
+                       whole, so it describes one point. A run that solved
+                       more than one point is a fail row with its per-point
+                       fields blank, said once, its repeats skipped (FND-462).
                        default: "corpus/dipole-freesp-51seg.nec corpus/dipole-ground-51seg.nec corpus/yagi-5elm-51seg.nec"
   FNEC_BENCH_SOLVERS   Space-separated solver names
                        default: "hallen pulse sinusoidal"
@@ -34,7 +38,8 @@ Environment overrides:
   FNEC_BENCH_RUNS      Number of repeated runs per deck+solver (default: 3)
   FNEC_BENCH_OUT       Output CSV path (default: tmp/pi-benchmark-<UTC timestamp>.csv)
   FNEC_BENCH_HISTORY   Optional history CSV path. When set, appends FNEC_BENCH_OUT
-                       into this persistent history via scripts/pi-benchmark-history.sh.
+                       into this persistent history via scripts/pi-benchmark-history.sh,
+                       which refuses a history of per-point (local) timings (FND-454).
 
 The CSV is written and read quote-aware (python3 required), so a deck or
 target holding a comma or quote survives (FND-443).
@@ -269,7 +274,22 @@ for deck in ${BENCH_DECKS}; do
         end_ns="$(date +%s%N)"
         elapsed_ms="$(( (end_ns - start_ns) / 1000000 ))"
 
-        diag_line="$(awk '/^diag: / { print; exit }' "${scratch}/err.txt" || true)"
+        # One row is one run, so it describes one frequency point: a run that
+        # printed more than one diag line solved a sweep, and its first line
+        # would stand for every point, hiding a later fallback from the drift
+        # gate (FND-462). It fails, with its per-point fields blank, whatever
+        # fnec's own status; a sweep with a failed point prints fewer lines,
+        # but fnec then fails, so its row is a fail row already.
+        diag_count="$(awk '/^diag: / { n++ } END { print n + 0 }' "${scratch}/err.txt")"
+        multi_point=0
+        diag_line=""
+        if [[ "${diag_count}" -gt 1 ]]; then
+          multi_point=1
+          status="fail"
+          echo "error: ${deck} solved ${diag_count} frequency points (solver=${solver} exec=${bench_exec}); the remote form records one row per run, so it takes single-frequency decks only (FND-462)" >&2
+        else
+          diag_line="$(awk '/^diag: / { print; exit }' "${scratch}/err.txt" || true)"
+        fi
         mode="$(extract_field mode "${diag_line}")"
         pulse_rhs="$(extract_field pulse_rhs "${diag_line}")"
         freq_mhz="$(extract_field freq_mhz "${diag_line}")"
@@ -282,6 +302,11 @@ for deck in ${BENCH_DECKS}; do
           "${ts}" "${deck}" "${solver}" "${run}" "${status}" "${elapsed_ms}" \
           "${mode}" "${pulse_rhs}" "${freq_mhz}" "${abs_res}" "${rel_res}" "${bench_exec}" "${diag_spread}" "${sin_rel_res}"
 
+        # The deck does not become single-frequency on a repeat: one fail row
+        # and one message per (deck, solver, exec), not one per run.
+        if [[ "${multi_point}" -eq 1 ]]; then
+          break
+        fi
         run="$((run + 1))"
       done
     done

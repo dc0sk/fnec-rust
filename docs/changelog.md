@@ -24,6 +24,17 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`pi-remote-benchmark.sh` no longer lets a sweep deck pass as its first
+  point** (FND-462, #773). The row of a run took its mode, frequency and
+  residuals from the first `diag:` line only, so a fallback at a later point
+  was invisible to `--fail-on-mode-drift`. A run that solved more than one
+  point is now a `fail` row with those fields blank, said once per deck,
+  solver and scenario, its repeats skipped: the remote form takes
+  single-frequency decks (the default decks are).
+- **`pi-benchmark-history.sh append` takes the `bench_csv:`-prefixed file its
+  help says it accepts** (FND-477, #773). It compared the raw first line with
+  the local header before the prefix was stripped, so `fnec --bench-csv`'s
+  stderr as captured was refused as an unsupported header.
 - **`fnec converge --exec hybrid` says its points ran on the CPU** (FND-475,
   #772). A probe has no GPU lane, yet every `diag:` line read `exec=hybrid`;
   it now reads `exec=cpu`, and one `info:` line says hybrid runs on the CPU
@@ -842,6 +853,21 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   point reports instead of cloning each one beside the original.
 
 ### Changed
+
+- **A benchmark history holds one timing form, and says which** (FND-454,
+  #773). Each `pi-benchmark-history.sh` row ends in a new column,
+  `elapsed_form`: `point` for a local `fnec --bench-csv` file (fnec's solve time
+  of one frequency point), `run` for a `pi-remote-benchmark.sh` file (the wall
+  clock of a whole run). `append` refuses a file of the other form, and
+  `trend` (which gains an `elapsed_form` column) refuses a history whose rows
+  carry both; before, both forms went into one history and `trend` averaged
+  them. `pi-benchmark-compare.sh` and `pi-benchmark-summary.sh` refuse a history
+  holding both (exit 1) and read one form's history as that form, so compare's
+  cross-form rule applies to it; a history without the column equals no form,
+  and `--max-delta-pct` refuses it. **Upgrade:** a history written before this
+  is refused by `append` and `trend`; if you know which form it holds, add the
+  column: `sed '1s/$/,elapsed_form/; 2,$s/$/,run/' old.csv > new.csv` (or
+  `point`). Design reviewed by Fable.
 
 - **The thread-invariance tests no longer compare a report with a digest taken
   on another host** (FND-460, #756): a report's last printed digit depends on the
