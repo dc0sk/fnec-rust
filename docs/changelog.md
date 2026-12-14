@@ -24,6 +24,14 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`pi-benchmark-history.sh trend` and `pi-benchmark-summary.sh` say when
+  runs failed** (FND-473, #770). Trend dropped a snapshot whose runs all
+  failed, so its latest columns named an older snapshot; it now keeps it
+  (`latest_avg_ms` n/a), takes `first_avg_ms` from the earliest snapshot with
+  an ok run, and adds `first_failed` and `latest_failed`. The summary lists a
+  key whose runs all failed (`n/a`), adds `runs=N` and `failed=N` per key, and
+  no longer lists a failed row as a sinusoidal fallback.
+
 - **`pi-remote-benchmark.sh` appends to the history whatever the helper's
   mode, and refuses a run whose history append cannot happen** (FND-474,
   #769). With `FNEC_BENCH_HISTORY` set and `pi-benchmark-history.sh` not

@@ -10,14 +10,17 @@ Summarize a benchmark CSV produced by scripts/pi-remote-benchmark.sh,
 name in the header (FND-450).
 
 Sections:
-  1. Average elapsed_ms grouped by deck, solver, exec_mode
+  1. Average elapsed_ms grouped by deck, solver, exec_mode, over ok runs,
+     with runs=N (the ok runs) and failed=N (status != ok); a key whose
+     runs all failed is listed with avg n/a (FND-473)
   2. Unique diag_mode values with counts
-  3. Sinusoidal rows that fell back to another diag_mode
+  3. Sinusoidal ok rows that fell back to another diag_mode
   4. sin_rel_res min/max by deck and exec_mode for solver=sinusoidal
   5. diag_spread min/max by deck and solver
 
 Notes:
-  - Rows with status != ok are ignored in aggregate summaries.
+  - Rows with status != ok are left out of every average, min and max, and
+    section 3; section 1 counts them per key, and section 2 counts all rows.
   - The fallback section only prints when mismatches exist.
   - The CSV is read quote-aware (python3 required); a record whose field
     count differs from the header's is refused, exit 1 (FND-443).
@@ -96,15 +99,26 @@ python3 -I "${csv_io}" project "${csv}" ${target_args[@]+"${target_args[@]}"} > 
 fields="$(awk -F'\t' 'NR == 1 { print NF; exit }' "${orig}")"
 
 echo "--- 1. Average elapsed_ms grouped by deck, solver, exec_mode ---"
+# FND-473: every key is listed, a failed run counted, never dropped: a key
+# whose runs all failed shows avg n/a, not nothing.
 awk -F'\t' '
-NR > 1 && $3 == "ok" {
+NR > 1 {
   key = $1 "\t" $2 "\t" $8
-  sum[key] += $4
-  count[key] += 1
+  seen[key] = 1
+  if ($3 == "ok") {
+    sum[key] += $4
+    count[key] += 1
+  } else {
+    failed[key] += 1
+  }
 }
 END {
-  for (k in sum) {
-    printf "%s\t%.4f\n", k, sum[k] / count[k]
+  for (k in seen) {
+    if (count[k] > 0) {
+      printf "%s\t%.4f\truns=%d\tfailed=%d\n", k, sum[k] / count[k], count[k], failed[k]
+    } else {
+      printf "%s\tn/a\truns=0\tfailed=%d\n", k, failed[k]
+    }
   }
 }
 ' "${tsv}" | LC_ALL=C sort | format_table
@@ -123,9 +137,10 @@ END {
 ' "${tsv}" | LC_ALL=C sort | format_table
 
 echo
-echo "--- 3. Rows where solver=sinusoidal and diag_mode != sinusoidal ---"
+echo "--- 3. Ok rows where solver=sinusoidal and diag_mode != sinusoidal ---"
 awk -F'\t' '
-side == "p" && FNR > 1 && $2 == "sinusoidal" && $5 != "sinusoidal" { pick[FNR] = 1 }
+# A failed row has no diag_mode and is not a fallback; section 1 counts it.
+side == "p" && FNR > 1 && $3 == "ok" && $2 == "sinusoidal" && $5 != "sinusoidal" { pick[FNR] = 1 }
 side == "o" && (FNR in pick) { print $0 }
 ' side=p "${tsv}" side=o "${orig}" > "${work_dir}/fallback.tsv"
 if [[ -s "${work_dir}/fallback.tsv" ]]; then

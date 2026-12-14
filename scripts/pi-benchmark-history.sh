@@ -16,13 +16,21 @@ Commands:
           Output columns:
             deck, solver, exec_mode, target, snapshots,
             first_avg_ms, latest_avg_ms, delta_pct,
-            latest_timestamp_utc, latest_git_sha, latest_source_csv
+            latest_timestamp_utc, latest_git_sha, latest_source_csv,
+            first_failed, latest_failed
+          A snapshot is one (source_csv, git_sha) of a combo. Its average is
+          over its ok runs; its failed runs (status != ok) are counted. The
+          latest snapshot is the latest even when all its runs failed: then
+          latest_avg_ms is n/a and the sha and source name it (FND-473).
+          first_avg_ms is the earliest snapshot with an ok run, n/a (and
+          first_failed n/a) when none has one; delta_pct is n/a when either
+          average is n/a or the first is 0.
 
 History CSV schema:
   ingested_at_utc,git_sha,source_csv,<original benchmark CSV columns...>
 
 Notes:
-  - Only rows with status=ok are used by trend.
+  - trend averages ok rows only and counts the others per snapshot.
   - The benchmark CSV must be produced by scripts/pi-remote-benchmark.sh.
   - Supports both current header (`timestamp_utc,...,exec_mode,...`) and
     legacy local header (`timestamp_unix_ms,...,exec,...`). The legacy form is
@@ -195,76 +203,79 @@ case "${cmd}" in
     tmp_agg="${work_dir}/agg.tsv"
 
     # Aggregate one snapshot row per (source_csv, git_sha, deck, solver,
-    # exec_mode, target); the target goes last, after the timestamp.
+    # exec_mode, target); the target goes after the timestamp, the failed
+    # count last, so the sort keys below keep their fields. Every row forms
+    # its snapshot, a failed one too (FND-473): a snapshot whose runs all
+    # failed is kept, with avg n/a, not dropped.
     awk -F'\t' '
       NR == 1 { next }
-      $9 != "ok" { next }
       {
         snapshot = $3 "\t" $2 "\t" $6 "\t" $7 "\t" $16 "\t" $5
-        count[snapshot] += 1
-        sum[snapshot] += $10
-        if (!(snapshot in min) || $10 < min[snapshot]) {
-          min[snapshot] = $10
-        }
-        if (!(snapshot in max) || $10 > max[snapshot]) {
-          max[snapshot] = $10
+        seen[snapshot] = 1
+        if ($9 == "ok") {
+          count[snapshot] += 1
+          sum[snapshot] += $10
+        } else {
+          failed[snapshot] += 1
         }
         if (!(snapshot in latest_ts) || $4 > latest_ts[snapshot]) {
           latest_ts[snapshot] = $4
         }
       }
       END {
-        for (k in count) {
+        for (k in seen) {
           split(k, p, "\t")
-          avg = sum[k] / count[k]
-          printf "%s\t%s\t%s\t%s\t%s\t%.6f\t%s\t%s\n", p[1], p[2], p[3], p[4], p[5], avg, latest_ts[k], p[6]
+          avg = "n/a"
+          if (count[k] > 0) {
+            avg = sprintf("%.6f", sum[k] / count[k])
+          }
+          printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\n", p[1], p[2], p[3], p[4], p[5], avg, latest_ts[k], p[6], failed[k]
         }
       }
     ' "${work_dir}/history.tsv" | LC_ALL=C sort -t $'\t' -k3,3 -k4,4 -k5,5 -k8,8 -k7,7 > "${tmp_agg}"
 
     {
-      echo "deck,solver,exec_mode,target,snapshots,first_avg_ms,latest_avg_ms,delta_pct,latest_timestamp_utc,latest_git_sha,latest_source_csv" | tr ',' '\t'
+      echo "deck,solver,exec_mode,target,snapshots,first_avg_ms,latest_avg_ms,delta_pct,latest_timestamp_utc,latest_git_sha,latest_source_csv,first_failed,latest_failed" | tr ',' '\t'
       awk -F'\t' '
+        # An average is carried as text and tested for n/a before any
+        # arithmetic: n/a + 0 is 0, and n/a != 0 is true (FND-473).
         {
-          src = $1
-          sha = $2
-          deck = $3
-          solver = $4
-          exec_mode = $5
-          avg = $6 + 0.0
-          ts = $7
-          target = $8
-          combo = deck "\t" solver "\t" exec_mode "\t" target
-
-          if (!(combo in seen)) {
-            seen[combo] = 1
-            snaps[combo] = 1
-            first[combo] = avg
-            latest[combo] = avg
-            latest_ts[combo] = ts
-            latest_sha[combo] = sha
-            latest_src[combo] = src
-            next
-          }
-
+          combo = $3 "\t" $4 "\t" $5 "\t" $8
+          seen[combo] = 1
           snaps[combo] += 1
-          latest[combo] = avg
-          latest_ts[combo] = ts
-          latest_sha[combo] = sha
-          latest_src[combo] = src
+          # The earliest snapshot with an ok run.
+          if (!(combo in first) && $6 != "n/a") {
+            first[combo] = $6
+            first_failed[combo] = $9
+          }
+          latest[combo] = $6
+          latest_failed[combo] = $9
+          latest_ts[combo] = $7
+          latest_sha[combo] = $2
+          latest_src[combo] = $1
         }
         END {
           for (combo in seen) {
             split(combo, p, "\t")
+            f = "n/a"
+            ff = "n/a"
+            if (combo in first) {
+              f = sprintf("%.3f", first[combo] + 0.0)
+              ff = first_failed[combo]
+            }
+            l = "n/a"
+            if (latest[combo] != "n/a") {
+              l = sprintf("%.3f", latest[combo] + 0.0)
+            }
             delta = "n/a"
-            if (first[combo] != 0) {
+            if (f != "n/a" && l != "n/a" && first[combo] + 0.0 != 0) {
               delta = sprintf("%+.2f%%", ((latest[combo] - first[combo]) / first[combo]) * 100.0)
             }
-            printf "%s\t%s\t%s\t%s\t%d\t%.3f\t%.3f\t%s\t%s\t%s\t%s\n", p[1], p[2], p[3], p[4], snaps[combo], first[combo], latest[combo], delta, latest_ts[combo], latest_sha[combo], latest_src[combo]
+            printf "%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", p[1], p[2], p[3], p[4], snaps[combo], f, l, delta, latest_ts[combo], latest_sha[combo], latest_src[combo], ff, latest_failed[combo]
           }
         }
       ' "${tmp_agg}" | LC_ALL=C sort
-    } | from_tsv 11
+    } | from_tsv 13
     ;;
 
   *)
