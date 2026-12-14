@@ -45,7 +45,14 @@ Notes:
       possible causes (an --exec hybrid file, gpu(cpu-fallback) points, other
       FR ranges). A side with no freq_mhz is one point: the set check is
       skipped, evenness holds. Put separate --exec gpu and --exec cpu runs in
-      one file. Two hybrid runs with complementary lanes still pass (FND-478).
+      one file. A local row whose run_exec is hybrid (FND-478) keys as
+      exec=hybrid in every mode, as a remote hybrid row does: G5 reads no
+      hybrid row, and a (deck, solver) with hybrid rows and no gpu or no CPU
+      side gets a "note:". A local file with no run_exec column (written before
+      FND-478) gets a "note:" in G5: two hybrid runs with complementary lanes
+      in it still pass. Two hybrid files compare on one hybrid key, a
+      throughput proxy valid while both had the same lanes; a lane that fell
+      back (gpu(cpu-fallback) under run_exec hybrid) retired, and is warned.
       A history without elapsed_form is refused, exit 1 (FND-479). A
       local `fnec --bench` file writes a "fail" row for a frequency point that
       did not solve (FND-467), so this counts it; a run that failed before its
@@ -264,6 +271,18 @@ if [[ -n "${gpu_vs_cpu_max_pct}" ]]; then
         echo "error: a history without an elapsed_form column does not record whether elapsed_ms timed a point or a run, so the G5 gate cannot read it (FND-479)" >&2
         exit 1
     fi
+    # A local file from before FND-478 does not say which rows a hybrid run
+    # wrote: its gpu and cpu rows may be one hybrid run's two lanes, which
+    # FND-476's point checks catch only when the lanes took different points.
+    if [[ "$(form_of "${cand_csv}")" == "local" ]]; then
+        cols="$(python3 -I "${csv_io}" header "${cand_csv}")" || {
+            echo "error: cannot read benchmark CSV ${cand_csv}" >&2
+            exit 1
+        }
+        if ! printf '%s\n' "${cols}" | grep -qx 'run_exec'; then
+            echo "note: ${cand_csv} has no run_exec column (written before FND-478): a hybrid run in it cannot be told from separate --exec gpu and --exec cpu runs" >&2
+        fi
+    fi
     rc=0
     awk -F'\t' -v max_pct="${gpu_vs_cpu_max_pct}" '
     # Points of one side, sorted and joined with ";", at most five shown
@@ -286,6 +305,10 @@ if [[ -n "${gpu_vs_cpu_max_pct}" ]]; then
     {
         ex = $8
         k = $1 "\t" $2
+        # A hybrid run solves on both devices at once (FND-478): its rows are
+        # neither side of G5 and are not read, but a key that has them and
+        # lacks a side is told why it compared nothing.
+        if (ex == "hybrid") hy[k] = 1
         if (ex == "gpu") g_any[k] = 1
         else if (ex == "cpu-single") cs_any[k] = 1
         if ($3 != "ok") {
@@ -379,6 +402,12 @@ if [[ -n "${gpu_vs_cpu_max_pct}" ]]; then
                     fail = 1
                 }
             }
+        }
+        for (k in hy) {
+            has_base = (k in cpu_single_c && cpu_single_c[k] > 0) || (k in cpu_legacy_c && cpu_legacy_c[k] > 0)
+            if (k in gpu_c && gpu_c[k] > 0 && has_base) continue
+            split(k, p, "\t")
+            printf "note: deck=%s solver=%s: its hybrid rows are not a GPU or a CPU side (a hybrid run solves on both at once), and it lacks %s; put separate --exec gpu and --exec cpu runs of the deck in one file (FND-478)\n", p[1], p[2], ((k in gpu_c && gpu_c[k] > 0) ? "a CPU side" : (has_base ? "a gpu side" : "both sides")) > "/dev/stderr"
         }
         if (hint) print "note: the gpu and CPU averages above are over different points or unevenly repeated ones. Possible causes: an --exec hybrid file (its GPU lane takes points by a race), gpu(cpu-fallback) points (G5 reads only gpu, cpu-single and cpu rows), or runs over different FR ranges. Put separate --exec gpu and --exec cpu runs of the same decks in one file (FND-476)." > "/dev/stderr"
         if (fail) exit 2

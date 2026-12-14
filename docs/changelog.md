@@ -24,6 +24,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`pi-remote-benchmark.sh` refuses the `hybrid` scenario** (FND-480, #776).
+  A remote run times one frequency point (FND-462), and hybrid's GPU lane opens
+  only on a sweep, so every remote `hybrid` row timed the CPU pool under the
+  name hybrid. It is refused before any sync, exit 1, naming the reason;
+  hybrid is benchmarked locally, where `run_exec` says whether the lane opened.
+
 - **The G5 gate (`pi-benchmark-compare.sh --gpu-vs-cpu-max-pct`) compares
   GPU and CPU over the same points** (FND-476, #774, in part). It averaged the
   `gpu` rows and the CPU baseline's whatever points each covered: an
@@ -864,6 +870,25 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   point reports instead of cloning each one beside the original.
 
 ### Changed
+
+- **A local bench record says the run's schedule: `run_exec`, last in
+  `bench_csv:` and a key in `bench_json:`** (FND-478, #776). `exec` names the
+  device that solved the point, so a `--exec hybrid` sweep split its records
+  between `gpu` and `cpu` by a race, and nothing told a hybrid file from
+  separate gpu and cpu runs. `run_exec` is `cpu`, `gpu` or `hybrid`, the last
+  only when the GPU lane opened (a hybrid run without one is the CPU pool and
+  says `cpu`; a `--hosts` record is never `hybrid`). The benchmark scripts key a
+  row whose `run_exec` is `hybrid` as `exec=hybrid`, as a remote hybrid row
+  was: two hybrid files compare on one key with every point on both sides (a
+  throughput proxy while both had the same lanes); G5 reads no hybrid row and
+  notes a key that has them and lacks a side, and notes a local file without
+  `run_exec`; a hybrid lane that fell back is warned (it retired); history
+  `append` writes such a row with `exec_mode` `hybrid`, its header unchanged.
+  The local header gains a 16th field: a reader matching it exactly must add
+  `run_exec`, and one counting columns from the end of a record finds every
+  field one place further left. A hybrid baseline from before it shares no key
+  with a new one: `--max-delta-pct` fails it (`no ok rows violation`); re-run
+  the baseline.
 
 - **A benchmark history holds one timing form, and says which** (FND-454,
   #773). Each `pi-benchmark-history.sh` row ends in a new column,
