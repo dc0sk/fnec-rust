@@ -1108,8 +1108,24 @@ named on stderr (`base_failed=N cand_failed=M`), as a warning in a plain
 report and as a violation (exit 2) under `--max-delta-pct` or
 `--fail-on-mode-drift`, since a gate over the surviving runs is not the gate
 asked for. In the G5 form a non-`ok` `gpu` or `cpu-single` row, or a non-`ok`
-`cpu` row where `cpu` is the baseline, always fails. A violation (2) wins over
-nothing compared (3). A local `fnec --bench` file writes a `fail` row for a
+`cpu` row where `cpu` is the baseline, always fails. G5 also fails (exit 2,
+FND-476) when the `gpu` rows and the baseline's (`cpu-single`, else `cpu`) of a
+(deck, solver) cover different frequency points (`point-set violation`, with
+both point counts and up to five points on each side only), or when either
+side holds unequal `ok`-row counts across its points (`uneven points
+violation`): the averages would be over different points, so they are never
+averaged around. A side whose rows carry no `freq_mhz` is one point and skips
+the point-set check; evenness still applies. The report row is printed as for
+any G5 violation, followed by one `note:` naming the possible causes: an
+`--exec hybrid` file (its GPU lane takes points by a race), `gpu(cpu-fallback)`
+points (G5 reads only `gpu`, `cpu-single` and `cpu` rows), or runs over
+different `FR` ranges. For G5, put separate `--exec gpu` and `--exec cpu` runs
+of the same decks in one file (a header repeated mid-file is accepted). These
+checks do not identify a hybrid file: two hybrid runs whose lanes took
+complementary points pass them, with each lane's times taken while the other
+loaded the machine (FND-478). A history without an `elapsed_form` column is
+refused by G5 (exit 1, FND-479), as by `--max-delta-pct`. A violation (2) wins
+over nothing compared (3). A local `fnec --bench` file writes a `fail` row for a
 frequency point that did not solve (FND-467; before it, none), so that is
 counted; a run that failed before its points were solved writes no row and
 shows only as absent rows, and `--max-delta-pct` fails such rows (FND-464): a key with

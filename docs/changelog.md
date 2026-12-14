@@ -24,6 +24,17 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The G5 gate (`pi-benchmark-compare.sh --gpu-vs-cpu-max-pct`) compares
+  GPU and CPU over the same points** (FND-476, #774, in part). It averaged the
+  `gpu` rows and the CPU baseline's whatever points each covered: an
+  `--exec gpu` file whose other points fell back to the CPU was gated on its
+  one surviving point, and a hybrid file on whatever points its GPU lane won.
+  A (deck, solver) whose two sides cover different frequency points, or whose
+  either side repeats its points unevenly, now fails (exit 2) with the point
+  counts, the points on one side only and the possible causes. It cannot tell
+  a hybrid file from separate runs: two hybrid runs with complementary lanes
+  still pass (FND-478, open). G5 also refuses a history without an
+  `elapsed_form` column, as `--max-delta-pct` does (FND-479, #774).
 - **`pi-remote-benchmark.sh` no longer lets a sweep deck pass as its first
   point** (FND-462, #773). The row of a run took its mode, frequency and
   residuals from the first `diag:` line only, so a fallback at a later point
