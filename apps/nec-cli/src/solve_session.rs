@@ -958,12 +958,42 @@ pub(crate) enum SommerfeldOutcome {
     /// is a feedpoint-impedance delta, and a receive solve has no feedpoint, so
     /// its currents are the reflection-coefficient result (FND-170).
     DeclinedReceive,
+    /// Selected and priced, but the correction turned the passive
+    /// reflection-coefficient impedance non-passive (FND-481,
+    /// [`nec_solver::sommerfeld::price_correction`]); the reported `Z` is the
+    /// unchanged scalar-Γ (`rcm`) value.
+    DeclinedNonPhysical {
+        /// The point's frequency, for a run's aggregate of its declines.
+        freq_hz: f64,
+        /// The reflection-coefficient impedance the row reports.
+        z_rcm: Complex64,
+        /// What the corrected impedance would have been.
+        z_corrected: Complex64,
+        /// `|I_feed| / max |I|` over the wire.
+        feed_ratio: f64,
+        /// Whether the MPIE takes this deck, so the remedy may name it.
+        mpie_takes_deck: bool,
+    },
 }
 
 impl SommerfeldOutcome {
     /// Whether the reported impedance includes the correction.
     pub(crate) fn applied(self) -> bool {
         matches!(self, Self::Applied | Self::AppliedBelowMeasuredBand { .. })
+    }
+
+    /// The `diag:` line's `gsolver` value for a requested correction, or `None`
+    /// where none was requested: the one spelling the `diag:` line and `fnec
+    /// converge`'s comparison across meshes read (FND-481).
+    pub(crate) fn gsolver_label(self) -> Option<&'static str> {
+        match self {
+            Self::NotRequested => None,
+            Self::Applied | Self::AppliedBelowMeasuredBand { .. } => Some("sommerfeld-applied"),
+            Self::Declined => Some("sommerfeld-declined"),
+            Self::DeclinedResolution { .. } => Some("sommerfeld-declined-resolution"),
+            Self::DeclinedReceive => Some("sommerfeld-declined-receive"),
+            Self::DeclinedNonPhysical { .. } => Some("sommerfeld-declined-nonphysical"),
+        }
     }
 
     /// The outcome the verdict implies before any feed is priced: a request the
@@ -1021,6 +1051,31 @@ pub(crate) fn surface_wave_info_for_run(
     any.then(|| surface_wave_applied_info(lowest))
 }
 
+/// A sweep's non-physical declines (FND-481), said once for the run: the first
+/// declined point's sentence, then every declined frequency. Each of those rows
+/// is the reflection-coefficient impedance, and the per-point sentence does not
+/// print in a sweep. `None` where no point declined so.
+pub(crate) fn nonphysical_declines_for_run(
+    outcomes: impl IntoIterator<Item = SommerfeldOutcome>,
+) -> Option<String> {
+    let mut first: Option<String> = None;
+    let mut freqs: Vec<String> = Vec::new();
+    for o in outcomes {
+        if let SommerfeldOutcome::DeclinedNonPhysical { freq_hz, .. } = o {
+            first.get_or_insert_with(|| sommerfeld_decline_warning(o).unwrap_or_default());
+            freqs.push(format!("{:.6}", freq_hz / 1e6));
+        }
+    }
+    first.map(|w| {
+        format!(
+            "{w} (declined at {} of the sweep's frequencies: {} MHz; those rows are the rcm \
+             result)",
+            freqs.len(),
+            freqs.join(", ")
+        )
+    })
+}
+
 /// PH9-CHK-006: `--ground-solver sommerfeld` covers straight wires only, and used
 /// to decline everything else in silence — leaving the user believing they had the
 /// surface wave when they had the reflection-coefficient result. Say so.
@@ -1066,9 +1121,50 @@ pub(crate) fn sommerfeld_decline_warning(outcome: SommerfeldOutcome) -> Option<S
              the surface wave into the solve itself",
             length / height
         )),
+        SommerfeldOutcome::DeclinedNonPhysical {
+            freq_hz,
+            z_rcm,
+            z_corrected,
+            feed_ratio,
+            mpie_takes_deck,
+        } => Some(format!(
+            "--ground-solver sommerfeld declined at {:.6} MHz: the corrected feedpoint \
+             impedance {} has a non-positive resistance, which a passive antenna cannot \
+             have: the feed carries {feed_ratio:.2}× the peak current, where this \
+             first-order correction fails; the impedance reported instead, the \
+             reflection-coefficient (rcm) {}, is no better trusted there (FND-481). {}",
+            freq_hz / 1e6,
+            fmt_ohms(z_corrected),
+            fmt_ohms(z_rcm),
+            nonphysical_remedy(mpie_takes_deck)
+        )),
         SommerfeldOutcome::NotRequested
         | SommerfeldOutcome::Applied
         | SommerfeldOutcome::AppliedBelowMeasuredBand { .. } => None,
+    }
+}
+
+/// An impedance as the decline sentences print it: `R ± jX Ω`.
+fn fmt_ohms(z: Complex64) -> String {
+    format!(
+        "{:.3} {} j{:.3} Ω",
+        z.re,
+        if z.im < 0.0 { "−" } else { "+" },
+        z.im.abs()
+    )
+}
+
+/// What a non-physical decline tells the user to do: the MPIE only where it takes
+/// the deck — it refuses a feed at a free wire end and a current source, the
+/// decks this decline also meets (FND-481, as FND-276 for the low-ground advice)
+/// — and a mesh study always, since such a feed needs a fine mesh on any solver.
+pub(crate) fn nonphysical_remedy(mpie_takes_deck: bool) -> &'static str {
+    if mpie_takes_deck {
+        "Re-run with `--solver mpie`, and check its mesh with `fnec converge --solver mpie`: \
+         at such a feed it needs a fine one"
+    } else {
+        "The MPIE does not take this deck (a feed at a free wire end, or a current \
+         source); check how far the impedance moves with the mesh with `fnec converge`"
     }
 }
 
@@ -1092,6 +1188,61 @@ pub(super) fn sommerfeld_requested(
     }
 }
 
+/// Whether `--ground-solver sommerfeld`, asked for on this rcm point, would add
+/// its correction: the verdict recommends it, and [`price_correction`] on the
+/// same currents and rcm impedance applies it rather than declining (FND-481).
+/// The low-ground advice names the correction only then, so it cannot send a
+/// user to a correction that then declines — the same function, on the same
+/// inputs, gives the same answer. Asked only where the low-ground caveat speaks,
+/// so a run without it pays nothing.
+///
+/// [`price_correction`]: nec_solver::sommerfeld::price_correction
+fn correction_would_apply(
+    deck: &nec_model::deck::NecDeck,
+    segs: &[Segment],
+    i_vec: &[Complex64],
+    rows: &[FeedpointRow],
+    freq_hz: f64,
+    ground: &GroundModel,
+    negative_loads: bool,
+) -> bool {
+    let GroundModel::SimpleFiniteGround { eps_r, sigma } = *ground else {
+        return false;
+    };
+    let [row] = rows else {
+        return false;
+    };
+    if nec_solver::validate::low_finite_ground_warning(segs, ground, freq_hz, false).is_none()
+        || !nec_solver::sommerfeld::correction_verdict(deck, segs, freq_hz).recommendable()
+    {
+        return false;
+    }
+    let Ok(driven) = nec_solver::driven_segments(deck, segs) else {
+        return false;
+    };
+    let [feed] = driven.segments.as_slice() else {
+        return false;
+    };
+    let midpoints: Vec<[f64; 3]> = segs.iter().map(|s| s.midpoint).collect();
+    let directions: Vec<[f64; 3]> = segs.iter().map(|s| s.direction).collect();
+    let lengths: Vec<f64> = segs.iter().map(|s| s.length).collect();
+    matches!(
+        nec_solver::sommerfeld::price_correction(
+            &midpoints,
+            &directions,
+            &lengths,
+            i_vec,
+            feed.idx,
+            freq_hz,
+            eps_r,
+            sigma,
+            row.z_in,
+            negative_loads,
+        ),
+        Ok(Some(nec_solver::sommerfeld::PricedCorrection::Apply { .. }))
+    )
+}
+
 #[allow(clippy::too_many_arguments)] // cohesive feedpoint inputs; splitting would obscure
 pub(super) fn build_feedpoint_rows(
     deck: &nec_model::deck::NecDeck,
@@ -1104,6 +1255,7 @@ pub(super) fn build_feedpoint_rows(
     freq_hz: f64,
     ground: &GroundModel,
     ground_solver: GroundSolver,
+    negative_loads: bool,
 ) -> Result<(Vec<FeedpointRow>, SommerfeldOutcome), String> {
     let mut rows = Vec::new();
 
@@ -1178,7 +1330,9 @@ pub(super) fn build_feedpoint_rows(
             // FND-416: a non-finite correction is refused, never folded into the
             // decline below (which keeps the reflection-coefficient Z) and never
             // printed: it printed `NaN NaN`, exit 0, as a corrected impedance.
-            let correction = nec_solver::sommerfeld::ground_z_correction(
+            // FND-481: priced with the post-solve guard, which declines a
+            // correction that makes the passive rcm impedance non-passive.
+            let correction = nec_solver::sommerfeld::price_correction(
                 &midpoints,
                 &directions,
                 &lengths,
@@ -1187,6 +1341,8 @@ pub(super) fn build_feedpoint_rows(
                 freq_hz,
                 eps_r,
                 sigma,
+                z_in,
+                negative_loads,
             )
             .map_err(|e| {
                 let rcm = if z_in.is_finite() {
@@ -1200,14 +1356,31 @@ pub(super) fn build_feedpoint_rows(
                     feed.tag, feed.seg
                 )
             })?;
-            if let Some(dz) = correction {
-                z_in += dz;
-                sommerfeld_outcome = match verdict {
-                    Some(nec_solver::sommerfeld::CorrectionVerdict::AppliesBelowMeasuredBand {
-                        height_wavelengths,
-                    }) => SommerfeldOutcome::AppliedBelowMeasuredBand { height_wavelengths },
-                    _ => SommerfeldOutcome::Applied,
-                };
+            match correction {
+                Some(nec_solver::sommerfeld::PricedCorrection::Apply { dz, .. }) => {
+                    z_in += dz;
+                    sommerfeld_outcome = match verdict {
+                        Some(
+                            nec_solver::sommerfeld::CorrectionVerdict::AppliesBelowMeasuredBand {
+                                height_wavelengths,
+                            },
+                        ) => SommerfeldOutcome::AppliedBelowMeasuredBand { height_wavelengths },
+                        _ => SommerfeldOutcome::Applied,
+                    };
+                }
+                Some(nec_solver::sommerfeld::PricedCorrection::DeclineNonPhysical {
+                    z_corrected,
+                    feed_ratio,
+                }) => {
+                    sommerfeld_outcome = SommerfeldOutcome::DeclinedNonPhysical {
+                        freq_hz,
+                        z_rcm: z_in,
+                        z_corrected,
+                        feed_ratio,
+                        mpie_takes_deck: nec_solver::validate::mpie_compatible_deck(deck),
+                    };
+                }
+                None => {}
             }
         }
 
@@ -2082,6 +2255,7 @@ pub(super) fn solve_frequency_point(
         freq_hz,
         ground,
         ground_solver,
+        run_loads.negative,
     )?;
 
     // PH9-CHK-005: guard the junction-fed feedpoint limitation. When the driven
@@ -2114,8 +2288,20 @@ pub(super) fn solve_frequency_point(
                     // Only to a run that has not asked: one that asked and was declined
                     // already has the decline's own warning, and telling it to re-run
                     // with the flag it passed would be advice it has taken (FND-217).
-                    sommerfeld: (ground_solver == GroundSolver::Rcm)
-                        .then_some(CLI_SOMMERFELD_REMEDY),
+                    // And only where the correction, priced on this point's currents,
+                    // would apply: it sent end-fed and `EX 4` decks, which the MPIE
+                    // refuses, to a correction that printed negative R (FND-481).
+                    sommerfeld: (ground_solver == GroundSolver::Rcm
+                        && correction_would_apply(
+                            deck,
+                            segs,
+                            &feed_i_vec,
+                            &rows,
+                            freq_hz,
+                            ground,
+                            run_loads.negative,
+                        ))
+                    .then_some(CLI_SOMMERFELD_REMEDY),
                 },
             ),
             GeometryCaveats::ShownByCaller => Vec::new(),
@@ -2126,7 +2312,16 @@ pub(super) fn solve_frequency_point(
     }
     // Stays here: only this frontend can make the request that gets declined. A
     // caller that shows the caveats shows this too, once (`fnec converge`, FND-325).
-    if !matches!(solver_mode, SolverMode::Mpie) && geometry_caveats == GeometryCaveats::PerPoint {
+    // A sweep says its non-physical declines once, naming their frequencies
+    // (`nonphysical_declines_for_run`), not once per point (FND-481).
+    if !matches!(solver_mode, SolverMode::Mpie)
+        && geometry_caveats == GeometryCaveats::PerPoint
+        && !(device.sweep
+            && matches!(
+                sommerfeld_outcome,
+                SommerfeldOutcome::DeclinedNonPhysical { .. }
+            ))
+    {
         warn_if_sommerfeld_declined(sommerfeld_outcome);
     }
     let negative_r = negative_resistance_warnings(&rows, deck, segs, solver_mode, run_loads);
@@ -2508,12 +2703,7 @@ pub(super) fn decision_record(d: &DecisionInputs<'_>) -> String {
         (GroundModel::SimpleFiniteGround { .. }, _, _) if d.solver_mode == SolverMode::Mpie => {
             "mpie-exact"
         }
-        (_, _, SommerfeldOutcome::Applied | SommerfeldOutcome::AppliedBelowMeasuredBand { .. }) => {
-            "sommerfeld-applied"
-        }
-        (_, _, SommerfeldOutcome::Declined) => "sommerfeld-declined",
-        (_, _, SommerfeldOutcome::DeclinedResolution { .. }) => "sommerfeld-declined-resolution",
-        (_, _, SommerfeldOutcome::DeclinedReceive) => "sommerfeld-declined-receive",
+        (_, _, o) if o.gsolver_label().is_some() => o.gsolver_label().unwrap_or("n/a"),
         (GroundModel::SimpleFiniteGround { .. }, GroundSolver::Rcm, _) => "rcm",
         // No finite ground: no ground solver to name.
         _ => "n/a",
@@ -3480,6 +3670,7 @@ mod feed_pricing_pins {
             14.2e6,
             &GroundModel::FreeSpace,
             GroundSolver::Rcm,
+            false,
         )
         .expect_err("a zero current has no impedance");
         assert!(e.contains("tag 2, segment 11"), "{e}");
@@ -3520,6 +3711,7 @@ mod feed_pricing_pins {
             14.2e6,
             &GroundModel::FreeSpace,
             GroundSolver::Rcm,
+            false,
         )
         .expect("priced from the constraint");
         assert_eq!(rows.len(), 1);

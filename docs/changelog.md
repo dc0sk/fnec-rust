@@ -24,6 +24,24 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`--ground-solver sommerfeld` no longer prints a negative resistance as
+  corrected** (FND-481, #783). On a feed carrying a small fraction of the
+  wire's peak current — a 1 λ wire fed at its centre, a λ/2 fed at its end —
+  the correction turned the resistance negative and the `diag:` line said
+  `sommerfeld-applied`: the 1 λ wire 0.012 λ over `GN 2` 13 / 0.005 read
+  −1633 Ω at 2349 segments, against +989 Ω from fnec's MPIE. A correction that
+  would make the positive `rcm` resistance zero or negative is now declined
+  after the solve (`gsolver=sommerfeld-declined-nonphysical`, the row keeps
+  the `rcm` impedance), with a warning giving the corrected value, the feed's
+  share of the peak current, `--solver mpie` where the MPIE takes the deck and
+  `fnec converge`. A run with a negative-resistance load is not guarded. The
+  low-height warning named the correction for end-fed and `EX 4` decks it then
+  declined: it now prices the correction on the run's own currents and names
+  it only where it would apply. A sweep declines row by row and names the
+  declined frequencies once; `fnec match` prices the `rcm` impedance (exit 0).
+  A positive answer that is still wrong beside such a feed is not caught
+  (FND-415, open).
+
 - **The G5 gate (`pi-benchmark-compare.sh --gpu-vs-cpu-max-pct`) compares
   GPU and CPU over the same points** (FND-476, #774, in part). It averaged the
   `gpu` rows and the CPU baseline's whatever points each covered: an
@@ -864,6 +882,18 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   point reports instead of cloning each one beside the original.
 
 ### Changed
+
+- **`fnec converge` calls a row whose meshes priced different ground models
+  `SETTLED not-comparable`** (FND-481, #783). Under `--ground-solver
+  sommerfeld` the correction can apply on one mesh and decline on another
+  (an end-fed λ/2 0.03 λ up declines at 63 segments and applies at 189); such
+  a row was judged as a mesh series, including the existing mix of
+  `sommerfeld-declined-resolution` and `sommerfeld-applied`. It now gets no
+  tail, class or extrapolation, a warning, and `ALL_SETTLED false`; the exit
+  stays 0. Each `MESH` line ends `GSOLVER <value>` under the flag, and each
+  JSON mesh carries `gsolver` (`null` without it). The run's decline warning
+  is said once per kind of decline, naming each frequency's meshes, where it
+  kept only the first decline's sentence.
 
 - **A benchmark history holds one timing form, and says which** (FND-454,
   #773). Each `pi-benchmark-history.sh` row ends in a new column,

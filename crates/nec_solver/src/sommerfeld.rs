@@ -251,8 +251,13 @@ pub const MAX_SEGMENT_TO_HEIGHT: f64 = 1.0;
 /// the λ/2 dipole. On a 1.5 λ wire the only comparison is fnec's own MPIE (nec2c's
 /// `GN 2` is not a reference once two segments are about a wavelength apart
 /// below 0.25 λ, FND-367): against it the correction reads R 15–59 % low below
-/// 0.01 λ and is still 13 % / 6 % / 4 % off in abs(Z) at 0.012 / 0.02 / 0.03 λ
-/// (FND-415).
+/// 0.01 λ, and above it the complex difference |Z − Z_MPIE| is 15 % / 9 % / 5 % /
+/// 2.5 % of the MPIE's |Z| at 0.012 / 0.02 / 0.03 / 0.05 λ on a mesh with a
+/// converged control (GN 1 Hallén-vs-MPIE ≤ 0.9 %), and 20–25 % at 0.012 λ with
+/// the feed off a current maximum (r ≈ 0.67); the magnitudes themselves differ by
+/// only −1.5 % / +1.3 % (FND-415, re-measured 2026-12-14). Near a current minimum
+/// it can turn the resistance negative, and is then declined after the solve
+/// ([`price_correction`], FND-481).
 pub const MEASURED_BAND_WAVELENGTHS: f64 = 0.01;
 
 /// Whether, and how, `--ground-solver sommerfeld` corrects this deck's feedpoint
@@ -435,6 +440,109 @@ pub fn ground_z_correction(
     reaction_correction(
         midpoints, axis, lengths, currents, feed_idx, freq_hz, eps_r, sigma,
     )
+}
+
+/// What [`price_correction`] makes of the correction at one feedpoint, once the
+/// solve's currents and the reflection-coefficient impedance are known (FND-481).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PricedCorrection {
+    /// Add `dz` to the reflection-coefficient impedance.
+    Apply {
+        /// The surface-wave correction, `ΔZ_Sommerfeld − ΔZ_scalarΓ`.
+        dz: Complex64,
+        /// `|I_feed| / max |I|` over the currents the correction summed.
+        feed_ratio: f64,
+    },
+    /// The correction turned a passive impedance into a non-passive one: keep the
+    /// reflection-coefficient impedance.
+    DeclineNonPhysical {
+        /// What the corrected impedance would have been.
+        z_corrected: Complex64,
+        /// `|I_feed| / max |I|` over the currents the correction summed.
+        feed_ratio: f64,
+    },
+}
+
+/// The correction at one feedpoint, with the post-solve guard the pre-solve
+/// [`correction_verdict`] cannot apply: it has no currents (FND-481).
+///
+/// The correction is a reaction over the uncorrected currents, divided by
+/// `I_feed²`. Where the feed carries a small fraction of the wire's peak current —
+/// a feed near a current minimum: a centre-fed 1 λ wire, an end-fed λ/2 — the
+/// first-order change of the current's shape is amplified by that division, and
+/// the corrected resistance came out negative: −1633 Ω on a centre-fed 1 λ wire
+/// 0.012 λ over `GN 2` 13 / 0.005, on every mesh to 2349 segments, where fnec's
+/// MPIE reads +989 Ω (a cross-solver figure; the MPIE itself needs a fine mesh at
+/// such a feed). A passive antenna has no non-positive resistance, so a
+/// correction that makes a passive `z_rcm` non-passive is declined.
+///
+/// The guard asks only that one question, not "is the result accurate": a
+/// correction that stays positive can still be several times wrong beside such a
+/// feed (FND-415), and no threshold on `feed_ratio` separates the better of the
+/// two answers from the worse (FND-481's design review). It is skipped where
+/// `z_rcm` itself is not passive (there is nothing to protect) and where the run
+/// has a load of negative resistance, which may legitimately make the feedpoint's
+/// negative (`RunLoads::negative`).
+///
+/// Returns `Ok(None)` where [`ground_z_correction`] declines the geometry or the
+/// feed current is zero.
+#[allow(clippy::too_many_arguments)]
+pub fn price_correction(
+    midpoints: &[[f64; 3]],
+    directions: &[[f64; 3]],
+    lengths: &[f64],
+    currents: &[Complex64],
+    feed_idx: usize,
+    freq_hz: f64,
+    eps_r: f64,
+    sigma: f64,
+    z_rcm: Complex64,
+    negative_loads: bool,
+) -> Result<Option<PricedCorrection>, NonFiniteCorrection> {
+    let Some(dz) = ground_z_correction(
+        midpoints, directions, lengths, currents, feed_idx, freq_hz, eps_r, sigma,
+    )?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(guard_correction(
+        dz,
+        z_rcm,
+        currents,
+        feed_idx,
+        negative_loads,
+    )))
+}
+
+/// [`price_correction`]'s guard on an already summed correction.
+fn guard_correction(
+    dz: Complex64,
+    z_rcm: Complex64,
+    currents: &[Complex64],
+    feed_idx: usize,
+    negative_loads: bool,
+) -> PricedCorrection {
+    let peak = currents.iter().map(|c| c.norm()).fold(0.0_f64, f64::max);
+    let feed_ratio = match currents.get(feed_idx) {
+        Some(i) if peak > 0.0 => i.norm() / peak,
+        _ => 0.0,
+    };
+    let z_corrected = z_rcm + dz;
+    if !negative_loads && is_passive(z_rcm) && !is_passive(z_corrected) {
+        return PricedCorrection::DeclineNonPhysical {
+            z_corrected,
+            feed_ratio,
+        };
+    }
+    PricedCorrection::Apply { dz, feed_ratio }
+}
+
+/// A resistance a passive, radiating one-port can have: positive. The negative
+/// half is the shared predicate ([`crate::validate::is_negative_resistance`]);
+/// zero is added here. A NaN real part is neither (and cannot arrive: the
+/// correction is checked finite and so is the priced `Z`).
+fn is_passive(z: Complex64) -> bool {
+    !crate::validate::is_negative_resistance(z.re) && z.re != 0.0 && !z.re.is_nan()
 }
 
 /// The induced-EMF reaction `Σ_m Σ_k I_m L_m · [E_Sommerfeld − Γ E_PEC](m, k) · I_k L_k / I_feed²`
@@ -2462,6 +2570,77 @@ mod remainder_tests {
             for d in [0.004, 0.05, 1.3, 20.0] {
                 check(&vertical, 0.0, 0.0, d, eps_r, sigma);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod price_correction_tests {
+    use super::{guard_correction, PricedCorrection};
+    use num_complex::Complex64;
+
+    fn c(re: f64, im: f64) -> Complex64 {
+        Complex64::new(re, im)
+    }
+
+    /// Currents whose feed (index 1) carries a quarter of the peak.
+    fn currents() -> Vec<Complex64> {
+        vec![c(0.5, 0.0), c(0.0, 0.25), c(1.0, 0.0)]
+    }
+
+    #[test]
+    fn a_correction_that_makes_a_passive_impedance_non_passive_is_declined() {
+        let got = guard_correction(c(-150.0, 20.0), c(100.0, -30.0), &currents(), 1, false);
+        assert_eq!(
+            got,
+            PricedCorrection::DeclineNonPhysical {
+                z_corrected: c(-50.0, -10.0),
+                feed_ratio: 0.25
+            }
+        );
+    }
+
+    #[test]
+    fn a_zero_corrected_resistance_is_declined_and_a_positive_one_applied() {
+        let z = c(100.0, 0.0);
+        assert!(matches!(
+            guard_correction(c(-100.0, 5.0), z, &currents(), 1, false),
+            PricedCorrection::DeclineNonPhysical { .. }
+        ));
+        let dz = c(-100.0 + 1e-9, 5.0);
+        assert_eq!(
+            guard_correction(dz, z, &currents(), 1, false),
+            PricedCorrection::Apply {
+                dz,
+                feed_ratio: 0.25
+            }
+        );
+    }
+
+    #[test]
+    fn a_run_with_a_negative_load_keeps_the_correction() {
+        let dz = c(-150.0, 0.0);
+        assert_eq!(
+            guard_correction(dz, c(100.0, 0.0), &currents(), 1, true),
+            PricedCorrection::Apply {
+                dz,
+                feed_ratio: 0.25
+            }
+        );
+    }
+
+    #[test]
+    fn an_impedance_already_non_passive_is_not_the_guards_to_decline() {
+        let dz = c(-10.0, 0.0);
+        for z_rcm in [c(-5.0, 1.0), c(0.0, 1.0)] {
+            assert_eq!(
+                guard_correction(dz, z_rcm, &currents(), 1, false),
+                PricedCorrection::Apply {
+                    dz,
+                    feed_ratio: 0.25
+                },
+                "{z_rcm}"
+            );
         }
     }
 }

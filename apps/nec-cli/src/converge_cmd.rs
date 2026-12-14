@@ -246,8 +246,10 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
 /// One feedpoint of one solved frequency: `(tag, seg, z_re, z_im)`.
 type FeedRow = (usize, usize, f64, f64);
 
-/// One solved frequency of a mesh: `(freq_hz, route, rows)`.
-type MeshPoint = (f64, String, Vec<FeedRow>);
+/// One solved frequency of a mesh: `(freq_hz, route, gsolver, rows)`, `gsolver`
+/// the `diag:` line's value for a requested surface-wave correction, `None` where
+/// none was requested.
+type MeshPoint = (f64, String, Option<&'static str>, Vec<FeedRow>);
 
 /// One mesh of the study: its factor, segment count, the refined deck's
 /// references, and each frequency's feedpoint rows with the route that solved it.
@@ -263,8 +265,8 @@ struct Row {
     freq_mhz: f64,
     tag: usize,
     seg: usize,
-    /// `(factor, segments, z_re, z_im, route)` per mesh.
-    meshes: Vec<(u32, usize, f64, f64, String)>,
+    /// `(factor, segments, z_re, z_im, route, gsolver)` per mesh.
+    meshes: Vec<MeshCell>,
     steps_r: Vec<f64>,
     steps_x: Vec<f64>,
     /// `None` below three meshes.
@@ -273,6 +275,27 @@ struct Row {
     extrapolated: Option<(f64, f64)>,
     /// `Some(true|false)`, or `None` for "undecided" (two meshes).
     settled: Option<bool>,
+    /// The meshes did not all price the same model: a surface-wave correction
+    /// applied on some and declined on others (FND-481). Such a series is no
+    /// convergence evidence, and gets no verdict.
+    not_comparable: bool,
+}
+
+/// One mesh of a row: `(factor, segments, z_re, z_im, route, gsolver)`.
+type MeshCell = (u32, usize, f64, f64, String, Option<&'static str>);
+
+impl Row {
+    /// The verdict's word: `true`, `false`, `undecided` or `not-comparable`.
+    fn settled_word(&self) -> &'static str {
+        if self.not_comparable {
+            return "not-comparable";
+        }
+        match self.settled {
+            Some(true) => "true",
+            Some(false) => "false",
+            None => "undecided",
+        }
+    }
 }
 
 /// The `route=` field of a `diag:` line.
@@ -291,7 +314,10 @@ fn judge(row: &mut Row, tol_pct: f64, tol_ohm: f64) {
     let x: Vec<f64> = row.meshes.iter().map(|m| m.3).collect();
     row.steps_r = r.windows(2).map(|w| (w[1] - w[0]).abs()).collect();
     row.steps_x = x.windows(2).map(|w| (w[1] - w[0]).abs()).collect();
-    if r.len() < 3 {
+    // FND-481: a series that changes model between meshes measures the change,
+    // not the mesh — no tail, trend or verdict.
+    row.not_comparable = row.meshes.windows(2).any(|w| w[0].5 != w[1].5);
+    if row.not_comparable || r.len() < 3 {
         return;
     }
     // Full-precision values: no printed-unit widening.
@@ -318,10 +344,14 @@ fn judge(row: &mut Row, tol_pct: f64, tol_ohm: f64) {
     }
 }
 
-/// `ALL_SETTLED`: false when any row has not settled, else undecided when any row
-/// has two meshes, else true — true only when every row is.
+/// `ALL_SETTLED`: false when any row has not settled or is not comparable across
+/// its meshes, else undecided when any row has two meshes, else true — true only
+/// when every row is.
 fn all_settled_word(rows: &[Row]) -> &'static str {
-    if rows.iter().any(|r| r.settled == Some(false)) {
+    if rows
+        .iter()
+        .any(|r| r.settled == Some(false) || r.not_comparable)
+    {
         "false"
     } else if rows.iter().any(|r| r.settled.is_none()) {
         "undecided"
@@ -352,11 +382,6 @@ fn print_study(args: &Args, meshes: &[Mesh], rows: &[Row], notes: &[String]) {
         })
         .unwrap_or_default();
     let factors: Vec<String> = args.factors.iter().map(u32::to_string).collect();
-    let settled_word = |s: Option<bool>| match s {
-        Some(true) => "true",
-        Some(false) => "false",
-        None => "undecided",
-    };
     match args.output_format {
         OutputFormat::Text | OutputFormat::Nec2d => {
             println!("CONVERGENCE_STUDY");
@@ -385,9 +410,12 @@ fn print_study(args: &Args, meshes: &[Mesh], rows: &[Row], notes: &[String]) {
                 for n in notes {
                     println!("NOTE {n}");
                 }
-                for (factor, segments, z_re, z_im, route) in &row.meshes {
+                for (factor, segments, z_re, z_im, route, gsolver) in &row.meshes {
+                    // The model each mesh priced, where a correction was asked
+                    // for: a mix makes the row not comparable (FND-481).
+                    let gsolver = gsolver.map(|g| format!(" GSOLVER {g}")).unwrap_or_default();
                     println!(
-                        "MESH {factor} SEGMENTS {segments} Z_RE {z_re:.6} Z_IM {z_im:.6} ROUTE {route}"
+                        "MESH {factor} SEGMENTS {segments} Z_RE {z_re:.6} Z_IM {z_im:.6} ROUTE {route}{gsolver}"
                     );
                 }
                 let list = |v: &[f64]| {
@@ -407,7 +435,7 @@ fn print_study(args: &Args, meshes: &[Mesh], rows: &[Row], notes: &[String]) {
                 if let Some((re, im)) = row.extrapolated {
                     println!("Z_EXTRAPOLATED {re:.6} {im:.6}");
                 }
-                println!("SETTLED {}", settled_word(row.settled));
+                println!("SETTLED {}", row.settled_word());
             }
             println!("ALL_SETTLED {}", all_settled_word(rows));
         }
@@ -437,12 +465,13 @@ fn print_study(args: &Args, meshes: &[Mesh], rows: &[Row], notes: &[String]) {
                     let meshes: Vec<String> = row
                         .meshes
                         .iter()
-                        .map(|(factor, segments, z_re, z_im, route)| {
+                        .map(|(factor, segments, z_re, z_im, route, gsolver)| {
                             format!(
-                                "{{\"factor\":{factor},\"segments\":{segments},\"z_re\":{},\"z_im\":{},\"route\":{}}}",
+                                "{{\"factor\":{factor},\"segments\":{segments},\"z_re\":{},\"z_im\":{},\"route\":{},\"gsolver\":{}}}",
                                 num(*z_re),
                                 num(*z_im),
-                                json_str(route)
+                                json_str(route),
+                                gsolver.map(json_str).unwrap_or_else(|| "null".to_string())
                             )
                         })
                         .collect();
@@ -459,9 +488,9 @@ fn print_study(args: &Args, meshes: &[Mesh], rows: &[Row], notes: &[String]) {
                         .extrapolated
                         .map(|(re, im)| format!("{{\"z_re\":{},\"z_im\":{}}}", num(re), num(im)))
                         .unwrap_or_else(|| "null".to_string());
-                    let settled = match row.settled {
-                        Some(b) => b.to_string(),
-                        None => "\"undecided\"".to_string(),
+                    let settled = match row.settled_word() {
+                        word @ ("true" | "false") => word.to_string(),
+                        word => json_str(word),
                     };
                     format!(
                         "{{\"freq_mhz\":{},\"tag\":{},\"seg\":{},\"refs\":[{}],\"meshes\":[{}],\"steps\":{{\"r\":[{}],\"x\":[{}]}},\"tail\":{tail},\"class\":{class},\"extrapolated\":{extrapolated},\"settled\":{settled},\"notes\":[{}]}}",
@@ -635,7 +664,7 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     // Every point's `--ground-solver sommerfeld` outcome with its mesh: a decline
     // is said once per run, naming the meshes it hit, not once per mesh and
     // frequency (FND-325) — the rows of a declined mesh are the rcm result.
-    let mut outcomes: Vec<(u32, solve_session::SommerfeldOutcome)> = Vec::new();
+    let mut outcomes: Vec<(u32, f64, solve_session::SommerfeldOutcome)> = Vec::new();
     // Said once for the run, unprefixed, as the main command says it when its
     // lane cannot open (FND-475).
     if args.execution_mode == ExecutionMode::Hybrid {
@@ -664,8 +693,13 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
                             .map(|f| (f.tag, f.seg, f.z_in.re, f.z_in.im))
                             .collect();
                         eprintln!("{prefix}{}", p.diag_line);
-                        outcomes.push((factor, p.sommerfeld_outcome));
-                        (p.freq_hz, route_of(&p.diag_line), rows)
+                        outcomes.push((factor, p.freq_hz, p.sommerfeld_outcome));
+                        (
+                            p.freq_hz,
+                            route_of(&p.diag_line),
+                            p.sommerfeld_outcome.gsolver_label(),
+                            rows,
+                        )
                     })
                     .collect(),
             }),
@@ -685,17 +719,17 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     // meshes; the row's tag and segment are the deck's own.
     let mut rows: Vec<Row> = Vec::new();
     if let Some(first) = meshes.first() {
-        for (fi, (freq_hz, _, feeds)) in first.points.iter().enumerate() {
+        for (fi, (freq_hz, _, _, feeds)) in first.points.iter().enumerate() {
             for (ri, (tag, seg, _, _)) in feeds.iter().enumerate() {
                 let mut per_mesh = Vec::with_capacity(meshes.len());
                 for m in &meshes {
-                    let Some((_, route, rows_m)) = m.points.get(fi) else {
+                    let Some((_, route, gsolver, rows_m)) = m.points.get(fi) else {
                         break;
                     };
                     let Some((_, _, z_re, z_im)) = rows_m.get(ri) else {
                         break;
                     };
-                    per_mesh.push((m.factor, m.segments, *z_re, *z_im, route.clone()));
+                    per_mesh.push((m.factor, m.segments, *z_re, *z_im, route.clone(), *gsolver));
                 }
                 let mut row = Row {
                     freq_mhz: freq_hz / 1e6,
@@ -708,6 +742,7 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
                     trend: None,
                     extrapolated: None,
                     settled: None,
+                    not_comparable: false,
                 };
                 judge(&mut row, args.tol_pct, args.tol_ohm);
                 rows.push(row);
@@ -724,6 +759,24 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
         return refuse("converge: the solve priced no feedpoint");
     }
     for (i, row) in rows.iter().enumerate() {
+        if row.not_comparable {
+            let cells: Vec<String> = row
+                .meshes
+                .iter()
+                .map(|m| format!("{}x {}", m.0, m.5.unwrap_or("n/a")))
+                .collect();
+            eprintln!(
+                "warning: converge: row {} ({:.6} MHz, tag {} seg {}) is not comparable across \
+                 the meshes: they priced different ground models ({}), so its steps measure \
+                 the change of model, not of mesh, and it has no verdict (FND-481)",
+                i + 1,
+                row.freq_mhz,
+                row.tag,
+                row.seg,
+                cells.join(", ")
+            );
+            continue;
+        }
         match row.settled {
             Some(false) => eprintln!(
                 "warning: converge: row {} ({:.6} MHz, tag {} seg {}) has not settled within \
@@ -747,28 +800,62 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// A study's `--ground-solver sommerfeld` outcomes, said once: the first decline's
-/// sentence with the meshes it hit, and the surface-wave info line (with its
+/// A study's `--ground-solver sommerfeld` outcomes: each KIND of decline (its
+/// `gsolver` value) said once, with the first such point's sentence and every
+/// (frequency, mesh) it hit — a study can decline one way at one frequency and
+/// another way at the next (FND-481) — and the surface-wave info line (with its
 /// FND-325 caveat) when any mesh applied the correction.
-fn warn_sommerfeld_once(outcomes: &[(u32, solve_session::SommerfeldOutcome)]) {
-    let mut declined: Vec<u32> = Vec::new();
-    let mut first: Option<String> = None;
-    for (factor, o) in outcomes {
-        if let Some(w) = solve_session::sommerfeld_decline_warning(*o) {
-            if !declined.contains(factor) {
-                declined.push(*factor);
+fn warn_sommerfeld_once(outcomes: &[(u32, f64, solve_session::SommerfeldOutcome)]) {
+    // (kind, first sentence, [(freq_hz, [factor])]) in first-seen order.
+    type Hits = Vec<(f64, Vec<u32>)>;
+    let mut kinds: Vec<(&'static str, String, Hits)> = Vec::new();
+    for (factor, freq_hz, o) in outcomes {
+        let Some(w) = solve_session::sommerfeld_decline_warning(*o) else {
+            continue;
+        };
+        let kind = o.gsolver_label().unwrap_or("?");
+        let at = match kinds.iter().position(|k| k.0 == kind) {
+            Some(i) => i,
+            None => {
+                kinds.push((kind, w, Vec::new()));
+                kinds.len() - 1
             }
-            first.get_or_insert(w);
+        };
+        let hits = &mut kinds[at].2;
+        match hits.iter_mut().find(|(f, _)| f == freq_hz) {
+            Some((_, factors)) => {
+                if !factors.contains(factor) {
+                    factors.push(*factor);
+                }
+            }
+            None => hits.push((*freq_hz, vec![*factor])),
         }
     }
-    if let Some(w) = first {
-        let meshes: Vec<String> = declined.iter().map(|f| format!("{f}x")).collect();
-        eprintln!(
-            "warning: converge: {w} (declined at mesh {}; those rows are the rcm result)",
-            meshes.join(", ")
-        );
+    let one_frequency = {
+        let first = outcomes.first().map(|o| o.1);
+        outcomes.iter().all(|o| Some(o.1) == first)
+    };
+    for (_, w, hits) in kinds {
+        let meshes = |factors: &[u32]| {
+            factors
+                .iter()
+                .map(|f| format!("{f}x"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let at = if one_frequency {
+            format!("mesh {}", meshes(&hits[0].1))
+        } else {
+            hits.iter()
+                .map(|(f, factors)| format!("{:.6} MHz mesh {}", f / 1e6, meshes(factors)))
+                .collect::<Vec<_>>()
+                .join("; ")
+        };
+        eprintln!("warning: converge: {w} (declined at {at}; those rows are the rcm result)");
     }
-    if let Some(info) = solve_session::surface_wave_info_for_run(outcomes.iter().map(|(_, o)| *o)) {
+    if let Some(info) =
+        solve_session::surface_wave_info_for_run(outcomes.iter().map(|(_, _, o)| *o))
+    {
         eprintln!("{info}");
     }
 }
