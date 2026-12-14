@@ -35,6 +35,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   help says it accepts** (FND-477, #773). It compared the raw first line with
   the local header before the prefix was stripped, so `fnec --bench-csv`'s
   stderr as captured was refused as an unsupported header.
+- **`fnec converge --exec hybrid` says its points ran on the CPU** (FND-475,
+  #772). A probe has no GPU lane, yet every `diag:` line read `exec=hybrid`;
+  it now reads `exec=cpu`, and one `info:` line says hybrid runs on the CPU
+  only there. The label is fixed where it is made (`exec_label` names the
+  device, never the request), and the main command now says the same of a
+  one-frequency deck under `--exec hybrid`, which was silent.
 - **`pi-benchmark-history.sh trend` and `pi-benchmark-summary.sh` say when
   runs failed** (FND-473, #770). Trend dropped a snapshot whose runs all
   failed, so its latest columns named an older snapshot; it now keeps it
