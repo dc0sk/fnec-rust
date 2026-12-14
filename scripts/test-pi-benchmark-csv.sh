@@ -243,6 +243,7 @@ cat > "${stub}/ssh" <<'EOF'
 #!/bin/sh
 case "$*" in
   *"bash -s"*) cat > /dev/null; cat "${STUB_CANNED}"; touch "${STUB_MARK}.ssh"; exit "${STUB_SSH_RC:-0}" ;;
+  *) readlink "/proc/$$/fd/0" >> "${STUB_MARK}.ssh0" ;;
 esac
 EOF
 chmod +x "${stub}/rsync" "${stub}/ssh"
@@ -263,7 +264,7 @@ remote() { # canned-file, out-csv, [VAR=value ...]; stdout to ${tmp}/remote.out
     cd "${tmp}"
     env PATH="${stub}:${PATH}" STUB_MARK="${tmp}/mark" STUB_CANNED="${canned}" \
       FNEC_LOCAL_DIR="${tmp}/ws" FNEC_BENCH_OUT="${out}" FNEC_BOOTSTRAP_RUST=0 "$@" \
-      "${S}/pi-remote-benchmark.sh" 'u@h,x.invalid' < /dev/null > "${tmp}/remote.out" 2>&1
+      "${S}/pi-remote-benchmark.sh" 'u@h,x.invalid' < "${REMOTE_STDIN:-/dev/null}" > "${tmp}/remote.out" 2>&1
   )
 }
 out_has() { command grep -qxF "$1" "${tmp}/remote.out"; }
@@ -333,6 +334,13 @@ no_rows() {
   remote_refused_1 nr "${tmp}/canned-empty.tsv" && command grep -qF 'returned no rows; no CSV written' "${tmp}/remote.out"
 }
 check "remote: a remote run with no rows is exit 1, not a pass" no_rows
+toolchain_stdin() { # bootstrap 0 or 1: the step-2 ssh reads nothing of the caller stdin
+  printf 'host-a\nhost-b\n' > "${tmp}/hosts.txt"
+  REMOTE_STDIN="${tmp}/hosts.txt" remote "${tmp}/canned-ok.tsv" "${tmp}/out/ts.csv" FNEC_BOOTSTRAP_RUST="$1" &&
+    [[ "$(cat "${tmp}/mark.ssh0")" == /dev/null ]]
+}
+check "remote: the toolchain check gets no stdin, bootstrap off (FND-471)" toolchain_stdin 0
+check "remote: the toolchain check gets no stdin, bootstrap on (FND-471)" toolchain_stdin 1
 history_kept() {
   local rc=0 h="${tmp}/out/hist.csv"
   rm -f "${h}"
@@ -385,17 +393,19 @@ cat > "${real}/bin/rsync" <<'EOF'
 #!/bin/sh
 exit 0
 EOF
+# cargo reads its stdin: before the loop that would be the rest of the body.
 cat > "${real}/bin/cargo" <<'EOF'
 #!/bin/sh
 echo "$*" >> "${HOME}/cargo.log"
+cat >> "${HOME}/cargo-stdin.log"
 EOF
 # fnec: logs its argv, the scenario's variables and where its stdout and stderr
 # go (/proc/$$: inside $(...) /proc/self/fd/1 is the substitution's pipe), then
 # fails for fails.nec or prints a diag line in solve_session's field order.
 cat > "${real}/home/rr/target/debug/fnec" <<'EOF'
 #!/bin/sh
-printf '%s|%s|%s|%s|%s\n' "$*" "${RAYON_NUM_THREADS-unset}" "${FNEC_ACCEL_STUB_GPU-unset}" \
-  "$(readlink /proc/$$/fd/1)" "$(readlink /proc/$$/fd/2)" >> "${HOME}/fnec.log"
+printf '%s|%s|%s|%s|%s|%s\n' "$*" "${RAYON_NUM_THREADS-unset}" "${FNEC_ACCEL_STUB_GPU-unset}" \
+  "$(readlink /proc/$$/fd/1)" "$(readlink /proc/$$/fd/2)" "$(readlink /proc/$$/fd/0)" >> "${HOME}/fnec.log"
 for deck; do :; done
 printf '%s\n' "${deck}" >> "${HOME}/decks.log"
 case "$*" in *fails.nec*) exit 1 ;; esac
@@ -417,13 +427,16 @@ remote_real() {
     command grep -qx 'build -q -p nec-cli' "${real}/home/cargo.log" &&
     [[ -s "${real}/home/fnec.log" ]] &&
     [[ -z "$(ls -A "${real}/rtmp")" ]] &&
+    [[ -e "${real}/home/cargo-stdin.log" && ! -s "${real}/home/cargo-stdin.log" ]] &&
     pyc "${tmp}/out/real.csv" "${real}/home/fnec.log" "${real}/rtmp" <<'PY'
 import csv, re, sys
 rows = [dict(zip(r[0], x)) for r in [list(csv.reader(open(sys.argv[1], newline="")))] for x in r[1:]]
 log = [l.rstrip("\n").split("|") for l in open(sys.argv[2])]
 assert len(rows) == 4 and len(log) == 4, (rows, log)
 own = re.compile(re.escape(sys.argv[3]) + r"/tmp\.[^/]+/(out|err)\.txt$")
-for argv, rayon, stub, out, err in log:
+for argv, rayon, stub, out, err, inp in log:
+    # fnec gets no stdin (FND-471): the body arrives there.
+    assert inp == "/dev/null", inp
     assert own.match(out) and out.endswith("/out.txt"), out
     assert own.match(err) and err.endswith("/err.txt"), err
     # Scenario mapping: cpu-single is --exec cpu on one thread; gpu sets the stub.
