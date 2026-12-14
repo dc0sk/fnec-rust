@@ -636,6 +636,14 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     // is said once per run, naming the meshes it hit, not once per mesh and
     // frequency (FND-325) — the rows of a declined mesh are the rcm result.
     let mut outcomes: Vec<(u32, solve_session::SommerfeldOutcome)> = Vec::new();
+    // Said once for the run, unprefixed, as the main command says it when its
+    // lane cannot open (FND-475).
+    if args.execution_mode == ExecutionMode::Hybrid {
+        eprintln!(
+            "info: --exec hybrid runs on the CPU only: fnec converge solves one frequency \
+             at a time and has no GPU lane (--exec gpu asks for the device)"
+        );
+    }
     for (factor, segments, r) in refined {
         // Each mesh's stderr carries its own prefix: the caveats are the mesh's
         // own (a one-segment run at 1x is three at 3x), printed for every mesh.

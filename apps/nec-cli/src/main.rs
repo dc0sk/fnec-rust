@@ -976,9 +976,12 @@ fn main() -> ExitCode {
         execution_mode = choice.mode;
     }
     // Hybrid's GPU lane opens on the same terms; without it hybrid is the CPU
-    // pool, and says why.
-    let gpu_lane = execution_mode == ExecutionMode::Hybrid && freqs_hz.len() > 1 && {
+    // pool, and says why: one frequency point too, which was silent (FND-475).
+    let gpu_lane = execution_mode == ExecutionMode::Hybrid && {
         let why = match gpu_deck_class {
+            _ if freqs_hz.len() <= 1 => {
+                Some("one frequency point (the lane needs a sweep)".to_string())
+            }
             Err(why) => Some(format!("not a deck the GPU solves: {why}")),
             Ok(()) => match device_capacity() {
                 None => Some("no hardware GPU".to_string()),
