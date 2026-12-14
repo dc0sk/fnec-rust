@@ -1158,6 +1158,10 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Docs
 
+- **The CLI guide says `pi-remote-benchmark.sh` builds a debug fnec** (FND-472,
+  #767); it said "builds release". `docs/benchmarks.md` now says remote rows
+  are timed on a debug build.
+
 - **The 4nec2 kernel's cost is re-measured after FND-404, and three findings from
   measuring it are filed** (FND-348, FND-404, #715). `docs/4nec2-drop-in.md`,
   contract P3 and `docs/backlog.md` said the kernel (always `--exec cpu`) is
