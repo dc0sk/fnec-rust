@@ -1566,6 +1566,98 @@ PY
 }
 check "remote: a sweep whose fnec fails still has its per-point fields blank (FND-462)" sweep_fail_blank
 
+# --- G5 point sets (FND-476, FND-479) -------------------------------------------
+# ps: expected exit, then exec:freq:count triples on one deck (local form); leaves
+# ps.out / ps.err. A freq of "-" is a blank freq_mhz.
+ps() {
+  local want="$1" out="" e f n i rc=0
+  shift
+  for x in "$@"; do
+    e="${x%%:*}"; x="${x#*:}"; f="${x%%:*}"; n="${x##*:}"
+    [[ "${f}" == "-" ]] && f=""
+    for ((i = 0; i < n; i++)); do out+="{'deck':'s.nec','exec':'${e}','freq_mhz':'${f}'},"; done
+  done
+  fx "${tmp}/ps.csv" local "[${out%,}]" &&
+    { "${S}/pi-benchmark-compare.sh" --gpu-vs-cpu-max-pct 1000 "${tmp}/ps.csv" > "${tmp}/ps.out" 2> "${tmp}/ps.err" || rc=$?; }
+  [[ "${rc}" -eq "${want}" ]] && [[ "$(wc -l < "${tmp}/ps.out")" -eq 2 ]]
+}
+ps_err() { command grep -qxF "$1" "${tmp}/ps.err"; }
+ps_note() { command grep -qF "Put separate --exec gpu and --exec cpu runs of the same decks in one file (FND-476)." "${tmp}/ps.err"; }
+ps_fallback() { # fixture A: one gpu point, the rest fell back
+  ps 2 gpu:10:1 'gpu(cpu-fallback):11:1' 'gpu(cpu-fallback):12:1' cpu:10:1 cpu:11:1 cpu:12:1 &&
+    ps_err 'point-set violation: deck=s.nec solver=hallen gpu_points=1 cpu_points=3 only_gpu=none only_cpu=11;12' &&
+    ps_note && ! command grep -q "uneven points violation" "${tmp}/ps.err"
+}
+check "G5: an --exec gpu file whose other points fell back is a point-set violation, exit 2, row printed (FND-476)" ps_fallback
+ps_disjoint() {
+  ps 2 gpu:10:1 gpu:9:1 cpu:3:1 cpu:4:1 &&
+    ps_err 'point-set violation: deck=s.nec solver=hallen gpu_points=2 cpu_points=2 only_gpu=9;10 only_cpu=3;4' && ps_note
+}
+check "G5: disjoint gpu and cpu points fail, the lists sorted numerically (FND-476)" ps_disjoint
+ps_subset() {
+  ps 2 gpu:1:1 gpu:2:1 gpu:3:1 cpu:1:1 cpu:2:1 &&
+    ps_err 'point-set violation: deck=s.nec solver=hallen gpu_points=3 cpu_points=2 only_gpu=3 only_cpu=none'
+}
+check "G5: a gpu point set that holds the cpu one is still a violation (FND-476)" ps_subset
+ps_capped() {
+  ps 2 gpu:1:1 gpu:2:1 gpu:3:1 gpu:4:1 gpu:5:1 gpu:6:1 gpu:7:1 cpu:8:1 &&
+    ps_err 'point-set violation: deck=s.nec solver=hallen gpu_points=7 cpu_points=1 only_gpu=1;2;3;4;5;+2 more only_cpu=8'
+}
+check "G5: a point list shows five points and counts the rest (FND-476)" ps_capped
+ps_uneven() { # fixture C: appended hybrid runs, equal sets, unequal repeats
+  ps 2 gpu:1:2 gpu:2:1 cpu:1:1 cpu:2:2 &&
+    ps_err 'uneven points violation: deck=s.nec solver=hallen exec=gpu min_rows=1 max_rows=2' &&
+    ps_err 'uneven points violation: deck=s.nec solver=hallen exec=cpu min_rows=1 max_rows=2' &&
+    ps_note && ! command grep -q "point-set violation" "${tmp}/ps.err"
+}
+check "G5: equal point sets repeated unevenly fail on each uneven side, never averaged (FND-476)" ps_uneven
+ps_uneven_one_side() {
+  ps 2 gpu:1:1 gpu:2:1 cpu:1:2 cpu:2:1 &&
+    ps_err 'uneven points violation: deck=s.nec solver=hallen exec=cpu min_rows=1 max_rows=2' &&
+    ! command grep -q "exec=gpu" "${tmp}/ps.err"
+}
+check "G5: an uneven baseline alone fails (FND-476)" ps_uneven_one_side
+ps_complementary() { # fixture B: the residual, FND-478
+  ps 0 gpu:1:1 cpu:2:1 gpu:2:1 cpu:1:1 && [[ ! -s "${tmp}/ps.err" ]]
+}
+check "G5: two hybrid runs with complementary lanes pass every rule: a hybrid file is not identifiable (FND-478)" ps_complementary
+ps_cpu_single() {
+  ps 0 gpu:1:1 cpu-single:1:1 cpu:2:1 cpu:3:1 cpu:3:1 && [[ ! -s "${tmp}/ps.err" ]]
+}
+check "G5: points are judged against cpu-single where it is the baseline, not cpu (FND-476)" ps_cpu_single
+ps_cpu_single_differs() {
+  ps 2 gpu:1:1 cpu-single:2:1 cpu:1:1 &&
+    ps_err 'point-set violation: deck=s.nec solver=hallen gpu_points=1 cpu-single_points=1 only_gpu=1 only_cpu-single=2'
+}
+check "G5: a cpu-single baseline on other points fails, though cpu matches (FND-476)" ps_cpu_single_differs
+ps_no_freq() {
+  ps 0 gpu:-:1 cpu:1:1 cpu:2:1 && [[ ! -s "${tmp}/ps.err" ]]
+}
+check "G5: a side with no freq_mhz skips the set check (FND-464, FND-468)" ps_no_freq
+ps_no_freq_uneven() {
+  ps 2 gpu:-:1 cpu:1:1 cpu:2:2 &&
+    ps_err 'uneven points violation: deck=s.nec solver=hallen exec=cpu min_rows=1 max_rows=2'
+}
+check "G5: evenness still holds where the set check is skipped (FND-476)" ps_no_freq_uneven
+ps_equal() {
+  ps 0 gpu:1:2 gpu:2:2 cpu:1:3 cpu:2:3 && [[ ! -s "${tmp}/ps.err" ]]
+}
+check "G5: equal point sets, each side even, pass (control; run counts may differ)" ps_equal
+g5_old_history() {
+  local rc=0
+  fx "${tmp}/g5old.csv" history_old "[{'deck':'o.nec','exec':'gpu'},{'deck':'o.nec','exec':'cpu'}]" &&
+    { "${S}/pi-benchmark-compare.sh" --gpu-vs-cpu-max-pct 1000 "${tmp}/g5old.csv" > "${tmp}/g5old.out" 2> "${tmp}/g5old.err" || rc=$?; }
+  [[ "${rc}" -eq 1 && ! -s "${tmp}/g5old.out" ]] &&
+    command grep -qF "so the G5 gate cannot read it (FND-479)" "${tmp}/g5old.err"
+}
+check "G5: a history without elapsed_form is refused, exit 1 (FND-479)" g5_old_history
+g5_new_history() {
+  fx "${tmp}/g5new.csv" history "[{'deck':'o.nec','exec':'gpu'},{'deck':'o.nec','exec':'cpu'}]" &&
+    "${S}/pi-benchmark-compare.sh" --gpu-vs-cpu-max-pct 1000 "${tmp}/g5new.csv" > /dev/null 2> "${tmp}/g5new.err" &&
+    [[ ! -s "${tmp}/g5new.err" ]]
+}
+check "G5: a history with elapsed_form is read (control)" g5_new_history
+
 if [[ "${failures}" -ne 0 ]]; then
   echo "${failures} check(s) failed"
   exit 1

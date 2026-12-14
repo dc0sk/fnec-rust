@@ -36,7 +36,17 @@ Notes:
       cand_failed=M"), and fails (exit 2, "failed runs violation") under
       --max-delta-pct or --fail-on-mode-drift. In the G5 form a non-ok gpu or
       cpu-single row, or a non-ok cpu row where cpu is the baseline, always
-      fails. A failed-runs violation (2) wins over nothing compared (3). A
+      fails. A failed-runs violation (2) wins over nothing compared (3).
+    - G5 also fails (exit 2, FND-476) when the gpu rows and the baseline's of a
+      (deck, solver) cover different frequency points ("point-set
+      violation", counts and up to five points each side only) or either side
+      holds unequal ok-row counts across its points ("uneven points
+      violation"); the report row is still printed, and one "note:" names the
+      possible causes (an --exec hybrid file, gpu(cpu-fallback) points, other
+      FR ranges). A side with no freq_mhz is one point: the set check is
+      skipped, evenness holds. Put separate --exec gpu and --exec cpu runs in
+      one file. Two hybrid runs with complementary lanes still pass (FND-478).
+      A history without elapsed_form is refused, exit 1 (FND-479). A
       local `fnec --bench` file writes a "fail" row for a frequency point that
       did not solve (FND-467), so this counts it; a run that failed before its
       points were solved writes no row, and --max-delta-pct sees that as
@@ -247,8 +257,29 @@ if [[ -n "${gpu_vs_cpu_max_pct}" ]]; then
     fi
 
     project "${cand_csv}" "${work_dir}/cand.tsv"
+    # G5 is always a gate, so a history that does not record what its rows
+    # timed is refused, as --max-delta-pct refuses it in the two-file form
+    # (FND-479). A history holding both forms is refused by project.
+    if [[ "$(form_of "${cand_csv}")" == "history" ]]; then
+        echo "error: a history without an elapsed_form column does not record whether elapsed_ms timed a point or a run, so the G5 gate cannot read it (FND-479)" >&2
+        exit 1
+    fi
     rc=0
     awk -F'\t' -v max_pct="${gpu_vs_cpu_max_pct}" '
+    # Points of one side, sorted and joined with ";", at most five shown
+    # (FND-476). Values from split() that look numeric compare as numbers.
+    function shown(arr, n,    i, j, v, s) {
+        for (i = 2; i <= n; i++) {
+            v = arr[i]
+            for (j = i - 1; j >= 1 && later(arr[j], v); j--) arr[j + 1] = arr[j]
+            arr[j + 1] = v
+        }
+        s = ""
+        for (i = 1; i <= n && i <= 5; i++) s = s (i > 1 ? ";" : "") (arr[i] == "" ? "(blank)" : arr[i])
+        if (n > 5) s = s ";+" (n - 5) " more"
+        return (n == 0) ? "none" : s
+    }
+    function later(a, b) { return a > b }
     FNR == 1 { next }
     # A non-ok row is counted before it is skipped (FND-463): G5 on the
     # survivors of a failed run is not the gate asked for.
@@ -266,9 +297,23 @@ if [[ -n "${gpu_vs_cpu_max_pct}" ]]; then
         if (ex == "cpu-single") { cpu_single_c[k]++; cpu_single_t[k] += $4 }
         else if (ex == "cpu") { cpu_legacy_c[k]++; cpu_legacy_t[k] += $4 }
         else if (ex == "gpu") { gpu_c[k]++; gpu_t[k] += $4 }
+        else next
+        # The ok rows of each side per frequency point (FND-476). A blank
+        # freq_mhz is its own point, as in the two-file form (FND-468).
+        pc[ex SUBSEP k SUBSEP $13]++
+        if ($13 != "") fq[ex SUBSEP k] = 1
     }
     END {
         fail = 0
+        # Per side (exec, key): its point count and its least and most ok
+        # rows at one point.
+        for (pp in pc) {
+            split(pp, q, SUBSEP)
+            s = q[1] SUBSEP q[2]
+            np[s]++
+            if (!(s in lo) || pc[pp] < lo[s]) lo[s] = pc[pp]
+            if (pc[pp] > hi[s]) hi[s] = pc[pp]
+        }
         # A non-ok gpu or cpu-single row always counts; a non-ok cpu row only
         # where cpu is the baseline (no cpu-single row of any status): with
         # every cpu-single row failed the baseline would silently become the
@@ -292,10 +337,40 @@ if [[ -n "${gpu_vs_cpu_max_pct}" ]]; then
             } else {
                 continue
             }
+            bx = (k in cpu_single_c && cpu_single_c[k] > 0) ? "cpu-single" : "cpu"
+            split(k, p, "\t")
+            # G5 compares a gpu average with a CPU one, so both must be taken
+            # over the same frequency points, each point the same number of
+            # times (FND-476): a gate, never averaged around. A side whose
+            # rows carry no freq_mhz is one point, and the set check is
+            # skipped for the key (FND-464, FND-468); evenness still holds.
+            if (fq["gpu" SUBSEP k] && fq[bx SUBSEP k]) {
+                ng = 0; nb = 0
+                delete og; delete ob
+                for (pp in pc) {
+                    split(pp, q, SUBSEP)
+                    if (q[2] != k) continue
+                    if (q[1] == "gpu" && !((bx SUBSEP k SUBSEP q[3]) in pc)) og[++ng] = q[3]
+                    if (q[1] == bx && !(("gpu" SUBSEP k SUBSEP q[3]) in pc)) ob[++nb] = q[3]
+                }
+                if (ng > 0 || nb > 0) {
+                    printf "point-set violation: deck=%s solver=%s gpu_points=%d %s_points=%d only_gpu=%s only_%s=%s\n", p[1], p[2], np["gpu" SUBSEP k], bx, np[bx SUBSEP k], shown(og, ng), bx, shown(ob, nb) > "/dev/stderr"
+                    fail = 1
+                    hint = 1
+                }
+            }
+            for (si = 1; si <= 2; si++) {
+                sx = (si == 1) ? "gpu" : bx
+                s = sx SUBSEP k
+                if (lo[s] != hi[s]) {
+                    printf "uneven points violation: deck=%s solver=%s exec=%s min_rows=%d max_rows=%d\n", p[1], p[2], sx, lo[s], hi[s] > "/dev/stderr"
+                    fail = 1
+                    hint = 1
+                }
+            }
             gpu_avg = gpu_t[k] / gpu_c[k]
             if (cpu_avg > 0) compared++
             r = (cpu_avg > 0) ? gpu_avg / cpu_avg : 0
-            split(k, p, "\t")
             printf "%s\t%s\t%d\t%d\t%.3f\t%.3f\t%.4f\n", p[1], p[2], cpu_runs, gpu_c[k], cpu_avg, gpu_avg, r
             if (max_pct != "" && cpu_avg > 0) {
                 delta_pct = (gpu_avg - cpu_avg) / cpu_avg * 100.0
@@ -305,6 +380,7 @@ if [[ -n "${gpu_vs_cpu_max_pct}" ]]; then
                 }
             }
         }
+        if (hint) print "note: the gpu and CPU averages above are over different points or unevenly repeated ones. Possible causes: an --exec hybrid file (its GPU lane takes points by a race), gpu(cpu-fallback) points (G5 reads only gpu, cpu-single and cpu rows), or runs over different FR ranges. Put separate --exec gpu and --exec cpu runs of the same decks in one file (FND-476)." > "/dev/stderr"
         if (fail) exit 2
         if (compared == 0) {
             print "error: nothing compared: no (deck, solver) has both an ok GPU row and an ok CPU row with a positive average" > "/dev/stderr"
