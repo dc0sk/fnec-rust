@@ -321,11 +321,15 @@ pub(super) struct FrequencySolveResult {
 }
 
 /// The `exec` a point actually ran: `gpu` only when the device solved it.
+///
+/// Never the request: a point given `Hybrid` unsplit (a converge probe, which
+/// has no lane) ran on the CPU, since the device is asked for only under
+/// `Gpu` (FND-475). No wildcard, so a new mode must say what it ran.
 pub(super) fn exec_label(mode: ExecutionMode, ran_on_gpu: bool) -> &'static str {
     match (mode, ran_on_gpu) {
         (ExecutionMode::Gpu, true) => "gpu",
         (ExecutionMode::Gpu, false) => "gpu(cpu-fallback)",
-        (mode, _) => mode.as_cli_str(),
+        (ExecutionMode::Cpu | ExecutionMode::Hybrid, _) => "cpu",
     }
 }
 
@@ -3614,6 +3618,23 @@ mod budget_from_tests {
                     .as_str()
                 )
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod exec_label_tests {
+    use super::{exec_label, ExecutionMode};
+
+    /// FND-475: the label is what ran, never the request. `Hybrid` given to a
+    /// point unsplit (a converge probe) ran on the CPU; it said `hybrid`.
+    #[test]
+    fn a_point_says_the_device_that_ran_it() {
+        assert_eq!(exec_label(ExecutionMode::Gpu, true), "gpu");
+        assert_eq!(exec_label(ExecutionMode::Gpu, false), "gpu(cpu-fallback)");
+        for ran_on_gpu in [false, true] {
+            assert_eq!(exec_label(ExecutionMode::Cpu, ran_on_gpu), "cpu");
+            assert_eq!(exec_label(ExecutionMode::Hybrid, ran_on_gpu), "cpu");
         }
     }
 }
