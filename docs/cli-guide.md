@@ -1151,8 +1151,12 @@ both labelled `unknown` raise no warning (FND-452).
 scripts/pi-benchmark-summary.sh results.csv
 ```
 
-Prints average elapsed_ms grouped by (deck, solver, exec_mode), unique
-`diag_mode` counts, sinusoidal fallback rows, and `diag_spread` min/max.
+Prints average elapsed_ms grouped by (deck, solver, exec_mode) over the ok
+runs, with `runs=N` (ok) and `failed=N` (status other than ok) per key, a key
+whose runs all failed listed with `n/a`; unique `diag_mode` counts; the ok
+sinusoidal rows that fell back to another mode; and `sin_rel_res` and
+`diag_spread` min/max. Before FND-473 a failed run was dropped without a
+word, and a key whose runs all failed was missing.
 
 ### Benchmark history tracking
 
@@ -1160,12 +1164,19 @@ Prints average elapsed_ms grouped by (deck, solver, exec_mode), unique
 # Append a new snapshot
 scripts/pi-benchmark-history.sh append results.csv benchmarks/pi-benchmark-history.csv
 
-# Summarise long-term trend per (deck, solver, exec_mode)
+# Summarise long-term trend per (deck, solver, exec_mode, target)
 scripts/pi-benchmark-history.sh trend benchmarks/pi-benchmark-history.csv
 ```
 
-The trend command shows `first_avg_ms`, `latest_avg_ms`, `delta_pct`,
-`latest_timestamp_utc`, `latest_git_sha`.
+The trend command shows `snapshots`, `first_avg_ms`, `latest_avg_ms`,
+`delta_pct`, `latest_timestamp_utc`, `latest_git_sha`, `latest_source_csv`,
+`first_failed` and `latest_failed`. A snapshot is one appended CSV at one git
+sha; its average is over its ok runs and its failed runs are counted. The
+latest snapshot is the latest even when all its runs failed (`latest_avg_ms`
+`n/a`, its sha and source named); `first_avg_ms` is the earliest snapshot
+with an ok run. Before FND-473 a snapshot whose runs all failed was dropped,
+and the latest columns named an older one. Both commands exit 0 whatever the
+runs did: they report a record, the run that failed already said so.
 
 ### JSON regression gate
 
