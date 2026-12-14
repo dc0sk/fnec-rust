@@ -1056,7 +1056,8 @@ Writes a JSON artifact with per-run `elapsed_ms` and per-combination summary.
 scripts/pi-remote-benchmark.sh user@host
 ```
 
-Syncs the workspace to a remote Linux host, builds release, and runs a
+Syncs the workspace to a remote Linux host, builds a debug fnec
+(`cargo build -q -p nec-cli`, run as `target/debug/fnec`), and runs a
 configurable benchmark sweep. Results are written as CSV in `tmp/`.
 
 Exit status (FND-465): `0` every run solved; `2` the CSV (and the history, if
