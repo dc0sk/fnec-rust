@@ -73,6 +73,10 @@ Notes:
     - elapsed_ms is fnec's per-point solve time in a local file and the whole
       run's wall clock in a remote one: two files of different forms are
       reported with a warning, and --max-delta-pct between them is refused.
+      A history is the form its elapsed_form column names (point: local, run:
+      remote); one whose rows carry both is refused (exit 1) in every mode
+      (FND-454). A history without that column (written before FND-454) equals
+      no form, itself included: warned, and refused under --max-delta-pct.
     - A file whose rows name more than one target is refused (exit 1) unless
       --target selects one (FND-452); a file with no target column is one
       target. Base and candidate naming different targets are compared, with a
@@ -338,7 +342,15 @@ else
     # threshold between them is refused, and a plain report is warned about.
     base_form="$(form_of "${base_csv}")"
     cand_form="$(form_of "${cand_csv}")"
-    if [[ "${base_form}" != "empty" && "${cand_form}" != "empty" && "${base_form}" != "${cand_form}" ]]; then
+    # A history written before FND-454 does not record what its rows timed: it
+    # equals no form, not even another such history, whose rows may differ.
+    if [[ "${base_form}" == "history" || "${cand_form}" == "history" ]]; then
+        if [[ -n "${max_delta_pct}" ]]; then
+            echo "error: a history without an elapsed_form column does not record whether elapsed_ms timed a point or a run, so --max-delta-pct cannot compare it (FND-454)" >&2
+            exit 1
+        fi
+        echo "warning: a history without an elapsed_form column does not record whether elapsed_ms timed a point or a run (FND-454)" >&2
+    elif [[ "${base_form}" != "empty" && "${cand_form}" != "empty" && "${base_form}" != "${cand_form}" ]]; then
         if [[ -n "${max_delta_pct}" ]]; then
             echo "error: base is ${base_form}-form, candidate ${cand_form}-form: elapsed_ms measures different things, so --max-delta-pct cannot compare them" >&2
             exit 1

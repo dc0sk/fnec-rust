@@ -96,7 +96,8 @@ legacy_ok() {
 import csv, sys
 rows = list(csv.reader(open(sys.argv[1], newline="")))
 assert len(rows) == 3, rows                       # header + 2 rows, header skipped
-assert all(len(r) == 18 for r in rows), rows
+assert all(len(r) == 19 for r in rows), rows
+assert rows[0][18] == "elapsed_form" and all(x[18] == "point" for x in rows[1:]), rows  # FND-454
 r = rows[1]
 assert r[5] == sys.argv[2], r                      # deck
 assert r[14] == "3e-3" and r[17] == "5e-5", r      # rel_res, sin_rel_res
@@ -139,7 +140,8 @@ current_ok() {
     pyc "${hist2}" "${src_dir}/run1.csv" "${D1}" <<'PY'
 import csv, sys
 rows = list(csv.reader(open(sys.argv[1], newline="")))
-assert len(rows) == 3 and all(len(r) == 18 for r in rows), rows
+assert len(rows) == 3 and all(len(r) == 19 for r in rows), rows
+assert all(x[18] == "run" for x in rows[1:]), rows   # remote: per-run timings (FND-454)
 assert rows[1][2] == sys.argv[2], rows[1]          # source_csv, comma and `\t` intact
 assert rows[1][4] == "u@h,x" and rows[1][5] == sys.argv[3], rows[1]
 PY
@@ -154,7 +156,8 @@ import csv, sys
 rows = list(csv.reader(open(sys.argv[1], newline="")))
 assert rows[0][0] == "deck" and len(rows) == 2, rows
 r = rows[1]
-assert len(r) == 13 and r[0] == sys.argv[2] and r[3] == "u@h,x" and r[4] == "2", r
+assert len(r) == 14 and r[0] == sys.argv[2] and r[3] == "u@h,x" and r[4] == "2", r
+assert rows[0][13] == "elapsed_form" and r[13] == "run", rows   # FND-454
 assert r[5] == "10.000" and r[6] == "20.000" and r[10] == sys.argv[3], r
 assert r[7] == "+100.00%" and (r[11], r[12]) == ("0", "0"), r   # all ok: no failed runs (FND-473)
 PY
@@ -458,6 +461,12 @@ printf '%s|%s|%s|%s|%s|%s\n' "$*" "${RAYON_NUM_THREADS-unset}" "${FNEC_ACCEL_STU
 for deck; do :; done
 printf '%s\n' "${deck}" >> "${HOME}/decks.log"
 case "$*" in *fails.nec*) exit 1 ;; esac
+# A sweep prints one diag line per point; sweepfail.nec as well, then fails.
+D="diag: mode=m-$2 pulse_rhs=Nec2 exec=cpu freq_mhz=7.100000 abs_res=1.1e-3 rel_res=2.2e-3 diag_spread=3.3e-1 sin_rel_res=4.4e-5 sin_fallback_rel_max=1.000000e-02 route=plain"
+case "$*" in
+  *sweepfail.nec*) printf '%s\n%s\n' "$D" "$D" >&2; exit 1 ;;
+  *sweep.nec*) printf '%s\n%s\n' "$D" "$D" >&2; exit 0 ;;
+esac
 echo "diag: mode=m-$2 pulse_rhs=Nec2 exec=cpu freq_mhz=7.100000 abs_res=1.1e-3 rel_res=2.2e-3 diag_spread=3.3e-1 sin_rel_res=4.4e-5 sin_fallback_rel_max=1.000000e-02 route=plain" >&2
 EOF
 chmod +x "${real}/bin/"* "${real}/home/rr/target/debug/fnec"
@@ -560,14 +569,15 @@ HDR = {
   "local": "timestamp_unix_ms,target,deck,solver,run,status,elapsed_ms,diag_mode,pulse_rhs,exec,freq_mhz,abs_res,rel_res,diag_spread,sin_rel_res",
   "remote": "timestamp_utc,target,deck,solver,run,status,elapsed_ms,diag_mode,pulse_rhs,freq_mhz,abs_res,rel_res,exec_mode,diag_spread,sin_rel_res",
   "remote12": "timestamp_utc,target,deck,solver,run,status,elapsed_ms,diag_mode,pulse_rhs,freq_mhz,abs_res,rel_res",
-  "history": "ingested_at_utc,git_sha,source_csv,timestamp_utc,target,deck,solver,run,status,elapsed_ms,diag_mode,pulse_rhs,freq_mhz,abs_res,rel_res,exec_mode,diag_spread,sin_rel_res",
+  "history": "ingested_at_utc,git_sha,source_csv,timestamp_utc,target,deck,solver,run,status,elapsed_ms,diag_mode,pulse_rhs,freq_mhz,abs_res,rel_res,exec_mode,diag_spread,sin_rel_res,elapsed_form",
+  "history_old": "ingested_at_utc,git_sha,source_csv,timestamp_utc,target,deck,solver,run,status,elapsed_ms,diag_mode,pulse_rhs,freq_mhz,abs_res,rel_res,exec_mode,diag_spread,sin_rel_res",
 }
 DEF = {"timestamp_unix_ms": "1767225600000", "timestamp_utc": "2026-01-01T00:00:00Z",
        "ingested_at_utc": "2026-02-02T00:00:00Z", "git_sha": "abc", "source_csv": "s.csv",
        "target": "u@h", "run": "9", "pulse_rhs": "P", "freq_mhz": "14.2",
        "deck": "d.nec", "solver": "hallen", "status": "ok", "elapsed_ms": "100",
        "diag_mode": "hallen", "abs_res": "1.1e-03", "rel_res": "2.2e-03", "exec": "cpu",
-       "diag_spread": "3.3e-01", "sin_rel_res": "4.4e-05"}
+       "diag_spread": "3.3e-01", "sin_rel_res": "4.4e-05", "elapsed_form": "run"}
 path, form, recs = sys.argv[1], sys.argv[2], ast.literal_eval(sys.argv[3])
 hdr = (form[4:] if form.startswith("hdr:") else HDR[form]).split(",")
 def cell(rec, name):
@@ -607,7 +617,8 @@ project_is() { # form, expected canonical row (tab-joined), expected form word
 FULL=$'p.nec\tsinusoidal\tok\t123\tsinusoidal\t5e-3\t6e-3\tgpu\t7e-1\t8e-5\tu@h\tP\t7.100000'
 check "project: local form by name" project_is local "${FULL}" local
 check "project: remote form by name" project_is remote "${FULL}" remote
-check "project: history form by name, every column shifted" project_is history "${FULL}" history
+check "project: history form by name, every column shifted; a run history is remote-form (FND-454)" project_is history "${FULL}" remote
+check "project: a history without elapsed_form reads by name; its form is unrecorded" project_is history_old "${FULL}" history
 check "project: 12-column remote form, exec cpu, residuals n/a" \
   project_is remote12 $'p.nec\tsinusoidal\tok\t123\tsinusoidal\t5e-3\t6e-3\tcpu\tn/a\tn/a\tu@h\tP\t7.100000' remote
 check "project: a header of only the four required names" \
@@ -766,7 +777,7 @@ same_form_quiet() {
   "${S}/pi-benchmark-compare.sh" --max-delta-pct 10 "${tmp}/mhis.csv" "${tmp}/mhis.csv" > /dev/null 2> "${tmp}/sf.err" &&
     [[ ! -s "${tmp}/sf.err" ]]
 }
-check "compare: history against history is not refused or warned" same_form_quiet
+check "compare: a run-form history against itself is not refused or warned" same_form_quiet
 
 # 8f. mode drift.
 drift_exit() { # expected-exit base-recs cand-recs [header-form]
@@ -803,7 +814,7 @@ assert s1 == [["s.nec", "sinusoidal", "gpu", "30.0000", "runs=3", "failed=1"]], 
 s2 = sorted(l.split() for l in body(2).splitlines())
 assert s2 == [["pulse", "2"], ["sinusoidal", "1"], ["zz", "1"]], s2
 fb = list(csv.reader(body(3).splitlines()))
-assert len(fb) == 2 and all(len(r) == 18 for r in fb), fb
+assert len(fb) == 2 and all(len(r) == 19 for r in fb), fb
 assert sorted(r[7] for r in fb) == ["r1", "r2"], fb   # r4 failed: not a fallback (FND-473)
 s4 = [l.split() for l in body(4).splitlines()]
 assert s4 == [["s.nec", "gpu", "3.000000e-05", "9.000000e-05"]], s4
@@ -1328,10 +1339,10 @@ trend_is() {
     pyc "${tmp}/tf.out" "$2" <<'PY'
 import csv, sys
 rows = list(csv.reader(open(sys.argv[1], newline="")))
-assert rows[0][11:] == ["first_failed", "latest_failed"] and len(rows) == 2, rows
+assert rows[0][11:] == ["first_failed", "latest_failed", "elapsed_form"] and len(rows) == 2, rows
 r = rows[1]
 got = [r[4], r[5], r[6], r[7], r[9], r[10], r[11], r[12]]
-assert len(r) == 13 and got == sys.argv[2].split(","), (got, r)
+assert len(r) == 14 and got == sys.argv[2].split(","), (got, r)
 PY
 }
 trend_latest_failed() {
@@ -1373,6 +1384,187 @@ assert body(3) == "None found.", body(3)   # failed rows are not fallbacks
 PY
 }
 check "summary: a key whose runs all failed is listed n/a, failed runs counted, none a fallback" summary_failed
+
+# --- FND-454: one history holds one form, and says which ---------------------
+# fresh_hist name: a history of one local (point) append, or one remote (run).
+fresh_hist() { # name, input csv
+  rm -rf "${tmp}/f454/$1"
+  "${S}/pi-benchmark-history.sh" append "$2" "${tmp}/f454/$1/history.csv" > /dev/null
+}
+other_form_refused() { # first-input, second-input, first-form-words, second-form-words
+  fresh_hist of "$1" || return 1
+  local before rc=0
+  before="$(md5sum < "${tmp}/f454/of/history.csv")"
+  "${S}/pi-benchmark-history.sh" append "$2" "${tmp}/f454/of/history.csv" > /dev/null 2> "${tmp}/of.err" || rc=$?
+  [[ "${rc}" -eq 1 && "$(md5sum < "${tmp}/f454/of/history.csv")" == "${before}" ]] &&
+    command grep -qF "holds $3" "${tmp}/of.err" && command grep -qF "holds $4" "${tmp}/of.err" &&
+    command grep -qF "(FND-454)" "${tmp}/of.err"
+}
+check "history: a remote file is refused into a local history, exit 1, history byte-identical (FND-454)" \
+  other_form_refused "${tmp}/legacy.csv" "${src_dir}/run1.csv" "per-point timings (local form)" "per-run timings (remote form)"
+check "history: a local file is refused into a remote history, exit 1, history byte-identical (FND-454)" \
+  other_form_refused "${src_dir}/run1.csv" "${tmp}/legacy.csv" "per-run timings (remote form)" "per-point timings (local form)"
+same_form_appends() {
+  fresh_hist sf "${tmp}/legacy.csv" &&
+    "${S}/pi-benchmark-history.sh" append "${tmp}/legacy.csv" "${tmp}/f454/sf/history.csv" > /dev/null &&
+    [[ "$(wc -l < "${tmp}/f454/sf/history.csv")" -eq 5 ]]
+}
+check "history: a second local file appends to a local history (control)" same_form_appends
+
+fx "${tmp}/hold.csv" history_old "[{'deck':'o.nec'},{'deck':'o.nec','elapsed_ms':'200'}]"
+old_append_refused() {
+  local before rc=0
+  before="$(md5sum < "${tmp}/hold.csv")"
+  "${S}/pi-benchmark-history.sh" append "${src_dir}/run1.csv" "${tmp}/hold.csv" > /dev/null 2> "${tmp}/oa.err" || rc=$?
+  [[ "${rc}" -eq 1 && "$(md5sum < "${tmp}/hold.csv")" == "${before}" ]] &&
+    command grep -qF "was written before FND-454" "${tmp}/oa.err" &&
+    command grep -qF "add an elapsed_form column with point or run on every row" "${tmp}/oa.err"
+}
+check "history: append to a history without elapsed_form is refused, with the upgrade, exit 1" old_append_refused
+old_trend_refused() {
+  local rc=0
+  "${S}/pi-benchmark-history.sh" trend "${tmp}/hold.csv" > "${tmp}/ot.out" 2> "${tmp}/ot.err" || rc=$?
+  [[ "${rc}" -eq 1 && ! -s "${tmp}/ot.out" ]] &&
+    command grep -qF "add an elapsed_form column with point or run on every row" "${tmp}/ot.err"
+}
+check "history: trend of a history without elapsed_form is refused, with the upgrade, exit 1" old_trend_refused
+
+# A history whose rows carry both forms: two histories concatenated by hand.
+fx "${tmp}/hmix.csv" history "[{'deck':'x.nec','elapsed_form':'point'},{'deck':'x.nec','elapsed_form':'run','elapsed_ms':'900'}]"
+fx "${tmp}/hbad.csv" history "[{'deck':'x.nec','elapsed_form':'wall'}]"
+trend_mix_refused() { # history, stderr text
+  local rc=0
+  "${S}/pi-benchmark-history.sh" trend "$1" > "${tmp}/tm.out" 2> "${tmp}/tm.err" || rc=$?
+  [[ "${rc}" -eq 1 && ! -s "${tmp}/tm.out" ]] && command grep -qF "$2" "${tmp}/tm.err"
+}
+check "history: trend of a history holding both forms is refused, exit 1" \
+  trend_mix_refused "${tmp}/hmix.csv" "holds per-point and per-run timings"
+check "history: trend of an elapsed_form other than point or run is refused, exit 1" \
+  trend_mix_refused "${tmp}/hbad.csv" 'elapsed_form "wall"'
+trend_point_form() {
+  fx "${tmp}/hpt.csv" history "[{'deck':'p.nec','elapsed_form':'point'}]" &&
+    "${S}/pi-benchmark-history.sh" trend "${tmp}/hpt.csv" > "${tmp}/hpt.out" &&
+    pyc "${tmp}/hpt.out" <<'PY'
+import csv, sys
+rows = list(csv.reader(open(sys.argv[1], newline="")))
+assert rows[0][13] == "elapsed_form" and rows[1][13] == "point", rows
+PY
+}
+check "history: trend names the history's form, point (control for run in section 4)" trend_point_form
+
+# Every reader goes through project, which refuses a mixed history.
+reader_refused() { # label, command...
+  local rc=0
+  "${@:2}" > "${tmp}/rr.out" 2> "${tmp}/rr.err" || rc=$?
+  [[ "${rc}" -eq 1 && ! -s "${tmp}/rr.out" ]] && command grep -qF "keep one form per history (FND-454)" "${tmp}/rr.err"
+}
+check "history: project refuses a history holding both forms" reader_refused p python3 -I "${io}" project "${tmp}/hmix.csv"
+check "history: form refuses a history holding both forms" reader_refused f python3 -I "${io}" form "${tmp}/hmix.csv"
+check "history: summary refuses a history holding both forms" reader_refused s "${S}/pi-benchmark-summary.sh" "${tmp}/hmix.csv"
+check "history: compare's G5 form refuses a history holding both forms" \
+  reader_refused g "${S}/pi-benchmark-compare.sh" --gpu-vs-cpu-max-pct 25 "${tmp}/hmix.csv"
+check "history: compare refuses a mixed history against itself, plain" \
+  reader_refused c "${S}/pi-benchmark-compare.sh" "${tmp}/hmix.csv" "${tmp}/hmix.csv"
+check "history: compare refuses a mixed history against itself, --max-delta-pct" \
+  reader_refused m "${S}/pi-benchmark-compare.sh" --max-delta-pct 10 "${tmp}/hmix.csv" "${tmp}/hmix.csv"
+
+# A history without elapsed_form equals no form, itself included.
+old_cmp_refused() {
+  local rc=0
+  "${S}/pi-benchmark-compare.sh" --max-delta-pct 10 "${tmp}/hold.csv" "${tmp}/hold.csv" > "${tmp}/oc.out" 2> "${tmp}/oc.err" || rc=$?
+  [[ "${rc}" -eq 1 && ! -s "${tmp}/oc.out" ]] && command grep -qF "cannot compare it (FND-454)" "${tmp}/oc.err"
+}
+check "compare: --max-delta-pct between two histories without elapsed_form is refused, exit 1" old_cmp_refused
+check "compare: --max-delta-pct with an old history on the candidate side only is refused" \
+  mixed_refused "${tmp}/mrem.csv" "${tmp}/hold.csv"
+old_cmp_warned() {
+  "${S}/pi-benchmark-compare.sh" "${tmp}/hold.csv" "${tmp}/hold.csv" > "${tmp}/ow.out" 2> "${tmp}/ow.err" &&
+    command grep -q '^warning: a history without an elapsed_form column' "${tmp}/ow.err" &&
+    pyr 'key(sys.argv[1], "o.nec", "hallen", "cpu")' "${tmp}/ow.out"
+}
+check "compare: two histories without elapsed_form report, with a warning" old_cmp_warned
+point_hist_vs_remote() {
+  local rc=0
+  fx "${tmp}/hpt2.csv" history "[{'deck':'m.nec','elapsed_form':'point'}]" &&
+    { "${S}/pi-benchmark-compare.sh" --max-delta-pct 10 "${tmp}/hpt2.csv" "${tmp}/mrem.csv" > "${tmp}/pr.out" 2> "${tmp}/pr.err" || rc=$?; } &&
+    [[ "${rc}" -eq 1 && ! -s "${tmp}/pr.out" ]] &&
+    command grep -q '^error: base is local-form, candidate remote-form' "${tmp}/pr.err"
+}
+check "compare: --max-delta-pct between a point history and a remote file is refused, base named local-form" point_hist_vs_remote
+point_hist_vs_local() {
+  "${S}/pi-benchmark-compare.sh" --max-delta-pct 10 "${tmp}/hpt2.csv" "${tmp}/mloc.csv" > /dev/null 2> "${tmp}/pl.err" &&
+    [[ ! -s "${tmp}/pl.err" ]]
+}
+check "compare: a point history against a local file compares, quiet (control)" point_hist_vs_local
+
+# --- FND-477: append takes the bench_csv:-prefixed file its help names --------
+prefixed_appends() {
+  write_csv "${tmp}/plain477.csv" "[${LEG},
+   ['1700000000000','local','p.nec','hallen','1','ok','12','hallen','','cpu','14.2','1e-3','3e-3','0.5','5e-5']]" &&
+    sed 's/^/bench_csv:/' "${tmp}/plain477.csv" > "${tmp}/pref477.csv" &&
+    command grep -q '^bench_csv:timestamp_unix_ms,' "${tmp}/pref477.csv" &&
+    rm -rf "${tmp}/f477" &&
+    "${S}/pi-benchmark-history.sh" append "${tmp}/pref477.csv" "${tmp}/f477/a.csv" > /dev/null &&
+    "${S}/pi-benchmark-history.sh" append "${tmp}/plain477.csv" "${tmp}/f477/b.csv" > /dev/null &&
+    pyc "${tmp}/f477/a.csv" "${tmp}/f477/b.csv" <<'PY'
+import csv, sys
+a = list(csv.reader(open(sys.argv[1], newline="")))
+b = list(csv.reader(open(sys.argv[2], newline="")))
+assert len(a) == 2 and len(b) == 2, (a, b)
+# The same row but for ingested_at_utc and source_csv.
+assert a[0] == b[0] and a[1][3:] == b[1][3:] and a[1][18] == "point", (a, b)
+assert a[1][3] == "2023-11-14T22:13:20Z", a
+PY
+}
+check "history: append takes a bench_csv:-prefixed local file as the plain one (FND-477)" prefixed_appends
+
+# --- FND-462: the remote form takes single-frequency decks only ---------------
+real_sweep() { # decks, runs
+  real_rc=0
+  rm -f "${real}/home/fnec.log" "${real}/home/decks.log"
+  (
+    unset FNEC_BENCH_HISTORY FNEC_BENCH_TARGET
+    cd "${tmp}"
+    PATH="${real}/bin:${PATH}" REAL_HOME="${real}/home" REAL_TMP="${real}/rtmp" REAL_BIN="${real}/bin" \
+      FNEC_LOCAL_DIR="${tmp}/ws" FNEC_BENCH_OUT="${tmp}/out/sw.csv" FNEC_BOOTSTRAP_RUST=0 \
+      FNEC_BENCH_DECKS="$1" FNEC_BENCH_SOLVERS="hallen" FNEC_BENCH_EXECS="cpu gpu" \
+      FNEC_BENCH_RUNS="$2" "${S}/pi-remote-benchmark.sh" h rr < /dev/null > "${tmp}/real.out" 2>&1
+  ) || real_rc=$?
+}
+sweep_refused() {
+  real_sweep "sweep.nec a.nec" 3 &&
+    [[ "${real_rc}" -eq 2 ]] &&
+    # One fnec run of the sweep per exec: its repeats are skipped.
+    [[ "$(command grep -c '^sweep.nec$' "${real}/home/decks.log")" -eq 2 ]] &&
+    [[ "$(command grep -c '^a.nec$' "${real}/home/decks.log")" -eq 6 ]] &&
+    [[ "$(command grep -c 'error: sweep.nec solved 2 frequency points .*(FND-462)' "${tmp}/real.out")" -eq 2 ]] &&
+    command grep -qF 'error: sweep.nec solved 2 frequency points (solver=hallen exec=gpu)' "${tmp}/real.out" &&
+    pyc "${tmp}/out/sw.csv" <<'PY'
+import csv, sys
+rows = list(csv.DictReader(open(sys.argv[1], newline="")))
+sw = [r for r in rows if r["deck"] == "sweep.nec"]
+ok = [r for r in rows if r["deck"] == "a.nec"]
+assert [r["exec_mode"] for r in sw] == ["cpu", "gpu"], sw
+for r in sw:
+    assert r["status"] == "fail", r
+    assert all(r[c] == "" for c in ("diag_mode", "pulse_rhs", "freq_mhz", "abs_res", "rel_res", "diag_spread", "sin_rel_res")), r
+assert len(ok) == 6 and all(r["status"] == "ok" and r["diag_mode"] == "m-hallen" for r in ok), ok
+PY
+}
+check "remote: a sweep deck fails once per exec, fields blank, repeats skipped, said, exit 2 (FND-462)" sweep_refused
+sweep_fail_blank() {
+  real_sweep "sweepfail.nec" 1 &&
+    [[ "${real_rc}" -eq 2 ]] &&
+    command grep -qF 'error: sweepfail.nec solved 2 frequency points' "${tmp}/real.out" &&
+    pyc "${tmp}/out/sw.csv" <<'PY'
+import csv, sys
+rows = list(csv.DictReader(open(sys.argv[1], newline="")))
+assert len(rows) == 2, rows
+for r in rows:
+    assert r["status"] == "fail" and r["diag_mode"] == "" and r["freq_mhz"] == "", r
+PY
+}
+check "remote: a sweep whose fnec fails still has its per-point fields blank (FND-462)" sweep_fail_blank
 
 if [[ "${failures}" -ne 0 ]]; then
   echo "${failures} check(s) failed"
