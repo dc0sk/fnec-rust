@@ -154,8 +154,9 @@ import csv, sys
 rows = list(csv.reader(open(sys.argv[1], newline="")))
 assert rows[0][0] == "deck" and len(rows) == 2, rows
 r = rows[1]
-assert len(r) == 11 and r[0] == sys.argv[2] and r[3] == "u@h,x" and r[4] == "2", r
+assert len(r) == 13 and r[0] == sys.argv[2] and r[3] == "u@h,x" and r[4] == "2", r
 assert r[5] == "10.000" and r[6] == "20.000" and r[10] == sys.argv[3], r
+assert r[7] == "+100.00%" and (r[11], r[12]) == ("0", "0"), r   # all ok: no failed runs (FND-473)
 PY
 }
 check "trend reads a quoted deck and writes its row as CSV" trend_ok
@@ -798,12 +799,12 @@ import csv, sys
 sec = open(sys.argv[1]).read().split("--- ")
 body = lambda i: sec[i].split("\n", 1)[1].strip()
 s1 = [l.split() for l in body(1).splitlines()]
-assert s1 == [["s.nec", "sinusoidal", "gpu", "30.0000"]], s1
+assert s1 == [["s.nec", "sinusoidal", "gpu", "30.0000", "runs=3", "failed=1"]], s1
 s2 = sorted(l.split() for l in body(2).splitlines())
 assert s2 == [["pulse", "2"], ["sinusoidal", "1"], ["zz", "1"]], s2
 fb = list(csv.reader(body(3).splitlines()))
-assert len(fb) == 3 and all(len(r) == 18 for r in fb), fb
-assert sorted(r[7] for r in fb) == ["r1", "r2", "r4"], fb
+assert len(fb) == 2 and all(len(r) == 18 for r in fb), fb
+assert sorted(r[7] for r in fb) == ["r1", "r2"], fb   # r4 failed: not a fallback (FND-473)
 s4 = [l.split() for l in body(4).splitlines()]
 assert s4 == [["s.nec", "gpu", "3.000000e-05", "9.000000e-05"]], s4
 s5 = [l.split() for l in body(5).splitlines()]
@@ -818,7 +819,7 @@ summary_r12_ok() {
 import sys
 sec = open(sys.argv[1]).read().split("--- ")
 body = lambda i: sec[i].split("\n", 1)[1].strip()
-assert [l.split() for l in body(1).splitlines()] == [["q.nec", "sinusoidal", "cpu", "100.0000"]], body(1)
+assert [l.split() for l in body(1).splitlines()] == [["q.nec", "sinusoidal", "cpu", "100.0000", "runs=1", "failed=0"]], body(1)
 assert body(3) == "None found." and body(4) == "" and body(5) == "", sec
 PY
 }
@@ -887,7 +888,7 @@ select_summary() {
 import csv, sys
 sec = open(sys.argv[1]).read().split("--- ")
 body = lambda i: sec[i].split("\n", 1)[1].strip()
-assert [l.split() for l in body(1).splitlines()] == [["t.nec", "sinusoidal", "cpu", "200.0000"]], body(1)
+assert [l.split() for l in body(1).splitlines()] == [["t.nec", "sinusoidal", "cpu", "200.0000", "runs=2", "failed=0"]], body(1)
 # Section 3 prints A's fallback row from the plain conversion: B's rows come
 # first in the file, so an unfiltered copy would print rB1 here.
 fb = list(csv.reader(body(3).splitlines()))
@@ -1313,6 +1314,65 @@ assert (r["base_runs"], r["base_avg_ms"], r["base_abs_res"], r["cand_abs_res"]) 
 ' "${tmp}/fr.out"
 }
 check "even points: the row mean, unchanged (a residual with an n/a reads 3.4e-2, not 5.05e-2)" even_row_mean
+
+# --- FND-473: trend and summary say when runs failed ---------------------------
+# Snapshots in time order: s1 (sha a1), s2 (a2), s3 (a3); one combo throughout.
+# hrow sha src ts status elapsed
+hrow() { echo "{'git_sha':'$1','source_csv':'$2','timestamp_utc':'$3','status':'$4','elapsed_ms':'$5','deck':'f.nec'}"; }
+T1=2026-12-01T00:00:00Z T2=2026-12-02T00:00:00Z T3=2026-12-03T00:00:00Z
+# trend_is: history records, then the expected (snapshots, first, latest,
+# delta, sha, source, first_failed, latest_failed) of the one combo.
+trend_is() {
+  fx "${tmp}/tf.csv" history "[$1]" &&
+    "${S}/pi-benchmark-history.sh" trend "${tmp}/tf.csv" > "${tmp}/tf.out" 2> "${tmp}/tf.err" &&
+    pyc "${tmp}/tf.out" "$2" <<'PY'
+import csv, sys
+rows = list(csv.reader(open(sys.argv[1], newline="")))
+assert rows[0][11:] == ["first_failed", "latest_failed"] and len(rows) == 2, rows
+r = rows[1]
+got = [r[4], r[5], r[6], r[7], r[9], r[10], r[11], r[12]]
+assert len(r) == 13 and got == sys.argv[2].split(","), (got, r)
+PY
+}
+trend_latest_failed() {
+  trend_is "$(hrow a1 r1.csv $T1 ok 10),$(hrow a2 r2.csv $T2 ok 20),$(hrow a3 r3.csv $T3 fail 5),$(hrow a3 r3.csv $T3 fail 7)" \
+    "3,10.000,n/a,n/a,a3,r3.csv,0,2"
+}
+check "trend: a latest snapshot whose runs all failed is the latest, avg n/a, failed counted" trend_latest_failed
+trend_first_failed() {
+  trend_is "$(hrow a1 r1.csv $T1 fail 5),$(hrow a2 r2.csv $T2 ok 10),$(hrow a3 r3.csv $T3 ok 20)" \
+    "3,10.000,20.000,+100.00%,a3,r3.csv,0,0"
+}
+check "trend: first is the earliest snapshot with an ok run, so a failed first keeps the delta" trend_first_failed
+trend_mixed() {
+  trend_is "$(hrow a1 r1.csv $T1 ok 10),$(hrow a1 r1.csv $T1 fail 99999),$(hrow a2 r2.csv $T2 ok 30),$(hrow a2 r2.csv $T2 fail 99999),$(hrow a2 r2.csv $T2 fail 99999)" \
+    "2,10.000,30.000,+200.00%,a2,r2.csv,1,2"
+}
+check "trend: a mixed snapshot averages its ok runs and counts the failed, first and latest" trend_mixed
+trend_all_failed() {
+  trend_is "$(hrow a1 r1.csv $T1 fail 5),$(hrow a2 r2.csv $T2 fail 6)" \
+    "2,n/a,n/a,n/a,a2,r2.csv,n/a,1" && [[ ! -s "${tmp}/tf.err" ]]
+}
+check "trend: a combo with no ok run anywhere prints n/a, no awk error" trend_all_failed
+
+summary_failed() {
+  fx "${tmp}/sf.csv" remote "[
+   {'deck':'a.nec','solver':'sinusoidal','status':'fail','elapsed_ms':'5','diag_mode':''},
+   {'deck':'a.nec','solver':'sinusoidal','status':'fail','elapsed_ms':'7','diag_mode':''},
+   {'deck':'b.nec','solver':'sinusoidal','status':'ok','elapsed_ms':'40','diag_mode':'sinusoidal'},
+   {'deck':'b.nec','solver':'sinusoidal','status':'fail','elapsed_ms':'99999','diag_mode':''}]" &&
+    "${S}/pi-benchmark-summary.sh" "${tmp}/sf.csv" > "${tmp}/sf.out" &&
+    pyc "${tmp}/sf.out" <<'PY'
+import sys
+sec = open(sys.argv[1]).read().split("--- ")
+body = lambda i: sec[i].split("\n", 1)[1].strip()
+s1 = sorted(l.split() for l in body(1).splitlines())
+assert s1 == [["a.nec", "sinusoidal", "cpu", "n/a", "runs=0", "failed=2"],
+              ["b.nec", "sinusoidal", "cpu", "40.0000", "runs=1", "failed=1"]], s1
+assert body(3) == "None found.", body(3)   # failed rows are not fallbacks
+PY
+}
+check "summary: a key whose runs all failed is listed n/a, failed runs counted, none a fallback" summary_failed
 
 if [[ "${failures}" -ne 0 ]]; then
   echo "${failures} check(s) failed"
