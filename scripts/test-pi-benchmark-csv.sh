@@ -358,9 +358,57 @@ history_refused() {
   local rc=0 h="${tmp}/out/badhist.csv"
   printf 'not,a,history\n' > "${h}"
   remote "${tmp}/canned-mixed.tsv" "${tmp}/out/hr.csv" FNEC_BENCH_HISTORY="${h}" || rc=$?
-  [[ "${rc}" -eq 1 ]] && out_has 'error: 1 of 2 runs failed; the CSV holds them as status=fail'
+  [[ "${rc}" -eq 1 ]] && out_has 'error: 1 of 2 runs failed; the CSV holds them as status=fail' &&
+    command grep -qF "error: the history append to ${h} did not complete (exit 1); the CSV is written: ${tmp}/out/hr.csv" "${tmp}/remote.out" &&
+    [[ -s "${tmp}/out/hr.csv" ]]
 }
 check "remote: failed runs and a refused history append: both said, exit 1" history_refused
+# The helper as found beside the script (FND-474): a copy of the scripts with
+# the helper changed. hcopy mode: noexec (helper without its exec bit),
+# missing, or rc2 (a helper that exits 2).
+hcopy() {
+  local d="${tmp}/hcopy"
+  rm -rf "${d}"; mkdir -p "${d}"
+  cp "${S}/pi-remote-benchmark.sh" "${S}/bench_csv_io.py" "${S}/pi-benchmark-history.sh" "${d}/" || return 1
+  case "$1" in
+    noexec) chmod -x "${d}/pi-benchmark-history.sh" ;;
+    missing) rm "${d}/pi-benchmark-history.sh" ;;
+    rc2) printf '#!/usr/bin/env bash\nexit 2\n' > "${d}/pi-benchmark-history.sh" ;;
+  esac
+}
+hremote() { # canned, out-csv, history: the copy of the script, stdout to remote.out
+  rm -f "${tmp}/mark".* "$2" "$3"
+  (
+    unset FNEC_BENCH_TARGET FNEC_REMOTE_REPO_SUBDIR
+    cd "${tmp}"
+    env PATH="${stub}:${PATH}" STUB_MARK="${tmp}/mark" STUB_CANNED="$1" \
+      FNEC_LOCAL_DIR="${tmp}/ws" FNEC_BENCH_OUT="$2" FNEC_BOOTSTRAP_RUST=0 FNEC_BENCH_HISTORY="$3" \
+      bash "${tmp}/hcopy/pi-remote-benchmark.sh" h < /dev/null > "${tmp}/remote.out" 2>&1
+  )
+}
+helper_noexec() {
+  hcopy noexec && hremote "${tmp}/canned-ok.tsv" "${tmp}/out/hn.csv" "${tmp}/out/hn-hist.csv" &&
+    pyc "${tmp}/out/hn-hist.csv" <<'PY'
+import csv, sys
+rows = list(csv.DictReader(open(sys.argv[1], newline="")))
+assert [r["status"] for r in rows] == ["ok"], rows
+PY
+}
+check "remote: a history helper without its exec bit still appends, exit 0 (FND-474)" helper_noexec
+helper_missing() {
+  local rc=0
+  hcopy missing && { hremote "${tmp}/canned-ok.tsv" "${tmp}/out/hm.csv" "${tmp}/out/hm-hist.csv" || rc=$?; } &&
+    [[ "${rc}" -eq 1 && ! -e "${tmp}/mark.rsync" && ! -e "${tmp}/out/hm.csv" && ! -e "${tmp}/out/hm-hist.csv" ]] &&
+    command grep -qF "error: FNEC_BENCH_HISTORY is set but the history helper is missing: ${tmp}/hcopy/pi-benchmark-history.sh" "${tmp}/remote.out"
+}
+check "remote: a missing history helper is refused before any sync, exit 1 (FND-474)" helper_missing
+helper_rc2() {
+  local rc=0
+  hcopy rc2 && { hremote "${tmp}/canned-ok.tsv" "${tmp}/out/h2.csv" "${tmp}/out/h2-hist.csv" || rc=$?; } &&
+    [[ "${rc}" -eq 1 && -s "${tmp}/out/h2.csv" ]] &&
+    command grep -qF "error: the history append to ${tmp}/out/h2-hist.csv did not complete (exit 2); the CSV is written: ${tmp}/out/h2.csv" "${tmp}/remote.out"
+}
+check "remote: a history helper exiting 2 is exit 1, not passed through (FND-474)" helper_rc2
 remote_refused() {
   local rc=0
   remote "${tmp}/canned-bad.tsv" "${tmp}/out/bad.csv" || rc=$?

@@ -1066,7 +1066,8 @@ summary counts them per deck, solver and scenario (`failed=N`, a key whose
 runs all failed listed with `n/a` averages), and an `error:` line says how
 many; `1` refused or not completed: an empty deck, solver or scenario list,
 an unknown scenario (refused before the sync), a failed sync, toolchain check
-or remote run, no rows, malformed rows, or a refused history append. Before
+or remote run, no rows, malformed rows, a history helper missing (refused
+before the sync, FND-474), or a history append that did not complete. Before
 it, a run with failed runs exited 0, and its summary listed ok runs only.
 
 **Key env overrides**: `FNEC_BENCH_DECKS`, `FNEC_BENCH_SOLVERS`,
