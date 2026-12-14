@@ -1218,6 +1218,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Docs
 
+- **The Sommerfeld remainder's perfect-ground floor is explained and bounded**
+  (FND-430, #775; rejected as a defect). Toward a perfect ground the correction
+  keeps about 1e-4 Ω that does not depend on σ: the quadrature error of the
+  static term the remainder subtracts and adds back exactly. Removing it would
+  undo FND-239's tail subtraction, so the digits stay; a comment at the
+  add-back records the mechanism and a test holds the floor under 5e-4 Ω.
 - **The CLI guide says `pi-remote-benchmark.sh` builds a debug fnec** (FND-472,
   #767); it said "builds release". `docs/benchmarks.md` now says remote rows
   are timed on a debug build.
