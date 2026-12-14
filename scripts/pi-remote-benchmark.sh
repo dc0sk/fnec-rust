@@ -12,7 +12,9 @@ Arguments:
   ssh-target          Optional remote SSH target, for example: user@192.168.1.10
                       If omitted, FNEC_BENCH_TARGET is used.
   remote-repo-subdir  Optional remote path under HOME
-                      (default: FNEC_REMOTE_REPO_SUBDIR or git/fnec-rust)
+                      (default: FNEC_REMOTE_REPO_SUBDIR or git/fnec-rust);
+                      [A-Za-z0-9._-] names joined by /, no . or ..
+                      component, else refused before the sync (FND-470)
 
 Environment overrides:
   FNEC_LOCAL_DIR       Local workspace to sync (default: current directory)
@@ -96,6 +98,16 @@ for pair in "FNEC_BENCH_DECKS=${bench_decks}" "FNEC_BENCH_SOLVERS=${bench_solver
     exit 1
   fi
 done
+# The remote subdir is a path under the remote home, synced with --delete:
+# plain names only (FND-470). A "." or ".." component would point the sync at
+# the home itself or above it, and rsync and the remote cd read it through
+# the remote shell, where a quote or space breaks it.
+if [[ ! "${remote_repo_subdir}" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] ||
+  [[ "/${remote_repo_subdir}/" == */./* || "/${remote_repo_subdir}/" == */../* ]]; then
+  echo "error: remote repo subdir must be a relative path of [A-Za-z0-9._-] names, no . or .. component: ${remote_repo_subdir}" >&2
+  exit 1
+fi
+
 for bench_exec in ${bench_execs}; do
   case "${bench_exec}" in
     cpu-single | cpu | hybrid | gpu) ;;
@@ -165,10 +177,15 @@ else
   }
 fi
 
+# One POSIX single-quoted word for the remote login shell, whatever the value
+# holds (FND-470): each ' becomes '\''. A deck or solver with a quote reached
+# the remote command as a quote of its own and broke or rewrote it.
+sq() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
+
 echo "[3/4] Running remote benchmarks"
 remote_rc=0
 ssh -o BatchMode=yes "${ssh_target}" \
-  "REMOTE_REPO_SUBDIR='${remote_repo_subdir}' BENCH_DECKS='${bench_decks}' BENCH_SOLVERS='${bench_solvers}' BENCH_EXECS='${bench_execs}' BENCH_RUNS='${bench_runs}' bash -s" <<'EOF' > "${raw_tsv}" || remote_rc=$?
+  "REMOTE_REPO_SUBDIR=$(sq "${remote_repo_subdir}") BENCH_DECKS=$(sq "${bench_decks}") BENCH_SOLVERS=$(sq "${bench_solvers}") BENCH_EXECS=$(sq "${bench_execs}") BENCH_RUNS=$(sq "${bench_runs}") bash -s" <<'EOF' > "${raw_tsv}" || remote_rc=$?
 set -euo pipefail
 
 # Each run's output goes to a directory of this run's own (FND-466). A fixed
