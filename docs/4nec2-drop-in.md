@@ -43,6 +43,8 @@ scripts/build-windows-kernel.sh            # writes ~/.cache/fnec-windows-kernel
 
 The script cross-compiles fnec for `x86_64-pc-windows-gnu` in a rust container pinned by digest. It checks that the binary imports only DLLs every Windows 10+ install ships, and writes `fnec.exe` plus six copies under 4nec2's kernel names. `BUILD-INFO` records the image, the compiler, the linker and every file's sha256. The build is not yet byte-reproducible: two builds of one commit have differed.
 
+Under SELinux (enforcing on Fedora) the container may not read or write a plain bind mount of your home, so the script never mounts the checkout: it copies the working tree (tracked and untracked files, with their own modification times) into `work.*` under the output directory, mounts that copy and its two caches (`target`, `cargo-home`) with `:Z`, and removes the copy when it exits. Only directories the script made are relabelled; your checkout keeps its label, and label separation is never turned off (FND-451). A `target` or `cargo-home` it did not make is refused: delete an older run's output directory once if the script says so. It takes the host-wide build lock.
+
 ## Install
 
 4nec2 **chooses its kernel by segment count** (observed: decks of 9 to 84 segments ran `Nec2dXS1k5`, and a 2001-segment deck ran `Nec2dXS3k0`). So replace **all six** names. Replacing one would leave larger decks on the old kernel, silently.

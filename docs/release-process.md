@@ -94,6 +94,13 @@ to write inside the worktree or on a tmpfs. Assets land in
 `~/.cache/fnec-release-v<version>`, and the cargo cache in `~/.cache/fnec-release-build`.
 `--dry-run` builds and checks without the tag, for trying the pipeline first.
 
+The container never mounts the checkout (FND-483): the script copies the
+working tree into `work.*` under `~/.cache/fnec-release-build`, mounts that copy
+and the build directory's caches with `:Z` (under SELinux, which relabels them),
+and removes the copy when it exits. A cache directory there that the script did
+not make, such as one from a release before this change, is refused: delete
+`~/.cache/fnec-release-build` once and rerun.
+
 **Why a container** (FND-168): a native artifact inherits the build host's glibc.
 On a rolling-release host, 0.19.0's new `sinh`/`cosh` calls bound GLIBC_2.44. The
 host-built wheel would have stopped loading on every older distro, and maturin
