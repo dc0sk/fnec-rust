@@ -1162,3 +1162,84 @@ fn cpu_sweep_is_ordered_and_identical_to_a_single_thread_run() {
     }
     assert_eq!(parallel, run(Some("1")), "4 threads and 1 thread disagree");
 }
+
+/// FND-475: `fnec converge --exec hybrid` has no GPU lane. Every point says it
+/// ran on the CPU (it said `hybrid`), the run says why once, unprefixed, and
+/// the numbers are the `--exec cpu` run's, byte for byte.
+#[test]
+fn converge_under_hybrid_says_cpu_on_every_point_and_why_once() {
+    let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let deck_path = workspace_root.join("corpus/frequency-sweep-dipole.nec");
+    let run = |exec: &str| {
+        Command::new(env!("CARGO_BIN_EXE_fnec"))
+            .args(["converge", "--exec", exec])
+            .arg(&deck_path)
+            .output()
+            .unwrap_or_else(|e| panic!("Failed to run fnec converge --exec {exec}: {e}"))
+    };
+    let hybrid = run("hybrid");
+    let cpu = run("cpu");
+    let stderr = String::from_utf8_lossy(&hybrid.stderr);
+    assert!(
+        hybrid.status.success(),
+        "converge --exec hybrid failed:\n{stderr}"
+    );
+    assert!(cpu.status.success(), "converge --exec cpu failed");
+
+    // A probe's diag lines carry a `mesh Nx: ` prefix: match after it, and
+    // count them, so zero lines cannot pass (3 meshes x 5 frequencies).
+    let diag: Vec<&str> = stderr.lines().filter(|l| l.contains(": diag: ")).collect();
+    assert_eq!(diag.len(), 15, "expected 15 probe diag lines:\n{stderr}");
+    for line in &diag {
+        assert!(
+            line.contains(" exec=cpu "),
+            "a CPU point not saying so: {line}"
+        );
+    }
+
+    let why = "info: --exec hybrid runs on the CPU only: fnec converge solves one frequency";
+    let said: Vec<&str> = stderr.lines().filter(|l| l.contains(why)).collect();
+    assert_eq!(said.len(), 1, "the reason once for the run:\n{stderr}");
+    assert!(
+        said[0].starts_with(why),
+        "the reason carries no mesh prefix: {}",
+        said[0]
+    );
+
+    let cpu_err = String::from_utf8_lossy(&cpu.stderr);
+    assert!(
+        !cpu_err.contains("--exec hybrid"),
+        "--exec cpu says nothing of hybrid:\n{cpu_err}"
+    );
+    assert_eq!(
+        hybrid.stdout, cpu.stdout,
+        "hybrid changes labels, not numbers"
+    );
+}
+
+/// FND-475: a one-frequency deck under `--exec hybrid` opens no lane, and says
+/// so as the other reasons do; it was silent.
+#[test]
+fn hybrid_on_one_frequency_says_it_runs_on_the_cpu() {
+    let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let deck_path = workspace_root.join("corpus/dipole-ex1-freesp-51seg.nec");
+    let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+        .args(["--exec", "hybrid"])
+        .arg(&deck_path)
+        .output()
+        .unwrap_or_else(|e| panic!("Failed to run fnec --exec hybrid: {e}"));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "fnec --exec hybrid failed:\n{stderr}");
+    let said = stderr
+        .lines()
+        .filter(|l| *l == "info: --exec hybrid runs on the CPU only: one frequency point (the lane needs a sweep)")
+        .count();
+    assert_eq!(said, 1, "the one-point reason, once:\n{stderr}");
+    common::assert_points_say_what_ran(&stderr);
+    assert!(
+        stderr
+            .lines()
+            .any(|l| l.starts_with("diag:") && l.contains(" exec=cpu ")),
+        "{stderr}"
+    );
+}

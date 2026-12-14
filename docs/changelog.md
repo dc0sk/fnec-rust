@@ -24,6 +24,13 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`fnec converge --exec hybrid` says its points ran on the CPU** (FND-475,
+  #772). A probe has no GPU lane, yet every `diag:` line read `exec=hybrid`;
+  it now reads `exec=cpu`, and one `info:` line says hybrid runs on the CPU
+  only there. The label is fixed where it is made (`exec_label` names the
+  device, never the request), and the main command now says the same of a
+  one-frequency deck under `--exec hybrid`, which was silent.
+
 - **`pi-remote-benchmark.sh` appends to the history whatever the helper's
   mode, and refuses a run whose history append cannot happen** (FND-474,
   #769). With `FNEC_BENCH_HISTORY` set and `pi-benchmark-history.sh` not
