@@ -848,7 +848,9 @@ on a run with a negative-resistance load. A positive answer that is still wrong 
 caught: through the 1 λ wire's antiresonance the correction read 2.5× and 4.9× the
 MPIE's R at 27 and 28 MHz (FND-415). The low-height warning prices the correction on
 the run's own currents and names it only where it would apply, so an end-fed or `EX 4`
-deck is not sent to a correction that then declines. A sweep declines row by row and
+deck is not sent to a correction that then declines; `fnec converge` prints each mesh's
+low-height warning after that mesh is solved, for the same reason, and inside a study the
+decline names a larger `--factors` or `--solver mpie` instead of `fnec converge`. A sweep declines row by row and
 says so once, after the sweep, naming the declined frequencies; the per-point warning
 prints only on a single-frequency run. `fnec match` prices the `rcm` impedance of a
 declined point and exits 0, the solve's warning on its stderr (as for every decline,

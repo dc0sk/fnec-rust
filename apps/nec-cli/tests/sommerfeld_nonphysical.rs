@@ -115,6 +115,12 @@ fn a_correction_that_makes_the_resistance_negative_is_declined() {
     // What the correction would have printed (−2296.5 + j2224.2 Ω, 2026-12-14)
     // is in the warning, negative.
     assert!(w.contains("impedance -2"), "{w}");
+    // One minus sign for R and X, the ASCII one the tables print: the rcm value
+    // here is 2931.8 − j3592.6.
+    assert!(
+        w.contains(" - j3592.") && !w.contains('\u{2212}'),
+        "a negative X must read like a negative R: {w}"
+    );
 }
 
 /// A current source (`EX 4`), which the MPIE refuses: the decline does not name
@@ -284,7 +290,14 @@ fn converge_calls_a_row_with_mixed_ground_models_not_comparable() {
         "{out}"
     );
     assert!(err.contains("is not comparable across the meshes"), "{err}");
-    assert_eq!(nonphysical_lines(&err).len(), 1, "{err}");
+    let w = nonphysical_lines(&err);
+    assert_eq!(w.len(), 1, "{err}");
+    // Inside a study the remedy is a finer study, not `fnec converge` itself.
+    assert!(
+        !w[0].contains(CONVERGE_REMEDY) && w[0].contains("larger `--factors`"),
+        "{}",
+        w[0]
+    );
 
     let json = fnec(
         "np-conv.nec",
@@ -351,4 +364,25 @@ fn match_prices_the_rcm_impedance_of_a_declined_point() {
         "{}",
         stderr(&somm)
     );
+}
+
+/// `fnec converge`'s low-ground advice is priced on each mesh's solved currents:
+/// the end-fed λ/2 at 63 segments, where the correction would decline, is not
+/// sent to it; at 189, where it applies, it is (FND-481).
+#[test]
+fn converge_names_the_correction_only_on_a_mesh_where_it_applies() {
+    let deck = half_lambda_end_fed(21);
+    let o = fnec("np-conv-adv.nec", &["converge", "--factors", "3,9"], &deck);
+    let err = stderr(&o);
+    assert!(o.status.success(), "{err}");
+    let advice = |prefix: &str| {
+        err.lines()
+            .find(|l| l.starts_with(prefix) && l.contains("above finite ground"))
+            .unwrap_or_else(|| panic!("no `{prefix}` low-ground caveat:\n{err}"))
+            .to_string()
+    };
+    let coarse = advice("mesh 3x: ");
+    let fine = advice("mesh 9x: ");
+    assert!(!coarse.contains(SOMMERFELD_REMEDY), "{coarse}");
+    assert!(fine.contains(SOMMERFELD_REMEDY), "{fine}");
 }

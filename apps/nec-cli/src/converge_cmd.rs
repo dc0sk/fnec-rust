@@ -810,7 +810,10 @@ fn warn_sommerfeld_once(outcomes: &[(u32, f64, solve_session::SommerfeldOutcome)
     type Hits = Vec<(f64, Vec<u32>)>;
     let mut kinds: Vec<(&'static str, String, Hits)> = Vec::new();
     for (factor, freq_hz, o) in outcomes {
-        let Some(w) = solve_session::sommerfeld_decline_warning(*o) else {
+        let Some(w) = solve_session::sommerfeld_decline_warning_in(
+            *o,
+            solve_session::DeclineSaidBy::Converge,
+        ) else {
             continue;
         };
         let kind = o.gsolver_label().unwrap_or("?");

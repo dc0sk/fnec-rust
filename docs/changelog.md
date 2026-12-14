@@ -25,7 +25,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Fixed
 
 - **`--ground-solver sommerfeld` no longer prints a negative resistance as
-  corrected** (FND-481, #783). On a feed carrying a small fraction of the
+  corrected** (FND-481, #781). On a feed carrying a small fraction of the
   wire's peak current — a 1 λ wire fed at its centre, a λ/2 fed at its end —
   the correction turned the resistance negative and the `diag:` line said
   `sommerfeld-applied`: the 1 λ wire 0.012 λ over `GN 2` 13 / 0.005 read
@@ -39,6 +39,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   declined: it now prices the correction on the run's own currents and names
   it only where it would apply. A sweep declines row by row and names the
   declined frequencies once; `fnec match` prices the `rcm` impedance (exit 0).
+  `fnec converge` prints each mesh's low-height warning after that mesh is
+  solved, naming the correction only where it applies at every frequency
+  (it named it before the solve, from the geometry alone, for an end-fed
+  λ/2 it then declined at 63 segments). Inside a study the decline names a
+  larger `--factors` or `--solver mpie` rather than `fnec converge`. The
+  decline prints a negative R and a negative X with the same ASCII `-`.
   A positive answer that is still wrong beside such a feed is not caught
   (FND-415, open).
 
@@ -884,7 +890,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Changed
 
 - **`fnec converge` calls a row whose meshes priced different ground models
-  `SETTLED not-comparable`** (FND-481, #783). Under `--ground-solver
+  `SETTLED not-comparable`** (FND-481, #781). Under `--ground-solver
   sommerfeld` the correction can apply on one mesh and decline on another
   (an end-fed λ/2 0.03 λ up declines at 63 segments and applies at 189); such
   a row was judged as a mesh series, including the existing mix of

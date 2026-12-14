@@ -308,6 +308,10 @@ pub(super) struct FrequencySolveResult {
     /// run says once that V and I are not the corrected solve's (FND-286), and
     /// once that a correction below its measured band is caveated (FND-325).
     pub(super) sommerfeld_outcome: SommerfeldOutcome,
+    /// Whether `--ground-solver sommerfeld`, asked for on this rcm point, would
+    /// apply ([`correction_would_apply`]); `false` off rcm. A caller that shows
+    /// the caveats itself names the correction only where it is true (FND-481).
+    pub(super) sommerfeld_would_apply: bool,
     /// What this point's resolved loads were, for the sweep's aggregate caveat
     /// (FND-209): the deck alone cannot say.
     pub(super) run_loads: nec_solver::validate::RunLoads,
@@ -1089,6 +1093,24 @@ fn warn_if_sommerfeld_declined(outcome: SommerfeldOutcome) {
 /// where it was not declined. One copy: the main command prints it per point and
 /// `fnec converge` once per run (FND-325).
 pub(crate) fn sommerfeld_decline_warning(outcome: SommerfeldOutcome) -> Option<String> {
+    sommerfeld_decline_warning_in(outcome, DeclineSaidBy::Run)
+}
+
+/// Who says a decline: its remedy differs, as `fnec converge` cannot tell its
+/// own user to run `fnec converge` (FND-481).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DeclineSaidBy {
+    /// The main command, `fnec match`'s child and every other single run.
+    Run,
+    /// `fnec converge`, already a mesh study.
+    Converge,
+}
+
+/// [`sommerfeld_decline_warning`] in the words of `said_by`.
+pub(crate) fn sommerfeld_decline_warning_in(
+    outcome: SommerfeldOutcome,
+    said_by: DeclineSaidBy,
+) -> Option<String> {
     match outcome {
         SommerfeldOutcome::DeclinedReceive => Some(
             "--ground-solver sommerfeld corrects a feedpoint impedance, and a \
@@ -1136,7 +1158,7 @@ pub(crate) fn sommerfeld_decline_warning(outcome: SommerfeldOutcome) -> Option<S
             freq_hz / 1e6,
             fmt_ohms(z_corrected),
             fmt_ohms(z_rcm),
-            nonphysical_remedy(mpie_takes_deck)
+            nonphysical_remedy(mpie_takes_deck, said_by)
         )),
         SommerfeldOutcome::NotRequested
         | SommerfeldOutcome::Applied
@@ -1144,12 +1166,14 @@ pub(crate) fn sommerfeld_decline_warning(outcome: SommerfeldOutcome) -> Option<S
     }
 }
 
-/// An impedance as the decline sentences print it: `R ± jX Ω`.
-fn fmt_ohms(z: Complex64) -> String {
+/// An impedance as the decline sentences print it: `R ± jX Ω`, both signs the
+/// ASCII `-` the feedpoint tables and the negative-resistance warning print, so a
+/// negative R and a negative X read alike (FND-481).
+pub(crate) fn fmt_ohms(z: Complex64) -> String {
     format!(
         "{:.3} {} j{:.3} Ω",
         z.re,
-        if z.im < 0.0 { "−" } else { "+" },
+        if z.im < 0.0 { '-' } else { '+' },
         z.im.abs()
     )
 }
@@ -1158,13 +1182,25 @@ fn fmt_ohms(z: Complex64) -> String {
 /// the deck — it refuses a feed at a free wire end and a current source, the
 /// decks this decline also meets (FND-481, as FND-276 for the low-ground advice)
 /// — and a mesh study always, since such a feed needs a fine mesh on any solver.
-pub(crate) fn nonphysical_remedy(mpie_takes_deck: bool) -> &'static str {
-    if mpie_takes_deck {
-        "Re-run with `--solver mpie`, and check its mesh with `fnec converge --solver mpie`: \
-         at such a feed it needs a fine one"
-    } else {
-        "The MPIE does not take this deck (a feed at a free wire end, or a current \
-         source); check how far the impedance moves with the mesh with `fnec converge`"
+pub(crate) fn nonphysical_remedy(mpie_takes_deck: bool, said_by: DeclineSaidBy) -> &'static str {
+    match (mpie_takes_deck, said_by) {
+        (true, DeclineSaidBy::Run) => {
+            "Re-run with `--solver mpie`, and check its mesh with `fnec converge --solver mpie`: \
+             at such a feed it needs a fine one"
+        }
+        (false, DeclineSaidBy::Run) => {
+            "The MPIE does not take this deck (a feed at a free wire end, or a current \
+             source); check how far the impedance moves with the mesh with `fnec converge`"
+        }
+        (true, DeclineSaidBy::Converge) => {
+            "Re-run the study with `--solver mpie`, with factors fine enough that its own \
+             rows settle: at such a feed it needs a fine mesh"
+        }
+        (false, DeclineSaidBy::Converge) => {
+            "The MPIE does not take this deck (a feed at a free wire end, or a current \
+             source); re-run the study with larger `--factors` to see how far the \
+             impedance moves with a finer mesh"
+        }
     }
 }
 
@@ -1509,6 +1545,8 @@ pub(crate) struct ProbePoint {
     /// What became of a `--ground-solver sommerfeld` request here; the caller
     /// prints its decline, once (FND-325).
     pub(crate) sommerfeld_outcome: SommerfeldOutcome,
+    /// See [`FrequencySolveResult::sommerfeld_would_apply`].
+    pub(crate) sommerfeld_would_apply: bool,
 }
 
 /// Solve a parsed deck for its feedpoints, as a helper route does: the geometry,
@@ -1563,6 +1601,23 @@ pub(crate) fn probe_feedpoints(
         }
     }
 
+    // `fnec converge`'s low-ground caveat, printed after the mesh is solved, with
+    // the correction named only where it applies at every solved frequency: the
+    // geometric verdict alone sent an end-fed λ/2 to a correction that declined
+    // on the coarse mesh (FND-481). `Some(remedies)` holds the caveat back.
+    let low_ground_after_solve = (print_caveats
+        && which == ProbeFrequencies::All
+        && !matches!(cfg.solver_mode, SolverMode::Mpie)
+        && nec_solver::validate::low_ground_caveat_swept(
+            deck,
+            &segs,
+            &ground,
+            &freqs,
+            false,
+            cfg.remedies,
+        )
+        .is_some())
+    .then_some(cfg.remedies);
     // The Hallén caveats describe the Hallén geometry; the MPIE solves what they
     // warn of, as `solve_frequency_point` itself skips them there.
     if print_caveats && !matches!(cfg.solver_mode, SolverMode::Mpie) {
@@ -1577,15 +1632,24 @@ pub(crate) fn probe_feedpoints(
                 false,
                 cfg.remedies,
             ),
-            ProbeFrequencies::All => nec_solver::validate::hallen_geometry_caveats_swept(
-                deck,
-                &segs,
-                &[],
-                &ground,
-                &freqs,
-                false,
-                cfg.remedies,
-            ),
+            // The low-ground caveat is the list's last, and waits for the solve:
+            // whether it may name the correction is priced on the solved
+            // currents (FND-481), and the probe has none yet.
+            ProbeFrequencies::All => {
+                let mut all = nec_solver::validate::hallen_geometry_caveats_swept(
+                    deck,
+                    &segs,
+                    &[],
+                    &ground,
+                    &freqs,
+                    false,
+                    cfg.remedies,
+                );
+                if low_ground_after_solve.is_some() {
+                    all.pop();
+                }
+                all
+            }
         };
         for w in shown {
             eprintln!("{}warning: {w}", cfg.stderr_prefix);
@@ -1612,6 +1676,7 @@ pub(crate) fn probe_feedpoints(
     let threshold = nec_solver::validate::residual_caveat_threshold()?;
     let mut worst_rel: Option<f64> = None;
     let mut points = Vec::with_capacity(freqs.len());
+    let freqs_all = freqs.clone();
     for freq_hz in freqs {
         let solved = solve_frequency_point(
             deck,
@@ -1657,7 +1722,24 @@ pub(crate) fn probe_feedpoints(
             feedpoints,
             diag_line: solved.diag_line,
             sommerfeld_outcome: solved.sommerfeld_outcome,
+            sommerfeld_would_apply: solved.sommerfeld_would_apply,
         });
+    }
+    if let Some(remedies) = low_ground_after_solve {
+        let applies = points.iter().all(|p| p.sommerfeld_would_apply);
+        if let Some(w) = nec_solver::validate::low_ground_caveat_swept(
+            deck,
+            &segs,
+            &ground,
+            &freqs_all,
+            false,
+            nec_solver::validate::Remedies {
+                sommerfeld: remedies.sommerfeld.filter(|_| applies),
+                ..remedies
+            },
+        ) {
+            eprintln!("{}warning: {w}", cfg.stderr_prefix);
+        }
     }
     // FND-302 once per probe, at its worst point, as the main command does per run.
     if let Some(w) =
@@ -2267,6 +2349,20 @@ pub(super) fn solve_frequency_point(
     // topologies, junction-fed V/I inaccuracy, and the reflection-coefficient
     // near-ground impedance. The MPIE solves all three correctly (junctions/loops,
     // and the Sommerfeld surface wave in the Z-matrix), so skip them there.
+    // Whether the correction, priced on this point's currents, would apply: the
+    // low-ground advice names it only then, here and in a caller that shows the
+    // caveats itself (FND-481).
+    let sommerfeld_would_apply = !matches!(solver_mode, SolverMode::Mpie)
+        && ground_solver == GroundSolver::Rcm
+        && correction_would_apply(
+            deck,
+            segs,
+            &feed_i_vec,
+            &rows,
+            freq_hz,
+            ground,
+            run_loads.negative,
+        );
     if !matches!(solver_mode, SolverMode::Mpie) {
         // Through the shared producer (FND-020), so a caveat added there reaches
         // the distributed path too instead of only this one. A request that
@@ -2291,17 +2387,7 @@ pub(super) fn solve_frequency_point(
                     // And only where the correction, priced on this point's currents,
                     // would apply: it sent end-fed and `EX 4` decks, which the MPIE
                     // refuses, to a correction that printed negative R (FND-481).
-                    sommerfeld: (ground_solver == GroundSolver::Rcm
-                        && correction_would_apply(
-                            deck,
-                            segs,
-                            &feed_i_vec,
-                            &rows,
-                            freq_hz,
-                            ground,
-                            run_loads.negative,
-                        ))
-                    .then_some(CLI_SOMMERFELD_REMEDY),
+                    sommerfeld: sommerfeld_would_apply.then_some(CLI_SOMMERFELD_REMEDY),
                 },
             ),
             GeometryCaveats::ShownByCaller => Vec::new(),
@@ -2641,6 +2727,7 @@ pub(super) fn solve_frequency_point(
         min_feed_re,
         ran_on_gpu,
         sommerfeld_outcome,
+        sommerfeld_would_apply,
     })
 }
 

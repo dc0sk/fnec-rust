@@ -1817,6 +1817,7 @@ fn run_distributed_solve(
                     ran_on_gpu: exec_used == "gpu",
                     // The controller refuses --ground-solver sommerfeld.
                     sommerfeld_outcome: solve_session::SommerfeldOutcome::NotRequested,
+                    sommerfeld_would_apply: false,
                     // The controller refuses --loads-config, so the worker's
                     // loads are the deck's own.
                     run_loads: nec_solver::validate::RunLoads::of_run(
