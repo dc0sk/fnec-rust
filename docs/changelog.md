@@ -24,6 +24,17 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The device far-field pattern runs as GPU jobs of bounded work** (FND-422,
+  #780). `--exec gpu` computed an RP grid as one dispatch of every direction
+  over every segment: one GPU job with no bound, and amdgpu resets the GPU under
+  a job past its 2 s lockup timeout. The CLI's largest pattern (1e6 directions
+  over 10 000 segments) is about 1e10 updates, under a second on an RX 9070 XT,
+  so the risk was a slower GPU. The directions are now cut into jobs of the
+  device Hallén solve's budget (1e8 updates), one submit each, waited for in
+  turn; every RP card of the corpus is still one job, and the pattern is the
+  same bits however it is cut. A direction no job wrote now declines the device
+  pattern to the CPU instead of printing, and a pattern past the device's buffer
+  limits is refused by name.
 - **The G5 gate (`pi-benchmark-compare.sh --gpu-vs-cpu-max-pct`) compares
   GPU and CPU over the same points** (FND-476, #774, in part). It averaged the
   `gpu` rows and the CPU baseline's whatever points each covered: an
