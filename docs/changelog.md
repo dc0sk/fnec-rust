@@ -24,6 +24,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The Hallén corner term is resolved on long sections** (FND-487, FND-456,
+  #783). Each row's corner integral was formed from scratch with a fixed
+  number of points whatever its length: 1e-5 of the row maximum off at 3 λ,
+  of order 1 at 10 λ, and a source end just outside the breakpoint radius
+  fell inside one wide panel. The term is now two running integrals per
+  section and source, read by every row and by the node rows, in pieces no
+  longer than λ/16 or a twentieth of the section, graded toward the section's
+  nodes and every nearby source end. A section with more than one radius
+  keeps the per-row form. A 3 λ × 1500-segment bent wire solves in 3.7 s
+  instead of 5.9 s.
 - **The G5 gate (`pi-benchmark-compare.sh --gpu-vs-cpu-max-pct`) compares
   GPU and CPU over the same points** (FND-476, #774, in part). It averaged the
   `gpu` rows and the CPU baseline's whatever points each covered: an
@@ -865,6 +875,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Changed
 
+- **Hallén digits on electrically long bent wires** (FND-487, #783). A
+  90° L with 10 λ arms at 14 MHz, fed λ/4 from its end, reads 284.2 − j36.1 Ω
+  instead of 277.5 − j58.1 (nec2c 290.8 − j24.8); at twice the segments,
+  285.4 − j21.8 instead of 279.9 − j44.3 (nec2c 286.9 − j17.7). The other
+  decks measured (L, U, Z and H shapes, sections up to 5 λ) moved by less
+  than 0.1 Ω.
 - **A benchmark history holds one timing form, and says which** (FND-454,
   #773). Each `pi-benchmark-history.sh` row ends in a new column,
   `elapsed_form`: `point` for a local `fnec --bench-csv` file (fnec's solve time
