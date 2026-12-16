@@ -992,6 +992,18 @@ fn remainder_integrals(rho: f64, d: f64, k0: f64, eps_c: Complex64) -> [Complex6
         rho / (r * (r + d)),
         rho * rho / (r * (r + d) * (r + d)),
     ];
+    // The add-back is exact; the subtraction above went through the quadrature,
+    // so the result carries that quadrature's error on the subtracted term,
+    // `−c∞·E[g]` with `g = j·e^{−λd}·J_n(λρ)`, on top of the remainder's own.
+    // Toward a perfect ground the true remainder goes to zero and only that
+    // term is left, a floor independent of σ (FND-430: Im ≈ 9.3e-6 at d = 1.238,
+    // about 1e-4 Ω on FND-416's wires). At σ → ∞, `abs(kg)` exceeds the `45/d`
+    // limit, so `c∞` is never the integrand's asymptote inside the range: the
+    // subtraction removes nothing and leaves only its own error. Adding the term
+    // back through the same quadrature instead would cancel it, but that is
+    // `Q[f]`, the integral without the subtraction — FND-239's tail aliasing
+    // (9 % at `ρ/d = 1000`) returns. On real grounds the error is the
+    // remainder's own, measured 5e-7 to 1.2e-4 of it against 8× the nodes.
     for i in 0..6 {
         out[i] += j * c_inf[i] * laplace[SIX_ORDER[i]];
     }

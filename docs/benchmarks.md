@@ -70,7 +70,12 @@ rest). Rows measured before then are sequential for `cpu`. Per-point
 `elapsed_ms` is now wall time under contention with the other points in flight;
 `RAYON_NUM_THREADS=1 --exec cpu` is still the single-thread baseline. Since 2026-10-01
 `--exec hybrid` also runs a GPU lane beside the CPU pool on decks the GPU solves,
-so a hybrid row is no longer a CPU-only number (see `docs/cli-guide.md`).
+so a local hybrid sweep is no longer a CPU-only number (see `docs/cli-guide.md`).
+The lane needs a sweep: a one-point run has none. A `pi-remote-benchmark.sh` row
+times one frequency point (FND-462), so its `hybrid` scenario was the CPU pool
+under another name; since FND-480 the script refuses it, and hybrid is
+benchmarked locally, where the record's `run_exec` says whether the lane opened
+(FND-478).
 
 For explicit four-mode coverage, an additional local verification sweep was run on `corpus/frequency-sweep-dipole.nec` with `--solver hallen` and 3 repeats per mode:
 
@@ -97,8 +102,8 @@ kernel measurements and the GPU-beats-CPU crossover, see
 
 ## Method Notes
 
-- Local and remote CSV headers differ (`exec` vs `exec_mode`, timestamp naming, column order). `pi-benchmark-history.sh append` reorders the local form; `pi-benchmark-compare.sh` and `-summary.sh` find their columns by name in each file's header, so the local, remote (12 or 15 columns) and history forms are all read alike (FND-450).
-- `elapsed_ms` is not one quantity across forms: in a local (`fnec --bench-csv`) file it is fnec's own solve time per frequency point, in a remote file the wall clock of the whole run. `pi-benchmark-compare.sh` warns when its two files are of different forms and refuses `--max-delta-pct` between them. A history file can hold both (FND-454).
+- Local and remote CSV headers differ (`exec` vs `exec_mode`, timestamp naming, column order; the local form ends in `run_exec` since FND-478, the run's schedule beside the point's device, and every reader keys a local row whose `run_exec` is `hybrid` as `hybrid`, as a remote hybrid row was). `pi-benchmark-history.sh append` reorders the local form; `pi-benchmark-compare.sh` and `-summary.sh` find their columns by name in each file's header, so the local, remote (12 or 15 columns) and history forms are all read alike (FND-450).
+- `elapsed_ms` is not one quantity across forms: in a local (`fnec --bench-csv`) file it is fnec's own solve time per frequency point, in a remote file the wall clock of the whole run. `pi-benchmark-compare.sh` warns when its two files are of different forms and refuses `--max-delta-pct` between them. A history holds one form and records it in `elapsed_form` (FND-454).
 - Timing includes full CLI invocation path, not just kernel-only execution.
 - `pi-remote-benchmark.sh` times a debug build (`cargo build -q -p nec-cli`, `target/debug/fnec`), as it has since its first version; its rows are not release timings (FND-472).
 - `hybrid` and `gpu` can include fallback paths; mode counts are included to guard against drift.
