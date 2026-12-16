@@ -111,6 +111,18 @@ run "fmt (both trees)" bash -c "cd '$ROOT/bindings/fnec_py' && cargo fmt --all -
 
 run "clippy (workspace)" cargo clippy --workspace --all-targets -- -D warnings
 
+# The Windows build's own code (FND-438: the active-code-page decoder, the only
+# unsafe code in nec-cli) compiles nowhere else, so it is checked and linted for
+# the Windows target here and in CI. A host without the target fails here, by
+# name, rather than skip it: `rust-toolchain.toml` lists it, and
+# `rustup target add x86_64-pc-windows-gnu` installs it. The binary and its unit
+# tests (`--profile test` checks in test mode); the integration tests are Unix-only.
+run "clippy (nec-cli, x86_64-pc-windows-gnu)" bash -c \
+    'command -v rustup >/dev/null || { echo "rustup is not installed; the Windows target check needs it"; exit 1; }
+     rustup target list --installed | command grep -qx x86_64-pc-windows-gnu ||
+         { echo "the x86_64-pc-windows-gnu target is not installed: rustup target add x86_64-pc-windows-gnu"; exit 1; }
+     cargo clippy --locked --target x86_64-pc-windows-gnu -p nec-cli --bin fnec --profile test -- -D warnings'
+
 # pyo3 0.23 supports CPython up to 3.13; a newer local interpreter makes the build
 # fail outright. CI pins 3.13 and must NOT set this — it is a local escape hatch,
 # not something to gate on.
@@ -184,6 +196,9 @@ run "physical-constants self-test" python3 scripts/test-check-physical-constants
 run "benchmark-gate self-test" bash scripts/test-benchmark-gate.sh
 # The Pi benchmark scripts read and write CSV quote-aware (FND-443).
 run "pi-benchmark CSV self-test" bash scripts/test-pi-benchmark-csv.sh
+# The container builds mount a scratch copy and their own caches, each :Z, never
+# the checkout (FND-451, FND-483); stub podman, no build.
+run "container-build self-test" bash scripts/test-container-build.sh
 # An apostrophe inside a single-quoted program (awk, python -c) ends the shell
 # quoting. With an even number the shell still parses and the program is
 # spliced silently, so `bash -n` and a self-test may not see it (FND-459).

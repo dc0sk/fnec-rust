@@ -195,9 +195,8 @@ use nec_report::{
 // diff (FND-128).
 use nec_solver::{
     assemble_pocklington_matrix, assemble_z_matrix_with_ground, build_hallen_rhs,
-    compute_radiation_pattern, integrate_radiated_power, scale_excitation_for_pulse_rhs, solve,
-    solve_hallen, solve_hallen_sinusoidal_basis, solve_with_continuity_basis_per_wire,
-    FarFieldPoint, GroundModel, Segment, ZMatrix,
+    scale_excitation_for_pulse_rhs, solve, solve_hallen, solve_hallen_sinusoidal_basis,
+    solve_with_continuity_basis_per_wire, FarFieldPoint, GroundModel, Segment, ZMatrix,
 };
 use num_complex::Complex64;
 
@@ -308,6 +307,10 @@ pub(super) struct FrequencySolveResult {
     /// run says once that V and I are not the corrected solve's (FND-286), and
     /// once that a correction below its measured band is caveated (FND-325).
     pub(super) sommerfeld_outcome: SommerfeldOutcome,
+    /// Whether `--ground-solver sommerfeld`, asked for on this rcm point, would
+    /// apply ([`correction_would_apply`]); `false` off rcm. A caller that shows
+    /// the caveats itself names the correction only where it is true (FND-481).
+    pub(super) sommerfeld_would_apply: bool,
     /// What this point's resolved loads were, for the sweep's aggregate caveat
     /// (FND-209): the deck alone cannot say.
     pub(super) run_loads: nec_solver::validate::RunLoads,
@@ -958,12 +961,42 @@ pub(crate) enum SommerfeldOutcome {
     /// is a feedpoint-impedance delta, and a receive solve has no feedpoint, so
     /// its currents are the reflection-coefficient result (FND-170).
     DeclinedReceive,
+    /// Selected and priced, but the correction turned the passive
+    /// reflection-coefficient impedance non-passive (FND-481,
+    /// [`nec_solver::sommerfeld::price_correction`]); the reported `Z` is the
+    /// unchanged scalar-Γ (`rcm`) value.
+    DeclinedNonPhysical {
+        /// The point's frequency, for a run's aggregate of its declines.
+        freq_hz: f64,
+        /// The reflection-coefficient impedance the row reports.
+        z_rcm: Complex64,
+        /// What the corrected impedance would have been.
+        z_corrected: Complex64,
+        /// `|I_feed| / max |I|` over the wire.
+        feed_ratio: f64,
+        /// Whether the MPIE takes this deck, so the remedy may name it.
+        mpie_takes_deck: bool,
+    },
 }
 
 impl SommerfeldOutcome {
     /// Whether the reported impedance includes the correction.
     pub(crate) fn applied(self) -> bool {
         matches!(self, Self::Applied | Self::AppliedBelowMeasuredBand { .. })
+    }
+
+    /// The `diag:` line's `gsolver` value for a requested correction, or `None`
+    /// where none was requested: the one spelling the `diag:` line and `fnec
+    /// converge`'s comparison across meshes read (FND-481).
+    pub(crate) fn gsolver_label(self) -> Option<&'static str> {
+        match self {
+            Self::NotRequested => None,
+            Self::Applied | Self::AppliedBelowMeasuredBand { .. } => Some("sommerfeld-applied"),
+            Self::Declined => Some("sommerfeld-declined"),
+            Self::DeclinedResolution { .. } => Some("sommerfeld-declined-resolution"),
+            Self::DeclinedReceive => Some("sommerfeld-declined-receive"),
+            Self::DeclinedNonPhysical { .. } => Some("sommerfeld-declined-nonphysical"),
+        }
     }
 
     /// The outcome the verdict implies before any feed is priced: a request the
@@ -1021,6 +1054,31 @@ pub(crate) fn surface_wave_info_for_run(
     any.then(|| surface_wave_applied_info(lowest))
 }
 
+/// A sweep's non-physical declines (FND-481), said once for the run: the first
+/// declined point's sentence, then every declined frequency. Each of those rows
+/// is the reflection-coefficient impedance, and the per-point sentence does not
+/// print in a sweep. `None` where no point declined so.
+pub(crate) fn nonphysical_declines_for_run(
+    outcomes: impl IntoIterator<Item = SommerfeldOutcome>,
+) -> Option<String> {
+    let mut first: Option<String> = None;
+    let mut freqs: Vec<String> = Vec::new();
+    for o in outcomes {
+        if let SommerfeldOutcome::DeclinedNonPhysical { freq_hz, .. } = o {
+            first.get_or_insert_with(|| sommerfeld_decline_warning(o).unwrap_or_default());
+            freqs.push(format!("{:.6}", freq_hz / 1e6));
+        }
+    }
+    first.map(|w| {
+        format!(
+            "{w} (declined at {} of the sweep's frequencies: {} MHz; those rows are the rcm \
+             result)",
+            freqs.len(),
+            freqs.join(", ")
+        )
+    })
+}
+
 /// PH9-CHK-006: `--ground-solver sommerfeld` covers straight wires only, and used
 /// to decline everything else in silence — leaving the user believing they had the
 /// surface wave when they had the reflection-coefficient result. Say so.
@@ -1034,6 +1092,24 @@ fn warn_if_sommerfeld_declined(outcome: SommerfeldOutcome) {
 /// where it was not declined. One copy: the main command prints it per point and
 /// `fnec converge` once per run (FND-325).
 pub(crate) fn sommerfeld_decline_warning(outcome: SommerfeldOutcome) -> Option<String> {
+    sommerfeld_decline_warning_in(outcome, DeclineSaidBy::Run)
+}
+
+/// Who says a decline: its remedy differs, as `fnec converge` cannot tell its
+/// own user to run `fnec converge` (FND-481).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DeclineSaidBy {
+    /// The main command, `fnec match`'s child and every other single run.
+    Run,
+    /// `fnec converge`, already a mesh study.
+    Converge,
+}
+
+/// [`sommerfeld_decline_warning`] in the words of `said_by`.
+pub(crate) fn sommerfeld_decline_warning_in(
+    outcome: SommerfeldOutcome,
+    said_by: DeclineSaidBy,
+) -> Option<String> {
     match outcome {
         SommerfeldOutcome::DeclinedReceive => Some(
             "--ground-solver sommerfeld corrects a feedpoint impedance, and a \
@@ -1066,9 +1142,64 @@ pub(crate) fn sommerfeld_decline_warning(outcome: SommerfeldOutcome) -> Option<S
              the surface wave into the solve itself",
             length / height
         )),
+        SommerfeldOutcome::DeclinedNonPhysical {
+            freq_hz,
+            z_rcm,
+            z_corrected,
+            feed_ratio,
+            mpie_takes_deck,
+        } => Some(format!(
+            "--ground-solver sommerfeld declined at {:.6} MHz: the corrected feedpoint \
+             impedance {} has a non-positive resistance, which a passive antenna cannot \
+             have: the feed carries {feed_ratio:.2}× the peak current, where this \
+             first-order correction fails; the impedance reported instead, the \
+             reflection-coefficient (rcm) {}, is no better trusted there (FND-481). {}",
+            freq_hz / 1e6,
+            fmt_ohms(z_corrected),
+            fmt_ohms(z_rcm),
+            nonphysical_remedy(mpie_takes_deck, said_by)
+        )),
         SommerfeldOutcome::NotRequested
         | SommerfeldOutcome::Applied
         | SommerfeldOutcome::AppliedBelowMeasuredBand { .. } => None,
+    }
+}
+
+/// An impedance as the decline sentences print it: `R ± jX Ω`, both signs the
+/// ASCII `-` the feedpoint tables and the negative-resistance warning print, so a
+/// negative R and a negative X read alike (FND-481).
+pub(crate) fn fmt_ohms(z: Complex64) -> String {
+    format!(
+        "{:.3} {} j{:.3} Ω",
+        z.re,
+        if z.im < 0.0 { '-' } else { '+' },
+        z.im.abs()
+    )
+}
+
+/// What a non-physical decline tells the user to do: the MPIE only where it takes
+/// the deck — it refuses a feed at a free wire end and a current source, the
+/// decks this decline also meets (FND-481, as FND-276 for the low-ground advice)
+/// — and a mesh study always, since such a feed needs a fine mesh on any solver.
+pub(crate) fn nonphysical_remedy(mpie_takes_deck: bool, said_by: DeclineSaidBy) -> &'static str {
+    match (mpie_takes_deck, said_by) {
+        (true, DeclineSaidBy::Run) => {
+            "Re-run with `--solver mpie`, and check its mesh with `fnec converge --solver mpie`: \
+             at such a feed it needs a fine one"
+        }
+        (false, DeclineSaidBy::Run) => {
+            "The MPIE does not take this deck (a feed at a free wire end, or a current \
+             source); check how far the impedance moves with the mesh with `fnec converge`"
+        }
+        (true, DeclineSaidBy::Converge) => {
+            "Re-run the study with `--solver mpie`, with factors fine enough that its own \
+             rows settle: at such a feed it needs a fine mesh"
+        }
+        (false, DeclineSaidBy::Converge) => {
+            "The MPIE does not take this deck (a feed at a free wire end, or a current \
+             source); re-run the study with larger `--factors` to see how far the \
+             impedance moves with a finer mesh"
+        }
     }
 }
 
@@ -1092,6 +1223,61 @@ pub(super) fn sommerfeld_requested(
     }
 }
 
+/// Whether `--ground-solver sommerfeld`, asked for on this rcm point, would add
+/// its correction: the verdict recommends it, and [`price_correction`] on the
+/// same currents and rcm impedance applies it rather than declining (FND-481).
+/// The low-ground advice names the correction only then, so it cannot send a
+/// user to a correction that then declines — the same function, on the same
+/// inputs, gives the same answer. Asked only where the low-ground caveat speaks,
+/// so a run without it pays nothing.
+///
+/// [`price_correction`]: nec_solver::sommerfeld::price_correction
+fn correction_would_apply(
+    deck: &nec_model::deck::NecDeck,
+    segs: &[Segment],
+    i_vec: &[Complex64],
+    rows: &[FeedpointRow],
+    freq_hz: f64,
+    ground: &GroundModel,
+    negative_loads: bool,
+) -> bool {
+    let GroundModel::SimpleFiniteGround { eps_r, sigma } = *ground else {
+        return false;
+    };
+    let [row] = rows else {
+        return false;
+    };
+    if nec_solver::validate::low_finite_ground_warning(segs, ground, freq_hz, false).is_none()
+        || !nec_solver::sommerfeld::correction_verdict(deck, segs, freq_hz).recommendable()
+    {
+        return false;
+    }
+    let Ok(driven) = nec_solver::driven_segments(deck, segs) else {
+        return false;
+    };
+    let [feed] = driven.segments.as_slice() else {
+        return false;
+    };
+    let midpoints: Vec<[f64; 3]> = segs.iter().map(|s| s.midpoint).collect();
+    let directions: Vec<[f64; 3]> = segs.iter().map(|s| s.direction).collect();
+    let lengths: Vec<f64> = segs.iter().map(|s| s.length).collect();
+    matches!(
+        nec_solver::sommerfeld::price_correction(
+            &midpoints,
+            &directions,
+            &lengths,
+            i_vec,
+            feed.idx,
+            freq_hz,
+            eps_r,
+            sigma,
+            row.z_in,
+            negative_loads,
+        ),
+        Ok(Some(nec_solver::sommerfeld::PricedCorrection::Apply { .. }))
+    )
+}
+
 #[allow(clippy::too_many_arguments)] // cohesive feedpoint inputs; splitting would obscure
 pub(super) fn build_feedpoint_rows(
     deck: &nec_model::deck::NecDeck,
@@ -1104,6 +1290,7 @@ pub(super) fn build_feedpoint_rows(
     freq_hz: f64,
     ground: &GroundModel,
     ground_solver: GroundSolver,
+    negative_loads: bool,
 ) -> Result<(Vec<FeedpointRow>, SommerfeldOutcome), String> {
     let mut rows = Vec::new();
 
@@ -1178,7 +1365,9 @@ pub(super) fn build_feedpoint_rows(
             // FND-416: a non-finite correction is refused, never folded into the
             // decline below (which keeps the reflection-coefficient Z) and never
             // printed: it printed `NaN NaN`, exit 0, as a corrected impedance.
-            let correction = nec_solver::sommerfeld::ground_z_correction(
+            // FND-481: priced with the post-solve guard, which declines a
+            // correction that makes the passive rcm impedance non-passive.
+            let correction = nec_solver::sommerfeld::price_correction(
                 &midpoints,
                 &directions,
                 &lengths,
@@ -1187,6 +1376,8 @@ pub(super) fn build_feedpoint_rows(
                 freq_hz,
                 eps_r,
                 sigma,
+                z_in,
+                negative_loads,
             )
             .map_err(|e| {
                 let rcm = if z_in.is_finite() {
@@ -1200,14 +1391,31 @@ pub(super) fn build_feedpoint_rows(
                     feed.tag, feed.seg
                 )
             })?;
-            if let Some(dz) = correction {
-                z_in += dz;
-                sommerfeld_outcome = match verdict {
-                    Some(nec_solver::sommerfeld::CorrectionVerdict::AppliesBelowMeasuredBand {
-                        height_wavelengths,
-                    }) => SommerfeldOutcome::AppliedBelowMeasuredBand { height_wavelengths },
-                    _ => SommerfeldOutcome::Applied,
-                };
+            match correction {
+                Some(nec_solver::sommerfeld::PricedCorrection::Apply { dz, .. }) => {
+                    z_in += dz;
+                    sommerfeld_outcome = match verdict {
+                        Some(
+                            nec_solver::sommerfeld::CorrectionVerdict::AppliesBelowMeasuredBand {
+                                height_wavelengths,
+                            },
+                        ) => SommerfeldOutcome::AppliedBelowMeasuredBand { height_wavelengths },
+                        _ => SommerfeldOutcome::Applied,
+                    };
+                }
+                Some(nec_solver::sommerfeld::PricedCorrection::DeclineNonPhysical {
+                    z_corrected,
+                    feed_ratio,
+                }) => {
+                    sommerfeld_outcome = SommerfeldOutcome::DeclinedNonPhysical {
+                        freq_hz,
+                        z_rcm: z_in,
+                        z_corrected,
+                        feed_ratio,
+                        mpie_takes_deck: nec_solver::validate::mpie_compatible_deck(deck),
+                    };
+                }
+                None => {}
             }
         }
 
@@ -1336,6 +1544,8 @@ pub(crate) struct ProbePoint {
     /// What became of a `--ground-solver sommerfeld` request here; the caller
     /// prints its decline, once (FND-325).
     pub(crate) sommerfeld_outcome: SommerfeldOutcome,
+    /// See [`FrequencySolveResult::sommerfeld_would_apply`].
+    pub(crate) sommerfeld_would_apply: bool,
 }
 
 /// Solve a parsed deck for its feedpoints, as a helper route does: the geometry,
@@ -1390,6 +1600,23 @@ pub(crate) fn probe_feedpoints(
         }
     }
 
+    // `fnec converge`'s low-ground caveat, printed after the mesh is solved, with
+    // the correction named only where it applies at every solved frequency: the
+    // geometric verdict alone sent an end-fed λ/2 to a correction that declined
+    // on the coarse mesh (FND-481). `Some(remedies)` holds the caveat back.
+    let low_ground_after_solve = (print_caveats
+        && which == ProbeFrequencies::All
+        && !matches!(cfg.solver_mode, SolverMode::Mpie)
+        && nec_solver::validate::low_ground_caveat_swept(
+            deck,
+            &segs,
+            &ground,
+            &freqs,
+            false,
+            cfg.remedies,
+        )
+        .is_some())
+    .then_some(cfg.remedies);
     // The Hallén caveats describe the Hallén geometry; the MPIE solves what they
     // warn of, as `solve_frequency_point` itself skips them there.
     if print_caveats && !matches!(cfg.solver_mode, SolverMode::Mpie) {
@@ -1404,15 +1631,24 @@ pub(crate) fn probe_feedpoints(
                 false,
                 cfg.remedies,
             ),
-            ProbeFrequencies::All => nec_solver::validate::hallen_geometry_caveats_swept(
-                deck,
-                &segs,
-                &[],
-                &ground,
-                &freqs,
-                false,
-                cfg.remedies,
-            ),
+            // The low-ground caveat is the list's last, and waits for the solve:
+            // whether it may name the correction is priced on the solved
+            // currents (FND-481), and the probe has none yet.
+            ProbeFrequencies::All => {
+                let mut all = nec_solver::validate::hallen_geometry_caveats_swept(
+                    deck,
+                    &segs,
+                    &[],
+                    &ground,
+                    &freqs,
+                    false,
+                    cfg.remedies,
+                );
+                if low_ground_after_solve.is_some() {
+                    all.pop();
+                }
+                all
+            }
         };
         for w in shown {
             eprintln!("{}warning: {w}", cfg.stderr_prefix);
@@ -1439,6 +1675,7 @@ pub(crate) fn probe_feedpoints(
     let threshold = nec_solver::validate::residual_caveat_threshold()?;
     let mut worst_rel: Option<f64> = None;
     let mut points = Vec::with_capacity(freqs.len());
+    let freqs_all = freqs.clone();
     for freq_hz in freqs {
         let solved = solve_frequency_point(
             deck,
@@ -1484,7 +1721,24 @@ pub(crate) fn probe_feedpoints(
             feedpoints,
             diag_line: solved.diag_line,
             sommerfeld_outcome: solved.sommerfeld_outcome,
+            sommerfeld_would_apply: solved.sommerfeld_would_apply,
         });
+    }
+    if let Some(remedies) = low_ground_after_solve {
+        let applies = points.iter().all(|p| p.sommerfeld_would_apply);
+        if let Some(w) = nec_solver::validate::low_ground_caveat_swept(
+            deck,
+            &segs,
+            &ground,
+            &freqs_all,
+            false,
+            nec_solver::validate::Remedies {
+                sommerfeld: remedies.sommerfeld.filter(|_| applies),
+                ..remedies
+            },
+        ) {
+            eprintln!("{}warning: {w}", cfg.stderr_prefix);
+        }
     }
     // FND-302 once per probe, at its worst point, as the main command does per run.
     if let Some(w) =
@@ -1604,6 +1858,95 @@ fn maybe_gpu_resident_hallen(
         currents,
         c_hom_per_wire,
         c_hom,
+    })
+}
+
+/// One point's radiation pattern, where it ran, and its gain correction.
+struct PointPattern {
+    rows: Vec<PatternRow>,
+    /// Whether the device's pattern was printed (FND-205's decision record).
+    on_device: bool,
+    /// The dB to add to every gain of a card that asks for power gain; `None`
+    /// when there is no pattern or no input power to price it by.
+    delta_db: Option<f64>,
+}
+
+/// The pattern rows of one point and its gain correction, from ONE power integral
+/// (FND-412).
+///
+/// The pattern's normalisation and the correction's efficiency are the same sphere
+/// integral. Each point used to compute it twice on the CPU route (in
+/// `compute_radiation_pattern` and in `gain_correction_db`), and on the device
+/// route once for the kernel's normalisation, again in the f64 spot check's CPU
+/// rows (which run even when the device's pattern is printed), and again for the
+/// correction. Here it is computed once, before the route splits, and every
+/// consumer is handed it. `device(k, total)` runs the device's kernel with the far
+/// field's wavenumber and that integral; it is called only when `gpu_pattern`.
+#[allow(clippy::too_many_arguments)]
+fn point_pattern(
+    segs: &[Segment],
+    i_vec: &[Complex64],
+    freq_hz: f64,
+    ground: &GroundModel,
+    pattern_points: &[FarFieldPoint],
+    gpu_pattern: bool,
+    device_origin: DeviceOrigin,
+    input_power: f64,
+    device: impl FnOnce(
+        f64,
+        f64,
+    ) -> Result<
+        Vec<nec_accel::wgpu_device::RpGpuResult>,
+        nec_accel::wgpu_device::RpDeclined,
+    >,
+) -> Result<PointPattern, String> {
+    if pattern_points.is_empty() {
+        return Ok(PointPattern {
+            rows: Vec::new(),
+            on_device: false,
+            delta_db: None,
+        });
+    }
+    if !gpu_pattern {
+        // The CPU route: the solver's one helper, the GUI's too.
+        let (results, delta_db) = nec_solver::radiation_pattern_and_gain_correction(
+            segs,
+            i_vec,
+            freq_hz,
+            pattern_points,
+            ground,
+            input_power,
+        );
+        return Ok(PointPattern {
+            rows: results.iter().map(pattern_row).collect(),
+            on_device: false,
+            delta_db,
+        });
+    }
+    let total = nec_solver::integrate_power(segs, i_vec, freq_hz, ground);
+    let k = nec_solver::farfield_wavenumber(freq_hz);
+    // The device's pattern is f32; a few of its directions are recomputed in
+    // f64 and compared before it is printed, and its absence says which way it
+    // failed (FND-346). Those f64 rows, and a fallback's, reuse the integral.
+    let bound_db = crate::device_pattern::device_pattern_max_db()?;
+    let (rows, on_device) = crate::device_pattern::device_pattern_or_cpu(
+        device_origin,
+        pattern_points,
+        bound_db,
+        || device(k, total),
+        |pts| {
+            nec_solver::compute_radiation_pattern_with_total(
+                segs, i_vec, freq_hz, pts, ground, total,
+            )
+            .iter()
+            .map(pattern_row)
+            .collect()
+        },
+    );
+    Ok(PointPattern {
+        rows,
+        on_device,
+        delta_db: nec_solver::gain_correction_db_from_integral(total, freq_hz, input_power),
     })
 }
 
@@ -2082,6 +2425,7 @@ pub(super) fn solve_frequency_point(
         freq_hz,
         ground,
         ground_solver,
+        run_loads.negative,
     )?;
 
     // PH9-CHK-005: guard the junction-fed feedpoint limitation. When the driven
@@ -2093,6 +2437,20 @@ pub(super) fn solve_frequency_point(
     // topologies, junction-fed V/I inaccuracy, and the reflection-coefficient
     // near-ground impedance. The MPIE solves all three correctly (junctions/loops,
     // and the Sommerfeld surface wave in the Z-matrix), so skip them there.
+    // Whether the correction, priced on this point's currents, would apply: the
+    // low-ground advice names it only then, here and in a caller that shows the
+    // caveats itself (FND-481).
+    let sommerfeld_would_apply = !matches!(solver_mode, SolverMode::Mpie)
+        && ground_solver == GroundSolver::Rcm
+        && correction_would_apply(
+            deck,
+            segs,
+            &feed_i_vec,
+            &rows,
+            freq_hz,
+            ground,
+            run_loads.negative,
+        );
     if !matches!(solver_mode, SolverMode::Mpie) {
         // Through the shared producer (FND-020), so a caveat added there reaches
         // the distributed path too instead of only this one. A request that
@@ -2114,8 +2472,10 @@ pub(super) fn solve_frequency_point(
                     // Only to a run that has not asked: one that asked and was declined
                     // already has the decline's own warning, and telling it to re-run
                     // with the flag it passed would be advice it has taken (FND-217).
-                    sommerfeld: (ground_solver == GroundSolver::Rcm)
-                        .then_some(CLI_SOMMERFELD_REMEDY),
+                    // And only where the correction, priced on this point's currents,
+                    // would apply: it sent end-fed and `EX 4` decks, which the MPIE
+                    // refuses, to a correction that printed negative R (FND-481).
+                    sommerfeld: sommerfeld_would_apply.then_some(CLI_SOMMERFELD_REMEDY),
                 },
             ),
             GeometryCaveats::ShownByCaller => Vec::new(),
@@ -2126,7 +2486,16 @@ pub(super) fn solve_frequency_point(
     }
     // Stays here: only this frontend can make the request that gets declined. A
     // caller that shows the caveats shows this too, once (`fnec converge`, FND-325).
-    if !matches!(solver_mode, SolverMode::Mpie) && geometry_caveats == GeometryCaveats::PerPoint {
+    // A sweep says its non-physical declines once, naming their frequencies
+    // (`nonphysical_declines_for_run`), not once per point (FND-481).
+    if !matches!(solver_mode, SolverMode::Mpie)
+        && geometry_caveats == GeometryCaveats::PerPoint
+        && !(device.sweep
+            && matches!(
+                sommerfeld_outcome,
+                SommerfeldOutcome::DeclinedNonPhysical { .. }
+            ))
+    {
         warn_if_sommerfeld_declined(sommerfeld_outcome);
     }
     let negative_r = negative_resistance_warnings(&rows, deck, segs, solver_mode, run_loads);
@@ -2188,70 +2557,7 @@ pub(super) fn solve_frequency_point(
             }
         });
     }
-    // Whether the device actually computed the pattern, for the decision record:
-    // the exec label alone said `gpu` while the pattern ran elsewhere (FND-205).
-    let mut rp_on_device = false;
-    let mut pattern_table: Vec<PatternRow> = if pattern_points.is_empty() {
-        Vec::new()
-    } else if gpu_pattern {
-        // Attempt wgpu RP kernel dispatch (gate G4).
-        // Compute total radiated power on CPU for gain normalisation — the GPU
-        // computes radiation intensity components, not normalised gain. Free
-        // space only (above), so the power integral is the full sphere.
-        let total_radiated = integrate_radiated_power(segs, &i_vec, freq_hz, false);
-        let k = 2.0 * std::f64::consts::PI * freq_hz / C0;
-
-        let gpu_segments: Vec<_> = segs
-            .iter()
-            .map(|seg| nec_accel::kernel_reference::GpuSegment {
-                midpoint: seg.midpoint,
-                direction: seg.direction,
-                length: seg.length,
-            })
-            .collect();
-
-        let points_tuples: Vec<(f64, f64)> = pattern_points
-            .iter()
-            .map(|p| (p.theta_deg, p.phi_deg))
-            .collect();
-
-        // The device's pattern is f32; a few of its directions are recomputed in
-        // f64 and compared before it is printed, and its absence says which way it
-        // failed (FND-346).
-        let bound_db = crate::device_pattern::device_pattern_max_db()?;
-        let (rows, on_device) = crate::device_pattern::device_pattern_or_cpu(
-            device_origin,
-            pattern_points,
-            bound_db,
-            || {
-                pollster::block_on(nec_accel::wgpu_device::run_rp_farfield_batch_wgpu(
-                    &gpu_segments,
-                    &i_vec,
-                    k,
-                    total_radiated,
-                    &points_tuples,
-                ))
-            },
-            |pts| {
-                compute_radiation_pattern(segs, &i_vec, freq_hz, pts, ground)
-                    .iter()
-                    .map(pattern_row)
-                    .collect()
-            },
-        );
-        rp_on_device = on_device;
-        rows
-    } else {
-        // Standard CPU path
-        let results = compute_radiation_pattern(segs, &i_vec, freq_hz, pattern_points, ground);
-        results.iter().map(pattern_row).collect()
-    };
-
-    // PH9-CHK-003: the pattern gain is the directivity reduced by the radiation
-    // efficiency η = P_radiated / P_input. compute_radiation_pattern returns
-    // directivity; convert to gain here so the reported dBi matches nec2c's gain.
-    // Over every ground: this was gated on a lossy finite ground, so a lossy load
-    // in free space or over PEC printed its directivity as gain (FND-200).
+    // NEC-2's input power, for the gain correction below and the power budget.
     // The shared producer, not a second inline sum. It computed a different
     // number for a current source than this loop did, and since only the GUI
     // called it, the divergence was invisible from here (FND-114). Identical
@@ -2260,6 +2566,47 @@ pub(super) fn solve_frequency_point(
     // no feedpoint can reach this that the rows skipped.
     let p_in: f64 =
         nec_solver::feedpoint_input_power(deck, segs, v_vec, &feed_i_vec, current_source_port);
+    // The pattern and its gain correction from one power integral (FND-412). The
+    // device route hands the kernel the far field's own `k` and the integral.
+    let PointPattern {
+        rows: mut pattern_table,
+        on_device: rp_on_device,
+        delta_db: gain_delta_db,
+    } = point_pattern(
+        segs,
+        &i_vec,
+        freq_hz,
+        ground,
+        pattern_points,
+        gpu_pattern,
+        device_origin,
+        p_in,
+        |k, total_radiated| {
+            // Attempt wgpu RP kernel dispatch (gate G4). The GPU computes
+            // radiation intensity components, not normalised gain: the CPU's
+            // integral normalises them. Free space only (above).
+            let gpu_segments: Vec<_> = segs
+                .iter()
+                .map(|seg| nec_accel::kernel_reference::GpuSegment {
+                    midpoint: seg.midpoint,
+                    direction: seg.direction,
+                    length: seg.length,
+                })
+                .collect();
+            let points_tuples: Vec<(f64, f64)> = pattern_points
+                .iter()
+                .map(|p| (p.theta_deg, p.phi_deg))
+                .collect();
+            pollster::block_on(nec_accel::wgpu_device::run_rp_farfield_batch_wgpu(
+                &gpu_segments,
+                &i_vec,
+                k,
+                total_radiated,
+                &points_tuples,
+            ))
+        },
+    )?;
+
     // NEC-2's power budget (PAR-011): the loads' dissipation from the wire
     // currents and the diagonal the solve stamped; a network's loss is not
     // separated here, so a deck with one has none.
@@ -2268,14 +2615,18 @@ pub(super) fn solve_frequency_point(
         structure_loss_w: nec_solver::structure_loss_w(&i_vec, &stamps.diagonal),
         network_loss_w: (!stamps.has_networks).then_some(0.0),
     });
+    // PH9-CHK-003: the pattern gain is the directivity reduced by the radiation
+    // efficiency η = P_radiated / P_input. compute_radiation_pattern returns
+    // directivity; convert to gain here so the reported dBi matches nec2c's gain.
+    // Over every ground: this was gated on a lossy finite ground, so a lossy load
+    // in free space or over PEC printed its directivity as gain (FND-200).
     if !pattern_table.is_empty() {
         // Through the shared producer, so the GUI's pattern view applies the same
         // correction rather than reporting directivity as gain (FND-053).
         // An RP card whose XNDA D digit asks for directive gain keeps its rows'
         // directivity, as nec2c prints "DIRECTIVE GAINS" for it (FND-298). The
         // table holds every card's grid in deck order, as the average does below.
-        if let Some(delta_db) = nec_solver::gain_correction_db(segs, &i_vec, freq_hz, ground, p_in)
-        {
+        if let Some(delta_db) = gain_delta_db {
             let mut offset = 0;
             for rp in deck.cards.iter().filter_map(|c| match c {
                 Card::Rp(rp) => Some(rp),
@@ -2446,6 +2797,7 @@ pub(super) fn solve_frequency_point(
         min_feed_re,
         ran_on_gpu,
         sommerfeld_outcome,
+        sommerfeld_would_apply,
     })
 }
 
@@ -2508,12 +2860,7 @@ pub(super) fn decision_record(d: &DecisionInputs<'_>) -> String {
         (GroundModel::SimpleFiniteGround { .. }, _, _) if d.solver_mode == SolverMode::Mpie => {
             "mpie-exact"
         }
-        (_, _, SommerfeldOutcome::Applied | SommerfeldOutcome::AppliedBelowMeasuredBand { .. }) => {
-            "sommerfeld-applied"
-        }
-        (_, _, SommerfeldOutcome::Declined) => "sommerfeld-declined",
-        (_, _, SommerfeldOutcome::DeclinedResolution { .. }) => "sommerfeld-declined-resolution",
-        (_, _, SommerfeldOutcome::DeclinedReceive) => "sommerfeld-declined-receive",
+        (_, _, o) if o.gsolver_label().is_some() => o.gsolver_label().unwrap_or("n/a"),
         (GroundModel::SimpleFiniteGround { .. }, GroundSolver::Rcm, _) => "rcm",
         // No finite ground: no ground solver to name.
         _ => "n/a",
@@ -3480,6 +3827,7 @@ mod feed_pricing_pins {
             14.2e6,
             &GroundModel::FreeSpace,
             GroundSolver::Rcm,
+            false,
         )
         .expect_err("a zero current has no impedance");
         assert!(e.contains("tag 2, segment 11"), "{e}");
@@ -3520,6 +3868,7 @@ mod feed_pricing_pins {
             14.2e6,
             &GroundModel::FreeSpace,
             GroundSolver::Rcm,
+            false,
         )
         .expect("priced from the constraint");
         assert_eq!(rows.len(), 1);
@@ -3636,5 +3985,172 @@ mod exec_label_tests {
             assert_eq!(exec_label(ExecutionMode::Cpu, ran_on_gpu), "cpu");
             assert_eq!(exec_label(ExecutionMode::Hybrid, ran_on_gpu), "cpu");
         }
+    }
+}
+
+#[cfg(test)]
+mod point_pattern_tests {
+    //! FND-412: one power integral per frequency point, on every route.
+    use super::{point_pattern, DeviceOrigin};
+    use nec_accel::wgpu_device::{RpDeclined, RpGpuResult};
+    use nec_solver::{FarFieldPoint, GroundModel, Segment};
+    use num_complex::Complex64;
+
+    fn segs_and_currents() -> (Vec<Segment>, Vec<Complex64>) {
+        let segs: Vec<Segment> = (0..5u32)
+            .map(|m| {
+                let z = m as f64 * 1.0 - 2.0;
+                Segment {
+                    tag: 1,
+                    tag_index: m + 1,
+                    wire: 1,
+                    abs_index: m,
+                    global_index: m as usize,
+                    start: [0.0, 0.0, z - 0.5],
+                    end: [0.0, 0.0, z + 0.5],
+                    midpoint: [0.0, 0.0, z],
+                    direction: [0.0, 0.0, 1.0],
+                    length: 1.0,
+                    radius: 1e-3,
+                    part: nec_solver::geometry::SegmentPart::Whole,
+                }
+            })
+            .collect();
+        let i_vec = (0..5)
+            .map(|m| Complex64::new(1.0 - 0.15 * m as f64, 0.1 * m as f64))
+            .collect();
+        (segs, i_vec)
+    }
+
+    fn points() -> Vec<FarFieldPoint> {
+        (0..=18)
+            .flat_map(|it| {
+                (0..4).map(move |ip| FarFieldPoint {
+                    theta_deg: it as f64 * 10.0,
+                    phi_deg: ip as f64 * 90.0,
+                })
+            })
+            .collect()
+    }
+
+    const FREQ: f64 = 10.0e6;
+
+    /// The device's rows as the f64 pattern would give them, so the spot check
+    /// lets them through. Computed before counting.
+    fn device_rows(
+        segs: &[Segment],
+        i_vec: &[Complex64],
+        pts: &[FarFieldPoint],
+    ) -> Vec<RpGpuResult> {
+        nec_solver::compute_radiation_pattern(segs, i_vec, FREQ, pts, &GroundModel::FreeSpace)
+            .iter()
+            .map(|r| RpGpuResult {
+                u_theta: 0.0,
+                u_phi: 0.0,
+                gain_total_dbi: r.gain_total_dbi,
+                gain_theta_dbi: r.gain_theta_dbi,
+                gain_phi_dbi: r.gain_phi_dbi,
+                axial_ratio: r.axial_ratio,
+                theta_deg: r.theta_deg,
+                phi_deg: r.phi_deg,
+            })
+            .collect()
+    }
+
+    fn integrals(f: impl FnOnce()) -> u64 {
+        let before = nec_solver::power_integrals_on_this_thread();
+        f();
+        nec_solver::power_integrals_on_this_thread() - before
+    }
+
+    #[test]
+    fn the_cpu_route_integrates_once_for_the_pattern_and_its_correction() {
+        let (segs, i_vec) = segs_and_currents();
+        let pts = points();
+        let ground = GroundModel::SimpleFiniteGround {
+            eps_r: 13.0,
+            sigma: 0.005,
+        };
+        let n = integrals(|| {
+            let got = point_pattern(
+                &segs,
+                &i_vec,
+                FREQ,
+                &ground,
+                &pts,
+                false,
+                DeviceOrigin::ExplicitGpu,
+                1e-3,
+                |_, _| panic!("the CPU route does not run the device"),
+            )
+            .expect("pattern");
+            assert_eq!(got.rows.len(), pts.len());
+            assert!(!got.on_device);
+            assert!(
+                got.delta_db.is_some(),
+                "a positive input power prices a correction"
+            );
+        });
+        assert_eq!(n, 1, "power integrals for one CPU point");
+    }
+
+    #[test]
+    fn the_device_route_integrates_once_when_its_pattern_is_printed() {
+        let (segs, i_vec) = segs_and_currents();
+        let pts = points();
+        let rows = device_rows(&segs, &i_vec, &pts);
+        let want_total = nec_solver::integrate_power(&segs, &i_vec, FREQ, &GroundModel::FreeSpace);
+        let n = integrals(|| {
+            let got = point_pattern(
+                &segs,
+                &i_vec,
+                FREQ,
+                &GroundModel::FreeSpace,
+                &pts,
+                true,
+                DeviceOrigin::ExplicitGpu,
+                1e-3,
+                |k, total| {
+                    // The kernel gets the far field's own k and the integral.
+                    assert_eq!(k.to_bits(), nec_solver::farfield_wavenumber(FREQ).to_bits());
+                    assert_eq!(total.to_bits(), want_total.to_bits());
+                    Ok(rows)
+                },
+            )
+            .expect("pattern");
+            assert!(
+                got.on_device,
+                "the spot check must let the device rows through"
+            );
+            assert!(got.delta_db.is_some());
+        });
+        assert_eq!(
+            n, 1,
+            "power integrals for one device point, spot check included"
+        );
+    }
+
+    #[test]
+    fn the_device_route_integrates_once_when_it_falls_back() {
+        let (segs, i_vec) = segs_and_currents();
+        let pts = points();
+        let n = integrals(|| {
+            let got = point_pattern(
+                &segs,
+                &i_vec,
+                FREQ,
+                &GroundModel::FreeSpace,
+                &pts,
+                true,
+                DeviceOrigin::ExplicitGpu,
+                1e-3,
+                |_, _| Err(RpDeclined::NoAdapter("test".to_string())),
+            )
+            .expect("pattern");
+            assert!(!got.on_device);
+            assert_eq!(got.rows.len(), pts.len());
+            assert!(got.delta_db.is_some());
+        });
+        assert_eq!(n, 1, "power integrals for one point the device declined");
     }
 }

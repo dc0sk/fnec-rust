@@ -18,6 +18,12 @@
 #   Assets land in DIR (default ~/.cache/fnec-release-v<version>). The cargo
 #   target and registry go to ~/.cache/fnec-release-build — outside the worktree
 #   and off /tmp, which is a tmpfs here. Delete both once the release is published.
+#
+# SELinux (FND-483). The container mounts only what this script owns, each with
+# `:Z` (scripts/container-export.sh): a copy of the working tree, made under the
+# build directory and removed on exit, and the build directory's caches, which
+# carry a marker the script left. It used to mount the checkout itself with
+# `ro,Z`, which relabelled every file in the user's checkout.
 set -euo pipefail
 
 # The image, by digest: `latest` moves, and a moved image is a changed toolchain
@@ -79,16 +85,24 @@ fi
 engine="$(command -v podman || command -v docker || true)"
 [[ -n "$engine" ]] || { echo "neither podman nor docker is installed" >&2; exit 1; }
 
-mkdir -p "$out" "$build/target" "$build/cargo-home" "$build/wheel"
-touch "$out/.fnec-release-assets"
-rm -f "$build"/wheel/*.whl
-
 # shellcheck source=scripts/host-build-lock.sh
 source scripts/host-build-lock.sh "build-release-assets $version"
+# shellcheck source=scripts/container-export.sh
+source scripts/container-export.sh
+
+mkdir -p "$out" "$build"
+touch "$out/.fnec-release-assets"
+cx_owned_dir "$build/target"
+cx_owned_dir "$build/cargo-home"
+cx_owned_dir "$build/wheel"
+rm -f "$build"/wheel/*.whl
+# The copy the container builds, from the same snapshot as the commit label.
+cx_export "$repo" "$build"
+[[ "$cx_label" == "$commit" ]] || { echo "the checkout changed after its commit was named; run the build again" >&2; exit 1; }
 
 run() {
     "$engine" run --rm \
-        -v "$repo":/io:ro,Z \
+        -v "$cx_src":/io:ro,Z \
         -v "$build/target":/target:Z \
         -v "$build/cargo-home":/cargo-home:Z \
         -v "$build/wheel":/wheel:Z \
@@ -106,7 +120,7 @@ rm -f "$out"/*
 cp "$build/target/release/fnec" "$out/fnec-v$version-x86_64-linux"
 cp "$build/target/release/fnec-gui" "$out/fnec-gui-v$version-x86_64-linux"
 cp "$build"/wheel/*.whl "$out/"
-cp SBOM.spdx.json "$out/SBOM-v$version.spdx.json"
+cp "$cx_src/SBOM.spdx.json" "$out/SBOM-v$version.spdx.json"
 
 # The CLI must say the version it is shipped as. Exit status first: before
 # FND-169 `--version` printed usage headed `fnec <version>` and exited 2, and a

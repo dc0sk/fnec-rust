@@ -45,7 +45,11 @@ Notes:
   - The benchmark CSV must be produced by scripts/pi-remote-benchmark.sh or
     `fnec --bench-csv`.
   - Supports both current header (`timestamp_utc,...,exec_mode,...`) and
-    legacy local header (`timestamp_unix_ms,...,exec,...`). The legacy form is
+    legacy local header (`timestamp_unix_ms,...,exec,...`), with or without its
+    last column run_exec (FND-478). A local row whose run_exec is hybrid goes in
+    with exec_mode hybrid, the key a remote hybrid row has, not the device a
+    race gave the point; one whose device is gpu(cpu-fallback) is warned about
+    (the lane retired). The legacy form is
     what `fnec --bench-csv` prints on stderr; its `bench_csv:` line prefix
     is stripped when the header carries it (every record must then carry
     it, FND-477: the header is checked after the prefix is stripped), and a
@@ -159,11 +163,13 @@ case "${cmd}" in
     in_header="$(head -n 1 "${work_dir}/in.tsv" | tr '\t' ',')"
     current_csv_header='timestamp_utc,target,deck,solver,run,status,elapsed_ms,diag_mode,pulse_rhs,freq_mhz,abs_res,rel_res,exec_mode,diag_spread,sin_rel_res'
     legacy_header='timestamp_unix_ms,target,deck,solver,run,status,elapsed_ms,diag_mode,pulse_rhs,exec,freq_mhz,abs_res,rel_res,diag_spread,sin_rel_res'
+    # The local header since FND-478: the run's schedule, run_exec, last.
+    run_exec_header="${legacy_header},run_exec"
     format=""
     if [[ "${in_header}" == "${current_csv_header}" ]]; then
       format="current"
       elapsed_form="run"
-    elif [[ "${in_header}" == "${legacy_header}" ]]; then
+    elif [[ "${in_header}" == "${legacy_header}" || "${in_header}" == "${run_exec_header}" ]]; then
       format="legacy"
       elapsed_form="point"
     else
@@ -171,6 +177,7 @@ case "${cmd}" in
       echo "expected one of:" >&2
       echo "  ${current_csv_header}" >&2
       echo "  ${legacy_header}" >&2
+      echo "  ${run_exec_header}" >&2
       exit 1
     fi
 
@@ -220,6 +227,10 @@ case "${cmd}" in
     else
       # legacy local format: exec column appears before freq/abs/rel and
       # timestamp is in unix-ms form; normalize both field order and timestamp.
+      # A row whose run_exec ($16, FND-478) is hybrid goes in under exec_mode
+      # hybrid, the key a remote hybrid row has: its device ($10) is the lane a
+      # race gave it. A lane point that fell back retired the lane, which the
+      # key no longer shows, so it is said.
       awk -F'\t' '
         function iso_from_unix_ms(ms, sec, cmd, out) {
           sec = int(ms / 1000)
@@ -231,10 +242,18 @@ case "${cmd}" in
         NR == 1 { next }
         {
           iso_ts = iso_from_unix_ms($1 + 0)
+          ex = $10
+          if ($16 == "hybrid") {
+            ex = "hybrid"
+            if ($10 == "gpu(cpu-fallback)" && !((($3) SUBSEP ($4)) in retired)) {
+              retired[$3, $4] = 1
+              printf "warning: %s %s: the hybrid run\047s GPU lane fell back to the CPU, so its lane retired; rows from it are kept under exec_mode hybrid (FND-478)\n", $3, $4 > "/dev/stderr"
+            }
+          }
           printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
             ENVIRON["BENCH_TS"], ENVIRON["BENCH_SHA"], ENVIRON["BENCH_SRC"],
             iso_ts, $2, $3, $4, $5, $6, $7,
-            $8, $9, $11, $12, $13, $10, $14, $15, ENVIRON["BENCH_FORM"]
+            $8, $9, $11, $12, $13, ex, $14, $15, ENVIRON["BENCH_FORM"]
         }
       ' "${work_dir}/in.tsv" > "${work_dir}/rows.tsv"
     fi

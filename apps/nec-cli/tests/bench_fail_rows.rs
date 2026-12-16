@@ -85,7 +85,7 @@ fn a_sweep_writes_a_fail_record_for_its_failed_point_between_the_ok_ones() {
         "a header and one record per point:\n{stderr}"
     );
     let header = &recs[0];
-    assert_eq!(header.len(), 15, "{header:?}");
+    assert_eq!(header.len(), 16, "{header:?}");
     let rows: Vec<_> = recs[1..].iter().map(|r| by_name(header, r)).collect();
     let col = |i: usize, k: &str| rows[i][k].clone();
 
