@@ -228,9 +228,13 @@ silently become the multi-thread `cpu` row.
   On machines without a hardware GPU the function returns `None` in ≤ 10 ms and falls back to CPU.
   The software rasterizer (`force_fallback_adapter: true`) is intentionally excluded from the
   production batch path to avoid the ~350 ms llvmpipe shader-compile overhead.
-- The batch shader (`rp_farfield_batch.wgsl`) dispatches all N observation points in a single GPU
-  submission (ceil(N/64) workgroups, workgroup_size=64), replacing the previous per-point
-  encode/submit/poll loop that caused O(N) wgpu round-trip overhead.
+- The batch shader (`rp_farfield_batch.wgsl`) computes the observation points from one buffer of
+  directions, replacing the previous per-point encode/submit/poll loop that caused O(N) wgpu
+  round-trip overhead. Since FND-422 the directions are cut into GPU jobs of at most 1e8
+  segment-direction updates (the device Hallén solve's budget, FND-420), one dispatch and one
+  submit each, waited for in turn; every RP card of the corpus is one job. One dispatch of every
+  direction was one job with no bound, and amdgpu resets the GPU under a job past its 2 s lockup
+  timeout.
 
 ### Baseline results (local workstation, 2026-05-04)
 
