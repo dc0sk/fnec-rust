@@ -329,6 +329,12 @@ bad_exec() {
     command grep -qF 'error: unsupported benchmark exec scenario: bogus' "${tmp}/remote.out"
 }
 check "remote: an unknown scenario is refused before any sync, exit 1 (it was the remote's exit 2)" bad_exec
+hybrid_exec() {
+  remote_refused_1 bh "${tmp}/canned-ok.tsv" FNEC_BENCH_EXECS='cpu hybrid' && [[ ! -e "${tmp}/mark.rsync" ]] &&
+    command grep -qF 'error: the hybrid scenario is refused here' "${tmp}/remote.out" &&
+    command grep -qF '(FND-480)' "${tmp}/remote.out"
+}
+check "remote: the hybrid scenario is refused before any sync, exit 1: one point never opens its lane (FND-480)" hybrid_exec
 remote_died() {
   remote_refused_1 rd "${tmp}/canned-ok.tsv" STUB_SSH_RC=255 &&
     command grep -qF 'did not complete (exit 255); no CSV written' "${tmp}/remote.out"
@@ -567,6 +573,7 @@ cat > "${tmp}/fx.py" <<'PY'
 import csv, sys, ast
 HDR = {
   "local": "timestamp_unix_ms,target,deck,solver,run,status,elapsed_ms,diag_mode,pulse_rhs,exec,freq_mhz,abs_res,rel_res,diag_spread,sin_rel_res",
+  "local16": "timestamp_unix_ms,target,deck,solver,run,status,elapsed_ms,diag_mode,pulse_rhs,exec,freq_mhz,abs_res,rel_res,diag_spread,sin_rel_res,run_exec",
   "remote": "timestamp_utc,target,deck,solver,run,status,elapsed_ms,diag_mode,pulse_rhs,freq_mhz,abs_res,rel_res,exec_mode,diag_spread,sin_rel_res",
   "remote12": "timestamp_utc,target,deck,solver,run,status,elapsed_ms,diag_mode,pulse_rhs,freq_mhz,abs_res,rel_res",
   "history": "ingested_at_utc,git_sha,source_csv,timestamp_utc,target,deck,solver,run,status,elapsed_ms,diag_mode,pulse_rhs,freq_mhz,abs_res,rel_res,exec_mode,diag_spread,sin_rel_res,elapsed_form",
@@ -577,7 +584,8 @@ DEF = {"timestamp_unix_ms": "1767225600000", "timestamp_utc": "2026-01-01T00:00:
        "target": "u@h", "run": "9", "pulse_rhs": "P", "freq_mhz": "14.2",
        "deck": "d.nec", "solver": "hallen", "status": "ok", "elapsed_ms": "100",
        "diag_mode": "hallen", "abs_res": "1.1e-03", "rel_res": "2.2e-03", "exec": "cpu",
-       "diag_spread": "3.3e-01", "sin_rel_res": "4.4e-05", "elapsed_form": "run"}
+       "diag_spread": "3.3e-01", "sin_rel_res": "4.4e-05", "elapsed_form": "run",
+       "run_exec": "cpu"}
 path, form, recs = sys.argv[1], sys.argv[2], ast.literal_eval(sys.argv[3])
 hdr = (form[4:] if form.startswith("hdr:") else HDR[form]).split(",")
 def cell(rec, name):
@@ -1567,8 +1575,10 @@ PY
 check "remote: a sweep whose fnec fails still has its per-point fields blank (FND-462)" sweep_fail_blank
 
 # --- G5 point sets (FND-476, FND-479) -------------------------------------------
-# ps: expected exit, then exec:freq:count triples on one deck (local form); leaves
-# ps.out / ps.err. A freq of "-" is a blank freq_mhz.
+# ps: expected exit, then exec:freq:count triples on one deck (local form, with
+# run_exec cpu: no row of a hybrid run, FND-478; PS_FORM=local writes the form
+# from before run_exec); leaves ps.out / ps.err. A freq of "-" is a blank
+# freq_mhz.
 ps() {
   local want="$1" out="" e f n i rc=0
   shift
@@ -1577,7 +1587,7 @@ ps() {
     [[ "${f}" == "-" ]] && f=""
     for ((i = 0; i < n; i++)); do out+="{'deck':'s.nec','exec':'${e}','freq_mhz':'${f}'},"; done
   done
-  fx "${tmp}/ps.csv" local "[${out%,}]" &&
+  fx "${tmp}/ps.csv" "${PS_FORM:-local16}" "[${out%,}]" &&
     { "${S}/pi-benchmark-compare.sh" --gpu-vs-cpu-max-pct 1000 "${tmp}/ps.csv" > "${tmp}/ps.out" 2> "${tmp}/ps.err" || rc=$?; }
   [[ "${rc}" -eq "${want}" ]] && [[ "$(wc -l < "${tmp}/ps.out")" -eq 2 ]]
 }
@@ -1617,10 +1627,11 @@ ps_uneven_one_side() {
     ! command grep -q "exec=gpu" "${tmp}/ps.err"
 }
 check "G5: an uneven baseline alone fails (FND-476)" ps_uneven_one_side
-ps_complementary() { # fixture B: the residual, FND-478
-  ps 0 gpu:1:1 cpu:2:1 gpu:2:1 cpu:1:1 && [[ ! -s "${tmp}/ps.err" ]]
+ps_complementary() { # fixture B: the residual FND-478 closes for new files
+  PS_FORM=local ps 0 gpu:1:1 cpu:2:1 gpu:2:1 cpu:1:1 &&
+    [[ "$(cat "${tmp}/ps.err")" == "note: ${tmp}/ps.csv has no run_exec column (written before FND-478): a hybrid run in it cannot be told from separate --exec gpu and --exec cpu runs" ]]
 }
-check "G5: two hybrid runs with complementary lanes pass every rule: a hybrid file is not identifiable (FND-478)" ps_complementary
+check "G5: two complementary hybrid runs in a file from before run_exec pass every rule, with only the note that says so (FND-478)" ps_complementary
 ps_cpu_single() {
   ps 0 gpu:1:1 cpu-single:1:1 cpu:2:1 cpu:3:1 cpu:3:1 && [[ ! -s "${tmp}/ps.err" ]]
 }
@@ -1657,6 +1668,116 @@ g5_new_history() {
     [[ ! -s "${tmp}/g5new.err" ]]
 }
 check "G5: a history with elapsed_form is read (control)" g5_new_history
+
+# --- FND-478: a local row says the run's schedule (run_exec) ------------------
+# h: a local16 record of deck h.nec; device, run_exec, freq, elapsed.
+h() { echo "{'deck':'h.nec','exec':'$1','run_exec':'$2','freq_mhz':'$3','elapsed_ms':'${4:-100}'}"; }
+hy_project() {
+  fx "${tmp}/hy.csv" local16 "[$(h gpu hybrid 1),$(h cpu hybrid 2),$(h cpu cpu 3),$(h gpu gpu 4)]" &&
+    python3 -I "${io}" project "${tmp}/hy.csv" > "${tmp}/hy.tsv" 2> "${tmp}/hy.err" &&
+    [[ "$(cut -f8 "${tmp}/hy.tsv" | tr '\n' ' ')" == "exec hybrid hybrid cpu gpu " ]] &&
+    [[ ! -s "${tmp}/hy.err" ]]
+}
+check "project: a row whose run_exec is hybrid keys as hybrid, others keep their device (FND-478)" hy_project
+hy_retired() {
+  fx "${tmp}/hr.csv" local16 "[$(h gpu hybrid 1),$(h 'gpu(cpu-fallback)' hybrid 2),$(h 'gpu(cpu-fallback)' hybrid 3)]" &&
+    python3 -I "${io}" project "${tmp}/hr.csv" > "${tmp}/hr.tsv" 2> "${tmp}/hr.err" &&
+    [[ "$(cut -f8 "${tmp}/hr.tsv" | tr '\n' ' ')" == "exec hybrid hybrid hybrid " ]] &&
+    [[ "$(command grep -c "lane retired" "${tmp}/hr.err")" -eq 1 ]] &&
+    command grep -qF 'deck "h.nec" solver "hallen": the hybrid run' "${tmp}/hr.err"
+}
+check "project: a hybrid lane that fell back is warned once per key, still keyed hybrid (FND-478)" hy_retired
+hy_no_retired_without_hybrid() {
+  fx "${tmp}/hn.csv" local16 "[$(h 'gpu(cpu-fallback)' gpu 1)]" &&
+    python3 -I "${io}" project "${tmp}/hn.csv" > /dev/null 2> "${tmp}/hn.err" && [[ ! -s "${tmp}/hn.err" ]]
+}
+check "project: a gpu run's fallback point is not a retired lane (control)" hy_no_retired_without_hybrid
+hy_two_file() {
+  fx "${tmp}/hb.csv" local16 "[$(h gpu hybrid 1),$(h cpu hybrid 2)]" &&
+    fx "${tmp}/hc.csv" local16 "[$(h cpu hybrid 1),$(h gpu hybrid 2)]" &&
+    "${S}/pi-benchmark-compare.sh" --max-delta-pct 1000 "${tmp}/hb.csv" "${tmp}/hc.csv" > "${tmp}/h2.out" 2> "${tmp}/h2.err" &&
+    pyr 'r = rows(sys.argv[1]); assert len(r) == 1 and r[0]["exec"] == "hybrid" and r[0]["base_runs"] == "2", r' "${tmp}/h2.out" &&
+    ! command grep -q "violation" "${tmp}/h2.err"
+}
+check "compare: two hybrid runs whose lanes took other points gate on one hybrid key, exit 0 (FND-478)" hy_two_file
+hy_upgrade() {
+  local rc=0
+  fx "${tmp}/hu-old.csv" local "[{'deck':'h.nec','exec':'gpu','freq_mhz':'1'},{'deck':'h.nec','exec':'cpu','freq_mhz':'2'}]" &&
+    fx "${tmp}/hu-new.csv" local16 "[$(h gpu hybrid 1),$(h cpu hybrid 2)]" &&
+    { "${S}/pi-benchmark-compare.sh" --max-delta-pct 1000 "${tmp}/hu-old.csv" "${tmp}/hu-new.csv" > /dev/null 2> "${tmp}/hu.err" || rc=$?; }
+  [[ "${rc}" -eq 2 ]] &&
+    command grep -qF "no ok rows violation: deck=h.nec solver=hallen exec=gpu" "${tmp}/hu.err" &&
+    command grep -qF "no ok rows violation: deck=h.nec solver=hallen exec=hybrid" "${tmp}/hu.err"
+}
+check "compare: a hybrid baseline from before run_exec against a new one shares no key, exit 2 (FND-478)" hy_upgrade
+hy_g5() { # expected exit, records; leaves hg.err
+  local want="$1" rc=0
+  fx "${tmp}/hg.csv" "${3:-local16}" "[$2]" &&
+    { "${S}/pi-benchmark-compare.sh" --gpu-vs-cpu-max-pct 1000 "${tmp}/hg.csv" > /dev/null 2> "${tmp}/hg.err" || rc=$?; }
+  [[ "${rc}" -eq "${want}" ]]
+}
+hy_g5_only() {
+  hy_g5 3 "$(h gpu hybrid 1),$(h cpu hybrid 2)" &&
+    command grep -qF "note: deck=h.nec solver=hallen: its hybrid rows are not a GPU or a CPU side (a hybrid run solves on both at once), and it lacks both sides" "${tmp}/hg.err" &&
+    command grep -qF "(FND-478)" "${tmp}/hg.err"
+}
+check "G5: a file of hybrid rows only compares nothing, exit 3, and says why (FND-478)" hy_g5_only
+hy_g5_lacks_cpu() {
+  hy_g5 3 "$(h gpu hybrid 1),$(h gpu gpu 1)" &&
+    command grep -qF "and it lacks a CPU side" "${tmp}/hg.err"
+}
+check "G5: hybrid rows beside a gpu side alone name the missing CPU side (FND-478)" hy_g5_lacks_cpu
+hy_g5_both_sides() {
+  hy_g5 0 "$(h gpu hybrid 1),$(h gpu gpu 1),$(h cpu cpu 1)" &&
+    ! command grep -q "FND-478" "${tmp}/hg.err"
+}
+check "G5: hybrid rows beside both sides are not noted, gpu vs cpu compared (control)" hy_g5_both_sides
+hy_g5_remote() {
+  hy_g5 0 "{'deck':'h.nec','exec':'cpu-single'},{'deck':'h.nec','exec':'cpu'},{'deck':'h.nec','exec':'hybrid'},{'deck':'h.nec','exec':'gpu'}" remote &&
+    [[ ! -s "${tmp}/hg.err" ]]
+}
+check "G5: a remote file of every scenario says nothing about its hybrid rows (control)" hy_g5_remote
+hy_g5_old_local() {
+  hy_g5 0 "{'deck':'h.nec','exec':'gpu'},{'deck':'h.nec','exec':'cpu'}" local &&
+    command grep -qF "has no run_exec column (written before FND-478)" "${tmp}/hg.err"
+}
+check "G5: a local file without run_exec is noted, still compared (FND-478)" hy_g5_old_local
+hy_g5_new_local() {
+  hy_g5 0 "$(h gpu gpu 1),$(h cpu cpu 1)" && [[ ! -s "${tmp}/hg.err" ]]
+}
+check "G5: a local file with run_exec is not noted (control)" hy_g5_new_local
+hy_history() {
+  rm -f "${tmp}/hh.csv"
+  fx "${tmp}/hh-in.csv" local16 "[$(h gpu hybrid 1),$(h cpu hybrid 2),$(h 'gpu(cpu-fallback)' hybrid 3),$(h gpu gpu 4)]" &&
+    "${S}/pi-benchmark-history.sh" append "${tmp}/hh-in.csv" "${tmp}/hh.csv" > /dev/null 2> "${tmp}/hh.err" &&
+    pyc "${tmp}/hh.csv" <<'PY' &&
+import csv, sys
+r = list(csv.reader(open(sys.argv[1], newline="")))
+assert len(r[0]) == 19 and r[0][15] == "exec_mode", r[0]   # no header change
+assert [x[15] for x in r[1:]] == ["hybrid", "hybrid", "hybrid", "gpu"], r
+PY
+    [[ "$(command grep -c "lane retired" "${tmp}/hh.err")" -eq 1 ]]
+}
+check "history: a local hybrid row goes in under exec_mode hybrid, a retired lane warned, no header change (FND-478)" hy_history
+hy_history_old() {
+  rm -f "${tmp}/ho.csv"
+  fx "${tmp}/ho-in.csv" local "[{'deck':'h.nec','exec':'gpu'}]" &&
+    "${S}/pi-benchmark-history.sh" append "${tmp}/ho-in.csv" "${tmp}/ho.csv" > /dev/null &&
+    fx "${tmp}/ho-in2.csv" local16 "[$(h gpu hybrid 1)]" &&
+    "${S}/pi-benchmark-history.sh" append "${tmp}/ho-in2.csv" "${tmp}/ho.csv" > /dev/null &&
+    pyc "${tmp}/ho.csv" <<'PY'
+import csv, sys
+r = list(csv.reader(open(sys.argv[1], newline="")))
+assert [x[15] for x in r[1:]] == ["gpu", "hybrid"], r
+PY
+}
+check "history: a file from before run_exec and one after append into one history (FND-478)" hy_history_old
+hy_summary() {
+  fx "${tmp}/hs.csv" local16 "[$(h gpu hybrid 1 100),$(h cpu hybrid 2 300)]" &&
+    "${S}/pi-benchmark-summary.sh" "${tmp}/hs.csv" > "${tmp}/hs.out" 2>&1 &&
+    command grep -qE '^h\.nec +hallen +hybrid +200\.0000 +runs=2 ' "${tmp}/hs.out"
+}
+check "summary: a hybrid run's rows are summarised under one hybrid key (FND-478)" hy_summary
 
 if [[ "${failures}" -ne 0 ]]; then
   echo "${failures} check(s) failed"

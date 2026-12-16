@@ -266,8 +266,18 @@ fn converge_and_match_carry_the_decline() {
         "no MESH rows:\n{}",
         stdout(&plain)
     );
+    // Under the flag each MESH line names the model it priced (FND-481).
+    let tag = " GSOLVER sommerfeld-declined-resolution";
+    let somm_rows: Vec<String> = mesh_rows(&somm)
+        .iter()
+        .map(|l| {
+            l.strip_suffix(tag)
+                .unwrap_or_else(|| panic!("no `{tag}`: {l}"))
+                .to_string()
+        })
+        .collect();
     assert_eq!(
-        mesh_rows(&somm),
+        somm_rows,
         mesh_rows(&plain),
         "converge applied a declined correction"
     );

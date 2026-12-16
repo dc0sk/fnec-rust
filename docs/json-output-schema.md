@@ -77,7 +77,7 @@ resolved list, not over the deck.
 | `freq_mhz` | `number` | MHz | Solved frequency. |
 | `tag` | `integer` | — | Wire tag of the segment the `EX` card resolves to. With tag 0 on the card NEC-2 reads its segment as an absolute segment number (FND-282), so `EX 0 0 32` on two 21-segment wires reports `tag` 2. |
 | `seg` | `integer` | — | Segment number of the feedpoint within that tag (`EX 0 0 32` above reports 11). |
-| `z_re` | `number` | Ω | Real part of feedpoint impedance (resistance). Under `--ground-solver sommerfeld`, when the correction applies (`gsolver=sommerfeld-applied` on the `diag:` line), `z_re` and `z_im` include the surface-wave correction; where it is declined (`sommerfeld-declined`, `-declined-resolution` for a segment longer than its height, FND-325) they are the reflection-coefficient result. The solve's V and I do not, so `z` is not V/I (FND-286). |
+| `z_re` | `number` | Ω | Real part of feedpoint impedance (resistance). Under `--ground-solver sommerfeld`, when the correction applies (`gsolver=sommerfeld-applied` on the `diag:` line), `z_re` and `z_im` include the surface-wave correction; where it is declined (`sommerfeld-declined`, `-declined-resolution` for a segment longer than its height, FND-325, `-declined-nonphysical` where the correction would have made the resistance non-positive, FND-481) they are the reflection-coefficient result. The record does not carry `gsolver`; read it from the `diag:` line (FND-488). The solve's V and I do not, so `z` is not V/I (FND-286). |
 | `z_im` | `number` | Ω | Imaginary part of feedpoint impedance (reactance). |
 | `z_abs` | `number` | Ω | Magnitude of feedpoint impedance: `sqrt(z_re² + z_im²)`, computed by `hypot` so it stays finite wherever `z_re` and `z_im` are. |
 | `z_arg_deg` | `number` | ° | Phase angle of feedpoint impedance: `atan2(z_im, z_re)` in degrees. |
@@ -235,9 +235,9 @@ not contract) is `null`.
       "freq_mhz": 14.2, "tag": 1, "seg": 26,
       "refs": [{"card": "EX", "tag": 1, "seg": 26, "touches_end": false, "mapped": [26, 77, 230]}],
       "meshes": [
-        {"factor": 1, "segments": 51,  "z_re": 79.33145613209469, "z_im": 45.0368125202649,  "route": "plain"},
-        {"factor": 3, "segments": 153, "z_re": 79.54313114171482, "z_im": 45.93478250751455, "route": "plain"},
-        {"factor": 9, "segments": 459, "z_re": 79.64733213740355, "z_im": 46.36200675862539, "route": "plain"}
+        {"factor": 1, "segments": 51,  "z_re": 79.33145613209469, "z_im": 45.0368125202649,  "route": "plain", "gsolver": null},
+        {"factor": 3, "segments": 153, "z_re": 79.54313114171482, "z_im": 45.93478250751455, "route": "plain", "gsolver": null},
+        {"factor": 9, "segments": 459, "z_re": 79.64733213740355, "z_im": 46.36200675862539, "route": "plain", "gsolver": null}
       ],
       "steps": {"r": [0.2116750096201372, 0.10420099568872843], "x": [0.8979699872496454, 0.42722425111084306]},
       "tail": {"r": 0.10102765408438183, "x": 0.387726423683216},
@@ -260,14 +260,14 @@ not contract) is `null`.
 | `rows[]` | `object[]` | One per (frequency, source) feedpoint row of the deck, in the main report's order. |
 | `rows[].freq_mhz`, `tag`, `seg` | `number`, `integer` | The row's frequency and the deck's own feedpoint segment. |
 | `rows[].refs[]` | `object[]` | Every segment reference the refinement mapped (`EX`, `LD`, `NT`, `TL`): the deck's `tag`/`seg`, whether it is a wire's first or last segment (`touches_end`), and its segment at each factor (`mapped`, in `factors` order). |
-| `rows[].meshes[]` | `object[]` | Per factor: the structure's segment count, the impedance, and the `route=` the solve took (its `diag:` line): `plain`, `paths`, `graph` (the section graph, FND-363), `unsupported`, `mpie` or `pulse`. |
+| `rows[].meshes[]` | `object[]` | Per factor: the structure's segment count, the impedance, the `route=` the solve took (its `diag:` line): `plain`, `paths`, `graph` (the section graph, FND-363), `unsupported`, `mpie` or `pulse`, and `gsolver`: the `diag:` line's value under `--ground-solver sommerfeld` (`sommerfeld-applied`, `sommerfeld-declined-…`), `null` without it (FND-481). |
 | `rows[].steps` | `object` | `r`, `x`: the absolute step between consecutive meshes. |
 | `rows[].tail` | `object \| null` | `r`, `x`: the geometric tail of the last two steps (`null` per axis when they do not contract). `null` with two meshes. |
 | `rows[].class` | `string \| null` | `"settling"`, `"diverging"` or `"log-drift"` (four meshes or more); `null` with two. |
 | `rows[].extrapolated` | `object \| null` | The finest mesh plus the tail, only when `settled` is `true`. |
-| `rows[].settled` | `true \| false \| "undecided"` | `"undecided"` with two meshes: a step, no verdict. |
+| `rows[].settled` | `true \| false \| "undecided" \| "not-comparable"` | `"undecided"` with two meshes: a step, no verdict. `"not-comparable"` when the meshes' `gsolver` differ (the correction applied on some, declined on others): no `tail`, `class` or `extrapolated` (FND-481). |
 | `rows[].notes` | `string[]` | Dropped cards, a re-interpolated taper, a mesh under nec2c's thin-kernel limit, a reference touching a wire end. |
-| `all_settled` | `true \| false \| "undecided"` | `false` if any row is not settled; else `"undecided"` if any row is; else `true`. |
+| `all_settled` | `true \| false \| "undecided"` | `false` if any row is not settled or not comparable; else `"undecided"` if any row is; else `true`. |
 
 Exit status as in text mode: 0 when the study completed (settled or not), 1 on
 a refusal or solver error, 2 on a usage error. A refusal before any mesh is
