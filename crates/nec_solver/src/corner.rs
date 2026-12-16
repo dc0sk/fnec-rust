@@ -204,6 +204,184 @@ pub(crate) fn source_breaks(
     [at(src.start), at(src.end)]
 }
 
+/// Where a section's corner integrals are measured from (FND-456): the
+/// reference node at arc length `s_ref` and point `pt`, the tangent `tan`, the
+/// side `dir` (±1) on which the section lies (`s = s_ref + dir·t`, `t ≥ 0`),
+/// the far node at `t_far`, and the section length's tenth `near` that
+/// [`source_breaks`] keeps endpoints within.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SectionFrame {
+    pub s_ref: f64,
+    pub pt: [f64; 3],
+    pub tan: [f64; 3],
+    pub dir: f64,
+    pub t_far: f64,
+    pub near: f64,
+}
+
+/// The running corner integrals of one source along one section (FND-456):
+/// `(C(t), S(t)) = (∫₀ᵗ f_n cos kt′ dt′, ∫₀ᵗ f_n sin kt′ dt′)`, `t` measured
+/// from the section's reference node, at every `targets[i]` (in that order;
+/// each `≥ 0`). One pass serves every target, where the per-row form
+/// ([`graded_breaks`] from `s_ref` to each row) integrated each from scratch;
+/// [`cos_kernel`] and [`sin_kernel`] turn a pair into a row's or a node's
+/// integral.
+///
+/// The pass is cut at every target (carried with its index, never searched
+/// for), at 0, and at the source's breakpoints inside the range. The
+/// integrand's width-`a` peaks are at 0, at the far node `t_far`, and at the
+/// breakpoints wherever they fall: the far node is a peak even though no target
+/// reaches it, since a non-parallel source attached there (a Z, a U, a section
+/// between two junctions) peaks half a segment past the last row, which the
+/// per-row form's grading toward its own `s_m` happened to resolve (Fable,
+/// FND-456 design review: 1e-9 without it). Every piece is at most
+/// `min(λ/16, near/2)` long, so the oscillation is resolved however long the
+/// section (the per-row form's 192 points were not, past about 2 λ: FND-487),
+/// and a source end just outside `near` is not left inside one wide panel.
+/// A piece within `len/12` of a peak takes the sinh grading toward both of its
+/// ends ([`graded`]'s nodes); any other takes composite 8-point Gauss–Legendre
+/// with panels no wider than half its distance to the nearest peak (at most 24
+/// of them, which is what `len/12` bounds; a peak at the piece itself, `d = 0`,
+/// always grades).
+pub(crate) fn running_cs(
+    frame: &SectionFrame,
+    src: &Segment,
+    k: f64,
+    obs_radius: f64,
+    targets: &[f64],
+) -> Vec<(Complex64, Complex64)> {
+    let a = src.radius;
+    let SectionFrame {
+        s_ref,
+        pt,
+        tan,
+        dir,
+        t_far,
+        near,
+    } = *frame;
+    let breaks: Vec<f64> = source_breaks(s_ref, pt, tan, src, near)
+        .into_iter()
+        .flatten()
+        .map(|b| dir * (b - s_ref))
+        .collect();
+    let mut peaks = vec![0.0, t_far];
+    peaks.extend(&breaks);
+    let t_end = targets.iter().copied().fold(0.0, f64::max);
+    // Cuts: 0, every target with its index, every breakpoint inside the range.
+    let mut cuts: Vec<(f64, Option<usize>)> = Vec::with_capacity(targets.len() + 4);
+    cuts.push((0.0, None));
+    cuts.extend(targets.iter().enumerate().map(|(i, &t)| (t, Some(i))));
+    cuts.extend(
+        breaks
+            .iter()
+            .copied()
+            .filter(|&b| b > 0.0 && b < t_end)
+            .map(|b| (b, None)),
+    );
+    cuts.sort_by(|x, y| x.0.total_cmp(&y.0));
+    let lambda = 2.0 * std::f64::consts::PI / k;
+    let h_max = (lambda / 16.0).min(near / 2.0);
+    let g = |t: f64| {
+        let r = [
+            pt[0] + dir * t * tan[0],
+            pt[1] + dir * t * tan[1],
+            pt[2] + dir * t * tan[2],
+        ];
+        f_n(r, tan, src, k, obs_radius)
+    };
+    let mut c = Complex64::new(0.0, 0.0);
+    let mut s = Complex64::new(0.0, 0.0);
+    let mut out = vec![(Complex64::new(0.0, 0.0), Complex64::new(0.0, 0.0)); targets.len()];
+    let mut prev = 0.0;
+    for &(t, idx) in &cuts {
+        if t > prev {
+            let len = t - prev;
+            let parts = (len / h_max).ceil().max(1.0) as usize;
+            let step = len / parts as f64;
+            for q in 0..parts {
+                let lo = prev + q as f64 * step;
+                let hi = if q + 1 == parts { t } else { lo + step };
+                piece(lo, hi, a, &peaks, &mut |x: f64, w: f64| {
+                    let v = g(x) * w;
+                    let (sn, cs) = (k * x).sin_cos();
+                    c += v * cs;
+                    s += v * sn;
+                });
+            }
+            prev = t;
+        }
+        if let Some(i) = idx {
+            out[i] = (c, s);
+        }
+    }
+    out
+}
+
+/// One piece of [`running_cs`]: graded toward both ends when a peak lies
+/// within `len/12` of it, else uniform panels no wider than half the distance.
+fn piece(lo: f64, hi: f64, a: f64, peaks: &[f64], add: &mut impl FnMut(f64, f64)) {
+    let len = hi - lo;
+    let d = peaks
+        .iter()
+        .map(|&p| {
+            if p < lo {
+                lo - p
+            } else if p > hi {
+                p - hi
+            } else {
+                0.0
+            }
+        })
+        .fold(f64::INFINITY, f64::min);
+    if len > 12.0 * d {
+        graded_nodes(lo, hi, a, add);
+        return;
+    }
+    let panels = (len / (d / 2.0)).ceil().max(1.0) as usize;
+    let w = len / panels as f64;
+    for p in 0..panels {
+        let mid = lo + (p as f64 + 0.5) * w;
+        for &(x, gw) in &GL8 {
+            add(mid + 0.5 * w * x, gw * 0.5 * w);
+        }
+    }
+}
+
+/// The nodes and weights [`graded`] integrates `[lo, hi]` with: each half
+/// mapped by `u = a·sinh t` toward its own end, 12 panels of 8-point
+/// Gauss–Legendre.
+fn graded_nodes(lo: f64, hi: f64, a: f64, add: &mut impl FnMut(f64, f64)) {
+    const PANELS: usize = 12;
+    let half_len = (hi - lo) / 2.0;
+    let tmax = (half_len / a).asinh();
+    let dt = tmax / PANELS as f64;
+    for (end, dir) in [(lo, 1.0), (hi, -1.0)] {
+        for p in 0..PANELS {
+            let (t0, t1) = (p as f64 * dt, (p + 1) as f64 * dt);
+            let (mid, hw) = ((t0 + t1) / 2.0, (t1 - t0) / 2.0);
+            for &(x, w) in &GL8 {
+                let t = mid + hw * x;
+                add(end + dir * a * t.sinh(), w * hw * a * t.cosh());
+            }
+        }
+    }
+}
+
+/// A row's corner integral `∫_{s_ref}^{s_m} f_n(s) cos k(s_m − s) ds` from the
+/// running pair at `t = dir·(s_m − s_ref)`: `cos k(s_m − s)` is even in the
+/// side, the `ds = dir·dt` is not.
+pub(crate) fn cos_kernel(dir: f64, t: f64, (c, s): (Complex64, Complex64), k: f64) -> Complex64 {
+    let (sn, cs) = (k * t).sin_cos();
+    dir * (cs * c + sn * s)
+}
+
+/// A node's `∫_{s_ref}^{σ} f_n(s) sin k(σ − s) ds` from the running pair at
+/// `t = dir·(σ − s_ref)`: `sin` is odd in the side, so the two `dir`s cancel.
+pub(crate) fn sin_kernel(t: f64, (c, s): (Complex64, Complex64), k: f64) -> Complex64 {
+    let (sn, cs) = (k * t).sin_cos();
+    sn * c - cs * s
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -292,6 +470,336 @@ mod tests {
                     (got - want).norm() < 1e-5 * want.norm() + 1e-9,
                     "θ = {theta}, {dist_out} m out: {got} against {want}"
                 );
+            }
+        }
+    }
+
+    /// FND-456: a section on the x axis from arc length `S_REF` (the node at the
+    /// origin) to `len`, `n` equal segments, and sources around it.
+    mod running {
+        use super::*;
+
+        const F: f64 = 14.0e6;
+        const S_REF: f64 = 3.7;
+
+        fn k() -> f64 {
+            2.0 * std::f64::consts::PI * F / crate::constants::C0
+        }
+
+        fn seg(start: [f64; 3], end: [f64; 3], radius: f64) -> Segment {
+            let d = dist(end, start);
+            let length = dot(d, d).sqrt();
+            Segment {
+                tag: 9,
+                tag_index: 1,
+                wire: 9,
+                abs_index: 0,
+                global_index: 0,
+                start,
+                end,
+                midpoint: [
+                    (start[0] + end[0]) / 2.0,
+                    (start[1] + end[1]) / 2.0,
+                    (start[2] + end[2]) / 2.0,
+                ],
+                direction: [d[0] / length, d[1] / length, d[2] / length],
+                length,
+                radius,
+                part: crate::geometry::SegmentPart::Whole,
+            }
+        }
+
+        /// A section of `n` segments over `[0, len]` on the x axis, referenced
+        /// at its start (`dir = 1`) or its end (`dir = −1`): the frame and the
+        /// rows' `t`.
+        fn section(len: f64, n: usize, dir: f64) -> (SectionFrame, Vec<f64>) {
+            let h = len / n as f64;
+            let pt = if dir > 0.0 {
+                [0.0, 0.0, 0.0]
+            } else {
+                [len, 0.0, 0.0]
+            };
+            let frame = SectionFrame {
+                s_ref: S_REF,
+                pt,
+                tan: [1.0, 0.0, 0.0],
+                dir,
+                t_far: len,
+                near: 0.1 * len,
+            };
+            let rows = (0..n).map(|i| (i as f64 + 0.5) * h).collect();
+            (frame, rows)
+        }
+
+        /// Every source's peaks along the section in `t`: the reference node,
+        /// the far node, and its endpoints within `near` of the line.
+        fn peaks(frame: &SectionFrame, src: &Segment) -> Vec<f64> {
+            let mut p = vec![0.0, frame.t_far];
+            for b in source_breaks(frame.s_ref, frame.pt, frame.tan, src, frame.near)
+                .into_iter()
+                .flatten()
+            {
+                p.push(frame.dir * (b - frame.s_ref));
+            }
+            p
+        }
+
+        /// The row integral `∫_{s_ref}^{s_m} f_n cos k(s_m − s) ds`, formed
+        /// independently of [`running_cs`]: cut at every peak inside, each
+        /// piece split into at least 64 sub-pieces no longer than λ/32, each
+        /// graded toward both its ends ([`graded`]).
+        fn reference(frame: &SectionFrame, src: &Segment, tm: f64, obs: f64) -> Complex64 {
+            let k = k();
+            let lambda = 2.0 * std::f64::consts::PI / k;
+            let g = |t: f64| {
+                let r = [
+                    frame.pt[0] + frame.dir * t * frame.tan[0],
+                    frame.pt[1] + frame.dir * t * frame.tan[1],
+                    frame.pt[2] + frame.dir * t * frame.tan[2],
+                ];
+                f_n(r, frame.tan, src, k, obs) * (k * (tm - t)).cos()
+            };
+            let mut edges: Vec<f64> = peaks(frame, src)
+                .into_iter()
+                .filter(|&p| p > 0.0 && p < tm)
+                .collect();
+            edges.push(0.0);
+            edges.push(tm);
+            edges.sort_by(f64::total_cmp);
+            let mut total = Complex64::new(0.0, 0.0);
+            for w in edges.windows(2) {
+                let len = w[1] - w[0];
+                let subs = ((len / (lambda / 32.0)).ceil() as usize).max(64);
+                for q in 0..subs {
+                    let lo = w[0] + len * q as f64 / subs as f64;
+                    let hi = w[0] + len * (q + 1) as f64 / subs as f64;
+                    total += graded(lo, hi, src.radius, g);
+                }
+            }
+            frame.dir * total
+        }
+
+        /// The largest error of the running form over a section's rows,
+        /// relative to the largest row value (a per-row relative error is
+        /// meaningless where the integral crosses zero).
+        fn worst(
+            frame: &SectionFrame,
+            rows: &[f64],
+            src: &Segment,
+            against: impl Fn(f64) -> Complex64,
+        ) -> f64 {
+            let k = k();
+            let cs = running_cs(frame, src, k, A, rows);
+            let mut err: f64 = 0.0;
+            let mut peak: f64 = 0.0;
+            for (&t, pair) in rows.iter().zip(cs) {
+                let want = against(t);
+                err = err.max((cos_kernel(frame.dir, t, pair, k) - want).norm());
+                peak = peak.max(want.norm());
+            }
+            err / peak
+        }
+
+        /// The sources: an L at the reference node, a crossing 5 cm off the
+        /// line with an end inside, an image below ground, one whose end
+        /// projects half a radius from a row point, and the Z/U one attached
+        /// at the far node.
+        fn sources(len: f64, n: usize) -> Vec<(&'static str, Segment)> {
+            let h = len / n as f64;
+            let row3 = 3.5 * h;
+            vec![
+                (
+                    "L at the reference",
+                    seg([0.0, 0.0, -2.0], [0.0, 0.0, 0.0], A),
+                ),
+                (
+                    "crossing",
+                    seg([0.37 * len, 0.05, -1.5], [0.37 * len, 0.05, 0.0], A),
+                ),
+                (
+                    "image",
+                    seg([0.3 * len, 0.0, -2.0], [0.3 * len + 0.3, 0.0, -1.6], A),
+                ),
+                (
+                    "end by a row",
+                    seg([row3 + 0.5 * A, 0.0, -1.0], [row3 + 0.5 * A, 0.0, -0.01], A),
+                ),
+                ("far node (Z/U)", seg([len, 0.0, 0.0], [len, 0.0, 2.0], A)),
+            ]
+        }
+
+        /// FND-456, Fable's change 4: the running form against the independent
+        /// reference at 1e-12 of the row maximum, every source, both sides of
+        /// the reference, a short and a long section, the U's far-node peak,
+        /// and a wire end just outside `near` (where the per-row form is 5e-8).
+        #[test]
+        fn running_is_the_reference_integral() {
+            let k = k();
+            let lambda = 2.0 * std::f64::consts::PI / k;
+            let mut cases: Vec<(String, f64, usize, f64, Segment)> = Vec::new();
+            for dir in [1.0, -1.0] {
+                for (len, n) in [(0.6 * lambda, 21), (3.0 * lambda, 30)] {
+                    for (name, src) in sources(len, n) {
+                        let src = if dir < 0.0 {
+                            // Mirror the source so it sits at the same place
+                            // relative to the reference.
+                            let m = |p: [f64; 3]| [len - p[0], p[1], p[2]];
+                            seg(m(src.start), m(src.end), A)
+                        } else {
+                            src
+                        };
+                        cases.push((format!("{name}, {len:.1} m, dir {dir}"), len, n, dir, src));
+                    }
+                    // A wire end 0.101 of the section off the line, mid-section.
+                    let off = 0.101 * len;
+                    cases.push((
+                        format!("near miss, {len:.1} m, dir {dir}"),
+                        len,
+                        n,
+                        dir,
+                        seg([0.45 * len, off, -1.0], [0.45 * len, off, 0.0], A),
+                    ));
+                }
+            }
+            // Long and coarse sections, whose pieces only the caps bound: 10 λ
+            // at λ/4 and at 3.3 λ per row, a source 3 λ off a 10 λ section
+            // (λ/16), and 0.6 λ at 0.2 λ per row with a wire end just outside
+            // `near` (near/2).
+            for n in [40, 3] {
+                let len = 10.0 * lambda;
+                let src = seg([0.0, 0.0, -2.0], [0.0, 0.0, 0.0], A);
+                cases.push((format!("L, 10 λ, {n} rows"), len, n, 1.0, src));
+            }
+            // A source 3 λ off a 10 λ section: no peak near it, the integrand
+            // spread along it, so only λ/16 bounds a piece (near/2 is λ/2).
+            let len = 10.0 * lambda;
+            let src = seg(
+                [5.0 * lambda, 3.0 * lambda, 0.0],
+                [5.0 * lambda + 1.0, 3.0 * lambda + 1.5, 0.7],
+                A,
+            );
+            cases.push(("distant oblique, 10 λ, 3 rows".into(), len, 3, 1.0, src));
+            let len = 0.6 * lambda;
+            let off = 0.101 * len;
+            let src = seg([0.45 * len, off, -1.0], [0.45 * len, off, 0.0], A);
+            cases.push(("near miss, 0.6 λ, 3 rows".into(), len, 3, 1.0, src));
+            for (name, len, n, dir, src) in &cases {
+                let (frame, rows) = section(*len, *n, *dir);
+                // Referenced at its end, a section's rows come in falling `t`
+                // (the path route's first section): each pair must reach its
+                // own row, whatever order the cuts sort into.
+                let rows: Vec<f64> = if *dir < 0.0 {
+                    rows.into_iter().rev().collect()
+                } else {
+                    rows
+                };
+                let e = worst(&frame, &rows, src, |t| reference(&frame, src, t, A));
+                assert!(
+                    e < 1e-12,
+                    "{name}: running is {e:e} of the row maximum off the reference"
+                );
+            }
+        }
+
+        /// FND-456: the running form computes the per-row form's quantity
+        /// ([`graded_breaks`] from the reference to each row), at 1e-11 of the
+        /// row maximum, on sections under 1 λ with no source end just outside
+        /// `near`: the per-row form is itself 2e-11 off at 1 λ, 5e-8 with a
+        /// near miss, and order 1 at 10 λ (FND-487), so only there is it a
+        /// reference. The image is left out for the same reason: its ends sit
+        /// 1.6 m off a line whose `near` is 1.3 m, a near miss whose bump the
+        /// per-row form's widest sinh panel spans (1.4e-6 off), while the
+        /// running form is within 1e-12 of the independent reference there.
+        #[test]
+        fn running_is_the_per_row_form_where_that_is_resolved() {
+            let k = k();
+            let lambda = 2.0 * std::f64::consts::PI / k;
+            for dir in [1.0, -1.0] {
+                let (len, n) = (0.6 * lambda, 21);
+                let (frame, rows) = section(len, n, dir);
+                for (name, src) in sources(len, n) {
+                    if name == "image" {
+                        continue;
+                    }
+                    let src = if dir < 0.0 {
+                        let m = |p: [f64; 3]| [len - p[0], p[1], p[2]];
+                        seg(m(src.start), m(src.end), A)
+                    } else {
+                        src
+                    };
+                    let breaks: Vec<f64> =
+                        source_breaks(frame.s_ref, frame.pt, frame.tan, &src, frame.near)
+                            .into_iter()
+                            .flatten()
+                            .collect();
+                    let e = worst(&frame, &rows, &src, |t| {
+                        let sm = frame.s_ref + frame.dir * t;
+                        graded_breaks(frame.s_ref, sm, src.radius, &breaks, |s| {
+                            let r = [
+                                frame.pt[0] + (s - frame.s_ref) * frame.tan[0],
+                                frame.pt[1] + (s - frame.s_ref) * frame.tan[1],
+                                frame.pt[2] + (s - frame.s_ref) * frame.tan[2],
+                            ];
+                            f_n(r, frame.tan, &src, k, A) * (k * (sm - s)).cos()
+                        })
+                    });
+                    assert!(
+                        e < 1e-11,
+                        "{name}, dir {dir}: {e:e} of the row maximum off the per-row form"
+                    );
+                }
+            }
+        }
+
+        /// FND-456: a node's sin-kernel integral from the running pair is the
+        /// reference's, to the far node itself (a peak at the target).
+        #[test]
+        fn the_node_integral_is_the_reference() {
+            let k = k();
+            let lambda = 2.0 * std::f64::consts::PI / k;
+            for dir in [1.0, -1.0] {
+                for len in [0.6 * lambda, 3.0 * lambda, 10.0 * lambda] {
+                    let (frame, _) = section(len, 21, dir);
+                    for (name, src) in sources(len, 21) {
+                        let src = if dir < 0.0 {
+                            let m = |p: [f64; 3]| [len - p[0], p[1], p[2]];
+                            seg(m(src.start), m(src.end), A)
+                        } else {
+                            src
+                        };
+                        let pair = running_cs(&frame, &src, k, A, &[frame.t_far])[0];
+                        let got = sin_kernel(frame.t_far, pair, k);
+                        let g = |t: f64| {
+                            let r = [
+                                frame.pt[0] + frame.dir * t * frame.tan[0],
+                                frame.pt[1] + frame.dir * t * frame.tan[1],
+                                frame.pt[2] + frame.dir * t * frame.tan[2],
+                            ];
+                            f_n(r, frame.tan, &src, k, A) * (k * (frame.t_far - t)).sin()
+                        };
+                        let mut edges: Vec<f64> = peaks(&frame, &src)
+                            .into_iter()
+                            .filter(|&p| p > 0.0 && p < frame.t_far)
+                            .collect();
+                        edges.push(0.0);
+                        edges.push(frame.t_far);
+                        edges.sort_by(f64::total_cmp);
+                        let mut want = Complex64::new(0.0, 0.0);
+                        for w in edges.windows(2) {
+                            let subs = ((w[1] - w[0]) / (lambda / 32.0)).ceil().max(64.0) as usize;
+                            for q in 0..subs {
+                                let lo = w[0] + (w[1] - w[0]) * q as f64 / subs as f64;
+                                let hi = w[0] + (w[1] - w[0]) * (q + 1) as f64 / subs as f64;
+                                want += graded(lo, hi, src.radius, g);
+                            }
+                        }
+                        let e = (got - want).norm() / want.norm().max(1e-300);
+                        assert!(
+                            e < 1e-11,
+                            "{name}, {len:.1} m, dir {dir}: node integral {e:e} off"
+                        );
+                    }
+                }
             }
         }
     }
