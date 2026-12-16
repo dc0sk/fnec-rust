@@ -22,7 +22,7 @@ mod sweep_config;
 mod vars_config;
 mod warnings;
 
-use bench::{emit_bench_csv_header, emit_bench_record, BenchFormat, BenchStatus};
+use bench::{emit_bench_csv_header, emit_bench_record, run_exec_label, BenchFormat, BenchStatus};
 use cli_args::{parse_args, OutputFormat, ParsedArgs, USAGE};
 use exec_profile::{
     auto_select_execution_mode, detect_compatibility_profile, CompatibilityProfile, ExecutionMode,
@@ -126,6 +126,8 @@ fn emit_sweep_points(
     bench_target: &str,
     bench_deck: &str,
     bench_solver: &str,
+    // The run's schedule, `run_exec` (FND-478): one value for every record.
+    run_exec: &str,
 ) -> Vec<usize> {
     let mut failed = Vec::new();
     for (fidx, result, elapsed_ms) in solved.iter_mut() {
@@ -149,6 +151,7 @@ fn emit_sweep_points(
                         BenchStatus::Fail,
                         elapsed_ms,
                         &e.bench,
+                        run_exec,
                     );
                 }
                 continue;
@@ -205,6 +208,7 @@ fn emit_sweep_points(
                 status,
                 elapsed_ms,
                 &solved_point.bench,
+                run_exec,
             );
         }
         // What the run-level lines read stays; the tables go now, so a sweep
@@ -1192,6 +1196,20 @@ fn main() -> ExitCode {
         ) {
             eprintln!("{info}");
         }
+        // FND-481: per point a sweep's non-physical decline is held back, and
+        // said here once with the frequencies it hit.
+        if let Some(w) = sweeping
+            .then(|| {
+                solve_session::nonphysical_declines_for_run(
+                    solved
+                        .iter()
+                        .filter_map(|(_, r, _)| r.as_ref().ok().map(|p| p.sommerfeld_outcome)),
+                )
+            })
+            .flatten()
+        {
+            eprintln!("warning: {w}");
+        }
         warn_residual_for_run(solved, hallen_residual_caveat);
         warn_negative_resistance_for_run(solved, deck, &segs, solver_mode);
     };
@@ -1232,6 +1250,7 @@ fn main() -> ExitCode {
                 &bench_target,
                 &bench_deck,
                 &bench_solver,
+                run_exec_label(execution_mode, gpu_lane),
             ));
             kept.extend(batch);
         },
@@ -1830,6 +1849,7 @@ fn run_distributed_solve(
                     ran_on_gpu: exec_used == "gpu",
                     // The controller refuses --ground-solver sommerfeld.
                     sommerfeld_outcome: solve_session::SommerfeldOutcome::NotRequested,
+                    sommerfeld_would_apply: false,
                     // The controller refuses --loads-config, so the worker's
                     // loads are the deck's own.
                     run_loads: nec_solver::validate::RunLoads::of_run(
@@ -1902,6 +1922,9 @@ fn run_distributed_solve(
         &bench_target,
         &bench_deck,
         &bench_solver,
+        // No lane on the controller: a `--hosts` record is never `hybrid`, so
+        // its `ssh-` keys are never merged with a local hybrid run's (FND-478).
+        run_exec_label(execution_mode, false),
     );
 
     let any_failed = !failed.is_empty();
