@@ -1186,6 +1186,20 @@ fn main() -> ExitCode {
         ) {
             eprintln!("{info}");
         }
+        // FND-481: per point a sweep's non-physical decline is held back, and
+        // said here once with the frequencies it hit.
+        if let Some(w) = sweeping
+            .then(|| {
+                solve_session::nonphysical_declines_for_run(
+                    solved
+                        .iter()
+                        .filter_map(|(_, r, _)| r.as_ref().ok().map(|p| p.sommerfeld_outcome)),
+                )
+            })
+            .flatten()
+        {
+            eprintln!("warning: {w}");
+        }
         warn_residual_for_run(solved, hallen_residual_caveat);
         warn_negative_resistance_for_run(solved, deck, &segs, solver_mode);
     };
@@ -1810,6 +1824,7 @@ fn run_distributed_solve(
                     ran_on_gpu: exec_used == "gpu",
                     // The controller refuses --ground-solver sommerfeld.
                     sommerfeld_outcome: solve_session::SommerfeldOutcome::NotRequested,
+                    sommerfeld_would_apply: false,
                     // The controller refuses --loads-config, so the worker's
                     // loads are the deck's own.
                     run_loads: nec_solver::validate::RunLoads::of_run(

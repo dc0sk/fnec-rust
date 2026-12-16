@@ -175,7 +175,12 @@ mesh's impedance itself.
 `r ≥ 1`). `SETTLED true` when the tail is within the tolerance on R and on X;
 then `Z_EXTRAPOLATED` is the finest mesh plus the tail. `CLASS` is `settling`,
 `diverging`, or (four meshes or more, the last two ratios both in 0.7–1.3)
-`log-drift`. Two meshes give a step and `SETTLED undecided`. `SETTLED`
+`log-drift`. Two meshes give a step and `SETTLED undecided`. Under
+`--ground-solver sommerfeld` each `MESH` line ends `GSOLVER <value>` (the `diag:`
+line's), and a row whose meshes differ there — the correction applied on one and
+declined on another — is `SETTLED not-comparable`, with no tail, class or
+extrapolation, and a warning: its steps measure the change of model, not of mesh
+(FND-481; such a row was judged as a series before). `SETTLED`
 means the remaining drift is within the tolerance, not that a limit was reached:
 a delta-gap feed's reactance drifts slowly with the mesh in every code, nec2c's
 included (FND-232).
@@ -213,8 +218,10 @@ lines carry what the user should know: dropped cards, a re-interpolated taper,
 a mesh under nec2c's thin-kernel limit of 8 radii, and a reference touching a
 wire end — under `--ends keep` its gap moves toward the node as the mesh
 refines, so the series may have no limit (FND-277/278). `ALL_SETTLED` is
-`false` if any row is not settled, else `undecided` if any row has two meshes,
-else `true`.
+`false` if any row is not settled or not comparable, else `undecided` if any row
+has two meshes, else `true`. The study exits 0 either way, as for an unsettled
+row. A declined correction is said once per kind of decline, naming the meshes
+(and, over several frequencies, the frequency of each) it hit.
 
 **Refused** (exit 1, before any mesh is solved, nothing on stdout): a receiving
 antenna (`EX 1/2/3`); a reference with tag 0 and a segment number (an absolute
@@ -652,7 +659,7 @@ diag: mode=hallen pulse_rhs=Nec2 exec=cpu freq_mhz=14.200000 abs_res=3.456789e-1
 | `contact` | `yes` when the deck touches PEC and solved as its image problem |
 | `drive` | `voltage`, `current` (an `EX 4` source) or `planewave` |
 | `ground` | `free`, `pec`, `finite` |
-| `gsolver` | Over a finite ground: `rcm`, or `sommerfeld-applied` / `-declined` / `-declined-resolution` (a segment longer than its height, FND-325) / `-declined-receive`; `mpie-exact` under `--solver mpie`, which fills the exact Sommerfeld kernels itself; `n/a` otherwise. With `sommerfeld-applied` only the feedpoint impedance carries the surface-wave correction. The row's V and I, the current table and the pattern come from the reflection-coefficient solve, so I ≠ V/Z, and an `info:` line says so once per run (FND-286) |
+| `gsolver` | Over a finite ground: `rcm`, or `sommerfeld-applied` / `-declined` / `-declined-resolution` (a segment longer than its height, FND-325) / `-declined-receive` / `-declined-nonphysical` (the correction would have made the resistance non-positive, FND-481); `mpie-exact` under `--solver mpie`, which fills the exact Sommerfeld kernels itself; `n/a` otherwise. With `sommerfeld-applied` only the feedpoint impedance carries the surface-wave correction. The row's V and I, the current table and the pattern come from the reflection-coefficient solve, so I ≠ V/Z, and an `info:` line says so once per run (FND-286) |
 | `loads` | Where the run's loads came from: `none`, `deck` (`LD` cards), `config` (`--loads-config`), `deck+config` |
 | `fill_exec` | Where the host Z-matrix was filled: always `cpu` (in f64) since FND-307. On a resident point (`solve_exec=gpu`) the device fills its own f32 matrix for its solve, and this f64 one is what its currents are checked against (`rel_res`); a point the device declines — before the solve (a load, a bend, a ground; FND-293) or at run time (no adapter, a lost device, a rejected answer) — is solved from it in f64, as `--exec cpu` and a `--hosts` worker do. It read `gpu` at 128 segments or more until FND-307, when the host matrix was the device's f32 fill. The key stays for the parity sweep and the FND-293 record |
 | `solve_exec`, `rp_exec`, `nf_exec` | The executor that produced the solve, the radiation pattern and the near field (`cpu`, `gpu`, `none` when the deck asked for no such stage, or `skipped` when the deck has an `RP`/`NE`/`NH` card and the run does not compute it: `--output-format json` prints feedpoint impedances only, and so does a probe — `fnec match`, `converge`, `sweep --resonance` — FND-359) |
@@ -832,9 +839,35 @@ further off on a longer wire: the `info:` line says so, and the low-height warni
 names only the MPIE, which is within 1–3 % of nec2c there on the λ/2 dipole. On a
 1.5 λ wire the only comparison is fnec's own MPIE (nec2c's `GN 2` is not a reference
 once two segments are about a wavelength apart below 0.25 λ, FND-367): against
-it the correction reads R 15–59 % low below 0.01 λ and is still 13 % / 6 % / 4 % off
-in abs(Z) at 0.012 / 0.02 / 0.03 λ (FND-415). The low-height warning names the correction only where it
-applies inside both bounds.
+it the correction reads R 15–59 % low below 0.01 λ, and above it the complex difference
+|Z − Z_MPIE| is 15 % / 9 % / 5 % / 2.5 % of the MPIE's |Z| at 0.012 / 0.02 / 0.03 / 0.05 λ,
+and other wires are further off: at 0.012 λ a 2.5 λ wire fed at a current maximum is 36 %
+off, and with the feed at r ≈ 0.7 it is 13–58 % depending on length (FND-415, cross-solver). The
+low-height warning names the correction only where it applies inside both bounds.
+
+**A feed carrying a small fraction of the peak current** (FND-481). The correction is a
+reaction over the uncorrected currents divided by the feed current squared, and where
+the feed sits near a current minimum — a 1 λ wire fed at its centre, a λ/2 fed at its
+end — it is several times wrong, and can turn the resistance negative: the 1 λ wire
+0.012 λ over `GN 2` 13 / 0.005 read −1633 Ω at 2349 segments where fnec's MPIE reads
++989 Ω. A correction that would make the (positive) `rcm` resistance zero or negative
+is declined after the solve (`gsolver=sommerfeld-declined-nonphysical`): the row keeps
+the `rcm` impedance, which is no more trustworthy there, and a warning gives the
+corrected value and the feed's share of the peak current (`the feed carries 0.16× the
+peak current`) and names `--solver mpie` where the MPIE takes the deck (not a
+free-end feed or an `EX 4` source) and `fnec converge` always. The guard stands aside
+on a run with a negative-resistance load. A positive answer that is still wrong is not
+caught: through the 1 λ wire's antiresonance the correction read 2.5× and 4.9× the
+MPIE's R at 27 and 28 MHz (FND-415). The low-height warning prices the correction on
+the run's own currents and names it only where it would apply, so an end-fed or `EX 4`
+deck is not sent to a correction that then declines; `fnec converge` prints each mesh's
+low-height warning after that mesh is solved, for the same reason, and inside a study the
+decline names a larger `--factors` or `--solver mpie` instead of `fnec converge`. A sweep declines row by row and
+says so once, after the sweep, naming the declined frequencies; the per-point warning
+prints only on a single-frequency run. `fnec match` prices the `rcm` impedance of a
+declined point and exits 0, the solve's warning on its stderr (as for every decline,
+FND-325). `fnec converge` marks a row whose meshes priced different models — one
+applied, another declined, for any reason — `SETTLED not-comparable`.
 
 The correction is a feedpoint-impedance delta only: currents and patterns are
 unchanged, and bent or mixed geometry is declined — with an explicit warning —

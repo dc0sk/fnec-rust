@@ -24,6 +24,30 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`--ground-solver sommerfeld` no longer prints a negative resistance as
+  corrected** (FND-481, #781). On a feed carrying a small fraction of the
+  wire's peak current — a 1 λ wire fed at its centre, a λ/2 fed at its end —
+  the correction turned the resistance negative and the `diag:` line said
+  `sommerfeld-applied`: the 1 λ wire 0.012 λ over `GN 2` 13 / 0.005 read
+  −1633 Ω at 2349 segments, against +989 Ω from fnec's MPIE. A correction that
+  would make the positive `rcm` resistance zero or negative is now declined
+  after the solve (`gsolver=sommerfeld-declined-nonphysical`, the row keeps
+  the `rcm` impedance), with a warning giving the corrected value, the feed's
+  share of the peak current, `--solver mpie` where the MPIE takes the deck and
+  `fnec converge`. A run with a negative-resistance load is not guarded. The
+  low-height warning named the correction for end-fed and `EX 4` decks it then
+  declined: it now prices the correction on the run's own currents and names
+  it only where it would apply. A sweep declines row by row and names the
+  declined frequencies once; `fnec match` prices the `rcm` impedance (exit 0).
+  `fnec converge` prints each mesh's low-height warning after that mesh is
+  solved, naming the correction only where it applies at every frequency
+  (it named it before the solve, from the geometry alone, for an end-fed
+  λ/2 it then declined at 63 segments). Inside a study the decline names a
+  larger `--factors` or `--solver mpie` rather than `fnec converge`. The
+  decline prints a negative R and a negative X with the same ASCII `-`.
+  A positive answer that is still wrong beside such a feed is not caught
+  (FND-415, open).
+
 - **The device far-field pattern runs as GPU jobs of bounded work** (FND-422,
   #780). `--exec gpu` computed an RP grid as one dispatch of every direction
   over every segment: one GPU job with no bound, and amdgpu resets the GPU under
@@ -914,6 +938,18 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   point reports instead of cloning each one beside the original.
 
 ### Changed
+
+- **`fnec converge` calls a row whose meshes priced different ground models
+  `SETTLED not-comparable`** (FND-481, #781). Under `--ground-solver
+  sommerfeld` the correction can apply on one mesh and decline on another
+  (an end-fed λ/2 0.03 λ up declines at 63 segments and applies at 189); such
+  a row was judged as a mesh series, including the existing mix of
+  `sommerfeld-declined-resolution` and `sommerfeld-applied`. It now gets no
+  tail, class or extrapolation, a warning, and `ALL_SETTLED false`; the exit
+  stays 0. Each `MESH` line ends `GSOLVER <value>` under the flag, and each
+  JSON mesh carries `gsolver` (`null` without it). The run's decline warning
+  is said once per kind of decline, naming each frequency's meshes, where it
+  kept only the first decline's sentence.
 
 - **A local bench record says the run's schedule: `run_exec`, last in
   `bench_csv:` and a key in `bench_json:`** (FND-478, #776). `exec` names the

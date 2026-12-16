@@ -1,0 +1,388 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Simon Keimer (DC0SK)
+//
+// FND-481: the Sommerfeld correction is a reaction over the rcm currents divided
+// by I_feed², and on a feed carrying a small fraction of the wire's peak current
+// it printed a negative resistance as `sommerfeld-applied`: a 1 λ wire fed at its
+// centre 0.012 λ over `GN 2` 13 / 0.005 read −1633 Ω at 2349 segments (fnec's
+// MPIE +989 Ω), −2297 Ω at the 261 segments below. The correction now declines
+// where it turns the passive rcm impedance non-passive; the low-ground advice
+// names it only where it would apply; a sweep says its declines once; `fnec
+// converge` calls a row whose meshes priced different models not comparable.
+//
+// All decks: 29.9 MHz (λ = 10.027 m), horizontal, radius 1 mm, `GN 2` 13 / 0.005.
+
+use std::process::{Command, Output};
+
+mod common;
+
+const MPIE_REMEDY: &str = "--solver mpie";
+const SOMMERFELD_REMEDY: &str = "--ground-solver sommerfeld`";
+const CONVERGE_REMEDY: &str = "fnec converge";
+const NONPHYSICAL: &str = "gsolver=sommerfeld-declined-nonphysical";
+
+/// A horizontal wire of `len` metres `h` metres up, `n` segments, driven on
+/// `feed` by an `EX {ex}` card, over soil at `fr` (an `FR` card's fields after
+/// the step type).
+fn wire(len: f64, h: f64, n: u32, ex: u32, feed: u32, fr: &str, ld: &str) -> String {
+    let a = len / 2.0;
+    format!(
+        "CE\nGW 1 {n} -{a} 0 {h} {a} 0 {h} 0.001\nGE 0\n{ld}GN 2 0 0 0 13 0.005\n\
+         EX {ex} 1 {feed} 0 1 0\nFR 0 {fr}\nEN\n"
+    )
+}
+
+/// The finding's deck: 1 λ fed at its centre (segment 131 of 261), 0.012 λ up.
+fn one_lambda_centre(ex: u32) -> String {
+    wire(10.027, 0.12, 261, ex, 131, "1 0 0 29.9 0", "")
+}
+
+/// λ/2 fed on its end segment, 0.03 λ up, on `n` segments: r = 0.14 at 63.
+fn half_lambda_end_fed(n: u32) -> String {
+    wire(5.0135, 0.3, n, 0, 1, "1 0 0 29.9 0", "")
+}
+
+fn fnec(name: &str, args: &[&str], deck: &str) -> Output {
+    let path = common::TempDeck::new(name, deck);
+    Command::new(env!("CARGO_BIN_EXE_fnec"))
+        .args(args)
+        .arg(path.path())
+        .output()
+        .expect("run fnec")
+}
+
+fn stderr(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).into_owned()
+}
+
+fn stdout(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+/// Every FEEDPOINTS row, verbatim (TAG SEG V_RE V_IM I_RE I_IM Z_RE Z_IM).
+fn feed_rows(o: &Output) -> Vec<String> {
+    stdout(o)
+        .lines()
+        .filter(|l| {
+            let p: Vec<&str> = l.split_whitespace().collect();
+            p.len() == 8
+                && p[0].parse::<u32>().is_ok()
+                && p[1].parse::<u32>().is_ok()
+                && p[2].parse::<f64>().is_ok()
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+/// The low-ground caveat line of a run's stderr.
+fn low_ground_line(err: &str) -> String {
+    err.lines()
+        .find(|l| l.contains("above finite ground"))
+        .unwrap_or_else(|| panic!("no low-ground caveat:\n{err}"))
+        .to_string()
+}
+
+/// Every warning line saying a non-physical decline.
+fn nonphysical_lines(err: &str) -> Vec<&str> {
+    err.lines()
+        .filter(|l| l.contains("has a non-positive resistance"))
+        .collect()
+}
+
+/// The guard: declined, the rcm row reported unchanged, exit 0; the warning names
+/// the feed's current ratio, the MPIE (which takes this deck) and a mesh study,
+/// and does not call the rcm Z trustworthy or name an antiresonance.
+#[test]
+fn a_correction_that_makes_the_resistance_negative_is_declined() {
+    let deck = one_lambda_centre(0);
+    let somm = fnec("np-guard.nec", &["--ground-solver", "sommerfeld"], &deck);
+    let plain = fnec("np-guard.nec", &[], &deck);
+    let err = stderr(&somm);
+    assert!(somm.status.success(), "{err}");
+    common::assert_diag_field(&err, "gsolver", "sommerfeld-declined-nonphysical");
+    assert_eq!(feed_rows(&somm), feed_rows(&plain), "declined, yet Z moved");
+    let w = nonphysical_lines(&err);
+    assert_eq!(w.len(), 1, "one warning for one point:\n{err}");
+    let w = w[0];
+    assert!(
+        w.contains("the feed carries 0.16× the peak current")
+            && w.contains(MPIE_REMEDY)
+            && w.contains(CONVERGE_REMEDY)
+            && w.contains("no better trusted")
+            && !w.contains("antiresonance"),
+        "{w}"
+    );
+    // What the correction would have printed (−2296.5 + j2224.2 Ω, 2026-12-14)
+    // is in the warning, negative.
+    assert!(w.contains("impedance -2"), "{w}");
+    // One minus sign for R and X, the ASCII one the tables print: the rcm value
+    // here is 2931.8 − j3592.6.
+    assert!(
+        w.contains(" - j3592.") && !w.contains('\u{2212}'),
+        "a negative X must read like a negative R: {w}"
+    );
+}
+
+/// A current source (`EX 4`), which the MPIE refuses: the decline does not name
+/// it, and the rcm run's advice names neither the MPIE nor the correction that
+/// would decline (Fable N1).
+#[test]
+fn a_current_source_is_neither_sent_to_the_mpie_nor_to_the_correction() {
+    let deck = one_lambda_centre(4);
+    let somm = fnec("np-ex4.nec", &["--ground-solver", "sommerfeld"], &deck);
+    let err = stderr(&somm);
+    assert!(somm.status.success(), "{err}");
+    assert!(err.contains(NONPHYSICAL), "{err}");
+    let w = nonphysical_lines(&err);
+    assert_eq!(w.len(), 1, "{err}");
+    assert!(
+        !w[0].contains(MPIE_REMEDY) && w[0].contains(CONVERGE_REMEDY),
+        "{}",
+        w[0]
+    );
+    let advice = low_ground_line(&stderr(&fnec("np-ex4.nec", &[], &deck)));
+    assert!(
+        !advice.contains(SOMMERFELD_REMEDY) && !advice.contains(MPIE_REMEDY),
+        "{advice}"
+    );
+}
+
+/// An end-fed λ/2 at 0.03 λ (Fable N1, N3): on 63 segments the correction reads
+/// −242 − j7305 and declines, and the rcm run is not sent there; on 189 it reads
+/// +147 − j15911, applies, and the advice names it — the same pricing on the same
+/// currents decides both.
+#[test]
+fn the_advice_names_the_correction_only_where_it_applies() {
+    let coarse = half_lambda_end_fed(63);
+    let somm = stderr(&fnec(
+        "np-ef63.nec",
+        &["--ground-solver", "sommerfeld"],
+        &coarse,
+    ));
+    assert!(somm.contains(NONPHYSICAL), "{somm}");
+    let w = nonphysical_lines(&somm);
+    assert!(
+        w.len() == 1 && !w[0].contains(MPIE_REMEDY),
+        "the MPIE refuses a free-end feed: {somm}"
+    );
+    let advice = low_ground_line(&stderr(&fnec("np-ef63.nec", &[], &coarse)));
+    assert!(!advice.contains(SOMMERFELD_REMEDY), "{advice}");
+
+    let fine = half_lambda_end_fed(189);
+    let somm = stderr(&fnec(
+        "np-ef189.nec",
+        &["--ground-solver", "sommerfeld"],
+        &fine,
+    ));
+    common::assert_diag_field(&somm, "gsolver", "sommerfeld-applied");
+    let advice = low_ground_line(&stderr(&fnec("np-ef189.nec", &[], &fine)));
+    assert!(advice.contains(SOMMERFELD_REMEDY), "{advice}");
+}
+
+/// The centre-fed λ/2 keeps both remedies, and a 1 λ wire fed at a quarter
+/// (r ≈ 1) at 0.03 λ is applied: the guard is not keyed on length.
+#[test]
+fn a_feed_at_a_current_maximum_keeps_the_correction_and_its_advice() {
+    let half = wire(5.0135, 0.3, 21, 0, 11, "1 0 0 29.9 0", "");
+    let advice = low_ground_line(&stderr(&fnec("np-half.nec", &[], &half)));
+    assert!(
+        advice.contains(MPIE_REMEDY) && advice.contains(SOMMERFELD_REMEDY),
+        "{advice}"
+    );
+    let quarter = wire(10.027, 0.3, 37, 0, 10, "1 0 0 29.9 0", "");
+    let err = stderr(&fnec(
+        "np-quarter.nec",
+        &["--ground-solver", "sommerfeld"],
+        &quarter,
+    ));
+    common::assert_diag_field(&err, "gsolver", "sommerfeld-applied");
+    assert!(nonphysical_lines(&err).is_empty(), "{err}");
+}
+
+/// A run with a negative-resistance load may have a negative feedpoint: the guard
+/// stands aside, and the correction applies as before.
+#[test]
+fn a_run_with_a_negative_load_is_not_guarded() {
+    let deck = wire(
+        10.027,
+        0.12,
+        261,
+        0,
+        131,
+        "1 0 0 29.9 0",
+        "LD 0 1 1 1 -1 0 0\n",
+    );
+    let err = stderr(&fnec(
+        "np-negload.nec",
+        &["--ground-solver", "sommerfeld"],
+        &deck,
+    ));
+    common::assert_diag_field(&err, "gsolver", "sommerfeld-applied");
+    assert!(nonphysical_lines(&err).is_empty(), "{err}");
+}
+
+/// A sweep through the antiresonance (26–31 MHz on the finding's wire) declines
+/// row by row, 29 and 30 MHz here, and says so once for the run, naming them; the
+/// per-point sentence does not print.
+#[test]
+fn a_sweep_names_its_declined_frequencies_once() {
+    let deck = wire(10.027, 0.12, 261, 0, 131, "6 0 0 26 1", "");
+    let o = fnec("np-sweep.nec", &["--ground-solver", "sommerfeld"], &deck);
+    let err = stderr(&o);
+    assert!(o.status.success(), "{err}");
+    let gsolvers: Vec<&str> = err
+        .lines()
+        .filter(|l| l.starts_with("diag: "))
+        .filter_map(|l| {
+            l.split_whitespace()
+                .find_map(|f| f.strip_prefix("gsolver="))
+        })
+        .collect();
+    assert_eq!(
+        gsolvers,
+        [
+            "sommerfeld-applied",
+            "sommerfeld-applied",
+            "sommerfeld-applied",
+            "sommerfeld-declined-nonphysical",
+            "sommerfeld-declined-nonphysical",
+            "sommerfeld-applied"
+        ],
+        "{err}"
+    );
+    let w = nonphysical_lines(&err);
+    assert_eq!(w.len(), 1, "one run-level warning:\n{err}");
+    assert!(
+        w[0].contains("declined at 2 of the sweep's frequencies: 29.000000, 30.000000 MHz"),
+        "{}",
+        w[0]
+    );
+}
+
+/// `fnec converge` on the end-fed λ/2: declined at 63 segments, applied at 189.
+/// The row's two meshes priced different models, so it is not comparable: no
+/// verdict, `ALL_SETTLED false`, JSON `"settled": "not-comparable"`, exit 0.
+#[test]
+fn converge_calls_a_row_with_mixed_ground_models_not_comparable() {
+    let deck = half_lambda_end_fed(21);
+    let args = [
+        "converge",
+        "--factors",
+        "3,9",
+        "--ground-solver",
+        "sommerfeld",
+    ];
+    let o = fnec("np-conv.nec", &args, &deck);
+    let err = stderr(&o);
+    assert!(o.status.success(), "{err}");
+    let out = stdout(&o);
+    let meshes: Vec<&str> = out.lines().filter(|l| l.starts_with("MESH ")).collect();
+    assert!(
+        meshes.len() == 2
+            && meshes[0].contains("SEGMENTS 63")
+            && meshes[0].ends_with("GSOLVER sommerfeld-declined-nonphysical")
+            && meshes[1].contains("SEGMENTS 189")
+            && meshes[1].ends_with("GSOLVER sommerfeld-applied"),
+        "{out}"
+    );
+    assert!(
+        out.contains("SETTLED not-comparable\n") && out.contains("ALL_SETTLED false"),
+        "{out}"
+    );
+    assert!(err.contains("is not comparable across the meshes"), "{err}");
+    let w = nonphysical_lines(&err);
+    assert_eq!(w.len(), 1, "{err}");
+    // Inside a study the remedy is a finer study, not `fnec converge` itself.
+    assert!(
+        !w[0].contains(CONVERGE_REMEDY) && w[0].contains("larger `--factors`"),
+        "{}",
+        w[0]
+    );
+
+    let json = fnec(
+        "np-conv.nec",
+        &[&args[..], &["--output-format", "json"]].concat(),
+        &deck,
+    );
+    let v: serde_json::Value = serde_json::from_slice(&json.stdout).expect("json");
+    assert_eq!(v["rows"][0]["settled"], "not-comparable");
+    assert_eq!(v["rows"][0]["meshes"][1]["gsolver"], "sommerfeld-applied");
+    assert_eq!(v["all_settled"], false);
+}
+
+/// The FND-325 resolution decline mixed with an applied mesh is not comparable
+/// either (a behaviour change: it was judged as a mesh series). A 5 m wire
+/// 0.15 m up: 21 segments (0.238 m) decline, 63 (0.079 m) apply.
+#[test]
+fn converge_calls_a_resolution_decline_beside_an_applied_mesh_not_comparable() {
+    let deck = wire(5.0, 0.15, 21, 0, 11, "1 0 0 29.9 0", "");
+    let o = fnec(
+        "np-conv-res.nec",
+        &[
+            "converge",
+            "--factors",
+            "1,3,9",
+            "--ground-solver",
+            "sommerfeld",
+        ],
+        &deck,
+    );
+    let out = stdout(&o);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        out.contains("GSOLVER sommerfeld-declined-resolution")
+            && out.contains("GSOLVER sommerfeld-applied")
+            && out.contains("SETTLED not-comparable\n")
+            && !out.contains("TAIL_R"),
+        "{out}"
+    );
+}
+
+/// `fnec match` prices the rcm impedance with exit 0 and the child's warning on
+/// stderr (FND-325 G3).
+#[test]
+fn match_prices_the_rcm_impedance_of_a_declined_point() {
+    let deck = one_lambda_centre(0);
+    let z_load = |o: &Output| {
+        stdout(o)
+            .lines()
+            .find(|l| l.starts_with("Z_LOAD "))
+            .map(str::to_string)
+            .unwrap_or_else(|| panic!("no Z_LOAD:\n{}", stdout(o)))
+    };
+    let somm = fnec(
+        "np-match.nec",
+        &["match", "--ground-solver", "sommerfeld"],
+        &deck,
+    );
+    let plain = fnec("np-match.nec", &["match"], &deck);
+    assert!(somm.status.success(), "{}", stderr(&somm));
+    assert_eq!(z_load(&somm), z_load(&plain));
+    assert_eq!(
+        nonphysical_lines(&stderr(&somm)).len(),
+        1,
+        "{}",
+        stderr(&somm)
+    );
+}
+
+/// `fnec converge`'s low-ground advice is priced on each mesh's solved currents:
+/// the end-fed λ/2 at 63 segments, where the correction would decline, is not
+/// sent to it; at 189, where it applies, it is (FND-481).
+#[test]
+fn converge_names_the_correction_only_on_a_mesh_where_it_applies() {
+    let deck = half_lambda_end_fed(21);
+    let o = fnec("np-conv-adv.nec", &["converge", "--factors", "3,9"], &deck);
+    let err = stderr(&o);
+    assert!(o.status.success(), "{err}");
+    let advice = |prefix: &str| {
+        err.lines()
+            .find(|l| l.starts_with(prefix) && l.contains("above finite ground"))
+            .unwrap_or_else(|| panic!("no `{prefix}` low-ground caveat:\n{err}"))
+            .to_string()
+    };
+    let coarse = advice("mesh 3x: ");
+    let fine = advice("mesh 9x: ");
+    assert!(!coarse.contains(SOMMERFELD_REMEDY), "{coarse}");
+    assert!(fine.contains(SOMMERFELD_REMEDY), "{fine}");
+}
