@@ -523,6 +523,15 @@ models geometry + voltage sources (`EX` type 0) only: `LD` loads, `TL`
 transmission lines, `NT` networks, incident plane waves, and current sources are
 rejected on this path.
 
+**Comparing the MPIE with Hallén off resonance** (FND-482). The two feed models differ by a
+shunt susceptance ΔB at the feed that shrinks as the mesh is refined (about −50 µS at 90 mm
+segments and −11 µS at 10 mm, on a 1 mm wire at 29.9 MHz), while the conductances agree to
+0.3 % or better. The impedance difference is therefore abs(Z)·abs(ΔB): negligible near a series
+resonance, but 15 % on a 1 λ wire fed at its centre with 111 segments, where abs(Z) is a few
+kΩ. nec2c's susceptance lies midway between the two, so neither is shown to be nearer the
+truth. Compare the solvers by their conductance, and refine the mesh before reading reactance
+at an antiresonance.
+
 ## `--pulse-rhs` values
 
 Applies to `pulse`, `continuity`, and `sinusoidal` modes.
@@ -639,7 +648,7 @@ diag: mode=hallen pulse_rhs=Nec2 exec=cpu freq_mhz=14.200000 abs_res=3.456789e-1
 |-------|-------------|
 | `mode` | Effective solver path used (may differ from `--solver` if fallback occurred) |
 | `pulse_rhs` | Active `--pulse-rhs` setting |
-| `exec` | The device that solved the point: `cpu`, `gpu`, or `gpu(cpu-fallback)` (asked for the device, solved on the CPU). Never `hybrid`: under `--exec hybrid` each point names its lane (FND-475) |
+| `exec` | The device that solved the point: `cpu`, `gpu`, or `gpu(cpu-fallback)` (asked for the device, solved on the CPU). Never `hybrid`: under `--exec hybrid` each point names its lane (FND-475); the bench record's `run_exec` says the run was hybrid (FND-478) |
 | `freq_mhz` | Frequency point solved for this report block |
 | `abs_res` | Absolute L2 residual ‖Ax − b‖ of the system the route solved; `n/a` when the route computes none (FND-306) |
 | `rel_res` | Relative L2 residual ‖Ax − b‖ / ‖b‖. What it is the residual of, and what judges it, depends on the route: **(1) an f64 Hallén solve** (`mode=hallen` with `solve_exec=cpu`, and `mode=sinusoidal->hallen(residual)`): ‖(Z + corner)·I − h − rhs‖ / ‖rhs‖ of the system the route solved — on a bent conductor path the corner term the solve adds is included (before FND-302 it was not, and a valid bent deck read up to 0.96). Above 1e-5 (`--hallen-residual-caveat`) it prints a `warning:` naming FND-302 — a caveat, not a refusal; a run or a probe prints it once, at its worst point. **(2) `solve_exec=gpu`**: the device's currents (its f32 fill and solve) against the f64 problem, the CPU's f64 fill (FND-307; until then against the device's own f32 fill, which a wrong fill passes). Above 1e-4 (`FNEC_DEVICE_REL_RESIDUAL_MAX`) the point declines to the f64 CPU solve with a `warning:` naming FND-307, then is judged as (1); never by the FND-302 caveat: healthy device solves grow from 3e-6 at 205 segments to 3.1e-5 at 6405 (the corpus yagi at 3×: 1.46e-5). The device also judges itself against its own fill at 1e-4. **(3) `mode=sinusoidal`**: the projection residual of a Galerkin solve tested at collocation rows it does not satisfy (~1e-3; 6.6e-4 on the corpus dipole), judged by `sin_fallback_rel_max`, never by FND-302. **(4) `mode=pulse` / `continuity`**: ‖Z·I − V‖ / ‖V‖, printed, not judged. `n/a` — never `0` — for the routes that compute no residual: the section graph, a PEC-contact image problem, a plane wave, a current source (`EX 4`) and `--solver mpie` |
@@ -660,15 +669,17 @@ The decision fields (`route` onward) are what the parity sweep (`apps/nec-cli/te
 When `--bench-format csv` is enabled, one header plus one machine-readable line per frequency point is emitted to stderr:
 
 ```
-bench_csv:timestamp_unix_ms,target,deck,solver,run,status,elapsed_ms,diag_mode,pulse_rhs,exec,freq_mhz,abs_res,rel_res,diag_spread,sin_rel_res
-bench_csv:1714212345678,host,corpus/dipole-freesp-51seg.nec,hallen,1,ok,19,hallen,Nec2,cpu,14.200000,2.931358e-8,3.479257e-7,1.000000e0,n/a
+bench_csv:timestamp_unix_ms,target,deck,solver,run,status,elapsed_ms,diag_mode,pulse_rhs,exec,freq_mhz,abs_res,rel_res,diag_spread,sin_rel_res,run_exec
+bench_csv:1714212345678,host,corpus/dipole-freesp-51seg.nec,hallen,1,ok,19,hallen,Nec2,cpu,14.200000,2.931358e-8,3.479257e-7,1.000000e0,n/a,cpu
 ```
+
+`exec` is the device that solved the point; `run_exec` (last, since FND-478) is the schedule the whole run used: `cpu` (the CPU pool), `gpu` (the device, point by point) or `hybrid` (the CPU pool plus an open GPU lane). It is `hybrid` only when the lane opened: a `--exec hybrid` run without one (one frequency point, a deck the GPU does not solve, no device, too many unknowns; an `info:` line says which) is the CPU pool and says `cpu`. `--exec auto` is resolved first and never picks hybrid. A `--hosts` record is never `hybrid` (the controller has no lane): `cpu` or `gpu`, as the workers were asked. Under hybrid, which points the lane takes is a race, so `exec` splits one run between `gpu` and `cpu`; the benchmark scripts key such rows on `run_exec` instead (see `pi-benchmark-compare.sh` below). A reader that counts columns from the end of a record (the deck may hold a quoted comma) finds every field one place further left than before FND-478.
 
 Each text field is quoted as RFC 4180 quotes one: a field holding a comma or a `"` is wrapped in `"`, each `"` in it doubled, so read the rows with a CSV reader, not by splitting on `,` (FND-432; before it a comma in the deck path or `$HOSTNAME` shifted every later column). A record ends in LF, not CRLF. A record whose `target`, `deck` or `exec` holds a line break (LF or CR) is not written: the record is one prefixed line, and a break would split it; a warning names the field, with its value quoted, once per run. `--bench-format json` carries any value.
 
 `run` is the point's 1-based index in the sweep (one point: `1`), not a repeat count. `status` is `ok` for a point that solved and `fail` for one that did not (FND-467; before it a failed point wrote no record, so a benchmark compare could not count it). A `fail` record carries what is known without a solve: `elapsed_ms` is the time to the failure, `exec` the lane the point was given (`cpu` or `gpu`, as on an `ok` record; a GPU-lane point that failed after a fallback still reads `gpu`), `pulse_rhs` the run's, `freq_mhz` the point's; `diag_mode` is empty and the residuals are `n/a`. On a `--hosts` run a worker's error carries no lane and no `pulse_rhs`, so its `fail` record reads `exec=ssh-unknown`, `pulse_rhs=unknown`. A run that fails before its points are solved (a deck that does not parse, a geometry or excitation error, no reachable worker) writes no record at all.
 
-When `--bench-format json` is enabled, one JSON object per frequency point is emitted to stderr with the same fields under a `bench_json:` prefix; on a `fail` record `diag_mode` is `""` (a string, as on every record) and the residuals are `null`. A residual field the route did not compute (`abs_res`, `rel_res`, `sin_rel_res`; and `diag_spread` on a `--hosts` record, which the worker does not send) is `n/a` in the CSV and `null` in the JSON — never `0`, which read as a perfect solve (FND-306).
+When `--bench-format json` is enabled, one JSON object per frequency point is emitted to stderr with the same fields (`run_exec` included) under a `bench_json:` prefix; on a `fail` record `diag_mode` is `""` (a string, as on every record) and the residuals are `null`. A residual field the route did not compute (`abs_res`, `rel_res`, `sin_rel_res`; and `diag_spread` on a `--hosts` record, which the worker does not send) is `n/a` in the CSV and `null` in the JSON — never `0`, which read as a perfect solve (FND-306).
 
 ### GPU diagnostics (environment)
 
@@ -1153,10 +1164,25 @@ any G5 violation, followed by one `note:` naming the possible causes: an
 `--exec hybrid` file (its GPU lane takes points by a race), `gpu(cpu-fallback)`
 points (G5 reads only `gpu`, `cpu-single` and `cpu` rows), or runs over
 different `FR` ranges. For G5, put separate `--exec gpu` and `--exec cpu` runs
-of the same decks in one file (a header repeated mid-file is accepted). These
-checks do not identify a hybrid file: two hybrid runs whose lanes took
-complementary points pass them, with each lane's times taken while the other
-loaded the machine (FND-478). A history without an `elapsed_form` column is
+of the same decks in one file (a header repeated mid-file is accepted). Since
+FND-478 a local record says the run's schedule (`run_exec`), and every reader
+keys a row whose `run_exec` is `hybrid` as `exec=hybrid`, the key a remote
+hybrid row has, not by the device a race gave the point. G5 reads no hybrid
+row (a hybrid run solves on both devices at once, so it is neither side); a
+(deck, solver) that has hybrid rows and lacks a `gpu` or a CPU side gets a
+`note:` saying so. A local file from before FND-478 (no `run_exec` column)
+cannot tell a hybrid run from separate gpu and cpu runs: two hybrid runs whose
+lanes took complementary points pass the checks above, so G5 adds a `note:`
+for such a file. Two hybrid files compare on one `hybrid` key per (deck,
+solver), every point on both sides. Its average is a throughput proxy, not the
+sweep's wall time: the lanes pull points from one counter and each is busy for
+the whole sweep, so the per-point times sum to about lanes × wall time,
+whichever lane took which point. It holds while both runs had the same lanes;
+a lane that fell back to the CPU retired (one fewer lane), and compare, summary and
+history `append` say so in a `warning:` naming the deck and solver, and the lane's first point
+includes the device start-up. Under `--max-delta-pct` a hybrid baseline from
+before FND-478 (`gpu` and `cpu` keys) against a new one (`hybrid`) shares no
+key and fails (`no ok rows violation`, exit 2): re-run the baseline. A history without an `elapsed_form` column is
 refused by G5 (exit 1, FND-479), as by `--max-delta-pct`. A violation (2) wins
 over nothing compared (3). A local `fnec --bench` file writes a `fail` row for a
 frequency point that did not solve (FND-467; before it, none), so that is
@@ -1235,7 +1261,13 @@ scripts/pi-benchmark-history.sh trend benchmarks/pi-benchmark-history.csv
 
 `append` takes a remote CSV (`pi-remote-benchmark.sh`) or a local one
 (`fnec --bench-csv`, with or without the `bench_csv:` line prefix its stderr
-carries; before FND-477 the prefixed file was refused, against the help). Each
+carries; before FND-477 the prefixed file was refused, against the help), with
+or without the local form's last column `run_exec` (FND-478). A local row whose
+`run_exec` is `hybrid` goes into the history with `exec_mode` `hybrid`, the key
+a remote hybrid row has, rather than the device a race gave the point, so
+`trend` keeps a hybrid run as one trend; a row whose device is
+`gpu(cpu-fallback)` there is warned about (its lane retired). The history's
+header does not change. Each
 history row ends in `elapsed_form`, what its `elapsed_ms` timed (FND-454):
 `point` for a local file (fnec's solve time of one frequency point), `run` for
 a remote one (the wall clock of a whole run). A history holds one form:
