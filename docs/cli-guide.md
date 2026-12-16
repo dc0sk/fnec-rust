@@ -650,7 +650,7 @@ diag: mode=hallen pulse_rhs=Nec2 exec=cpu freq_mhz=14.200000 abs_res=3.456789e-1
 | `contact` | `yes` when the deck touches PEC and solved as its image problem |
 | `drive` | `voltage`, `current` (an `EX 4` source) or `planewave` |
 | `ground` | `free`, `pec`, `finite` |
-| `gsolver` | Over a finite ground: `rcm`, or `sommerfeld-applied` / `-declined` / `-declined-resolution` (a segment longer than its height, FND-325) / `-declined-receive` / `-declined-nonphysical` (the correction would have made the resistance non-positive, FND-481); `mpie-exact` under `--solver mpie`, which fills the exact Sommerfeld kernels itself; `n/a` otherwise. With `sommerfeld-applied` only the feedpoint impedance carries the surface-wave correction. The row's V and I, the current table and the pattern come from the reflection-coefficient solve, so I ≠ V/Z, and an `info:` line says so once per run (FND-286) |
+| `gsolver` | Over a finite ground: `rcm`, or `sommerfeld-applied` / `-declined` / `-declined-resolution` (a segment longer than its height, FND-325) / `-declined-receive` / `-declined-nonphysical` (the correction would have made the resistance non-positive, FND-481); `mpie-exact` under `--solver mpie`, which fills the exact Sommerfeld kernels itself; `n/a` otherwise. With `sommerfeld-applied` only the feedpoint impedance carries the surface-wave correction. The row's V and I, the current table and the pattern come from the reflection-coefficient solve, so I ≠ V/Z, and an `info:` line says so once per run (FND-286). Under `--output-format json` each record of a point the correction was requested for carries this value as `gsolver` (FND-488) |
 | `loads` | Where the run's loads came from: `none`, `deck` (`LD` cards), `config` (`--loads-config`), `deck+config` |
 | `fill_exec` | Where the host Z-matrix was filled: always `cpu` (in f64) since FND-307. On a resident point (`solve_exec=gpu`) the device fills its own f32 matrix for its solve, and this f64 one is what its currents are checked against (`rel_res`); a point the device declines — before the solve (a load, a bend, a ground; FND-293) or at run time (no adapter, a lost device, a rejected answer) — is solved from it in f64, as `--exec cpu` and a `--hosts` worker do. It read `gpu` at 128 segments or more until FND-307, when the host matrix was the device's f32 fill. The key stays for the parity sweep and the FND-293 record |
 | `solve_exec`, `rp_exec`, `nf_exec` | The executor that produced the solve, the radiation pattern and the near field (`cpu`, `gpu`, `none` when the deck asked for no such stage, or `skipped` when the deck has an `RP`/`NE`/`NH` card and the run does not compute it: `--output-format json` prints feedpoint impedances only, and so does a probe — `fnec match`, `converge`, `sweep --resonance` — FND-359) |
@@ -855,7 +855,8 @@ decline names a larger `--factors` or `--solver mpie` instead of `fnec converge`
 says so once, after the sweep, naming the declined frequencies; the per-point warning
 prints only on a single-frequency run. `fnec match` prices the `rcm` impedance of a
 declined point and exits 0, the solve's warning on its stderr (as for every decline,
-FND-325). `fnec converge` marks a row whose meshes priced different models — one
+FND-325), and the block carries a `NOTE` naming the decline (`notes[]` in JSON; FND-488),
+also on a sweep, where the per-point warning is held back. `fnec converge` marks a row whose meshes priced different models — one
 applied, another declined, for any reason — `SETTLED not-comparable`.
 
 The correction is a feedpoint-impedance delta only: currents and patterns are

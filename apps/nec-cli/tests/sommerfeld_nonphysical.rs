@@ -338,8 +338,59 @@ fn converge_calls_a_resolution_decline_beside_an_applied_mesh_not_comparable() {
     );
 }
 
+/// The 26–31 MHz sweep of [`a_sweep_names_its_declined_frequencies_once`].
+fn antiresonance_sweep() -> String {
+    wire(10.027, 0.12, 261, 0, 131, "6 0 0 26 1", "")
+}
+
+/// FND-488: each JSON record names what became of the correction at its point,
+/// the `diag:` line's value for the same point — the two declined frequencies
+/// among applied ones, so neither the first nor the last point's outcome can
+/// stand for the sweep — and a declined record's impedance is the plain run's.
+#[test]
+fn json_names_each_points_ground_solver() {
+    let deck = antiresonance_sweep();
+    let json = ["--output-format", "json"];
+    let somm = fnec(
+        "np-json.nec",
+        &["--ground-solver", "sommerfeld", json[0], json[1]],
+        &deck,
+    );
+    let err = stderr(&somm);
+    assert!(somm.status.success(), "{err}");
+    let applied = Some("sommerfeld-applied".to_string());
+    let declined = Some("sommerfeld-declined-nonphysical".to_string());
+    assert_eq!(
+        common::assert_json_gsolver_matches_diag(&stdout(&somm), &err),
+        [
+            applied.clone(),
+            applied.clone(),
+            applied.clone(),
+            declined.clone(),
+            declined,
+            applied
+        ]
+    );
+    let plain = fnec("np-json.nec", &json, &deck);
+    assert!(plain.status.success(), "{}", stderr(&plain));
+    let recs = |o: &Output| -> Vec<serde_json::Value> {
+        serde_json::from_slice(&o.stdout).expect("a JSON array")
+    };
+    let (somm, plain) = (recs(&somm), recs(&plain));
+    let z = |r: &serde_json::Value| (r["freq_mhz"].clone(), r["z_re"].clone(), r["z_im"].clone());
+    for i in [3, 4] {
+        assert_eq!(z(&somm[i]), z(&plain[i]), "declined, yet Z moved");
+    }
+    // And an applied record's did move: the control for the comparison above.
+    assert_ne!(z(&somm[0]), z(&plain[0]));
+}
+
+/// The `fnec match` note a declined block carries (FND-488).
+const MATCH_DECLINE_NOTE: &str =
+    "the Sommerfeld correction was declined here (sommerfeld-declined-nonphysical)";
+
 /// `fnec match` prices the rcm impedance with exit 0 and the child's warning on
-/// stderr (FND-325 G3).
+/// stderr (FND-325 G3), and a declined block says so in its notes (FND-488).
 #[test]
 fn match_prices_the_rcm_impedance_of_a_declined_point() {
     let deck = one_lambda_centre(0);
@@ -364,6 +415,101 @@ fn match_prices_the_rcm_impedance_of_a_declined_point() {
         "{}",
         stderr(&somm)
     );
+    // The text report's NOTE, once; none on the plain run.
+    let notes = |o: &Output| -> Vec<String> {
+        stdout(o)
+            .lines()
+            .filter(|l| l.starts_with("NOTE "))
+            .map(str::to_string)
+            .collect()
+    };
+    let somm_notes = notes(&somm);
+    assert!(
+        somm_notes.len() == 1 && somm_notes[0].contains(MATCH_DECLINE_NOTE),
+        "{somm_notes:?}"
+    );
+    assert!(notes(&plain).is_empty(), "{:?}", notes(&plain));
+
+    // The sweep through the antiresonance: the note sits on exactly the 29 and
+    // 30 MHz blocks, in the JSON document and, once each, in the text report.
+    let sweep = antiresonance_sweep();
+    let block_notes = |args: &[&str]| -> Vec<(f64, Vec<String>)> {
+        let o = fnec(
+            "np-match-sweep.nec",
+            &[&["match"][..], args, &["--output-format", "json"]].concat(),
+            &sweep,
+        );
+        assert!(o.status.success(), "{}", stderr(&o));
+        let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("json");
+        v["blocks"]
+            .as_array()
+            .expect("blocks")
+            .iter()
+            .map(|b| {
+                let notes = b["notes"]
+                    .as_array()
+                    .expect("notes")
+                    .iter()
+                    .map(|n| n.as_str().expect("a string").to_string())
+                    .collect();
+                (b["freq_mhz"].as_f64().expect("freq"), notes)
+            })
+            .collect()
+    };
+    let somm = block_notes(&["--ground-solver", "sommerfeld"]);
+    assert_eq!(somm.len(), 6, "{somm:?}");
+    let noted: Vec<f64> = somm
+        .iter()
+        .filter(|(_, n)| n.iter().any(|n| n.contains(MATCH_DECLINE_NOTE)))
+        .map(|(f, _)| *f)
+        .collect();
+    assert_eq!(noted, [29.0, 30.0], "{somm:?}");
+    for (f, n) in &somm {
+        assert!(n.len() <= 1, "{f} MHz: {n:?}");
+    }
+    let plain = block_notes(&[]);
+    assert!(plain.iter().all(|(_, n)| n.is_empty()), "{plain:?}");
+
+    let text = fnec(
+        "np-match-sweep.nec",
+        &["match", "--ground-solver", "sommerfeld"],
+        &sweep,
+    );
+    assert!(text.status.success(), "{}", stderr(&text));
+    let out = stdout(&text);
+    let mut freq = None;
+    let mut noted = Vec::new();
+    for l in out.lines() {
+        if let Some(f) = l.strip_prefix("FREQ_MHZ ") {
+            freq = Some(f.to_string());
+        } else if l.starts_with("NOTE ") && l.contains(MATCH_DECLINE_NOTE) {
+            noted.push(freq.clone().expect("a NOTE inside a block"));
+        }
+    }
+    assert_eq!(noted, ["29.000000", "30.000000"], "{out}");
+}
+
+/// The applied control: a 1 λ wire fed at a quarter, where the correction
+/// applies, gets no decline note (FND-488).
+#[test]
+fn match_notes_no_decline_where_the_correction_applies() {
+    let quarter = wire(10.027, 0.3, 37, 0, 10, "1 0 0 29.9 0", "");
+    let o = fnec(
+        "np-match-quarter.nec",
+        &[
+            "match",
+            "--ground-solver",
+            "sommerfeld",
+            "--output-format",
+            "json",
+        ],
+        &quarter,
+    );
+    let err = stderr(&o);
+    assert!(o.status.success(), "{err}");
+    common::assert_diag_field(&err, "gsolver", "sommerfeld-applied");
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("json");
+    assert_eq!(v["blocks"][0]["notes"], serde_json::json!([]), "{v}");
 }
 
 /// `fnec converge`'s low-ground advice is priced on each mesh's solved currents:

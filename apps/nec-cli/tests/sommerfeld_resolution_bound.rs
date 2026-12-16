@@ -493,3 +493,19 @@ fn the_tilted_branch_reads_the_reactance_nec2c_does_on_a_short_wire() {
         "{z:?} against nec2c 88.742 + j62.100"
     );
 }
+
+/// FND-488: the resolution decline is named in the JSON record as on the
+/// `diag:` line, on the finding's deck.
+#[test]
+fn the_json_record_names_the_resolution_decline() {
+    let o = fnec(
+        &["--ground-solver", "sommerfeld", "--output-format", "json"],
+        &horizontal(0.02, 21, 11),
+    );
+    let err = stderr(&o);
+    assert!(o.status.success(), "{err}");
+    assert_eq!(
+        common::assert_json_gsolver_matches_diag(&stdout(&o), &err),
+        [Some("sommerfeld-declined-resolution".to_string())]
+    );
+}

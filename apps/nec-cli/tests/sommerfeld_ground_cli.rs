@@ -404,3 +404,63 @@ fn a_non_finite_sommerfeld_correction_is_refused_on_every_route() {
         "{z:?}"
     );
 }
+
+/// Run `--solver hallen --ground-solver sommerfeld --output-format json` on a
+/// deck; `(stdout, stderr)`.
+fn sommerfeld_json(deck: &str) -> (String, String) {
+    let path = common::TempDeck::new("somm-json.nec", deck);
+    let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+        .args([
+            "--solver",
+            "hallen",
+            "--ground-solver",
+            "sommerfeld",
+            "--output-format",
+            "json",
+        ])
+        .arg(&path)
+        .output()
+        .expect("run fnec");
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(out.status.success(), "fnec failed:\n{stderr}");
+    (String::from_utf8_lossy(&out.stdout).into_owned(), stderr)
+}
+
+/// FND-488: a plain decline is named in the JSON record as on the `diag:` line —
+/// on the two-feed broadside deck, whose record carries both feedpoints and one
+/// record-level value, and on the apex-fed inverted-V.
+#[test]
+fn a_declined_record_names_its_decline() {
+    let two_feeds = format!(
+        "GW 1 21 -5 0 2 5 0 2 .001\nGW 2 21 -5 5 2 5 5 2 .001\n{LOW_GN2}EX 0 1 11 0 1 0\nEX 0 2 11 0 1 0\nEN\n"
+    );
+    let (stdout, stderr) = sommerfeld_json(&two_feeds);
+    assert_eq!(
+        common::assert_json_gsolver_matches_diag(&stdout, &stderr),
+        [Some("sommerfeld-declined".to_string())]
+    );
+    let recs: Vec<serde_json::Value> = serde_json::from_str(&stdout).expect("json");
+    assert_eq!(
+        recs[0]["feedpoints"].as_array().map(Vec::len),
+        Some(2),
+        "{stdout}"
+    );
+
+    let (stdout, stderr) = sommerfeld_json(LOW_BENT);
+    assert_eq!(
+        common::assert_json_gsolver_matches_diag(&stdout, &stderr),
+        [Some("sommerfeld-declined".to_string())]
+    );
+}
+
+/// FND-488's receive pin: a plane-wave receive deck has no feedpoint, so no
+/// record, and `sommerfeld-declined-receive` is on the `diag:` line alone — the
+/// value the schema says a record cannot carry.
+#[test]
+fn a_receive_deck_has_no_record_to_carry_its_decline() {
+    let rx = "CE\nGW 1 21 -5.278 0 1.056 5.278 0 1.056 0.001\nGE 1\nGN 2 0 0 0 13 0.005\n\
+              EX 1 1 1 0 45 0 0\nFR 0 1 0 0 14.2 0\nEN\n";
+    let (stdout, stderr) = sommerfeld_json(rx);
+    assert_eq!(stdout.trim(), "[]", "{stdout}");
+    common::assert_diag_field(&stderr, "gsolver", "sommerfeld-declined-receive");
+}

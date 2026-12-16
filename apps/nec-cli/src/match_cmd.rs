@@ -27,6 +27,7 @@ use num_complex::Complex64;
 use nec_solver::lnetwork::{self, Element, MatchError, Solution};
 
 use crate::cli_args::{self, OutputFormat};
+use crate::solve_session::SommerfeldOutcome;
 use crate::VERSION;
 
 pub const MATCH_USAGE: &str = "Usage: fnec match --z <R>[+-]j<X> --freq <MHz> [--target <R>[+-]j<X>] [--output-format <text|json>]\n\
@@ -248,6 +249,11 @@ struct FeedpointRecord {
     /// binary, so a record without it is a bug, and a default would hide it by
     /// dropping the note.
     feedpoints: Vec<serde::de::IgnoredAny>,
+    /// What became of a `--ground-solver sommerfeld` request at this point
+    /// (FND-488). Defaulted, unlike `feedpoints`: the record omits the key
+    /// wherever no correction was requested, so absent is a legitimate value.
+    #[serde(default)]
+    gsolver: Option<String>,
 }
 
 /// The deck's feedpoint impedance at each frequency point, by the main command:
@@ -318,6 +324,20 @@ fn solve_deck_feedpoints(
                     "the deck has {sources} feedpoints; matched the first one the solve \
                      reports (tag {}, segment {}), the record's top-level fields",
                     r.tag, r.seg
+                ));
+            }
+            // A declined correction is the deviation from what was asked for:
+            // the impedance matched is the reflection-coefficient one. In a
+            // sweep the solve's per-point warning is held back (FND-481), so the
+            // block says it itself (FND-488).
+            if let Some(g) = r
+                .gsolver
+                .as_deref()
+                .filter(|g| SommerfeldOutcome::label_is_decline(g))
+            {
+                notes.push(format!(
+                    "the Sommerfeld correction was declined here ({g}): matched the \
+                     reflection-coefficient impedance"
                 ));
             }
             (r.freq_mhz, Complex64::new(r.z_re, r.z_im), notes)

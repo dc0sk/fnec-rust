@@ -351,6 +351,12 @@ pub(super) struct SweepPointSummary {
     /// (FND-291): it used to carry the first alone, so a two-source deck lost its
     /// second row with no marker.
     pub(super) feedpoints: Vec<SweepFeedpoint>,
+    /// What became of a `--ground-solver sommerfeld` request at this point,
+    /// [`SommerfeldOutcome::gsolver_label`] of the outcome the `diag:` line reads;
+    /// `None` where none was requested. The JSON record carries it, so a
+    /// consumer that never reads stderr can tell a corrected `Z` from a
+    /// declined one (FND-488).
+    pub(super) gsolver: Option<&'static str>,
 }
 
 /// One feedpoint of a [`SweepPointSummary`].
@@ -987,8 +993,9 @@ impl SommerfeldOutcome {
     }
 
     /// The `diag:` line's `gsolver` value for a requested correction, or `None`
-    /// where none was requested: the one spelling the `diag:` line and `fnec
-    /// converge`'s comparison across meshes read (FND-481).
+    /// where none was requested: the one spelling the `diag:` line, `fnec
+    /// converge`'s comparison across meshes (FND-481) and the `--output-format
+    /// json` record's `gsolver` (FND-488) read.
     pub(crate) fn gsolver_label(self) -> Option<&'static str> {
         match self {
             Self::NotRequested => None,
@@ -998,6 +1005,15 @@ impl SommerfeldOutcome {
             Self::DeclinedReceive => Some("sommerfeld-declined-receive"),
             Self::DeclinedNonPhysical { .. } => Some("sommerfeld-declined-nonphysical"),
         }
+    }
+
+    /// Whether a [`gsolver_label`](Self::gsolver_label) value names a requested
+    /// correction that was declined — the reported `Z` is the reflection-coefficient
+    /// one. The value set is open: every decline, present and future, is spelled
+    /// with this prefix, so a reader of the JSON record's `gsolver` (`fnec match`,
+    /// FND-488) needs no list of them.
+    pub(crate) fn label_is_decline(label: &str) -> bool {
+        label.starts_with("sommerfeld-declined")
     }
 
     /// The outcome the verdict implies before any feed is priced: a request the
@@ -2650,6 +2666,7 @@ pub(super) fn solve_frequency_point(
                 z_im: r.z_in.im,
             })
             .collect(),
+        gsolver: sommerfeld_outcome.gsolver_label(),
     });
     let report = PointOutput::Tables(Box::new(PointReport {
         solver_mode: diag_label.to_string(),
@@ -3914,6 +3931,70 @@ mod exec_label_tests {
         for ran_on_gpu in [false, true] {
             assert_eq!(exec_label(ExecutionMode::Cpu, ran_on_gpu), "cpu");
             assert_eq!(exec_label(ExecutionMode::Hybrid, ran_on_gpu), "cpu");
+        }
+    }
+}
+
+#[cfg(test)]
+mod sommerfeld_outcome_tests {
+    use super::SommerfeldOutcome;
+    use num_complex::Complex64;
+
+    /// FND-488: the decline predicate a JSON reader uses holds of exactly the
+    /// outcomes whose label is present and whose `Z` is not the corrected one.
+    /// Every variant is listed; a new one fails to compile the `match` below
+    /// until it is added here.
+    #[test]
+    fn a_label_reads_as_a_decline_exactly_when_the_correction_was_declined() {
+        let all = [
+            SommerfeldOutcome::NotRequested,
+            SommerfeldOutcome::Applied,
+            SommerfeldOutcome::AppliedBelowMeasuredBand {
+                height_wavelengths: 0.005,
+            },
+            SommerfeldOutcome::Declined,
+            SommerfeldOutcome::DeclinedResolution {
+                tag: 1,
+                segment: 11,
+                length: 0.238,
+                height: 0.02,
+            },
+            SommerfeldOutcome::DeclinedReceive,
+            SommerfeldOutcome::DeclinedNonPhysical {
+                freq_hz: 29.9e6,
+                z_rcm: Complex64::new(2931.8, -3592.6),
+                z_corrected: Complex64::new(-2296.5, 2224.2),
+                feed_ratio: 0.16,
+                mpie_takes_deck: true,
+            },
+        ];
+        for o in all {
+            // Exhaustive: a new variant must say here whether it is a decline.
+            let declined = match o {
+                SommerfeldOutcome::NotRequested
+                | SommerfeldOutcome::Applied
+                | SommerfeldOutcome::AppliedBelowMeasuredBand { .. } => false,
+                SommerfeldOutcome::Declined
+                | SommerfeldOutcome::DeclinedResolution { .. }
+                | SommerfeldOutcome::DeclinedReceive
+                | SommerfeldOutcome::DeclinedNonPhysical { .. } => true,
+            };
+            assert_eq!(
+                declined,
+                o.gsolver_label().is_some() && !o.applied(),
+                "{o:?}"
+            );
+            assert_eq!(
+                o.gsolver_label()
+                    .is_some_and(SommerfeldOutcome::label_is_decline),
+                declined,
+                "{o:?}: {:?}",
+                o.gsolver_label()
+            );
+        }
+        // The diag line's wider values are not declines.
+        for other in ["rcm", "mpie-exact", "n/a"] {
+            assert!(!SommerfeldOutcome::label_is_decline(other), "{other}");
         }
     }
 }
