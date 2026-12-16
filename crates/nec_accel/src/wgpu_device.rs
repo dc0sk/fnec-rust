@@ -468,14 +468,32 @@ fn invalidate_gpu_context(why: &str) {
     }
 }
 
+/// Refuses, in this crate's own unit-test binary, a call that changes the
+/// process-wide GPU context (FND-485). libtest runs those tests in parallel in one
+/// process, so a drop or a pinned failure lands in the middle of whatever sibling
+/// is on the device: two `gpu_test` unit tests dropped the context under
+/// `the_shared_gpu_context_is_built_at_most_once`, which then built a second
+/// device and failed with nothing to say why. Such a test belongs in a
+/// `tests/*.rs` file of its own, with one `#[test]`, where it is its own process.
+fn refuse_in_unit_tests(what: &str) {
+    if cfg!(test) {
+        panic!(
+            "{what} changes the process-wide GPU context; a unit test may not call it, \
+             because its siblings share the context in parallel (FND-485). Put the test \
+             in a tests/*.rs file with one #[test]"
+        );
+    }
+}
+
 /// Drop the shared compute context, so the next caller builds a fresh one.
 ///
 /// For [`crate::gpu_test`]'s re-run (FND-215): a failed adapter or device request
 /// is cached until its backoff passes (at least 1 s, FND-234), so without this a
 /// re-run straight after a driver fault is handed the first attempt's failure and
-/// retries nothing.
+/// retries nothing. Panics in this crate's unit tests (FND-485).
 #[doc(hidden)]
 pub fn forget_shared_gpu_context() {
+    refuse_in_unit_tests("forget_shared_gpu_context");
     if let Ok(mut c) = GPU_CACHE.lock() {
         *c = GpuCache::Untried;
     }
@@ -484,9 +502,10 @@ pub fn forget_shared_gpu_context() {
 /// Pin a failed device request in the shared context, as a driver fault at
 /// `request_device` does (FND-190): the `failures`-th in a row, `ago` before now.
 /// For the tests of the re-run (FND-215) and the backoff (FND-234); nothing else
-/// may call it.
+/// may call it. Panics in this crate's unit tests (FND-485).
 #[doc(hidden)]
 pub fn pin_shared_gpu_failure_for_test(why: &str, failures: u32, ago: std::time::Duration) {
+    refuse_in_unit_tests("pin_shared_gpu_failure_for_test");
     if let Ok(mut c) = GPU_CACHE.lock() {
         *c = GpuCache::Failed {
             kind: GpuFailure::DeviceFailed,
@@ -498,9 +517,11 @@ pub fn pin_shared_gpu_failure_for_test(why: &str, failures: u32, ago: std::time:
 }
 
 /// Record a device lost under a dispatch, as [`await_map`] does on a fault. For
-/// the backoff test (FND-234); nothing else may call it.
+/// the backoff test (FND-234); nothing else may call it. Panics in this crate's
+/// unit tests (FND-485).
 #[doc(hidden)]
 pub fn lose_shared_gpu_device_for_test(why: &str) {
+    refuse_in_unit_tests("lose_shared_gpu_device_for_test");
     invalidate_gpu_context(why);
 }
 
