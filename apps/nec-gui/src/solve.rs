@@ -12,8 +12,8 @@ use nec_model::deck::NecDeck;
 use nec_parser::parse;
 use nec_solver::validate;
 use nec_solver::{
-    assemble_z_matrix_with_ground, build_excitation, build_geometry, compute_radiation_pattern,
-    ground_model_from_deck, FarFieldPoint, GroundModel, Segment,
+    assemble_z_matrix_with_ground, build_excitation, build_geometry, ground_model_from_deck,
+    FarFieldPoint, GroundModel, Segment,
 };
 use num_complex::Complex64;
 
@@ -406,20 +406,18 @@ pub fn pattern_grid_str(
             });
         }
     }
-    let results = compute_radiation_pattern(&segs, &currents, freq_hz, &points, &ground);
     // Directivity becomes gain over lossy ground, as the CLI has done since
     // PH9-CHK-003. Without this the same deck's lobe read as gain in one frontend
-    // and directivity in the other, with nothing saying which (FND-053).
-    let delta_db = gui_gain_correction_db(
-        deck_text,
-        &segs,
-        &currents,
-        &source_currents,
-        freq_hz,
-        &ground,
-        &v_vec,
-        port_voltage,
+    // and directivity in the other, with nothing saying which (FND-053). The
+    // pattern and the correction share one power integral, as the CLI's do
+    // (FND-412).
+    let p_in = gui_input_power(deck_text, &segs, &source_currents, &v_vec, port_voltage);
+    let (results, delta_db) = nec_solver::radiation_pattern_and_gain_correction(
+        &segs, &currents, freq_hz, &points, &ground, p_in,
     );
+    // `unwrap_or(0.0)` means the correction was unavailable (no input power),
+    // not that it is zero (FND-114).
+    let delta_db = delta_db.unwrap_or(0.0);
     let gains_dbi = results
         .iter()
         .map(|r| (r.gain_total_dbi + delta_db) as f32)
@@ -1144,32 +1142,27 @@ pub struct PatternPoint {
     pub freq_mhz: f64,
 }
 
-/// The lossy-ground gain correction for a GUI pattern, in dB (0.0 when none).
+/// The input power a GUI pattern's gain correction is priced by (FND-053).
 ///
 /// Re-parses the deck for its feedpoints rather than threading them through four
 /// call sites: the parse is already done once per pattern request and costs
 /// nothing beside the solve, and the alternative was a fifth parameter on a
 /// function that already carries five.
-#[allow(clippy::too_many_arguments)]
-fn gui_gain_correction_db(
+fn gui_input_power(
     deck_text: &str,
     segs: &[nec_solver::Segment],
-    currents: &[Complex64],
     source_currents: &[Complex64],
-    freq_hz: f64,
-    ground: &GroundModel,
     v_vec: &[Complex64],
     port_voltage: Option<Complex64>,
 ) -> f64 {
+    // A deck that does not parse has no input power: 0 W, so the correction is
+    // unavailable (`None`) and the caller's `unwrap_or(0.0)` applies none —
+    // anything that can make it unavailable on a lossy deck is a silent wrong
+    // answer, which is exactly how FND-114 hid.
     let Ok(parsed) = parse(deck_text) else {
         return 0.0;
     };
-    let p_in =
-        nec_solver::feedpoint_input_power(&parsed.deck, segs, v_vec, source_currents, port_voltage);
-    // `unwrap_or(0.0)` means the correction was unavailable (no input power),
-    // not that it is zero — so anything that can make it unavailable on a lossy
-    // deck is a silent wrong answer, which is exactly how FND-114 hid.
-    nec_solver::gain_correction_db(segs, currents, freq_hz, ground, p_in).unwrap_or(0.0)
+    nec_solver::feedpoint_input_power(&parsed.deck, segs, v_vec, source_currents, port_voltage)
 }
 
 /// Compute an elevation-plane radiation-pattern slice from a raw deck string.
@@ -1196,20 +1189,14 @@ pub fn pattern_slice_deck_str(
         })
         .collect();
 
-    let results = compute_radiation_pattern(&segs, &currents, freq_hz, &points, &ground);
     // Same correction as the full-sphere grid: the elevation slice is the same
     // quantity, and correcting one view and not the other would put two different
-    // numbers for one deck on two tabs (FND-053).
-    let delta_db = gui_gain_correction_db(
-        deck_text,
-        &segs,
-        &currents,
-        &source_currents,
-        freq_hz,
-        &ground,
-        &v_vec,
-        port_voltage,
+    // numbers for one deck on two tabs (FND-053). One power integral (FND-412).
+    let p_in = gui_input_power(deck_text, &segs, &source_currents, &v_vec, port_voltage);
+    let (results, delta_db) = nec_solver::radiation_pattern_and_gain_correction(
+        &segs, &currents, freq_hz, &points, &ground, p_in,
     );
+    let delta_db = delta_db.unwrap_or(0.0);
 
     Ok(results
         .into_iter()
@@ -2338,5 +2325,21 @@ mod tests {
                 .any(|m| m.contains("junction") || m.contains(GUI_MPIE_REMEDY)),
             "the MPIE solves T/Y junctions; it must not carry a Hallén caveat: {w_mpie:?}"
         );
+    }
+
+    /// FND-412: each GUI pattern view integrates the radiated power once — the
+    /// pattern's normalisation and the gain correction share it. Both views went
+    /// through `compute_radiation_pattern` and then `gain_correction_db`, two
+    /// integrals; calling `gain_correction_db` beside the helper again makes this 2.
+    #[test]
+    fn each_pattern_view_integrates_the_radiated_power_once() {
+        let before = nec_solver::power_integrals_on_this_thread();
+        pattern_grid_str(CLEAN_DIPOLE, SolverKind::Hallen).expect("pattern view");
+        let grid = nec_solver::power_integrals_on_this_thread() - before;
+        assert_eq!(grid, 1, "the 3-D lobe view's power integrals");
+        let before = nec_solver::power_integrals_on_this_thread();
+        pattern_slice_deck_str(CLEAN_DIPOLE, 0.0, SolverKind::Hallen).expect("slice view");
+        let slice = nec_solver::power_integrals_on_this_thread() - before;
+        assert_eq!(slice, 1, "the elevation slice's power integrals");
     }
 }

@@ -868,6 +868,30 @@ pub(crate) fn corner_sources(
     out
 }
 
+/// The frame of the path section over `rows`, referenced at `(s_ref, pt, tan)`
+/// (FND-456): the side the rows lie on, and the far node, the section end
+/// farther from the reference.
+fn path_frame(
+    segs: &[Segment],
+    p: &ConductorPath,
+    rows: std::ops::Range<usize>,
+    (s_ref, pt, tan): (f64, [f64; 3], [f64; 3]),
+) -> crate::corner::SectionFrame {
+    let (first, last) = (rows.start, rows.end - 1);
+    let lo = p.s_mid[first] - segs[p.segs[first]].length / 2.0;
+    let hi = p.s_mid[last] + segs[p.segs[last]].length / 2.0;
+    let dir = if p.s_mid[first] >= s_ref { 1.0 } else { -1.0 };
+    let sec_len: f64 = rows.clone().map(|i| segs[p.segs[i]].length).sum();
+    crate::corner::SectionFrame {
+        s_ref,
+        pt,
+        tan,
+        dir,
+        t_far: (dir * (lo - s_ref)).max(dir * (hi - s_ref)),
+        near: 0.1 * sec_len,
+    }
+}
+
 /// The corner-term entries `(row, column, value)` of one straight section of a
 /// conductor path, `rows` its listed segments and `(s_ref, pt, tan)` its
 /// reference (FND-162 stage 4), from every source not parallel to it.
@@ -875,10 +899,13 @@ pub(crate) fn corner_sources(
 /// Entry `e` is source `e / rows.len()` (of the non-parallel ones, in `sources`
 /// order), row `e % rows.len()`: the source-outer, row-inner order of the loop
 /// this replaced (FND-413), which is the order the entries are applied in
-/// (`linear.rs`) and summed in by `ResidualInputs::residual`. With at least
-/// `par_min` segments they are formed across the rayon pool by an indexed map,
-/// which collects in index order; which thread forms an entry does not enter its
-/// bits.
+/// (`linear.rs`) and summed in by `ResidualInputs::residual`. A section whose
+/// segments share one radius takes the running form, one pass per source for
+/// every row ([`crate::corner::running_cs`], FND-456); any other keeps the
+/// per-row form, since the kernel reads each observer's radius (FND-362).
+/// With at least `par_min` segments the sources (running form) or entries
+/// (per-row form) are formed across the rayon pool and collected in index
+/// order; which thread forms one does not enter its bits.
 fn section_corner(
     segs: &[Segment],
     p: &ConductorPath,
@@ -888,6 +915,7 @@ fn section_corner(
     k: f64,
     par_min: usize,
 ) -> Vec<(usize, usize, Complex64)> {
+    use rayon::prelude::*;
     let at = |s: f64| {
         [
             pt[0] + (s - s_ref) * tan[0],
@@ -896,6 +924,36 @@ fn section_corner(
         ]
     };
     let sec_len: f64 = rows.clone().map(|i| segs[p.segs[i]].length).sum();
+    let par = segs.len() >= par_min;
+    let r0 = segs[p.segs[rows.start]].radius;
+    // Exactly one radius: a step within the junction tolerance is still a step.
+    if rows.clone().all(|i| segs[p.segs[i]].radius == r0) {
+        let frame = path_frame(segs, p, rows.clone(), (s_ref, pt, tan));
+        let targets: Vec<f64> = rows
+            .clone()
+            .map(|i| frame.dir * (p.s_mid[i] - s_ref))
+            .collect();
+        let live: Vec<&CornerSource> = sources
+            .iter()
+            .filter(|src| !crate::corner::parallel(tan, &src.seg))
+            .collect();
+        let pass = |src: &&CornerSource| -> Vec<(usize, usize, Complex64)> {
+            let cs = crate::corner::running_cs(&frame, &src.seg, k, r0, &targets);
+            rows.clone()
+                .zip(targets.iter().zip(cs))
+                .map(|(i, (&t, pair))| {
+                    let v = crate::corner::cos_kernel(frame.dir, t, pair, k);
+                    (p.segs[i], src.col, v * src.weight * p.signs[i])
+                })
+                .collect()
+        };
+        let per_source: Vec<Vec<(usize, usize, Complex64)>> = if par {
+            live.par_iter().map(pass).collect()
+        } else {
+            live.iter().map(pass).collect()
+        };
+        return per_source.into_iter().flatten().collect();
+    }
     // The non-parallel sources and their breakpoints, in `sources` order.
     let live: Vec<(&CornerSource, Vec<f64>)> = sources
         .iter()
@@ -923,8 +981,7 @@ fn section_corner(
         (p.segs[i], src.col, v * src.weight * p.signs[i])
     };
     let total = live.len() * n_rows;
-    if segs.len() >= par_min {
-        use rayon::prelude::*;
+    if par {
         let mut formed = Vec::new();
         (0..total)
             .into_par_iter()
@@ -1094,39 +1151,27 @@ fn section_layout(
             // `A_s` at this node, zero where it is referenced (corner.rs).
             let mut a_currents = Vec::new();
             if sec > 0 {
-                let (s_ref, pt, tan) = refs[sec];
-                let at = |s: f64| {
-                    [
-                        pt[0] + (s - s_ref) * tan[0],
-                        pt[1] + (s - s_ref) * tan[1],
-                        pt[2] + (s - s_ref) * tan[2],
-                    ]
-                };
-                let sec_len: f64 = (starts[sec]..starts[sec + 1])
-                    .map(|i| segs[p.segs[i]].length)
-                    .sum();
-                // The observer is section `sec`'s last segment, at this node (FND-362).
+                let (s_ref, _, tan) = refs[sec];
+                // Section `sec`'s running pair at this node, its far one
+                // (FND-456): one pass per source. The observer is the section's
+                // last segment, at this node (FND-362), whose radius the
+                // pass's kernel takes; one target, so the section's other
+                // radii do not enter. Only the first section is referenced at
+                // its end, so `frame.dir` is +1 here.
+                let mut frame = path_frame(segs, p, starts[sec]..starts[sec + 1], refs[sec]);
+                let t_node = frame.dir * (s0 - s_ref);
+                frame.t_far = frame.t_far.max(t_node);
                 let obs_radius = segs[p.segs[ea]].radius;
                 for src in sources {
                     if crate::corner::parallel(tan, &src.seg) {
                         continue;
                     }
-                    let breaks: Vec<f64> =
-                        crate::corner::source_breaks(s_ref, pt, tan, &src.seg, 0.1 * sec_len)
-                            .into_iter()
-                            .flatten()
-                            .collect();
-                    let v = crate::corner::graded_breaks(s_ref, s0, src.seg.radius, &breaks, |s| {
-                        crate::corner::f_n(at(s), tan, &src.seg, k, obs_radius)
-                            * (k * (s0 - s)).sin()
-                    });
+                    let pair =
+                        crate::corner::running_cs(&frame, &src.seg, k, obs_radius, &[t_node])[0];
+                    let v = crate::corner::sin_kernel(t_node, pair, k);
                     phi_currents.push((src.col, v * src.weight));
                     if joined {
-                        let q =
-                            crate::corner::graded_breaks(s_ref, s0, src.seg.radius, &breaks, |s| {
-                                crate::corner::f_n(at(s), tan, &src.seg, k, obs_radius)
-                                    * (k * (s0 - s)).cos()
-                            });
+                        let q = crate::corner::cos_kernel(frame.dir, t_node, pair, k);
                         a_currents.push((src.col, -q * src.weight));
                     }
                 }
@@ -2737,7 +2782,18 @@ mod corner_parallel_tests {
         "CE\nGW 1 15 0 0 0 5 0 0 .001\nGW 2 15 5 0 0 0.5 0 1 .002\nGW 3 9 0.5 0 1 0.5 3 1 .001\nGE\nEX 0 1 8 0 1 0\nFR 0 1 0 0 7.1 0\nEN\n",
     ];
 
-    /// The loop `section_corner` replaced, verbatim (FND-413).
+    /// Bent paths whose first straight run joins two radii: by 0.5 mm, and by
+    /// 5e-7 m (inside `JUNCTION_TOL_M`). Each such section must take the
+    /// per-row form (FND-456).
+    const STEPPED: [&str; 2] = [
+        "CE\nGW 1 11 0 0 0 0 0 4 .001\nGW 2 11 0 0 4 0 0 8 .0015\nGW 3 9 0 0 8 3 0 8 .001\nGE\nEX 0 1 3 0 1 0\nFR 0 1 0 0 7.1 0\nEN\n",
+        "CE\nGW 1 11 0 0 0 0 0 4 .001\nGW 2 11 0 0 4 0 0 8 .0010000005\nGW 3 9 0 0 8 3 0 8 .001\nGE\nEX 0 1 3 0 1 0\nFR 0 1 0 0 7.1 0\nEN\n",
+    ];
+
+    /// The loop `section_corner` replaced (FND-413): the running form per
+    /// source on a one-radius section (FND-456), the per-row form verbatim on
+    /// any other, source-outer and row-inner. Also whether it took the
+    /// running form.
     fn reference(
         segs: &[Segment],
         p: &ConductorPath,
@@ -2745,8 +2801,27 @@ mod corner_parallel_tests {
         (s_ref, pt, tan): (f64, [f64; 3], [f64; 3]),
         sources: &[CornerSource],
         k: f64,
-    ) -> Vec<(usize, usize, Complex64)> {
+    ) -> (Vec<(usize, usize, Complex64)>, bool) {
         let mut corner = Vec::new();
+        let r0 = segs[p.segs[rows.start]].radius;
+        if rows.clone().all(|i| segs[p.segs[i]].radius == r0) {
+            let frame = path_frame(segs, p, rows.clone(), (s_ref, pt, tan));
+            for src in sources {
+                if crate::corner::parallel(tan, &src.seg) {
+                    continue;
+                }
+                let targets: Vec<f64> = rows
+                    .clone()
+                    .map(|i| frame.dir * (p.s_mid[i] - s_ref))
+                    .collect();
+                let cs = crate::corner::running_cs(&frame, &src.seg, k, r0, &targets);
+                for (i, (&t, pair)) in rows.clone().zip(targets.iter().zip(cs)) {
+                    let v = crate::corner::cos_kernel(frame.dir, t, pair, k);
+                    corner.push((p.segs[i], src.col, v * src.weight * p.signs[i]));
+                }
+            }
+            return (corner, true);
+        }
         let at = |s: f64| {
             [
                 pt[0] + (s - s_ref) * tan[0],
@@ -2773,7 +2848,7 @@ mod corner_parallel_tests {
                 corner.push((p.segs[i], src.col, v * src.weight * p.signs[i]));
             }
         }
-        corner
+        (corner, false)
     }
 
     fn bits(v: &[(usize, usize, Complex64)]) -> Vec<(usize, usize, u64, u64)> {
@@ -2782,13 +2857,16 @@ mod corner_parallel_tests {
             .collect()
     }
 
-    /// FND-413: the path route's corner entries, formed serially and across the
-    /// pool, are the old loop's entries in the old order, bit for bit.
+    /// FND-413, FND-456: the path route's corner entries, formed serially and
+    /// across the pool, are the loop's entries in the old order, bit for bit:
+    /// the running form on one-radius sections, the per-row form on sections
+    /// with a radius step (0.5 mm, and 5e-7 m inside the junction tolerance).
     #[test]
     fn section_corner_is_the_serial_loop_on_one_thread_and_on_all() {
         let k = 2.0 * std::f64::consts::PI * F_HZ / crate::constants::C0;
         let (mut sections, mut entries, mut cut, mut shared) = (0, 0, 0, 0);
-        for deck_str in DECKS {
+        let (mut running, mut per_row) = (0, 0);
+        for deck_str in DECKS.iter().chain(&STEPPED) {
             let deck = nec_parser::parse(deck_str).expect("deck parses").deck;
             let segs = build_geometry(&deck).expect("geometry");
             let ground = ground_model_from_deck(&deck);
@@ -2811,7 +2889,12 @@ mod corner_parallel_tests {
                         segs[p.segs[first]].end
                     };
                     let r = (s_ref, pt, tan);
-                    let want = reference(&segs, p, w[0]..w[1], r, &sources, k);
+                    let (want, ran) = reference(&segs, p, w[0]..w[1], r, &sources, k);
+                    if ran {
+                        running += 1;
+                    } else {
+                        per_row += 1;
+                    }
                     for par_min in [usize::MAX, 0] {
                         let got = section_corner(&segs, p, w[0]..w[1], r, &sources, k, par_min);
                         assert_eq!(bits(&got), bits(&want), "par_min {par_min}");
@@ -2849,5 +2932,7 @@ mod corner_parallel_tests {
         assert!(entries > 1000, "{entries} entries");
         assert!(cut > 0, "no integral had a cut");
         assert!(shared > 0, "no cell had two contributions");
+        assert!(running >= 6, "{running} sections took the running form");
+        assert!(per_row >= 2, "{per_row} sections took the per-row form");
     }
 }

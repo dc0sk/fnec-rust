@@ -66,8 +66,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.98.1
         with:
           components: clippy
+          targets: x86_64-pc-windows-gnu
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      # The Windows build's own code (FND-438's code-page decoder) compiles
+      # nowhere else; clippy checks the binary and its unit tests (`--profile
+      # test`) for the Windows target. The integration tests are Unix-only.
+      - run: cargo clippy --locked --target x86_64-pc-windows-gnu -p nec-cli --bin fnec --profile test -- -D warnings
 
   test:
     name: test
@@ -271,6 +276,13 @@ jobs:
         run: |
           awk -W version 2>/dev/null | head -n 1 || awk --version | head -n 1
           bash scripts/test-pi-benchmark-csv.sh
+      # The container builds mount a scratch copy and their own caches with :Z,
+      # never the checkout (FND-451, FND-483); a stub podman, no build.
+      # The scripts take the host build lock, which asks cargo where the
+      # checkout builds: the pinned toolchain, as everywhere else.
+      - uses: dtolnay/rust-toolchain@1.98.1
+      - name: Container builds never mount the checkout
+        run: bash scripts/test-container-build.sh
       # An apostrophe inside a single-quoted awk or python program ends the
       # shell quoting; with two the program is spliced silently (FND-459).
       - name: No apostrophe ends a single-quoted program (shellcheck SC1011)

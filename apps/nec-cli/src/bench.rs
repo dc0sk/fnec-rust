@@ -1,3 +1,4 @@
+use super::exec_profile::ExecutionMode;
 use super::solve_session::{residual_field, residual_json, BenchRecord};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -25,6 +26,20 @@ impl BenchStatus {
     }
 }
 
+/// A bench record's `run_exec` (FND-478): the schedule the run used, beside
+/// `exec`, the device that solved the point. `hybrid` only when the GPU lane
+/// opened: a hybrid run without one is the CPU pool point for point, so it is
+/// `cpu`, and a host that loses its device shows as a key on one side only. `auto`
+/// is already resolved here (it never picks hybrid), and a `--hosts` run has no
+/// lane on the controller, so its records are never `hybrid` either.
+pub(super) fn run_exec_label(mode: ExecutionMode, gpu_lane: bool) -> &'static str {
+    match mode {
+        ExecutionMode::Gpu => "gpu",
+        ExecutionMode::Hybrid if gpu_lane => "hybrid",
+        ExecutionMode::Cpu | ExecutionMode::Hybrid => "cpu",
+    }
+}
+
 pub(super) fn epoch_millis_now() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -34,7 +49,7 @@ pub(super) fn epoch_millis_now() -> u128 {
 
 pub(super) fn emit_bench_csv_header() {
     eprintln!(
-        "bench_csv:timestamp_unix_ms,target,deck,solver,run,status,elapsed_ms,diag_mode,pulse_rhs,exec,freq_mhz,abs_res,rel_res,diag_spread,sin_rel_res"
+        "bench_csv:timestamp_unix_ms,target,deck,solver,run,status,elapsed_ms,diag_mode,pulse_rhs,exec,freq_mhz,abs_res,rel_res,diag_spread,sin_rel_res,run_exec"
     );
 }
 
@@ -50,18 +65,24 @@ pub(super) fn emit_bench_record(
     status: BenchStatus,
     elapsed_ms: u128,
     bench: &BenchRecord,
+    run_exec: &str,
 ) {
     match format {
         BenchFormat::Human => {}
         BenchFormat::Csv => {
-            emit_bench_record_csv(target, deck, solver, run, status, elapsed_ms, bench);
+            emit_bench_record_csv(
+                target, deck, solver, run, status, elapsed_ms, bench, run_exec,
+            );
         }
         BenchFormat::Json => {
-            emit_bench_record_json(target, deck, solver, run, status, elapsed_ms, bench);
+            emit_bench_record_json(
+                target, deck, solver, run, status, elapsed_ms, bench, run_exec,
+            );
         }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn emit_bench_record_csv(
     target: &str,
     deck: &str,
@@ -70,6 +91,7 @@ fn emit_bench_record_csv(
     status: BenchStatus,
     elapsed_ms: u128,
     bench: &BenchRecord,
+    run_exec: &str,
 ) {
     match bench_record_csv(
         epoch_millis_now(),
@@ -80,6 +102,7 @@ fn emit_bench_record_csv(
         status,
         elapsed_ms,
         bench,
+        run_exec,
     ) {
         Ok(row) => eprintln!("bench_csv:{row}"),
         Err(fields) => warn_csv_line_break(&fields),
@@ -111,6 +134,7 @@ fn bench_record_csv(
     status: BenchStatus,
     elapsed_ms: u128,
     bench: &BenchRecord,
+    run_exec: &str,
 ) -> Result<String, Vec<(&'static str, String)>> {
     let strings = [
         ("target", target),
@@ -129,7 +153,7 @@ fn bench_record_csv(
         return Err(broken);
     }
     Ok(format!(
-        "{},{},{},{},{},{},{},{},{},{},{:.6},{},{},{},{}",
+        "{},{},{},{},{},{},{},{},{},{},{:.6},{},{},{},{},{}",
         timestamp_unix_ms,
         csv_field(target),
         csv_field(deck),
@@ -144,7 +168,8 @@ fn bench_record_csv(
         residual_field(bench.abs_res),
         residual_field(bench.rel_res),
         residual_field(bench.diag_spread),
-        residual_field(bench.sin_rel_res)
+        residual_field(bench.sin_rel_res),
+        csv_field(run_exec)
     ))
 }
 
@@ -173,6 +198,7 @@ fn csv_line_break_warning(name: &str, value: &str) -> String {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn emit_bench_record_json(
     target: &str,
     deck: &str,
@@ -181,6 +207,7 @@ fn emit_bench_record_json(
     status: BenchStatus,
     elapsed_ms: u128,
     bench: &BenchRecord,
+    run_exec: &str,
 ) {
     let record = bench_record_json(
         epoch_millis_now(),
@@ -191,6 +218,7 @@ fn emit_bench_record_json(
         status,
         elapsed_ms,
         bench,
+        run_exec,
     );
     eprintln!("bench_json:{record}");
 }
@@ -209,10 +237,11 @@ fn bench_record_json(
     status: BenchStatus,
     elapsed_ms: u128,
     bench: &BenchRecord,
+    run_exec: &str,
 ) -> String {
     use super::json_write::json_str;
     format!(
-        "{{\"timestamp_unix_ms\":{},\"target\":{},\"deck\":{},\"solver\":{},\"run\":{},\"status\":{},\"elapsed_ms\":{},\"diag_mode\":{},\"pulse_rhs\":{},\"exec\":{},\"freq_mhz\":{},\"abs_res\":{},\"rel_res\":{},\"diag_spread\":{},\"sin_rel_res\":{}}}",
+        "{{\"timestamp_unix_ms\":{},\"target\":{},\"deck\":{},\"solver\":{},\"run\":{},\"status\":{},\"elapsed_ms\":{},\"diag_mode\":{},\"pulse_rhs\":{},\"exec\":{},\"freq_mhz\":{},\"abs_res\":{},\"rel_res\":{},\"diag_spread\":{},\"sin_rel_res\":{},\"run_exec\":{}}}",
         timestamp_unix_ms,
         json_str(target),
         json_str(deck),
@@ -227,7 +256,8 @@ fn bench_record_json(
         residual_json(bench.abs_res),
         residual_json(bench.rel_res),
         residual_json(bench.diag_spread),
-        residual_json(bench.sin_rel_res)
+        residual_json(bench.sin_rel_res),
+        json_str(run_exec)
     )
 }
 
@@ -275,7 +305,7 @@ mod csv_tests {
     }
 
     /// Each user- or worker-controlled field is quoted on its own; the row keeps
-    /// the header's 15 fields.
+    /// the header's 16 fields.
     #[test]
     fn target_deck_and_exec_are_each_quoted() {
         let plain = bench_record_csv(
@@ -287,11 +317,12 @@ mod csv_tests {
             BenchStatus::Ok,
             3,
             &bench("cpu"),
+            "cpu",
         )
         .unwrap();
         assert_eq!(
             plain,
-            "7,h,d.nec,hallen,1,ok,3,full,n/a,cpu,14.200000,1.500000e-3,n/a,n/a,n/a"
+            "7,h,d.nec,hallen,1,ok,3,full,n/a,cpu,14.200000,1.500000e-3,n/a,n/a,n/a,cpu"
         );
         let row = bench_record_csv(
             7,
@@ -302,6 +333,7 @@ mod csv_tests {
             BenchStatus::Ok,
             3,
             &bench("cpu"),
+            "cpu",
         )
         .unwrap();
         assert!(row.starts_with("7,\"h,x\",d.nec,"), "{row}");
@@ -314,6 +346,7 @@ mod csv_tests {
             BenchStatus::Ok,
             3,
             &bench("cpu"),
+            "cpu",
         )
         .unwrap();
         assert!(row.starts_with("7,h,\"a,\"\"b\"\".nec\",hallen,"), "{row}");
@@ -326,6 +359,7 @@ mod csv_tests {
             BenchStatus::Ok,
             3,
             &bench("ssh-c,pu"),
+            "cpu",
         )
         .unwrap();
         assert!(row.contains(",n/a,\"ssh-c,pu\",14.200000,"), "{row}");
@@ -350,6 +384,7 @@ mod csv_tests {
                 BenchStatus::Ok,
                 3,
                 &bench(exec),
+                "cpu",
             )
             .unwrap_err();
             assert_eq!(err.len(), 1, "{err:?}");
@@ -365,11 +400,21 @@ mod csv_tests {
     fn a_failed_point_s_record_says_fail_and_its_frequency_in_mhz() {
         let f =
             super::super::solve_session::PointFailure::new("x".to_string(), "gpu", "Nec2", 14.2e6);
-        let row =
-            bench_record_csv(7, "h", "d.nec", "hallen", 2, BenchStatus::Fail, 5, &f.bench).unwrap();
+        let row = bench_record_csv(
+            7,
+            "h",
+            "d.nec",
+            "hallen",
+            2,
+            BenchStatus::Fail,
+            5,
+            &f.bench,
+            "gpu",
+        )
+        .unwrap();
         assert_eq!(
             row,
-            "7,h,d.nec,hallen,2,fail,5,,Nec2,gpu,14.200000,n/a,n/a,n/a,n/a"
+            "7,h,d.nec,hallen,2,fail,5,,Nec2,gpu,14.200000,n/a,n/a,n/a,n/a,gpu"
         );
         let v: serde_json::Value = serde_json::from_str(&super::bench_record_json(
             7,
@@ -380,6 +425,7 @@ mod csv_tests {
             BenchStatus::Fail,
             5,
             &f.bench,
+            "gpu",
         ))
         .unwrap();
         assert_eq!(
@@ -390,6 +436,55 @@ mod csv_tests {
         for k in ["abs_res", "rel_res", "diag_spread", "sin_rel_res"] {
             assert!(v[k].is_null(), "{k}: {v}");
         }
+    }
+
+    /// FND-478: the run's schedule goes last, beside the point's device, in CSV
+    /// and JSON alike; the device column is untouched.
+    #[test]
+    fn a_record_carries_the_run_s_schedule_beside_the_device() {
+        let row = bench_record_csv(
+            7,
+            "h",
+            "d.nec",
+            "hallen",
+            1,
+            BenchStatus::Ok,
+            3,
+            &bench("gpu"),
+            "hybrid",
+        )
+        .unwrap();
+        assert_eq!(
+            row,
+            "7,h,d.nec,hallen,1,ok,3,full,n/a,gpu,14.200000,1.500000e-3,n/a,n/a,n/a,hybrid"
+        );
+        let v: serde_json::Value = serde_json::from_str(&super::bench_record_json(
+            7,
+            "h",
+            "d.nec",
+            "hallen",
+            1,
+            BenchStatus::Ok,
+            3,
+            &bench("cpu"),
+            "hybrid",
+        ))
+        .unwrap();
+        assert_eq!(
+            (v["exec"].as_str(), v["run_exec"].as_str()),
+            (Some("cpu"), Some("hybrid"))
+        );
+    }
+
+    /// FND-478: `hybrid` only with an open lane; without one it is the CPU pool.
+    #[test]
+    fn run_exec_is_hybrid_only_with_an_open_lane() {
+        use super::{run_exec_label, ExecutionMode};
+        assert_eq!(run_exec_label(ExecutionMode::Hybrid, true), "hybrid");
+        assert_eq!(run_exec_label(ExecutionMode::Hybrid, false), "cpu");
+        assert_eq!(run_exec_label(ExecutionMode::Cpu, false), "cpu");
+        assert_eq!(run_exec_label(ExecutionMode::Cpu, true), "cpu");
+        assert_eq!(run_exec_label(ExecutionMode::Gpu, false), "gpu");
     }
 
     #[test]
@@ -420,7 +515,17 @@ mod json_number_tests {
             sin_rel_res: None,
         };
         let deck = "dir/a\tb\"c\\d\ne.nec";
-        let line = bench_record_json(7, "h\nost", deck, "hallen", 1, BenchStatus::Ok, 3, &bench);
+        let line = bench_record_json(
+            7,
+            "h\nost",
+            deck,
+            "hallen",
+            1,
+            BenchStatus::Ok,
+            3,
+            &bench,
+            "cpu",
+        );
         assert!(!line.contains('\n') && !line.contains('\t'), "{line:?}");
         let v: serde_json::Value = serde_json::from_str(&line).expect("strict JSON");
         assert_eq!(v["deck"], deck);

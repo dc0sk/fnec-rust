@@ -33,7 +33,7 @@ This is a drop-in at an early evidence tier. Read this list before installing.
   - more than one `FR` card;
   - several `RP`/`NE`/`XQ` runs;
   - see `docs/cli-guide.md` § *NEC-2D output* for the rest.
-- **A deck name with a character outside ASCII is refused.** 4nec2 writes the deck's name in the Windows ANSI code page, and fnec reads the two names as UTF-8 (FND-435); decoding the code page as the old kernel does is FND-438. Both names carry the deck's name, so the output name is refused too and nothing is written: 4nec2 shows no fnec message, and if a `.out` of that name is left from an earlier run it may show that. Rename the deck to ASCII. Observed under Wine (2026-12-12): for a deck `ANTÄ.nec` 4nec2 names `..\out\antä.inp` in its code page, and its own kernel solves it.
+- **A deck name with a character outside ASCII is read in the Windows code page, as the old kernel reads it** (FND-438). 4nec2 writes the two names (`..\out\NAME.inp`, `.out`) in the active ANSI code page, and the old kernel opens them through the ANSI file API; fnec decodes them in that same code page, always, not UTF-8 first (some code-page names are also valid UTF-8 and would open another file). A byte sequence the code page does not define, or a NUL in a name, is refused and named. Text fnec itself writes into the output file stays ASCII, since 4nec2 reads that file in its code page: a failure names the input by its bytes (`ant\xe4.inp`), and a warning that quotes a name is escaped the same way. The deck's own content is still read as UTF-8: a comment or card with a code-page character outside ASCII is refused by the solve. Verified under Wine 10 (code page 1252) only, feeding the kernel the names 4nec2 V5.9.3 wrote; never on Windows or with a double-byte code page.
 
 ## Build
 
@@ -42,6 +42,8 @@ scripts/build-windows-kernel.sh            # writes ~/.cache/fnec-windows-kernel
 ```
 
 The script cross-compiles fnec for `x86_64-pc-windows-gnu` in a rust container pinned by digest. It checks that the binary imports only DLLs every Windows 10+ install ships, and writes `fnec.exe` plus six copies under 4nec2's kernel names. `BUILD-INFO` records the image, the compiler, the linker and every file's sha256. The build is not yet byte-reproducible: two builds of one commit have differed.
+
+Under SELinux (enforcing on Fedora) the container may not read or write a plain bind mount of your home, so the script never mounts the checkout: it copies the working tree (tracked and untracked files, with their own modification times) into `work.*` under the output directory, mounts that copy and its two caches (`target`, `cargo-home`) with `:Z`, and removes the copy when it exits. Only directories the script made are relabelled; your checkout keeps its label, and label separation is never turned off (FND-451). A `target` or `cargo-home` it did not make is refused: delete an older run's output directory once if the script says so. It takes the host-wide build lock.
 
 ## Install
 
