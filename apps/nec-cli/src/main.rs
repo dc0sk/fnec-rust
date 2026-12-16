@@ -21,7 +21,7 @@ mod sweep_config;
 mod vars_config;
 mod warnings;
 
-use bench::{emit_bench_csv_header, emit_bench_record, BenchFormat, BenchStatus};
+use bench::{emit_bench_csv_header, emit_bench_record, run_exec_label, BenchFormat, BenchStatus};
 use cli_args::{parse_args, OutputFormat, ParsedArgs, USAGE};
 use exec_profile::{
     auto_select_execution_mode, detect_compatibility_profile, CompatibilityProfile, ExecutionMode,
@@ -125,6 +125,8 @@ fn emit_sweep_points(
     bench_target: &str,
     bench_deck: &str,
     bench_solver: &str,
+    // The run's schedule, `run_exec` (FND-478): one value for every record.
+    run_exec: &str,
 ) -> Vec<usize> {
     let mut failed = Vec::new();
     for (fidx, result, elapsed_ms) in solved.iter_mut() {
@@ -148,6 +150,7 @@ fn emit_sweep_points(
                         BenchStatus::Fail,
                         elapsed_ms,
                         &e.bench,
+                        run_exec,
                     );
                 }
                 continue;
@@ -204,6 +207,7 @@ fn emit_sweep_points(
                 status,
                 elapsed_ms,
                 &solved_point.bench,
+                run_exec,
             );
         }
         // What the run-level lines read stays; the tables go now, so a sweep
@@ -1222,6 +1226,7 @@ fn main() -> ExitCode {
                 &bench_target,
                 &bench_deck,
                 &bench_solver,
+                run_exec_label(execution_mode, gpu_lane),
             ));
             kept.extend(batch);
         },
@@ -1877,6 +1882,9 @@ fn run_distributed_solve(
         &bench_target,
         &bench_deck,
         &bench_solver,
+        // No lane on the controller: a `--hosts` record is never `hybrid`, so
+        // its `ssh-` keys are never merged with a local hybrid run's (FND-478).
+        run_exec_label(execution_mode, false),
     );
 
     let any_failed = !failed.is_empty();
