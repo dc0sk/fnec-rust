@@ -194,31 +194,50 @@ fn read_kernel_line(r: &mut impl BufRead) -> KernelLine {
 /// The report 4nec2 receives: CRLF line ends, and fnec's warnings — which the
 /// kernel has no other channel for — as text lines before `RUN TIME`, where 4nec2
 /// tolerates free text (the insertion ablation) and shows it on F8.
-fn with_warnings(report: &str, stderr: &str) -> String {
-    // Through `shown_bytes`: a warning may quote the deck's name, now decoded
-    // to Unicode, and 4nec2 reads the file in its code page (FND-438).
+///
+/// The report is bytes, never decoded (FND-489): it holds the deck's comments
+/// in 4nec2's code page, which a UTF-8 reading would turn into U+FFFD. Lines
+/// split as `str::lines` splits them: on `\n`, one `\r` trimmed, no empty
+/// line after a final `\n`.
+fn with_warnings(report: &[u8], stderr: &str) -> Vec<u8> {
     let notes: Vec<String> = stderr
         .lines()
         .filter_map(|l| l.strip_prefix("warning: "))
-        .map(|w| format!(" FNEC WARNING: {}", shown_bytes(w.as_bytes())))
+        .map(|w| format!(" FNEC WARNING: {}", shown_text(w)))
         .collect();
-    let mut out = String::new();
-    for line in report.lines() {
-        if line.starts_with(" RUN TIME") {
+    let mut lines: Vec<&[u8]> = report.split(|&b| b == b'\n').collect();
+    if lines.last().is_some_and(|l| l.is_empty()) {
+        lines.pop();
+    }
+    let mut out = Vec::with_capacity(report.len() + lines.len());
+    for line in lines {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if line.starts_with(b" RUN TIME") {
             for n in &notes {
-                out.push_str(n);
-                out.push_str("\r\n");
+                out.extend_from_slice(n.as_bytes());
+                out.extend_from_slice(b"\r\n");
             }
         }
-        out.push_str(line);
-        out.push_str("\r\n");
+        out.extend_from_slice(line);
+        out.extend_from_slice(b"\r\n");
     }
     out
 }
 
+/// A line of the child's stderr as ASCII for the output file. A message may
+/// quote the deck's name, decoded to Unicode, or the deck's own text, whose
+/// bytes above 0x7F the child prints as private-use characters
+/// (`deck_bytes`): those become the deck's bytes again, and then `\xNN`, so
+/// a quoted `f\xfcr` reads as the deck held it (FND-438, FND-489).
+fn shown_text(line: &str) -> String {
+    shown_bytes(&crate::deck_bytes::text_to_bytes(line))
+}
+
 /// The failure the kernel would have written: the reason, and no `RUN TIME`.
-fn failure(reason: &str) -> String {
-    nec_report::nec2d::render_failure(None, &[], reason).replace('\n', "\r\n")
+fn failure(reason: &str) -> Vec<u8> {
+    nec_report::nec2d::render_failure(None, &[], reason)
+        .replace('\n', "\r\n")
+        .into_bytes()
 }
 
 pub(crate) fn run() -> ExitCode {
@@ -292,13 +311,15 @@ pub(crate) fn run() -> ExitCode {
 /// The arguments the kernel runs fnec with on a deck: always `--exec cpu`
 /// (FND-348). FND-357 made a device solve of a NEC-2D run possible; the kernel
 /// keeps the CPU by decision (the Windows build has never opened a device outside
-/// Wine, and the digits would follow the graphics driver). Changing the arguments
-/// must change the two doc sentences beside it (`kernel_args_and_the_docs_agree`).
-const KERNEL_ARGS: [&str; 4] = ["--exec", "cpu", "--output-format", "nec2d"];
+/// Wine, and the digits would follow the graphics driver). `--deck-bytes`
+/// (FND-489): the deck is read as bytes and its comments go back to 4nec2 in its
+/// code page. Changing the arguments must change the doc sentences beside it
+/// (`kernel_args_and_the_docs_agree`).
+const KERNEL_ARGS: [&str; 5] = ["--exec", "cpu", "--output-format", "nec2d", "--deck-bytes"];
 
 /// The output file's content for `input`: the report, or the kernel's failure.
 /// `raw` is the name's bytes as 4nec2 wrote them, which a failure shows.
-fn solve(input: &std::path::Path, raw: &[u8]) -> String {
+fn solve(input: &std::path::Path, raw: &[u8]) -> Vec<u8> {
     if !input.is_file() {
         return failure(&format!(
             "FNEC: CANNOT READ THE INPUT FILE {}",
@@ -327,19 +348,19 @@ fn solve(input: &std::path::Path, raw: &[u8]) -> String {
     };
     let stderr = String::from_utf8_lossy(&child.stderr);
     if child.status.success() {
-        return with_warnings(&String::from_utf8_lossy(&child.stdout), &stderr);
+        return with_warnings(&child.stdout, &stderr);
     }
     solve_failure(&stderr)
 }
 
 /// The failure for a solve that failed: its `error:` lines, through
-/// `shown_bytes`, since one may quote the deck's decoded name and 4nec2 reads
-/// the file in its code page (FND-438).
-fn solve_failure(stderr: &str) -> String {
+/// [`shown_text`], since one may quote the deck's decoded name or its text and
+/// 4nec2 reads the file in its code page (FND-438, FND-489).
+fn solve_failure(stderr: &str) -> Vec<u8> {
     let reasons: Vec<String> = stderr
         .lines()
         .filter_map(|l| l.strip_prefix("error: "))
-        .map(|r| shown_bytes(r.as_bytes()))
+        .map(shown_text)
         .collect();
     let reason = if reasons.is_empty() {
         "the solve failed".to_string()
@@ -458,24 +479,24 @@ mod tests {
     /// decoded name is escaped, since 4nec2 reads the file in its code page.
     #[test]
     fn report_text_fnec_writes_is_ascii() {
-        let out = solve(
+        let out = text(solve(
             std::path::Path::new("no/such/antä.inp"),
             b"..\\out\\ant\xe4.inp",
-        );
+        ));
         assert!(
             out.contains("FNEC: CANNOT READ THE INPUT FILE ..\\out\\ant\\xe4.inp"),
             "{out}"
         );
         assert!(out.is_ascii(), "{out}");
-        let out = with_warnings(
-            " RUN TIME =     0.010\n",
+        let out = text(with_warnings(
+            b" RUN TIME =     0.010\n",
             "warning: deck 'antä.nec' has no GE\n",
-        );
+        ));
         assert_eq!(
             out,
             " FNEC WARNING: deck 'ant\\xc3\\xa4.nec' has no GE\r\n RUN TIME =     0.010\r\n"
         );
-        let out = solve_failure("diag: x\nerror: cannot read 'antä.inp'\n");
+        let out = text(solve_failure("diag: x\nerror: cannot read 'antä.inp'\n"));
         assert!(
             out.contains("FNEC: cannot read 'ant\\xc3\\xa4.inp'"),
             "{out}"
@@ -483,16 +504,61 @@ mod tests {
         assert!(out.is_ascii(), "{out}");
     }
 
+    /// The output file's text, which these tests expect to be UTF-8.
+    fn text(bytes: Vec<u8>) -> String {
+        String::from_utf8(bytes).expect("UTF-8")
+    }
+
     #[test]
     fn warnings_go_before_run_time_and_lines_end_in_crlf() {
         let out = with_warnings(
-            "A\n\n RUN TIME =     0.010\n",
+            b"A\n\n RUN TIME =     0.010\n",
             "diag: x\nwarning: one\nwarning: two\n",
         );
         assert_eq!(
             out,
-            "A\r\n\r\n FNEC WARNING: one\r\n FNEC WARNING: two\r\n RUN TIME =     0.010\r\n"
+            b"A\r\n\r\n FNEC WARNING: one\r\n FNEC WARNING: two\r\n RUN TIME =     0.010\r\n"
         );
+        // A line already ending in CRLF keeps one CR; with no final line end the
+        // last line still gets one; an empty report stays empty.
+        assert_eq!(
+            with_warnings(b"A\r\n RUN TIME", "warning: w\n"),
+            b"A\r\n FNEC WARNING: w\r\n RUN TIME\r\n"
+        );
+        assert_eq!(with_warnings(b"", "warning: w\n"), b"");
+    }
+
+    /// FND-489: the report is bytes. A comment's code-page byte reaches the
+    /// output file as the deck held it, never as U+FFFD's EF BF BD.
+    #[test]
+    fn a_report_keeps_its_code_page_bytes() {
+        let out = with_warnings(
+            b"                         f\xfcr \x83\x5c\n RUN TIME =     0.010\n",
+            "",
+        );
+        assert_eq!(
+            out,
+            b"                         f\xfcr \x83\x5c\r\n RUN TIME =     0.010\r\n"
+        );
+    }
+
+    /// FND-489: a message that quotes the deck's text, whose bytes the child
+    /// prints as private-use characters, shows those bytes, `\xfc`, not the
+    /// characters' UTF-8.
+    #[test]
+    fn a_message_quoting_the_deck_shows_its_bytes() {
+        let quoted = crate::deck_bytes::bytes_to_text(b"f\xfcr");
+        let out = text(with_warnings(
+            b" RUN TIME\n",
+            &format!("warning: unknown card '{quoted}'\n"),
+        ));
+        assert_eq!(
+            out,
+            " FNEC WARNING: unknown card 'f\\xfcr'\r\n RUN TIME\r\n"
+        );
+        let out = text(solve_failure(&format!("error: bad field '{quoted}'\n")));
+        assert!(out.contains("FNEC: bad field 'f\\xfcr'"), "{out}");
+        assert!(out.is_ascii(), "{out}");
     }
 
     /// FND-348: the contract's P3 and the drop-in guide say the kernel is always
@@ -505,6 +571,9 @@ mod tests {
         const CONTRACT: &str = include_str!("../../../docs/par011-dropin-contract.md");
         const GUIDE: &str = include_str!("../../../docs/4nec2-drop-in.md");
         let exec = format!("`{} {}`", KERNEL_ARGS[0], KERNEL_ARGS[1]);
+        // Every argument, in order (FND-489): `--deck-bytes` or any later one
+        // cannot be added or dropped without both docs.
+        let all = format!("`{}`", KERNEL_ARGS.join(" "));
         for (name, text, line) in [
             (
                 "docs/par011-dropin-contract.md",
@@ -516,6 +585,11 @@ mod tests {
             assert!(
                 text.contains(&exec),
                 "KERNEL_ARGS runs fnec with {exec} but {name} ({line}) does not say so; \
+                 change the constant and both docs together"
+            );
+            assert!(
+                text.contains(&all),
+                "KERNEL_ARGS is {all} but {name} does not name it whole; \
                  change the constant and both docs together"
             );
             assert!(
@@ -635,7 +709,7 @@ mod tests {
 
     #[test]
     fn a_failure_has_its_reason_and_no_run_time() {
-        let out = failure("FNEC: NO");
+        let out = text(failure("FNEC: NO"));
         assert!(out.contains("FNEC: NO"), "{out}");
         assert!(!out.contains("RUN TIME"), "{out}");
     }

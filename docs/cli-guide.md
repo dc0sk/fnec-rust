@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/cli-guide.md
 status: living
-last_updated: 2026-12-13
+last_updated: 2026-12-16
 ---
 
 # CLI Guide — fnec (v0.26.0)
@@ -34,6 +34,7 @@ is a usage error naming it; rename the file.
 - A deck fnec refuses or cannot read becomes the failure 4nec2's kernel writes: its reason in the output file and no `RUN TIME` line. 4nec2 then reports a NEC error and shows the text. The exit status is 0 whenever the output file was written, as the kernel's is, and 1 when stdin names no output file. At a terminal it prints its usage and exits 2.
 - Under one of 4nec2's kernel names (`nec2dxs500`, `nec2dxs1K5`, `nec2dxs3k0`, `nec2dxs5k0`, `nec2dxs8k0`, `nec2dxs11k`, case-insensitive, or a name containing `4nec2`) and with no arguments, fnec is this kernel. With a deck argument the same name is plain fnec. The earlier filename-steered `--exec hybrid` default and its warnings are retired.
 - The kernel solves on the CPU (`--exec cpu`) for now.
+- The kernel runs fnec on the deck as `--exec cpu --output-format nec2d --deck-bytes`. `--deck-bytes` is the kernel's own argument, not for general use, and is not in the usage line: the deck is read as bytes rather than UTF-8, each byte above 0x7F is carried through the solve, and the NEC-2D report prints it back as the same byte, so a comment reaches 4nec2 in its own code page (FND-489). It needs `--output-format nec2d` and is refused with `--vars` (exit 2). Only stdout is mapped back: a message on stderr that quotes such a byte shows it as a private-use character (U+EF80..U+EFFF), which the kernel turns into `\xNN` before writing it to the output file. Every other way of running fnec reads a deck as UTF-8 and refuses a deck that is not.
 - In the native profile (normal `fnec` binary name), when `--exec` is omitted, startup now runs a quick execution probe and auto-selects the best available execution mode for the current workload shape.
 
 ## Options

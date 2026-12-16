@@ -43,7 +43,18 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   code page, so a deck named with a non-ASCII character (`ANTÄ.nec`) ran under
   4nec2's own kernel and was refused by fnec. fnec now decodes them with
   `MultiByteToWideChar`, refuses an undefined byte or a NUL by name, and keeps
-  the report text it writes ASCII. Deck content is still read as UTF-8.
+  the report text it writes ASCII. Deck content was still read as UTF-8
+  until FND-489 (below).
+- **As 4nec2's kernel, fnec reads a deck's bytes as they stand** (FND-489,
+  #787). A `CM` line written in 4nec2's code page (`f\xfcr` in CP 1252) was
+  refused ("stream did not contain valid UTF-8"), where 4nec2's own kernel
+  solved the deck. The kernel now runs fnec with `--deck-bytes`, its own
+  argument: the deck is not decoded, each byte above 0x7F is carried through
+  the solve and printed back into the `.out` as the same byte, so the comment
+  reaches 4nec2 as the deck held it, cut at 76 bytes. Under Wine (CP 1252)
+  three decks' comment lines are byte-identical to 4nec2 V5.9.3's
+  `nec2dxs1K5.exe`. A deck outside the kernel is still read as UTF-8 and
+  refused otherwise (a clearer refusal is FND-498).
 - **The G5 gate (`pi-benchmark-compare.sh --gpu-vs-cpu-max-pct`) compares
   GPU and CPU over the same points** (FND-476, #774, in part). It averaged the
   `gpu` rows and the CPU baseline's whatever points each covered: an

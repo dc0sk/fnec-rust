@@ -6,6 +6,7 @@ mod ansi;
 mod bench;
 mod cli_args;
 mod converge_cmd;
+mod deck_bytes;
 mod device_pattern;
 mod exec_calibration;
 mod exec_profile;
@@ -493,6 +494,7 @@ fn main() -> ExitCode {
         sin_fallback_rel_max_cli,
         hallen_residual_caveat_cli,
         hosts_path,
+        deck_bytes,
         path,
     } = match parse_args(&args) {
         Ok(v) => v,
@@ -562,7 +564,15 @@ fn main() -> ExitCode {
         }
     };
 
-    let input = match std::fs::read_to_string(&path) {
+    // FND-489: as 4nec2's kernel (`--deck-bytes`), the deck's bytes as they
+    // stand, each byte above 0x7F one private-use character that the NEC-2D
+    // print maps back; everywhere else UTF-8, and anything else refused.
+    let read = if deck_bytes {
+        std::fs::read(&path).map(|b| deck_bytes::bytes_to_text(&b))
+    } else {
+        std::fs::read_to_string(&path)
+    };
+    let input = match read {
         Ok(s) => s,
         Err(e) => {
             eprintln!("error: cannot read '{}': {e}", path.display());
@@ -1251,6 +1261,21 @@ fn main() -> ExitCode {
             &nec2d_points,
             run_start.elapsed().as_secs_f64(),
         ) {
+            // FND-489: under `--deck-bytes` the deck's bytes go back out as
+            // they came in, so a comment reaches 4nec2 in its own code page.
+            // A failed write is the run's failure: the kernel then writes its
+            // failure to the `.out`, not a report cut short.
+            Ok(text) if deck_bytes => {
+                use std::io::Write;
+                let mut stdout = std::io::stdout().lock();
+                if let Err(e) = stdout
+                    .write_all(&deck_bytes::text_to_bytes(&text))
+                    .and_then(|()| stdout.flush())
+                {
+                    eprintln!("error: cannot write the NEC-2D report: {e}");
+                    return ExitCode::FAILURE;
+                }
+            }
             Ok(text) => print!("{text}"),
             Err(e) => {
                 eprintln!("error: {e}");
