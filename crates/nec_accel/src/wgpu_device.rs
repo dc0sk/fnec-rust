@@ -768,8 +768,13 @@ pub enum RpDeclined {
     /// An adapter exists but the device request failed, with the driver's reason.
     DeviceFailed(String),
     /// The dispatch ran and its readback did not complete: a device lost, a wait
-    /// that timed out, a map that failed, or a mapped range that was not there.
+    /// that timed out, a map that failed, or a mapped range that was not there —
+    /// or the readback held a direction no job wrote (FND-422).
     Readback(String),
+    /// The pattern's buffers exceed what the device offers, or its counts a
+    /// `u32` (FND-422). The CLI's deck gate keeps every deck far below; this
+    /// is the function's own refusal for a direct caller.
+    TooLarge(String),
 }
 
 impl std::fmt::Display for RpDeclined {
@@ -778,6 +783,25 @@ impl std::fmt::Display for RpDeclined {
             RpDeclined::NoAdapter(why) => write!(f, "no wgpu adapter available ({why})"),
             RpDeclined::DeviceFailed(why) => write!(f, "the device request failed ({why})"),
             RpDeclined::Readback(why) => write!(f, "the readback failed ({why})"),
+            RpDeclined::TooLarge(why) => {
+                write!(f, "the pattern exceeds the device's limits ({why})")
+            }
+        }
+    }
+}
+
+impl RpDeclined {
+    /// Whether the decline is a fault of the moment that one re-run may clear —
+    /// no adapter, a failed device, a readback that did not complete (a job that
+    /// did not run is one) — rather than one of the input: a pattern past the
+    /// device's limits declines the same way every time. The GPU tests decide
+    /// their re-run through this, as through [`GpuSolveDeclined::is_transient`]
+    /// (FND-424). Exhaustive, so a new variant is classified here before it
+    /// compiles.
+    pub fn is_transient(&self) -> bool {
+        match self {
+            Self::NoAdapter(_) | Self::DeviceFailed(_) | Self::Readback(_) => true,
+            Self::TooLarge(_) => false,
         }
     }
 }
@@ -817,14 +841,15 @@ struct RpUniforms {
     n_segs: u32,
 }
 
-/// Uniform block for the batch RP shader (k, n_segs, n_points, pad — 16 bytes).
+/// Uniform block for the batch RP shader (16 bytes): one job's window of the
+/// directions, `point_offset..point_end` (FND-422).
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct RpBatchUniforms {
     k: f32,
     n_segs: u32,
-    n_points: u32,
-    _pad: u32,
+    point_end: u32,
+    point_offset: u32,
 }
 
 /// The compiled WGSL RP far-field shader source.
@@ -1071,13 +1096,92 @@ pub async fn run_rp_farfield_wgpu(
     RpPipelineResult::Success(result)
 }
 
+/// The jobs of a device pattern: windows `offset..end` of the directions, each
+/// at most `budget` segment-direction updates (FND-422), in order, covering
+/// `0..n_points` exactly. A job is a whole number of 64-wide workgroups, at
+/// least one, so a deck past `budget / 64` segments runs 64 directions a job.
+fn rp_point_jobs(n_points: u32, n_segs: u32, budget: u64) -> Vec<(u32, u32)> {
+    let per = (budget / u64::from(n_segs.max(1))) / 64 * 64;
+    let per = u32::try_from(per.max(64)).unwrap_or(u32::MAX / 64 * 64);
+    let mut jobs = Vec::with_capacity(n_points.div_ceil(per) as usize);
+    let mut offset = 0;
+    while offset < n_points {
+        let end = offset.saturating_add(per).min(n_points);
+        jobs.push((offset, end));
+        offset = end;
+    }
+    jobs
+}
+
+/// Why a pattern of `n_points` directions over `n_segs` segments does not fit
+/// the device, or `None` when it does (FND-422): each buffer within both the
+/// storage-binding and the buffer size limit, and the counts within a `u32`.
+/// The CLI's deck gate (`MAX_GRID_POINTS`, `MAX_SEGMENTS`) keeps every deck far
+/// below; this is the function's own refusal, which before was a `usize as u32`
+/// that wrapped and a buffer wgpu's default error handler would meet.
+fn rp_size_refusal(limits: &wgpu::Limits, n_points: usize, n_segs: usize) -> Option<String> {
+    if u32::try_from(n_points).is_err() || u32::try_from(n_segs).is_err() {
+        return Some(format!(
+            "{n_points} directions over {n_segs} segments: a count past u32"
+        ));
+    }
+    let cap = limits
+        .max_storage_buffer_binding_size
+        .min(limits.max_buffer_size);
+    let buffers = [
+        ("output", n_points as u64 * 16),
+        ("directions", n_points as u64 * 8),
+        ("segments", n_segs as u64 * 32),
+        ("currents", n_segs as u64 * 8),
+    ];
+    buffers
+        .iter()
+        .find(|(_, bytes)| *bytes > cap)
+        .map(|(name, bytes)| {
+            format!("the {name} buffer needs {bytes} bytes, the device binds at most {cap}")
+        })
+}
+
+/// Test settings of the device pattern (FND-422). Not for production.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy)]
+pub struct RpBatchKnobs {
+    /// The work budget of one GPU job, in segment-direction updates.
+    pub job_budget: u64,
+    /// A job not to submit, as a fault no driver can be asked for on cue.
+    pub skip_job: Option<SkipJob>,
+}
+
+impl RpBatchKnobs {
+    /// What production runs with: the device Hallén solve's budget.
+    pub const PRODUCTION: Self = Self {
+        job_budget: SUBMIT_WORK_BUDGET,
+        skip_job: None,
+    };
+}
+
+/// A device pattern and how it ran.
+#[doc(hidden)]
+#[derive(Debug, Clone)]
+pub struct RpBatchRun {
+    pub rows: Vec<RpGpuResult>,
+    /// The f32 words read back, as bits: four per direction.
+    pub raw_bits: Vec<u32>,
+    /// The jobs planned.
+    pub jobs: usize,
+    /// The jobs submitted.
+    pub submitted: usize,
+}
+
 /// Dispatch the RP far-field WGSL shader for a **batch** of (θ, φ) observation
-/// directions using a single GPU submission.
+/// directions.
 ///
-/// All N points are dispatched in one compute pass — the shader maps each
-/// thread to one observation direction (workgroup_size=64, N/64 workgroups).
-/// A single readback retrieves all results.  This eliminates the per-point
-/// command-encoder and device.poll overhead of the earlier per-point loop.
+/// The directions are cut into GPU jobs of bounded work (FND-422): one dispatch
+/// of every direction over every segment was one job with no bound, and amdgpu
+/// resets the GPU under a job past its 2 s lockup timeout. Each job is one
+/// dispatch and one submit, waited for before the next, so [`GPU_WAIT_TIMEOUT`]
+/// is on each job. Each thread does what it did, so the pattern is the same bits
+/// however it is cut. One readback at the end.
 ///
 /// Returns `Err` when the device cannot give the pattern, saying which way it
 /// failed ([`RpDeclined`]); the caller falls back to the CPU path.
@@ -1088,8 +1192,46 @@ pub async fn run_rp_farfield_batch_wgpu(
     total_radiated: f64,
     points: &[(f64, f64)],
 ) -> Result<Vec<RpGpuResult>, RpDeclined> {
+    rp_batch(
+        RpBatchKnobs::PRODUCTION,
+        segments,
+        currents,
+        k,
+        total_radiated,
+        points,
+    )
+    .await
+    .map(|run| run.rows)
+}
+
+/// [`run_rp_farfield_batch_wgpu`] with test settings and its run reported.
+#[doc(hidden)]
+pub async fn run_rp_farfield_batch_wgpu_with_knobs_for_test(
+    knobs: RpBatchKnobs,
+    segments: &[crate::kernel_reference::GpuSegment],
+    currents: &[num_complex::Complex64],
+    k: f64,
+    total_radiated: f64,
+    points: &[(f64, f64)],
+) -> Result<RpBatchRun, RpDeclined> {
+    rp_batch(knobs, segments, currents, k, total_radiated, points).await
+}
+
+async fn rp_batch(
+    knobs: RpBatchKnobs,
+    segments: &[crate::kernel_reference::GpuSegment],
+    currents: &[num_complex::Complex64],
+    k: f64,
+    total_radiated: f64,
+    points: &[(f64, f64)],
+) -> Result<RpBatchRun, RpDeclined> {
     if points.is_empty() {
-        return Ok(Vec::new());
+        return Ok(RpBatchRun {
+            rows: Vec::new(),
+            raw_bits: Vec::new(),
+            jobs: 0,
+            submitted: 0,
+        });
     }
 
     // ---- device setup (shared, built once per process) ----------------------
@@ -1100,6 +1242,10 @@ pub async fn run_rp_farfield_batch_wgpu(
     };
     let (device, queue) = (&ctx.device, &ctx.queue);
 
+    if let Some(why) = rp_size_refusal(&device.limits(), points.len(), segments.len()) {
+        return Err(RpDeclined::TooLarge(why));
+    }
+    // In range: rp_size_refusal checked both counts against u32.
     let n_segs = segments.len() as u32;
     let n_points = points.len() as u32;
 
@@ -1132,16 +1278,20 @@ pub async fn run_rp_farfield_batch_wgpu(
         usage: wgpu::BufferUsages::STORAGE,
     });
 
-    let uniforms = RpBatchUniforms {
+    // One uniform, rewritten before each job's submit with that job's window. A
+    // `write_buffer` lands before the next submit's command buffers, and each job
+    // is its own submit, waited for before the next is written: never two jobs in
+    // one encoder, which would both read the last write.
+    let uniforms = |offset: u32, end: u32| RpBatchUniforms {
         k: k as f32,
         n_segs,
-        n_points,
-        _pad: 0,
+        point_end: end,
+        point_offset: offset,
     };
     let uni_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("rp-batch-uniforms"),
-        contents: bytemuck::bytes_of(&uniforms),
-        usage: wgpu::BufferUsages::UNIFORM,
+        contents: bytemuck::bytes_of(&uniforms(0, 0)),
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
     });
 
     let obs_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1150,14 +1300,17 @@ pub async fn run_rp_farfield_batch_wgpu(
         usage: wgpu::BufferUsages::STORAGE,
     });
 
-    // Output: n_points × [u_theta_f32, u_phi_f32] = n_points × 8 bytes
     // Four f32 per direction: Fθ and Fφ, complex (FND-216).
+    // The output starts as all-ones bytes, an f32 NaN in every word, so a
+    // direction no job wrote reads back NaN (FND-422). A job the queue cancelled
+    // used to cancel the one copy behind it too; cut into jobs, a lost middle job
+    // leaves a hole while the jobs after it and the copy run, and the spot check
+    // samples at most eight rows.
     let out_size = n_points as u64 * 16;
-    let out_buf = device.create_buffer(&wgpu::BufferDescriptor {
+    let out_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("rp-batch-output"),
-        size: out_size,
+        contents: &vec![0xFF_u8; out_size as usize],
         usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-        mapped_at_creation: false,
     });
 
     let readback_buf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -1271,26 +1424,71 @@ pub async fn run_rp_farfield_batch_wgpu(
         cache: None,
     });
 
-    // ---- single dispatch + single readback ----------------------------------
-    // No RP card reaches the per-dimension limit (361 × 181 points is 1022
-    // workgroups), but every dispatch the shaders index linearly goes through the
-    // one grid rule.
-    let (gx, gy) = linear_dispatch_grid(
-        n_points,
-        device.limits().max_compute_workgroups_per_dimension,
+    // ---- the pattern, as GPU jobs of bounded work (FND-422) ------------------
+    // Every dispatch the shaders index linearly goes through the one grid rule.
+    let jobs = rp_point_jobs(n_points, n_segs, knobs.job_budget);
+    let skip = knobs.skip_job.map(|at| match at {
+        SkipJob::First => 0,
+        SkipJob::Middle => jobs.len() / 2,
+        SkipJob::Last => jobs.len() - 1,
+    });
+    let max_per_dim = device.limits().max_compute_workgroups_per_dimension;
+    let mut submitted = 0;
+    let started = std::time::Instant::now();
+    let mut slowest = std::time::Duration::ZERO;
+    for (j, &(offset, end)) in jobs.iter().enumerate() {
+        if skip == Some(j) {
+            continue;
+        }
+        queue.write_buffer(&uni_buf, 0, bytemuck::bytes_of(&uniforms(offset, end)));
+        let (gx, gy) = linear_dispatch_grid(end - offset, max_per_dim);
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("rp-batch-encoder"),
+        });
+        {
+            let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("rp-batch-pass"),
+                timestamp_writes: None,
+            });
+            cpass.set_pipeline(&pipeline);
+            cpass.set_bind_group(0, &bind_group, &[]);
+            cpass.dispatch_workgroups(gx, gy, 1);
+        }
+        let job_started = std::time::Instant::now();
+        let index = queue.submit(std::iter::once(encoder.finish()));
+        submitted += 1;
+        // Each job is waited for: about 8 ms at the budget on an RX 9070 XT, at
+        // most about 100 of them, so a queue of several gains nothing worth a
+        // second copy of the Hallén solve's in-flight loop.
+        let waited = guarded_poll(
+            |t| {
+                device
+                    .poll(wgpu::PollType::Wait {
+                        submission_index: Some(index),
+                        timeout: Some(t),
+                    })
+                    .map(|_| ())
+            },
+            GPU_WAIT_TIMEOUT,
+        );
+        if let Err(fault) = waited {
+            if fault.device_suspect {
+                invalidate_gpu_context(&fault.why);
+            }
+            return Err(RpDeclined::Readback(fault.why));
+        }
+        slowest = slowest.max(job_started.elapsed());
+    }
+    log::info!(
+        "device pattern: {n_points} directions over {n_segs} segments, {} GPU jobs, \
+         the longest {:.1} ms, {:.3} s in all",
+        jobs.len(),
+        slowest.as_secs_f64() * 1e3,
+        started.elapsed().as_secs_f64()
     );
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("rp-batch-encoder"),
+        label: Some("rp-batch-copy"),
     });
-    {
-        let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("rp-batch-pass"),
-            timestamp_writes: None,
-        });
-        cpass.set_pipeline(&pipeline);
-        cpass.set_bind_group(0, &bind_group, &[]);
-        cpass.dispatch_workgroups(gx, gy, 1);
-    }
     encoder.copy_buffer_to_buffer(&out_buf, 0, &readback_buf, 0, out_size);
     queue.submit(std::iter::once(encoder.finish()));
 
@@ -1306,6 +1504,31 @@ pub async fn run_rp_farfield_batch_wgpu(
         return Err(RpDeclined::Readback("mapped range unavailable".into()));
     };
     let vals: &[f32] = bytemuck::cast_slice(&raw);
+    // A NaN word is a direction no job wrote — or one a job wrote as NaN, from
+    // non-finite currents; either way not a pattern (FND-422).
+    let unwritten = vals
+        .chunks(4)
+        .filter(|w| w.iter().any(|v| v.is_nan()))
+        .count();
+    if unwritten > 0 {
+        let why = format!(
+            "{unwritten} of {n_points} directions read back NaN: a GPU job did not run to \
+             its end, or wrote NaN (FND-422)"
+        );
+        drop(raw);
+        readback_buf.unmap();
+        // A job that did not run on a device that reported no fault: the device
+        // is not trusted, as an unfinished Hallén solve (FND-420). NaN currents
+        // are no device fault, and keep the context.
+        if currents
+            .iter()
+            .all(|c| c.re.is_finite() && c.im.is_finite())
+        {
+            invalidate_gpu_context(&why);
+        }
+        return Err(RpDeclined::Readback(why));
+    }
+    let raw_bits: Vec<u32> = vals.iter().map(|v| v.to_bits()).collect();
 
     let norm = if total_radiated > 0.0 {
         4.0 * std::f64::consts::PI / total_radiated
@@ -1368,7 +1591,12 @@ pub async fn run_rp_farfield_batch_wgpu(
     drop(raw);
     readback_buf.unmap();
 
-    Ok(results)
+    Ok(RpBatchRun {
+        rows: results,
+        raw_bits,
+        jobs: jobs.len(),
+        submitted,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -3672,5 +3900,81 @@ mod decline_tests {
             rel_residual: f64::NAN
         }
         .is_transient());
+    }
+}
+
+/// FND-422: the device pattern's jobs and its size refusal, without a device.
+#[cfg(test)]
+mod rp_job_tests {
+    use super::{rp_point_jobs, rp_size_refusal, SUBMIT_WORK_BUDGET};
+
+    /// The jobs cover `0..n` in order, no gap and no overlap, each a whole
+    /// number of workgroups but the last, within the budget unless one
+    /// workgroup alone exceeds it.
+    fn check(n: u32, s: u32, budget: u64) -> Vec<(u32, u32)> {
+        let jobs = rp_point_jobs(n, s, budget);
+        let mut at = 0;
+        for (j, &(offset, end)) in jobs.iter().enumerate() {
+            assert_eq!(
+                offset, at,
+                "n={n} s={s}: job {j} does not start where the last ended"
+            );
+            assert!(end > offset, "n={n} s={s}: job {j} is empty");
+            if j + 1 < jobs.len() {
+                assert_eq!(
+                    (end - offset) % 64,
+                    0,
+                    "n={n} s={s}: job {j} is not whole workgroups"
+                );
+            }
+            let work = u64::from(end - offset) * u64::from(s.max(1));
+            assert!(
+                work <= budget.max(64 * u64::from(s.max(1))),
+                "n={n} s={s}: job {j} holds {work} updates, over the budget {budget}"
+            );
+            at = end;
+        }
+        assert_eq!(at, n, "n={n} s={s}: the jobs end at {at}");
+        jobs
+    }
+
+    #[test]
+    fn the_jobs_cover_every_direction_within_the_budget() {
+        // Every RP card of the corpus is one job at the production budget.
+        assert_eq!(check(65_341, 301, SUBMIT_WORK_BUDGET).len(), 1);
+        // The CLI's largest: 1e6 directions over 10 000 segments, 1e10 updates,
+        // in jobs of 9984 directions (10 000 rounded down to whole workgroups).
+        assert_eq!(check(1_000_000, 10_000, SUBMIT_WORK_BUDGET).len(), 101);
+        // 64 directions a job; a partial last job (2701 = 42·64 + 13).
+        assert_eq!(check(2_701, 51, 64 * 51).len(), 43);
+        // A deck past budget/64 segments still runs one workgroup a job.
+        assert_eq!(check(130, 3_000_000, SUBMIT_WORK_BUDGET).len(), 3);
+        // Fewer directions than a workgroup; and none.
+        assert_eq!(check(5, 10, SUBMIT_WORK_BUDGET), vec![(0, 5)]);
+        assert!(rp_point_jobs(0, 10, SUBMIT_WORK_BUDGET).is_empty());
+    }
+
+    #[test]
+    fn only_a_pattern_past_the_limits_is_not_transient() {
+        use super::RpDeclined as D;
+        assert!(D::NoAdapter(String::new()).is_transient());
+        assert!(D::DeviceFailed(String::new()).is_transient());
+        assert!(D::Readback(String::new()).is_transient());
+        assert!(!D::TooLarge(String::new()).is_transient());
+    }
+
+    #[test]
+    fn a_pattern_past_the_device_limits_is_refused_by_name() {
+        let limits = wgpu::Limits::downlevel_defaults(); // 128 MiB bindings
+        assert_eq!(rp_size_refusal(&limits, 1_000_000, 10_000), None);
+        let why = rp_size_refusal(&limits, 9_000_000, 10).expect("refused");
+        assert!(why.contains("output buffer"), "{why}");
+        let why = rp_size_refusal(&limits, 10, 5_000_000).expect("refused");
+        assert!(why.contains("segments buffer"), "{why}");
+        #[cfg(target_pointer_width = "64")]
+        {
+            let why = rp_size_refusal(&limits, 1 << 33, 10).expect("refused");
+            assert!(why.contains("past u32"), "{why}");
+        }
     }
 }
