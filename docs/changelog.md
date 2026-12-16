@@ -38,6 +38,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   `~/.cache/fnec-release-build` from an earlier release is refused once:
   delete it. Self-test `scripts/test-container-build.sh` (stub podman) runs in
   `check-all.sh` and CI.
+- **As 4nec2's kernel on Windows, fnec reads file names in the ANSI code
+  page** (FND-438, #779). 4nec2 writes the two names on stdin in the active
+  code page, so a deck named with a non-ASCII character (`ANTÄ.nec`) ran under
+  4nec2's own kernel and was refused by fnec. fnec now decodes them with
+  `MultiByteToWideChar`, refuses an undefined byte or a NUL by name, and keeps
+  the report text it writes ASCII. Deck content is still read as UTF-8.
 
 - **`pi-remote-benchmark.sh` refuses the `hybrid` scenario** (FND-480, #776).
   A remote run times one frequency point (FND-462), and hybrid's GPU lane opens

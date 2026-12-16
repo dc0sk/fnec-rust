@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Simon Keimer (DC0SK)
 
+#[cfg(windows)]
+mod ansi;
 mod bench;
 mod cli_args;
 mod converge_cmd;
@@ -3397,12 +3399,12 @@ mod tests {
 
     #[test]
     fn a_non_unicode_argument_is_refused_naming_it_and_the_program_name_is_kept() {
-        use std::ffi::OsString;
         assert_eq!(utf8_args(Vec::new()), Ok(Vec::new()));
         let ok = utf8_args(vec!["fnec".into(), "deck.nec".into()]);
         assert_eq!(ok, Ok(vec!["fnec".to_string(), "deck.nec".to_string()]));
         #[cfg(unix)]
         {
+            use std::ffi::OsString;
             use std::os::unix::ffi::OsStringExt;
             let bad = |b: &[u8]| OsString::from_vec(b.to_vec());
             let e = utf8_args(vec![

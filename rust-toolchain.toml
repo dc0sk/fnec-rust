@@ -7,3 +7,6 @@
 [toolchain]
 channel = "1.98.1"
 components = ["rustfmt", "clippy"]
+# The Windows build is checked on every host (FND-438): its code-page decoder
+# compiles for no other target.
+targets = ["x86_64-pc-windows-gnu"]
