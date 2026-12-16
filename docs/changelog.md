@@ -34,6 +34,34 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   efficiency's moved by about one last bit where `2πf/C0` differed, so η's
   bits move; no printed digit changed on 77 decks (corpus, PAR-011 fixtures,
   five lossy `RP` decks).
+
+- **The container builds never mount the checkout** (FND-451, FND-483,
+  FND-484, #777). `build-windows-kernel.sh` failed under SELinux enforcing: a
+  plain bind mount of the home directory can be neither read nor written by
+  the container. `build-release-assets.sh` worked there only by mounting the
+  checkout `ro,Z`, which relabelled every file in it. Both now copy the
+  working tree (tracked and untracked files, with their own mtimes, so cargo's
+  cache stays honest) into a scratch directory under their own output, mount
+  that copy and their caches with `:Z`, and remove the copy on exit; a cache
+  directory they did not make, or a symlink, is refused. The kernel build now
+  takes the host-wide build lock, caches the cargo registry, and records the
+  exported tree's digest in `BUILD-INFO`. An existing
+  `~/.cache/fnec-release-build` from an earlier release is refused once:
+  delete it. Self-test `scripts/test-container-build.sh` (stub podman) runs in
+  `check-all.sh` and CI.
+- **As 4nec2's kernel on Windows, fnec reads file names in the ANSI code
+  page** (FND-438, #779). 4nec2 writes the two names on stdin in the active
+  code page, so a deck named with a non-ASCII character (`ANTÄ.nec`) ran under
+  4nec2's own kernel and was refused by fnec. fnec now decodes them with
+  `MultiByteToWideChar`, refuses an undefined byte or a NUL by name, and keeps
+  the report text it writes ASCII. Deck content is still read as UTF-8.
+
+- **`pi-remote-benchmark.sh` refuses the `hybrid` scenario** (FND-480, #776).
+  A remote run times one frequency point (FND-462), and hybrid's GPU lane opens
+  only on a sweep, so every remote `hybrid` row timed the CPU pool under the
+  name hybrid. It is refused before any sync, exit 1, naming the reason;
+  hybrid is benchmarked locally, where `run_exec` says whether the lane opened.
+
 - **The G5 gate (`pi-benchmark-compare.sh --gpu-vs-cpu-max-pct`) compares
   GPU and CPU over the same points** (FND-476, #774, in part). It averaged the
   `gpu` rows and the CPU baseline's whatever points each covered: an
@@ -875,6 +903,25 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Changed
 
+- **A local bench record says the run's schedule: `run_exec`, last in
+  `bench_csv:` and a key in `bench_json:`** (FND-478, #776). `exec` names the
+  device that solved the point, so a `--exec hybrid` sweep split its records
+  between `gpu` and `cpu` by a race, and nothing told a hybrid file from
+  separate gpu and cpu runs. `run_exec` is `cpu`, `gpu` or `hybrid`, the last
+  only when the GPU lane opened (a hybrid run without one is the CPU pool and
+  says `cpu`; a `--hosts` record is never `hybrid`). The benchmark scripts key a
+  row whose `run_exec` is `hybrid` as `exec=hybrid`, as a remote hybrid row
+  was: two hybrid files compare on one key with every point on both sides (a
+  throughput proxy while both had the same lanes); G5 reads no hybrid row and
+  notes a key that has them and lacks a side, and notes a local file without
+  `run_exec`; a hybrid lane that fell back is warned (it retired); history
+  `append` writes such a row with `exec_mode` `hybrid`, its header unchanged.
+  The local header gains a 16th field: a reader matching it exactly must add
+  `run_exec`, and one counting columns from the end of a record finds every
+  field one place further left. A hybrid baseline from before it shares no key
+  with a new one: `--max-delta-pct` fails it (`no ok rows violation`); re-run
+  the baseline.
+
 - **A benchmark history holds one timing form, and says which** (FND-454,
   #773). Each `pi-benchmark-history.sh` row ends in a new column,
   `elapsed_form`: `point` for a local `fnec --bench-csv` file (fnec's solve time
@@ -1228,6 +1275,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Docs
 
+- **The Sommerfeld remainder's perfect-ground floor is explained and bounded**
+  (FND-430, #775; rejected as a defect). Toward a perfect ground the correction
+  keeps about 1e-4 Ω that does not depend on σ: the quadrature error of the
+  static term the remainder subtracts and adds back exactly. Removing it would
+  undo FND-239's tail subtraction, so the digits stay; a comment at the
+  add-back records the mechanism and a test holds the floor under 5e-4 Ω.
 - **The CLI guide says `pi-remote-benchmark.sh` builds a debug fnec** (FND-472,
   #767); it said "builds release". `docs/benchmarks.md` now says remote rows
   are timed on a debug build.

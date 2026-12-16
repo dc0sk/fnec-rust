@@ -31,8 +31,13 @@ Environment overrides:
   FNEC_BENCH_SOLVERS   Space-separated solver names
                        default: "hallen pulse sinusoidal"
   FNEC_BENCH_EXECS     Space-separated benchmark scenarios:
-                       cpu-single | cpu | hybrid | gpu
+                       cpu-single | cpu | gpu
                        default: "cpu-single cpu"
+                       hybrid is refused (FND-480): a run here times one
+                       frequency point (FND-462), and hybrid's GPU lane opens
+                       only on a sweep, so a hybrid run is the cpu scenario
+                       under another name. Benchmark hybrid locally
+                       (fnec --bench-csv, whose run_exec column says hybrid).
                        cpu-single forces RAYON_NUM_THREADS=1 for a stable
                        single-thread baseline while still using --exec cpu.
   FNEC_BENCH_RUNS      Number of repeated runs per deck+solver (default: 3)
@@ -116,9 +121,13 @@ fi
 
 for bench_exec in ${bench_execs}; do
   case "${bench_exec}" in
-    cpu-single | cpu | hybrid | gpu) ;;
+    cpu-single | cpu | gpu) ;;
+    hybrid)
+      echo "error: the hybrid scenario is refused here: a remote run times one frequency point (FND-462), and hybrid's GPU lane opens only on a sweep, so it would time the cpu scenario under the name hybrid; benchmark hybrid locally with fnec --bench-csv (FND-480)" >&2
+      exit 1
+      ;;
     *)
-      echo "error: unsupported benchmark exec scenario: ${bench_exec} (FNEC_BENCH_EXECS: cpu-single cpu hybrid gpu)" >&2
+      echo "error: unsupported benchmark exec scenario: ${bench_exec} (FNEC_BENCH_EXECS: cpu-single cpu gpu)" >&2
       exit 1
       ;;
   esac
@@ -235,11 +244,6 @@ for deck in ${BENCH_DECKS}; do
           ;;
         cpu)
           exec_arg="cpu"
-          bench_rayon=""
-          bench_stub_gpu="0"
-          ;;
-        hybrid)
-          exec_arg="hybrid"
           bench_rayon=""
           bench_stub_gpu="0"
           ;;

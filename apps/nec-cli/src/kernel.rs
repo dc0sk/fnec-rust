@@ -22,6 +22,7 @@
 // (backslashes included, as in every kernel path), anything else `\xNN` — the
 // worker protocol's one copy (FND-439).
 use nec_worker::protocol::shown_bytes;
+use std::ffi::OsString;
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::{Command, ExitCode, Stdio};
@@ -32,15 +33,81 @@ const KERNEL_USAGE: &str =
      the output file's — as 4nec2 feeds its kernel (`nec2dxs*.exe < nec2d.tmp`), and writes the \
      NEC-2D report to the output file";
 
-/// A path as 4nec2 writes it: relative to the working directory, with Windows
-/// separators. Only the line end is stripped (a CR, then spaces); the path is
-/// otherwise taken as it stands, since 4nec2 writes 8.3 names with no quoting.
-fn kernel_path(line: &str) -> PathBuf {
-    let trimmed = line.trim_end_matches(['\r', '\n']).trim_end();
+/// A line's bytes without its end: one `\n`, one `\r`, then trailing spaces
+/// and tabs, as bytes and before any decoding (FND-438). None of these is a
+/// trail byte in a double-byte code page, so this never splits a character;
+/// a `\\` (0x5C, a trail byte in CP 932/936/950) and a no-break space (0xA0
+/// in CP 1252) are left alone. The name is otherwise taken as it stands,
+/// since 4nec2 writes 8.3 names with no quoting.
+fn trim_line_end(raw: &mut Vec<u8>) {
+    if raw.last() == Some(&b'\n') {
+        raw.pop();
+    }
+    if raw.last() == Some(&b'\r') {
+        raw.pop();
+    }
+    while matches!(raw.last(), Some(b' ' | b'\t')) {
+        raw.pop();
+    }
+}
+
+/// A decoded name as a path: relative to the working directory, with Windows
+/// separators, so off Windows `\\` becomes `/` — on the decoded text, never
+/// on the bytes.
+fn kernel_path(name: OsString) -> PathBuf {
     if cfg!(windows) {
-        PathBuf::from(trimmed)
+        PathBuf::from(name)
     } else {
-        PathBuf::from(trimmed.replace('\\', "/"))
+        PathBuf::from(name.to_string_lossy().replace('\\', "/"))
+    }
+}
+
+/// How a line's bytes become a name. On Windows, the active code page (ANSI),
+/// always, as the kernel fnec replaces opens the name (`CreateFileA`) and as
+/// 4nec2 writes it (FND-438): not UTF-8 first, since some code-page text is
+/// also valid UTF-8 (CP 1252's `Ã¤` is UTF-8's `ä`) and would open another file.
+/// Elsewhere UTF-8. `None`: the bytes are not text in that encoding.
+type Decoder = fn(&[u8]) -> Option<OsString>;
+
+#[cfg(windows)]
+fn platform_decode(raw: &[u8]) -> Option<OsString> {
+    crate::ansi::decode_cp(crate::ansi::CP_ACP, raw).ok()
+}
+
+#[cfg(not(windows))]
+fn platform_decode(raw: &[u8]) -> Option<OsString> {
+    std::str::from_utf8(raw).ok().map(OsString::from)
+}
+
+/// What the text a name must be is called in a message.
+fn text_kind() -> String {
+    #[cfg(windows)]
+    {
+        format!(
+            "text in the active code page (CP {})",
+            crate::ansi::active_code_page()
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        "UTF-8 text".to_string()
+    }
+}
+
+/// One read line as a [`KernelLine`]: its end trimmed, then refused if it holds
+/// a NUL (the old kernel's C string would end there; a path cannot hold one),
+/// then decoded.
+fn line_to_path(mut raw: Vec<u8>, decode: Decoder) -> KernelLine {
+    trim_line_end(&mut raw);
+    if raw.contains(&0) {
+        return KernelLine::HasNul(raw);
+    }
+    match decode(&raw) {
+        Some(name) => KernelLine::Path {
+            path: kernel_path(name),
+            raw,
+        },
+        None => KernelLine::NotText(raw),
     }
 }
 
@@ -55,12 +122,15 @@ const MAX_KERNEL_LINE: usize = 4096;
 enum KernelLine {
     /// End of input: no line.
     Missing,
-    /// A line, as a path.
-    Path(PathBuf),
-    /// A line that is not UTF-8 text, as read (line end stripped, at most
-    /// [`MAX_KERNEL_LINE`] bytes). On Windows 4nec2 writes the ANSI code page, so
-    /// a non-ASCII deck name lands here; decoding it is FND-438.
+    /// A line, as a path, and its bytes as read (line end stripped), which a
+    /// message shows rather than the decoded name: 4nec2 reads the output file
+    /// in its code page, so only ASCII may go into it (FND-438).
+    Path { path: PathBuf, raw: Vec<u8> },
+    /// A line that is not text in the decoder's encoding ([`platform_decode`]),
+    /// as read (line end stripped, at most [`MAX_KERNEL_LINE`] bytes).
     NotText(Vec<u8>),
+    /// A line holding a NUL byte, as read (line end stripped).
+    HasNul(Vec<u8>),
     /// A line longer than [`MAX_KERNEL_LINE`]; the rest of it was skipped.
     TooLong,
     /// Reading stdin failed.
@@ -72,11 +142,13 @@ impl KernelLine {
     /// for a path or no line.
     fn defect(&self) -> Option<String> {
         match self {
-            KernelLine::Missing | KernelLine::Path(_) => None,
+            KernelLine::Missing | KernelLine::Path { .. } => None,
             KernelLine::NotText(raw) => Some(format!(
-                "is not UTF-8 text: {}; use an ASCII file name",
+                "is not {}: {}; use an ASCII file name",
+                text_kind(),
                 shown_bytes(raw)
             )),
+            KernelLine::HasNul(raw) => Some(format!("holds a NUL byte: {}", shown_bytes(raw))),
             KernelLine::TooLong => Some(format!("is longer than {MAX_KERNEL_LINE} bytes")),
             KernelLine::Unreadable(e) => Some(format!("could not be read: {e}")),
         }
@@ -116,26 +188,19 @@ fn read_kernel_line(r: &mut impl BufRead) -> KernelLine {
             }
         }
     }
-    match String::from_utf8(buf) {
-        Ok(line) => KernelLine::Path(kernel_path(&line)),
-        Err(e) => {
-            let mut raw = e.into_bytes();
-            while matches!(raw.last(), Some(b'\n' | b'\r')) {
-                raw.pop();
-            }
-            KernelLine::NotText(raw)
-        }
-    }
+    line_to_path(buf, platform_decode)
 }
 
 /// The report 4nec2 receives: CRLF line ends, and fnec's warnings — which the
 /// kernel has no other channel for — as text lines before `RUN TIME`, where 4nec2
 /// tolerates free text (the insertion ablation) and shows it on F8.
 fn with_warnings(report: &str, stderr: &str) -> String {
+    // Through `shown_bytes`: a warning may quote the deck's name, now decoded
+    // to Unicode, and 4nec2 reads the file in its code page (FND-438).
     let notes: Vec<String> = stderr
         .lines()
         .filter_map(|l| l.strip_prefix("warning: "))
-        .map(|w| format!(" FNEC WARNING: {w}"))
+        .map(|w| format!(" FNEC WARNING: {}", shown_bytes(w.as_bytes())))
         .collect();
     let mut out = String::new();
     for line in report.lines() {
@@ -171,7 +236,7 @@ pub(crate) fn run() -> ExitCode {
     let output = read_kernel_line(&mut stdin);
     let _ = writeln!(stdout);
     let output = match output {
-        KernelLine::Path(p) => p,
+        KernelLine::Path { path, .. } => path,
         KernelLine::Missing => {
             eprintln!("error: nec2d-kernel: stdin did not name an input and an output file");
             return ExitCode::FAILURE;
@@ -194,10 +259,15 @@ pub(crate) fn run() -> ExitCode {
     // Whenever an output path was read, something is written there: left alone,
     // the previous run's file would be read as this one's result.
     let report = match input {
-        KernelLine::Path(input) if !input.as_os_str().is_empty() => solve(&input),
-        KernelLine::Path(_) | KernelLine::Missing => failure("FNEC: STDIN NAMED NO INPUT FILE"),
+        KernelLine::Path { path, raw } if !path.as_os_str().is_empty() => solve(&path, &raw),
+        KernelLine::Path { .. } | KernelLine::Missing => failure("FNEC: STDIN NAMED NO INPUT FILE"),
         KernelLine::NotText(raw) => failure(&format!(
-            "FNEC: THE INPUT FILE NAME ON STDIN IS NOT UTF-8 TEXT: {}; USE AN ASCII FILE NAME",
+            "FNEC: THE INPUT FILE NAME ON STDIN IS NOT {}: {}; USE AN ASCII FILE NAME",
+            text_kind().to_uppercase(),
+            shown_bytes(&raw)
+        )),
+        KernelLine::HasNul(raw) => failure(&format!(
+            "FNEC: THE INPUT FILE NAME ON STDIN HOLDS A NUL BYTE: {}",
             shown_bytes(&raw)
         )),
         KernelLine::TooLong => failure(&format!(
@@ -227,11 +297,12 @@ pub(crate) fn run() -> ExitCode {
 const KERNEL_ARGS: [&str; 4] = ["--exec", "cpu", "--output-format", "nec2d"];
 
 /// The output file's content for `input`: the report, or the kernel's failure.
-fn solve(input: &std::path::Path) -> String {
+/// `raw` is the name's bytes as 4nec2 wrote them, which a failure shows.
+fn solve(input: &std::path::Path, raw: &[u8]) -> String {
     if !input.is_file() {
         return failure(&format!(
             "FNEC: CANNOT READ THE INPUT FILE {}",
-            input.display()
+            shown_bytes(raw)
         ));
     }
     let exe = match std::env::current_exe() {
@@ -258,9 +329,17 @@ fn solve(input: &std::path::Path) -> String {
     if child.status.success() {
         return with_warnings(&String::from_utf8_lossy(&child.stdout), &stderr);
     }
-    let reasons: Vec<&str> = stderr
+    solve_failure(&stderr)
+}
+
+/// The failure for a solve that failed: its `error:` lines, through
+/// `shown_bytes`, since one may quote the deck's decoded name and 4nec2 reads
+/// the file in its code page (FND-438).
+fn solve_failure(stderr: &str) -> String {
+    let reasons: Vec<String> = stderr
         .lines()
         .filter_map(|l| l.strip_prefix("error: "))
+        .map(|r| shown_bytes(r.as_bytes()))
         .collect();
     let reason = if reasons.is_empty() {
         "the solve failed".to_string()
@@ -276,12 +355,132 @@ mod tests {
 
     #[test]
     fn a_kernel_path_is_the_line_without_its_end() {
-        let p = kernel_path("..\\out\\dip_swee.inp\r\n");
+        let p = match line_to_path(b"..\\out\\dip_swee.inp\r\n".to_vec(), utf8) {
+            KernelLine::Path { path, .. } => path,
+            l => panic!("{l:?}"),
+        };
         if cfg!(windows) {
             assert_eq!(p, PathBuf::from("..\\out\\dip_swee.inp"));
         } else {
             assert_eq!(p, PathBuf::from("../out/dip_swee.inp"));
         }
+    }
+
+    fn utf8(raw: &[u8]) -> Option<OsString> {
+        std::str::from_utf8(raw).ok().map(OsString::from)
+    }
+
+    /// A stand-in for CP 1252, enough for the tests: ASCII, 0xE4 `ä`, 0xA0 the
+    /// no-break space; anything else undecodable.
+    fn cp1252ish(raw: &[u8]) -> Option<OsString> {
+        raw.iter()
+            .map(|&b| match b {
+                0x00..=0x7f => Some(char::from(b)),
+                0xe4 => Some('ä'),
+                0xa0 => Some('\u{a0}'),
+                _ => None,
+            })
+            .collect::<Option<String>>()
+            .map(OsString::from)
+    }
+
+    fn path_of(line: KernelLine) -> (PathBuf, Vec<u8>) {
+        match line {
+            KernelLine::Path { path, raw } => (path, raw),
+            l => panic!("{l:?}"),
+        }
+    }
+
+    /// FND-438: a name in the code page is decoded by the decoder the kernel is
+    /// given, and the bytes kept for messages are the line's, unchanged.
+    #[test]
+    fn a_code_page_name_decodes_and_keeps_its_bytes() {
+        let (path, raw) = path_of(line_to_path(
+            b"..\\out\\ant\xe4.inp\r\n".to_vec(),
+            cp1252ish,
+        ));
+        assert_eq!(raw, b"..\\out\\ant\xe4.inp");
+        if cfg!(windows) {
+            assert_eq!(path, PathBuf::from("..\\out\\antä.inp"));
+        } else {
+            assert_eq!(path, PathBuf::from("../out/antä.inp"));
+        }
+        // The same bytes are not UTF-8: with that decoder they are not text.
+        assert!(matches!(
+            line_to_path(b"..\\out\\ant\xe4.inp\r\n".to_vec(), utf8),
+            KernelLine::NotText(raw) if raw == b"..\\out\\ant\xe4.inp"
+        ));
+    }
+
+    /// The line end is trimmed on bytes, before decoding: one LF, one CR, then
+    /// spaces and tabs; a no-break space (0xA0) and a 0x5C are not line ends.
+    #[test]
+    fn the_line_end_is_trimmed_as_bytes_and_only_it() {
+        let (_, raw) = path_of(line_to_path(b"a.inp \t\r\n".to_vec(), cp1252ish));
+        assert_eq!(raw, b"a.inp");
+        let (path, raw) = path_of(line_to_path(b"a.inp\xa0\r\n".to_vec(), cp1252ish));
+        assert_eq!(raw, b"a.inp\xa0");
+        assert!(path.to_string_lossy().ends_with('\u{a0}'), "{path:?}");
+        let (_, raw) = path_of(line_to_path(b"a\\\n".to_vec(), utf8));
+        assert_eq!(raw, b"a\\");
+    }
+
+    /// A NUL inside a name is refused: the old kernel's C string would end
+    /// there, and a path cannot hold one.
+    #[test]
+    fn a_name_holding_a_nul_is_refused() {
+        let line = line_to_path(b"a\0b.inp\r\n".to_vec(), utf8);
+        assert!(
+            matches!(&line, KernelLine::HasNul(raw) if raw == b"a\0b.inp"),
+            "{line:?}"
+        );
+        assert_eq!(line.defect().unwrap(), "holds a NUL byte: a\\x00b.inp");
+    }
+
+    /// FND-438: on Windows the production decoder is the active code page,
+    /// even for bytes that are also valid UTF-8 (C3 A4 is UTF-8's `ä` and
+    /// CP 1252's `Ã¤`). Run under Wine (code page 1252) by hand: no CI lane
+    /// runs Windows tests.
+    #[cfg(windows)]
+    #[test]
+    fn windows_decodes_in_the_active_code_page_not_utf8_first() {
+        let acp = crate::ansi::active_code_page();
+        let expect = crate::ansi::decode_cp(acp, b"\xc3\xa4").ok();
+        assert_eq!(platform_decode(b"\xc3\xa4"), expect);
+        if acp == 1252 {
+            assert_eq!(platform_decode(b"\xc3\xa4"), Some(OsString::from("Ã¤")));
+            assert_eq!(platform_decode(b"ANT\xe4"), Some(OsString::from("ANTä")));
+        }
+    }
+
+    /// FND-438: text fnec writes into the output file is ASCII. A failure names
+    /// the input by its bytes as 4nec2 wrote them, and a warning that quotes a
+    /// decoded name is escaped, since 4nec2 reads the file in its code page.
+    #[test]
+    fn report_text_fnec_writes_is_ascii() {
+        let out = solve(
+            std::path::Path::new("no/such/antä.inp"),
+            b"..\\out\\ant\xe4.inp",
+        );
+        assert!(
+            out.contains("FNEC: CANNOT READ THE INPUT FILE ..\\out\\ant\\xe4.inp"),
+            "{out}"
+        );
+        assert!(out.is_ascii(), "{out}");
+        let out = with_warnings(
+            " RUN TIME =     0.010\n",
+            "warning: deck 'antä.nec' has no GE\n",
+        );
+        assert_eq!(
+            out,
+            " FNEC WARNING: deck 'ant\\xc3\\xa4.nec' has no GE\r\n RUN TIME =     0.010\r\n"
+        );
+        let out = solve_failure("diag: x\nerror: cannot read 'antä.inp'\n");
+        assert!(
+            out.contains("FNEC: cannot read 'ant\\xc3\\xa4.inp'"),
+            "{out}"
+        );
+        assert!(out.is_ascii(), "{out}");
     }
 
     #[test]
@@ -342,7 +541,9 @@ mod tests {
     }
 
     /// FND-435: a line that is not UTF-8 is that, not "no line", and the line after
-    /// it is still the next name.
+    /// it is still the next name. Off Windows only: on Windows the line is read
+    /// in the code page, where 0xC4 is `Ä` (the test below).
+    #[cfg(not(windows))]
     #[test]
     fn a_line_that_is_not_text_is_named_and_the_next_is_read() {
         let lines = lines_of(b"..\\out\\ANT\xc4.inp\r\n..\\out\\ok.out\r\n");
@@ -356,7 +557,27 @@ mod tests {
             "is not UTF-8 text: ..\\out\\ANT\\xc4.inp; use an ASCII file name"
         );
         assert!(
-            matches!(&lines[1], KernelLine::Path(p) if p.ends_with("ok.out")),
+            matches!(&lines[1], KernelLine::Path { path: p, .. } if p.ends_with("ok.out")),
+            "{lines:?}"
+        );
+    }
+
+    /// FND-438: on Windows the same line is a name in the code page, read
+    /// through the production path, and the next line is still the next name.
+    #[cfg(windows)]
+    #[test]
+    fn windows_reads_a_code_page_name_and_the_next() {
+        let lines = lines_of(b"..\\out\\ANT\xc4.inp\r\n..\\out\\ok.out\r\n");
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        if crate::ansi::active_code_page() == 1252 {
+            assert!(
+                matches!(&lines[0], KernelLine::Path { path, raw }
+                    if path.ends_with("ANTÄ.inp") && raw == b"..\\out\\ANT\xc4.inp"),
+                "{lines:?}"
+            );
+        }
+        assert!(
+            matches!(&lines[1], KernelLine::Path { path: p, .. } if p.ends_with("ok.out")),
             "{lines:?}"
         );
     }
@@ -365,7 +586,7 @@ mod tests {
     fn a_line_with_no_end_is_read_whole() {
         let lines = lines_of(b"..\\out\\a.inp");
         assert!(
-            matches!(&lines[..], [KernelLine::Path(p)] if p.ends_with("a.inp")),
+            matches!(&lines[..], [KernelLine::Path { path: p, .. }] if p.ends_with("a.inp")),
             "{lines:?}"
         );
     }
@@ -377,12 +598,12 @@ mod tests {
         bytes.extend_from_slice(b"\r\nnext.out\r\n");
         let lines = lines_of(&bytes);
         assert!(
-            matches!(&lines[..], [KernelLine::TooLong, KernelLine::Path(p)] if p.ends_with("next.out")),
+            matches!(&lines[..], [KernelLine::TooLong, KernelLine::Path { path: p, .. }] if p.ends_with("next.out")),
             "{lines:?}"
         );
         let mut exact = vec![b'a'; MAX_KERNEL_LINE - 1];
         exact.push(b'\n');
-        assert!(matches!(&lines_of(&exact)[..], [KernelLine::Path(_)]));
+        assert!(matches!(&lines_of(&exact)[..], [KernelLine::Path { .. }]));
     }
 
     /// A read that fails is that, not "no line"; the next read is still tried.
@@ -407,7 +628,9 @@ mod tests {
         let mut r = Fails(true);
         let first = read_kernel_line(&mut r);
         assert_eq!(first.defect().unwrap(), "could not be read: boom");
-        assert!(matches!(read_kernel_line(&mut r), KernelLine::Path(p) if p.ends_with("ok.out")));
+        assert!(
+            matches!(read_kernel_line(&mut r), KernelLine::Path { path: p, .. } if p.ends_with("ok.out"))
+        );
     }
 
     #[test]
