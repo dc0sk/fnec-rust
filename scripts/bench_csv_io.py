@@ -9,6 +9,8 @@ through this converter and write through it:
   bench_csv_io.py project FILE [--require-mode] [--target NAME]
                                      the benchmark columns by name, in one
                                      canonical TSV layout (CANON), header first
+  bench_csv_io.py header FILE        the header's column names, one per line
+                                     (after the bench_csv: prefix and a BOM)
   bench_csv_io.py form FILE          local / remote / history / unknown / empty
                                      (a history with elapsed_form: local or
                                      remote, the form its rows came from)
@@ -45,7 +47,7 @@ import sys
 ENC = "utf-8"
 ERRORS = "surrogateescape"
 USAGE = ("usage: bench_csv_io.py to-tsv FILE [--target NAME]"
-         " | project FILE [--require-mode] [--target NAME] | form FILE"
+         " | project FILE [--require-mode] [--target NAME] | header FILE | form FILE"
          " | cross-target BASE CAND | from-tsv --fields N")
 
 
@@ -243,12 +245,33 @@ def project(path, require_mode, target=None):
             + "); select one with --target NAME"
         )
     rows = selected(path, header, rows, target)
+    # FND-478: a local row whose run_exec is hybrid keys as hybrid, as a remote
+    # hybrid row does: the device in its exec column is the lane a race gave the
+    # point, so keying on it splits one run across gpu and cpu. A lane point
+    # that fell back to the CPU retired the lane, which the key no longer shows,
+    # so it is said, once per (deck, solver).
+    run_exec_col = at.get("run_exec")
+    retired = set()
     out = ["\t".join(CANON) + "\n"]
     for n, rec in rows:
+        hybrid = run_exec_col is not None and rec[run_exec_col] == "hybrid"
+        if hybrid and exec_col is not None and rec[exec_col] == "gpu(cpu-fallback)":
+            key = (rec[at["deck"]], rec[at["solver"]])
+            if key not in retired:
+                retired.add(key)
+                sys.stderr.write(
+                    f"warning: {shown(path)}: deck {quoted(key[0])} solver {quoted(key[1])}:"
+                    " the hybrid run's GPU lane fell back to the CPU, so its lane retired;"
+                    " its rows are keyed as hybrid all the same (FND-478)\n"
+                )
+                sys.stderr.flush()
         cells = []
         for name in CANON:
             if name == "exec":
-                cells.append(rec[exec_col] if exec_col is not None else "cpu")
+                if hybrid:
+                    cells.append("hybrid")
+                else:
+                    cells.append(rec[exec_col] if exec_col is not None else "cpu")
             elif name in at:
                 cells.append(rec[at[name]])
             elif name in NOT_COMPUTED:
@@ -257,6 +280,11 @@ def project(path, require_mode, target=None):
                 cells.append("")
         out.append("\t".join(cells) + "\n")
     return "".join(out)
+
+
+def header_names(path):
+    header, _ = read_records(path)
+    return "".join(name + "\n" for name in (header or []))
 
 
 def form(path):
@@ -315,6 +343,8 @@ def main(argv):
             text = project(argv[1], require_mode, target)
     elif len(argv) == 2 and argv[0] == "form":
         text = form(argv[1])
+    elif len(argv) == 2 and argv[0] == "header":
+        text = header_names(argv[1])
     elif len(argv) == 3 and argv[0] == "cross-target":
         text = cross_target(argv[1], argv[2])
     elif len(argv) == 3 and argv[0] == "from-tsv" and argv[1] == "--fields":

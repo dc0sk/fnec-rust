@@ -215,15 +215,17 @@ fn outside_text_cannot_start_a_line_on_stderr_or_an_ssh_option() {
         .filter_map(|l| l.strip_prefix("bench_csv:"))
         .collect();
     assert_eq!(recs.len(), 2, "a header and one record:\n{}", r.stderr);
-    let f: Vec<&str> = recs[1].rsplitn(10, ',').collect();
-    // From the end: sin_rel_res, diag_spread, rel_res, abs_res, freq_mhz, exec,
-    // pulse_rhs, diag_mode, elapsed_ms, then the rest up to status.
+    let f: Vec<&str> = recs[1].rsplitn(11, ',').collect();
+    // From the end: run_exec (FND-478), sin_rel_res, diag_spread, rel_res,
+    // abs_res, freq_mhz, exec, pulse_rhs, diag_mode, elapsed_ms, then the rest up
+    // to status. A `--hosts` run has no lane on the controller: never `hybrid`.
+    assert_eq!(f[0], "cpu", "{}", recs[1]);
     assert_eq!(
-        (f[4], f[5], f[6], f[7]),
+        (f[5], f[6], f[7], f[8]),
         ("14.000000", "ssh-unknown", "unknown", ""),
         "{}",
         recs[1]
     );
-    assert!(f[9].ends_with(",fail"), "{}", recs[1]);
+    assert!(f[10].ends_with(",fail"), "{}", recs[1]);
     assert_ne!(r.status, Some(0), "{}", r.stderr);
 }

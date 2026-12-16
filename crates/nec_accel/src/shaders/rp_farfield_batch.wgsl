@@ -1,20 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Simon Keimer (DC0SK)
 //
-// RP far-field batch compute shader — all N observation directions in one dispatch.
+// RP far-field batch compute shader — one job of the pattern's observation
+// directions per dispatch.
 //
-// Each thread (global_invocation_id.x == idx) computes one (theta, phi) point.
-// The caller dispatches ceil(n_points / 64) workgroups.
+// Each thread computes one (theta, phi) point, `idx = point_offset + its linear
+// id`, for `idx < point_end`. The host cuts the directions into jobs of bounded
+// work, one dispatch and one submit each (FND-422): one dispatch of every
+// direction over every segment was one GPU job with no bound, and amdgpu resets
+// the GPU under a job that runs past its 2 s lockup timeout. A job's end, not
+// the pattern's, bounds the thread, so a 2-D grid's overhang does not run into
+// the next job's directions.
 //
 // Algorithm: identical to rp_farfield.wgsl (same math, same NEC far-field
 // formulation), but observation direction is read from obs_pts[idx] rather
-// than a uniform, enabling a single GPU submission for an entire RP grid.
+// than a uniform, so one buffer of directions serves every job.
 //
 // Data layout
 // -----------
 // Binding 0 — segs (read-only storage): array of Segment (8 × f32 AoS)
 // Binding 1 — currents (read-only storage): [I₀ᵣₑ, I₀ᵢₘ, I₁ᵣₑ, I₁ᵢₘ, ...]
-// Binding 2 — uniforms (uniform, 16 B): k, n_segs, n_points, _pad
+// Binding 2 — uniforms (uniform, 16 B): k, n_segs, point_end, point_offset
 // Binding 3 — obs_pts (read-only storage): [θ₀, φ₀, θ₁, φ₁, ...] in degrees
 // Binding 4 — output (read_write storage): [Fθ₀ re, Fθ₀ im, Fφ₀ re, Fφ₀ im, …]
 //   the complex components, not their intensities: the axial ratio needs their
@@ -32,10 +38,10 @@ struct Segment {
 }
 
 struct BatchUniforms {
-    k        : f32,
-    n_segs   : u32,
-    n_points : u32,
-    _pad     : u32,
+    k            : f32,
+    n_segs       : u32,
+    point_end    : u32,
+    point_offset : u32,
 }
 
 @group(0) @binding(0) var<storage, read>       segs     : array<Segment>;
@@ -60,8 +66,8 @@ fn linear(gid: vec3<u32>, nwg: vec3<u32>) -> u32 {
 
 @compute @workgroup_size(64)
 fn cs_rp_farfield_batch(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>) {
-    let idx = linear(gid, nwg);
-    if idx >= uniforms.n_points { return; }
+    let idx = uniforms.point_offset + linear(gid, nwg);
+    if idx >= uniforms.point_end { return; }
 
     let pi      = 3.14159265358979323846f;
     let deg2rad = pi / 180.0f;

@@ -464,3 +464,51 @@ fn a_receive_deck_has_no_record_to_carry_its_decline() {
     assert_eq!(stdout.trim(), "[]", "{stdout}");
     common::assert_diag_field(&stderr, "gsolver", "sommerfeld-declined-receive");
 }
+
+/// The feedpoint (R, X) of a single-source deck's text report.
+fn feed_z(stdout: &str) -> (f64, f64) {
+    stdout
+        .lines()
+        .find_map(|l| {
+            let p: Vec<&str> = l.split_whitespace().collect();
+            (p.len() == 8 && p[0] == "1" && p[1] == "11")
+                .then(|| (p[6].parse().expect("number"), p[7].parse().expect("number")))
+        })
+        .unwrap_or_else(|| panic!("the feedpoint row:\n{stdout}"))
+}
+
+/// FND-430: toward a perfect ground the remainder integrals keep a σ-independent
+/// floor — the quadrature error of the subtracted static term, which the exact
+/// add-back does not cancel — where the correction should vanish. It is about
+/// 1e-4 Ω (9e-5 measured on these wires), recorded rather than removed, since
+/// the cure would undo FND-239's tail subtraction. This bounds it, so the floor
+/// cannot grow unseen: at σ = 1e30, where the reflection-coefficient image is
+/// exact, the corrected Z stays within 5e-4 Ω of the uncorrected one on FND-416's
+/// vertical and horizontal wires.
+#[test]
+fn the_perfect_ground_floor_of_the_correction_stays_bounded() {
+    let one = "FR 0 1 0 0 29.9 0";
+    let vertical = vertical_over("1e30", one);
+    let horizontal = "CE\nGW 1 21 -2.5 0 3 2.5 0 3 0.001\nGE 1\nGN 2 0 0 0 13 1e30\n\
+                      EX 0 1 11 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n";
+    for (name, deck) in [("vertical", vertical.as_str()), ("horizontal", horizontal)] {
+        let somm = run_fnec(&["--ground-solver", "sommerfeld"], deck);
+        let somm_err = String::from_utf8_lossy(&somm.stderr);
+        assert!(somm.status.success(), "{name}: {somm_err}");
+        common::assert_diag_field(&somm_err, "gsolver", "sommerfeld-applied");
+        let rcm = run_fnec(&[], deck);
+        assert!(
+            rcm.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&rcm.stderr)
+        );
+        let (rs, xs) = feed_z(&String::from_utf8_lossy(&somm.stdout));
+        let (rr, xr) = feed_z(&String::from_utf8_lossy(&rcm.stdout));
+        let dz = (rs - rr).hypot(xs - xr);
+        assert!(
+            dz <= 5e-4,
+            "{name}: corrected {rs} + j{xs} vs reflection-coefficient {rr} + j{xr}: \
+             abs(dZ) = {dz:e} Ω past the 5e-4 Ω floor bound (FND-430)"
+        );
+    }
+}

@@ -195,9 +195,8 @@ use nec_report::{
 // diff (FND-128).
 use nec_solver::{
     assemble_pocklington_matrix, assemble_z_matrix_with_ground, build_hallen_rhs,
-    compute_radiation_pattern, integrate_radiated_power, scale_excitation_for_pulse_rhs, solve,
-    solve_hallen, solve_hallen_sinusoidal_basis, solve_with_continuity_basis_per_wire,
-    FarFieldPoint, GroundModel, Segment, ZMatrix,
+    scale_excitation_for_pulse_rhs, solve, solve_hallen, solve_hallen_sinusoidal_basis,
+    solve_with_continuity_basis_per_wire, FarFieldPoint, GroundModel, Segment, ZMatrix,
 };
 use num_complex::Complex64;
 
@@ -1878,6 +1877,95 @@ fn maybe_gpu_resident_hallen(
     })
 }
 
+/// One point's radiation pattern, where it ran, and its gain correction.
+struct PointPattern {
+    rows: Vec<PatternRow>,
+    /// Whether the device's pattern was printed (FND-205's decision record).
+    on_device: bool,
+    /// The dB to add to every gain of a card that asks for power gain; `None`
+    /// when there is no pattern or no input power to price it by.
+    delta_db: Option<f64>,
+}
+
+/// The pattern rows of one point and its gain correction, from ONE power integral
+/// (FND-412).
+///
+/// The pattern's normalisation and the correction's efficiency are the same sphere
+/// integral. Each point used to compute it twice on the CPU route (in
+/// `compute_radiation_pattern` and in `gain_correction_db`), and on the device
+/// route once for the kernel's normalisation, again in the f64 spot check's CPU
+/// rows (which run even when the device's pattern is printed), and again for the
+/// correction. Here it is computed once, before the route splits, and every
+/// consumer is handed it. `device(k, total)` runs the device's kernel with the far
+/// field's wavenumber and that integral; it is called only when `gpu_pattern`.
+#[allow(clippy::too_many_arguments)]
+fn point_pattern(
+    segs: &[Segment],
+    i_vec: &[Complex64],
+    freq_hz: f64,
+    ground: &GroundModel,
+    pattern_points: &[FarFieldPoint],
+    gpu_pattern: bool,
+    device_origin: DeviceOrigin,
+    input_power: f64,
+    device: impl FnOnce(
+        f64,
+        f64,
+    ) -> Result<
+        Vec<nec_accel::wgpu_device::RpGpuResult>,
+        nec_accel::wgpu_device::RpDeclined,
+    >,
+) -> Result<PointPattern, String> {
+    if pattern_points.is_empty() {
+        return Ok(PointPattern {
+            rows: Vec::new(),
+            on_device: false,
+            delta_db: None,
+        });
+    }
+    if !gpu_pattern {
+        // The CPU route: the solver's one helper, the GUI's too.
+        let (results, delta_db) = nec_solver::radiation_pattern_and_gain_correction(
+            segs,
+            i_vec,
+            freq_hz,
+            pattern_points,
+            ground,
+            input_power,
+        );
+        return Ok(PointPattern {
+            rows: results.iter().map(pattern_row).collect(),
+            on_device: false,
+            delta_db,
+        });
+    }
+    let total = nec_solver::integrate_power(segs, i_vec, freq_hz, ground);
+    let k = nec_solver::farfield_wavenumber(freq_hz);
+    // The device's pattern is f32; a few of its directions are recomputed in
+    // f64 and compared before it is printed, and its absence says which way it
+    // failed (FND-346). Those f64 rows, and a fallback's, reuse the integral.
+    let bound_db = crate::device_pattern::device_pattern_max_db()?;
+    let (rows, on_device) = crate::device_pattern::device_pattern_or_cpu(
+        device_origin,
+        pattern_points,
+        bound_db,
+        || device(k, total),
+        |pts| {
+            nec_solver::compute_radiation_pattern_with_total(
+                segs, i_vec, freq_hz, pts, ground, total,
+            )
+            .iter()
+            .map(pattern_row)
+            .collect()
+        },
+    );
+    Ok(PointPattern {
+        rows,
+        on_device,
+        delta_db: nec_solver::gain_correction_db_from_integral(total, freq_hz, input_power),
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn solve_frequency_point(
     deck: &nec_model::deck::NecDeck,
@@ -2485,70 +2573,7 @@ pub(super) fn solve_frequency_point(
             }
         });
     }
-    // Whether the device actually computed the pattern, for the decision record:
-    // the exec label alone said `gpu` while the pattern ran elsewhere (FND-205).
-    let mut rp_on_device = false;
-    let mut pattern_table: Vec<PatternRow> = if pattern_points.is_empty() {
-        Vec::new()
-    } else if gpu_pattern {
-        // Attempt wgpu RP kernel dispatch (gate G4).
-        // Compute total radiated power on CPU for gain normalisation — the GPU
-        // computes radiation intensity components, not normalised gain. Free
-        // space only (above), so the power integral is the full sphere.
-        let total_radiated = integrate_radiated_power(segs, &i_vec, freq_hz, false);
-        let k = 2.0 * std::f64::consts::PI * freq_hz / C0;
-
-        let gpu_segments: Vec<_> = segs
-            .iter()
-            .map(|seg| nec_accel::kernel_reference::GpuSegment {
-                midpoint: seg.midpoint,
-                direction: seg.direction,
-                length: seg.length,
-            })
-            .collect();
-
-        let points_tuples: Vec<(f64, f64)> = pattern_points
-            .iter()
-            .map(|p| (p.theta_deg, p.phi_deg))
-            .collect();
-
-        // The device's pattern is f32; a few of its directions are recomputed in
-        // f64 and compared before it is printed, and its absence says which way it
-        // failed (FND-346).
-        let bound_db = crate::device_pattern::device_pattern_max_db()?;
-        let (rows, on_device) = crate::device_pattern::device_pattern_or_cpu(
-            device_origin,
-            pattern_points,
-            bound_db,
-            || {
-                pollster::block_on(nec_accel::wgpu_device::run_rp_farfield_batch_wgpu(
-                    &gpu_segments,
-                    &i_vec,
-                    k,
-                    total_radiated,
-                    &points_tuples,
-                ))
-            },
-            |pts| {
-                compute_radiation_pattern(segs, &i_vec, freq_hz, pts, ground)
-                    .iter()
-                    .map(pattern_row)
-                    .collect()
-            },
-        );
-        rp_on_device = on_device;
-        rows
-    } else {
-        // Standard CPU path
-        let results = compute_radiation_pattern(segs, &i_vec, freq_hz, pattern_points, ground);
-        results.iter().map(pattern_row).collect()
-    };
-
-    // PH9-CHK-003: the pattern gain is the directivity reduced by the radiation
-    // efficiency η = P_radiated / P_input. compute_radiation_pattern returns
-    // directivity; convert to gain here so the reported dBi matches nec2c's gain.
-    // Over every ground: this was gated on a lossy finite ground, so a lossy load
-    // in free space or over PEC printed its directivity as gain (FND-200).
+    // NEC-2's input power, for the gain correction below and the power budget.
     // The shared producer, not a second inline sum. It computed a different
     // number for a current source than this loop did, and since only the GUI
     // called it, the divergence was invisible from here (FND-114). Identical
@@ -2557,6 +2582,47 @@ pub(super) fn solve_frequency_point(
     // no feedpoint can reach this that the rows skipped.
     let p_in: f64 =
         nec_solver::feedpoint_input_power(deck, segs, v_vec, &feed_i_vec, current_source_port);
+    // The pattern and its gain correction from one power integral (FND-412). The
+    // device route hands the kernel the far field's own `k` and the integral.
+    let PointPattern {
+        rows: mut pattern_table,
+        on_device: rp_on_device,
+        delta_db: gain_delta_db,
+    } = point_pattern(
+        segs,
+        &i_vec,
+        freq_hz,
+        ground,
+        pattern_points,
+        gpu_pattern,
+        device_origin,
+        p_in,
+        |k, total_radiated| {
+            // Attempt wgpu RP kernel dispatch (gate G4). The GPU computes
+            // radiation intensity components, not normalised gain: the CPU's
+            // integral normalises them. Free space only (above).
+            let gpu_segments: Vec<_> = segs
+                .iter()
+                .map(|seg| nec_accel::kernel_reference::GpuSegment {
+                    midpoint: seg.midpoint,
+                    direction: seg.direction,
+                    length: seg.length,
+                })
+                .collect();
+            let points_tuples: Vec<(f64, f64)> = pattern_points
+                .iter()
+                .map(|p| (p.theta_deg, p.phi_deg))
+                .collect();
+            pollster::block_on(nec_accel::wgpu_device::run_rp_farfield_batch_wgpu(
+                &gpu_segments,
+                &i_vec,
+                k,
+                total_radiated,
+                &points_tuples,
+            ))
+        },
+    )?;
+
     // NEC-2's power budget (PAR-011): the loads' dissipation from the wire
     // currents and the diagonal the solve stamped; a network's loss is not
     // separated here, so a deck with one has none.
@@ -2565,14 +2631,18 @@ pub(super) fn solve_frequency_point(
         structure_loss_w: nec_solver::structure_loss_w(&i_vec, &stamps.diagonal),
         network_loss_w: (!stamps.has_networks).then_some(0.0),
     });
+    // PH9-CHK-003: the pattern gain is the directivity reduced by the radiation
+    // efficiency η = P_radiated / P_input. compute_radiation_pattern returns
+    // directivity; convert to gain here so the reported dBi matches nec2c's gain.
+    // Over every ground: this was gated on a lossy finite ground, so a lossy load
+    // in free space or over PEC printed its directivity as gain (FND-200).
     if !pattern_table.is_empty() {
         // Through the shared producer, so the GUI's pattern view applies the same
         // correction rather than reporting directivity as gain (FND-053).
         // An RP card whose XNDA D digit asks for directive gain keeps its rows'
         // directivity, as nec2c prints "DIRECTIVE GAINS" for it (FND-298). The
         // table holds every card's grid in deck order, as the average does below.
-        if let Some(delta_db) = nec_solver::gain_correction_db(segs, &i_vec, freq_hz, ground, p_in)
-        {
+        if let Some(delta_db) = gain_delta_db {
             let mut offset = 0;
             for rp in deck.cards.iter().filter_map(|c| match c {
                 Card::Rp(rp) => Some(rp),
@@ -3996,5 +4066,172 @@ mod sommerfeld_outcome_tests {
         for other in ["rcm", "mpie-exact", "n/a"] {
             assert!(!SommerfeldOutcome::label_is_decline(other), "{other}");
         }
+    }
+}
+
+#[cfg(test)]
+mod point_pattern_tests {
+    //! FND-412: one power integral per frequency point, on every route.
+    use super::{point_pattern, DeviceOrigin};
+    use nec_accel::wgpu_device::{RpDeclined, RpGpuResult};
+    use nec_solver::{FarFieldPoint, GroundModel, Segment};
+    use num_complex::Complex64;
+
+    fn segs_and_currents() -> (Vec<Segment>, Vec<Complex64>) {
+        let segs: Vec<Segment> = (0..5u32)
+            .map(|m| {
+                let z = m as f64 * 1.0 - 2.0;
+                Segment {
+                    tag: 1,
+                    tag_index: m + 1,
+                    wire: 1,
+                    abs_index: m,
+                    global_index: m as usize,
+                    start: [0.0, 0.0, z - 0.5],
+                    end: [0.0, 0.0, z + 0.5],
+                    midpoint: [0.0, 0.0, z],
+                    direction: [0.0, 0.0, 1.0],
+                    length: 1.0,
+                    radius: 1e-3,
+                    part: nec_solver::geometry::SegmentPart::Whole,
+                }
+            })
+            .collect();
+        let i_vec = (0..5)
+            .map(|m| Complex64::new(1.0 - 0.15 * m as f64, 0.1 * m as f64))
+            .collect();
+        (segs, i_vec)
+    }
+
+    fn points() -> Vec<FarFieldPoint> {
+        (0..=18)
+            .flat_map(|it| {
+                (0..4).map(move |ip| FarFieldPoint {
+                    theta_deg: it as f64 * 10.0,
+                    phi_deg: ip as f64 * 90.0,
+                })
+            })
+            .collect()
+    }
+
+    const FREQ: f64 = 10.0e6;
+
+    /// The device's rows as the f64 pattern would give them, so the spot check
+    /// lets them through. Computed before counting.
+    fn device_rows(
+        segs: &[Segment],
+        i_vec: &[Complex64],
+        pts: &[FarFieldPoint],
+    ) -> Vec<RpGpuResult> {
+        nec_solver::compute_radiation_pattern(segs, i_vec, FREQ, pts, &GroundModel::FreeSpace)
+            .iter()
+            .map(|r| RpGpuResult {
+                u_theta: 0.0,
+                u_phi: 0.0,
+                gain_total_dbi: r.gain_total_dbi,
+                gain_theta_dbi: r.gain_theta_dbi,
+                gain_phi_dbi: r.gain_phi_dbi,
+                axial_ratio: r.axial_ratio,
+                theta_deg: r.theta_deg,
+                phi_deg: r.phi_deg,
+            })
+            .collect()
+    }
+
+    fn integrals(f: impl FnOnce()) -> u64 {
+        let before = nec_solver::power_integrals_on_this_thread();
+        f();
+        nec_solver::power_integrals_on_this_thread() - before
+    }
+
+    #[test]
+    fn the_cpu_route_integrates_once_for_the_pattern_and_its_correction() {
+        let (segs, i_vec) = segs_and_currents();
+        let pts = points();
+        let ground = GroundModel::SimpleFiniteGround {
+            eps_r: 13.0,
+            sigma: 0.005,
+        };
+        let n = integrals(|| {
+            let got = point_pattern(
+                &segs,
+                &i_vec,
+                FREQ,
+                &ground,
+                &pts,
+                false,
+                DeviceOrigin::ExplicitGpu,
+                1e-3,
+                |_, _| panic!("the CPU route does not run the device"),
+            )
+            .expect("pattern");
+            assert_eq!(got.rows.len(), pts.len());
+            assert!(!got.on_device);
+            assert!(
+                got.delta_db.is_some(),
+                "a positive input power prices a correction"
+            );
+        });
+        assert_eq!(n, 1, "power integrals for one CPU point");
+    }
+
+    #[test]
+    fn the_device_route_integrates_once_when_its_pattern_is_printed() {
+        let (segs, i_vec) = segs_and_currents();
+        let pts = points();
+        let rows = device_rows(&segs, &i_vec, &pts);
+        let want_total = nec_solver::integrate_power(&segs, &i_vec, FREQ, &GroundModel::FreeSpace);
+        let n = integrals(|| {
+            let got = point_pattern(
+                &segs,
+                &i_vec,
+                FREQ,
+                &GroundModel::FreeSpace,
+                &pts,
+                true,
+                DeviceOrigin::ExplicitGpu,
+                1e-3,
+                |k, total| {
+                    // The kernel gets the far field's own k and the integral.
+                    assert_eq!(k.to_bits(), nec_solver::farfield_wavenumber(FREQ).to_bits());
+                    assert_eq!(total.to_bits(), want_total.to_bits());
+                    Ok(rows)
+                },
+            )
+            .expect("pattern");
+            assert!(
+                got.on_device,
+                "the spot check must let the device rows through"
+            );
+            assert!(got.delta_db.is_some());
+        });
+        assert_eq!(
+            n, 1,
+            "power integrals for one device point, spot check included"
+        );
+    }
+
+    #[test]
+    fn the_device_route_integrates_once_when_it_falls_back() {
+        let (segs, i_vec) = segs_and_currents();
+        let pts = points();
+        let n = integrals(|| {
+            let got = point_pattern(
+                &segs,
+                &i_vec,
+                FREQ,
+                &GroundModel::FreeSpace,
+                &pts,
+                true,
+                DeviceOrigin::ExplicitGpu,
+                1e-3,
+                |_, _| Err(RpDeclined::NoAdapter("test".to_string())),
+            )
+            .expect("pattern");
+            assert!(!got.on_device);
+            assert_eq!(got.rows.len(), pts.len());
+            assert!(got.delta_db.is_some());
+        });
+        assert_eq!(n, 1, "power integrals for one point the device declined");
     }
 }

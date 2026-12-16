@@ -196,15 +196,29 @@ fn projected_system(
     let n = z.n;
     let m = t.first().map_or(0, Vec::len);
 
+    // FND-455: each column of `t` holds a few nonzeros (about two per column on
+    // the block continuity and sinusoidal transforms), and every sum below runs
+    // over one column. The loops walked all `n` rows of that column, testing
+    // each coefficient for zero (n·m·n strided tests); each column's nonzero
+    // `(row, coeff)` pairs are listed once instead, in ascending row order, and
+    // the sums walk the list. Same terms, same order, the same zero skip, each
+    // from `+0.0`: bit for bit what the loops gave, for any `z` and `v`, finite
+    // or not (a skipped term was never added).
+    let mut cols: Vec<Vec<(usize, f64)>> = vec![Vec::new(); m];
+    for (row, t_row) in t.iter().enumerate().take(n) {
+        for (col, &coeff) in t_row.iter().enumerate().take(m) {
+            if coeff != 0.0 {
+                cols[col].push((row, coeff));
+            }
+        }
+    }
+
     let mut zt = vec![vec![Complex64::new(0.0, 0.0); m]; n];
-    for (r, zt_row) in zt.iter_mut().enumerate().take(n) {
-        for (c, zt_cell) in zt_row.iter_mut().enumerate().take(m) {
+    for (r, zt_row) in zt.iter_mut().enumerate() {
+        for (zt_cell, col) in zt_row.iter_mut().zip(&cols) {
             let mut sum = Complex64::new(0.0, 0.0);
-            for (seg, t_row) in t.iter().enumerate().take(n) {
-                let coeff = t_row[c];
-                if coeff != 0.0 {
-                    sum += z.get(r, seg) * coeff;
-                }
+            for &(seg, coeff) in col {
+                sum += z.get(r, seg) * coeff;
             }
             *zt_cell = sum;
         }
@@ -212,25 +226,19 @@ fn projected_system(
 
     let mut projected_z = vec![vec![Complex64::new(0.0, 0.0); m]; m];
     let mut projected_v = vec![Complex64::new(0.0, 0.0); m];
-    for i in 0..m {
-        for j in 0..m {
+    for ((pz_row, pv), col) in projected_z.iter_mut().zip(&mut projected_v).zip(&cols) {
+        for (j, pz_cell) in pz_row.iter_mut().enumerate() {
             let mut sum = Complex64::new(0.0, 0.0);
-            for row in 0..n {
-                let coeff = t[row][i];
-                if coeff != 0.0 {
-                    sum += coeff * zt[row][j];
-                }
+            for &(row, coeff) in col {
+                sum += coeff * zt[row][j];
             }
-            projected_z[i][j] = sum;
+            *pz_cell = sum;
         }
         let mut sum = Complex64::new(0.0, 0.0);
-        for row in 0..n {
-            let coeff = t[row][i];
-            if coeff != 0.0 {
-                sum += coeff * v[row];
-            }
+        for &(row, coeff) in col {
+            sum += coeff * v[row];
         }
-        projected_v[i] = sum;
+        *pv = sum;
     }
 
     (projected_z, projected_v)
@@ -1035,6 +1043,18 @@ fn global_sine_transform(n: usize, m: usize, endpoints: &[(usize, usize)]) -> Ve
     global_t
 }
 
+/// The nonzero span `[lo, hi)` of `values`: the first nonzero index and one
+/// past the last, or the empty `(0, 0)` when every value is zero (`±0.0`).
+fn nonzero_span(values: impl Iterator<Item = f64>) -> (usize, usize) {
+    let mut span: Option<(usize, usize)> = None;
+    for (i, x) in values.enumerate() {
+        if x != 0.0 {
+            span = Some(span.map_or((i, i + 1), |(lo, _)| (lo, i + 1)));
+        }
+    }
+    span.unwrap_or((0, 0))
+}
+
 /// Output rows formed per pass over the shared operand in
 /// [`sine_galerkin_projection`]: each pass reads one operand row once for this
 /// many output rows, so the operand is streamed a quarter as often. A pure
@@ -1047,8 +1067,9 @@ const PROJECTION_ROWS_PER_PASS: usize = 4;
 ///
 /// - `ZT[r][c]` is `Σ_j z(r,j)·t[j][c]` over `j` ascending, skipping a zero
 ///   `t[j][c]`, summed from `+0.0`, as before;
-/// - `A[i][c]` is `Σ_r t[r][i]·ZT[r][c]` over `r` ascending, every term, from
-///   `+0.0`, as before;
+/// - `A[i][c]` is `Σ_r t[r][i]·ZT[r][c]` over `r` ascending, from `+0.0`, as
+///   before; the terms outside the block's row hull are left out only while
+///   `ZT` is finite, where they cannot change a bit (FND-455);
 /// - `b[i]` is `Σ_r t[r][i]·rhs[r]`, the same loop as before.
 ///
 /// Only the memory order changes. The old loops summed one element at a time
@@ -1083,15 +1104,30 @@ fn sine_galerkin_projection_with(
     let zero = Complex64::new(0.0, 0.0);
     let parallel = m >= par_min;
 
+    // FND-455: `T` is block-diagonal by wire, so most of each row and column
+    // is zero. The nonzero span `[lo, hi)` of every row and every column is
+    // read from `T` itself, not from the wire endpoints, so what follows holds
+    // for any `T`; an all-zero row or column has the empty span `(0, 0)`.
+    let row_spans: Vec<(usize, usize)> = t
+        .iter()
+        .map(|row| nonzero_span(row.iter().copied()))
+        .collect();
+    let col_spans: Vec<(usize, usize)> = (0..m)
+        .map(|c| nonzero_span(t.iter().map(|row| row[c])))
+        .collect();
+
     // Step 1: ZT = Z·T (n × m). Block `k` holds rows `k·B ..`; for each `j`,
     // the `t[j]` row is read once and added into every row of the block.
+    // Only `t[j][lo..hi]` is walked: every coefficient outside it is zero and
+    // was already skipped, and the zero test stays for the zeros inside it, so
+    // this is bit-identical for any `Z`, finite or not.
     let mut zt = vec![vec![zero; m]; n];
     let step1 = |(blk, rows): (usize, &mut [Vec<Complex64>])| {
         let r0 = blk * PROJECTION_ROWS_PER_PASS;
-        for (j, t_row) in t.iter().enumerate() {
+        for (j, (t_row, &(lo, hi))) in t.iter().zip(&row_spans).enumerate() {
             for (dr, zt_row) in rows.iter_mut().enumerate() {
                 let zrj = z.get(r0 + dr, j);
-                for (cell, &coeff) in zt_row.iter_mut().zip(t_row) {
+                for (cell, &coeff) in zt_row[lo..hi].iter_mut().zip(&t_row[lo..hi]) {
                     if coeff != 0.0 {
                         *cell += zrj * coeff;
                     }
@@ -1111,10 +1147,38 @@ fn sine_galerkin_projection_with(
 
     // Step 2: A = Tᵀ·ZT (m × m). For each `r`, the `zt[r]` row is read once and
     // added, scaled by `t[r][i]`, into every row `i` of the block.
+    //
+    // `r` runs only over the hull `[min lo, max hi)` of the row spans of the
+    // block's columns `i` (a block straddling wires takes the hull of all of
+    // them; an empty hull adds nothing). Every term left out is `0·zt[r][c]`.
+    // For a finite `zt[r][c]` that is `±0`, and a sum begun at `+0.0` is never
+    // `−0.0` (round to nearest gives `x + (−x) = +0`), so adding `±0` changes
+    // no bit: dropping it is bit-identical. For a non-finite one, `0·∞` is NaN,
+    // which the full loop does propagate. `ZT` can be non-finite with `Z`
+    // finite (step 1 overflows), so it is `ZT` that is checked, and if any
+    // element is non-finite every block takes the full range `0..n`, as
+    // before. When every column's span is already `0..n` (one wire) the hull
+    // is the full range anyway and the check is skipped.
+    let every_span_full = col_spans.iter().all(|&span| span == (0, n));
+    let restrict = !every_span_full
+        && zt
+            .iter()
+            .all(|row| row.iter().all(|v| v.re.is_finite() && v.im.is_finite()));
     let mut a_mat = vec![vec![zero; m]; m];
     let step2 = |(blk, rows): (usize, &mut [Vec<Complex64>])| {
         let i0 = blk * PROJECTION_ROWS_PER_PASS;
-        for (t_row, zt_row) in t.iter().zip(&zt) {
+        let (r_lo, r_hi) = if restrict {
+            col_spans[i0..i0 + rows.len()]
+                .iter()
+                .filter(|&&(lo, hi)| lo < hi)
+                .fold(None, |hull: Option<(usize, usize)>, &(lo, hi)| {
+                    Some(hull.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))))
+                })
+                .unwrap_or((0, 0))
+        } else {
+            (0, n)
+        };
+        for (t_row, zt_row) in t[r_lo..r_hi].iter().zip(&zt[r_lo..r_hi]) {
             for (di, a_row) in rows.iter_mut().enumerate() {
                 let coeff = t_row[i0 + di];
                 for (cell, &v) in a_row.iter_mut().zip(zt_row) {
@@ -1846,6 +1910,10 @@ mod tests {
             vec![4, 9, 5],
             vec![40, 33],
             vec![61, 2, 30],
+            // FND-455: a 4-column block spanning three and four wires, so the
+            // step-2 row range is a hull over more than two row spans.
+            vec![2, 2, 2, 2, 3],
+            vec![3, 2, 2, 40],
         ];
         for (seed, wires) in layouts.iter().enumerate() {
             let mut endpoints = Vec::new();
@@ -1882,6 +1950,237 @@ mod tests {
                     bad, 0,
                     "wires {wires:?}, par_min {par_min}: {bad} words differ from the reference"
                 );
+            }
+        }
+    }
+
+    /// `n` segments as consecutive wires of the given lengths: the endpoints the
+    /// block transforms take, and `n`.
+    fn wire_endpoints(wires: &[usize]) -> (Vec<(usize, usize)>, usize) {
+        let mut endpoints = Vec::new();
+        let mut first = 0;
+        for &len in wires {
+            endpoints.push((first, first + len - 1));
+            first += len;
+        }
+        (endpoints, first)
+    }
+
+    /// Words of the projected `A` and `b` that differ from the reference's.
+    fn projection_mismatches(
+        got: &(Vec<Vec<Complex64>>, Vec<Complex64>),
+        want: &(Vec<Vec<Complex64>>, Vec<Complex64>),
+    ) -> usize {
+        got.0
+            .iter()
+            .zip(&want.0)
+            .map(|(x, y)| bit_mismatches(x, y))
+            .sum::<usize>()
+            + bit_mismatches(&got.1, &want.1)
+    }
+
+    /// FND-455: the step-2 row range is left at `0..n` when `ZT` holds a
+    /// non-finite element, since an omitted `0·∞` is NaN. Two cases on three
+    /// wires, both arms of the parallel threshold: an `∞` in `Z`, and a `Z`
+    /// that is finite but whose row 0 (±1.7e308 on the first wire's columns,
+    /// one sign) overflows step 1, so only `ZT` is non-finite. Checking `Z`
+    /// instead of `ZT` passes the first case and fails the second.
+    #[test]
+    fn sine_galerkin_projection_keeps_the_full_range_for_a_non_finite_zt() {
+        let wires = [8usize, 5, 6];
+        let (endpoints, n) = wire_endpoints(&wires);
+        let m: usize = wires.iter().map(|w| w - 1).sum();
+        let t = global_sine_transform(n, m, &endpoints);
+        for case in ["inf in Z", "Z finite, ZT overflows"] {
+            let (mat, rhs) = test_matrix(n, n, 0x5eed_0455);
+            let mut z = ZMatrix::new(n);
+            for (r, row) in mat.iter().enumerate() {
+                for (c, &v) in row.iter().enumerate() {
+                    z.set(r, c, v);
+                }
+            }
+            if case == "inf in Z" {
+                z.set(2, 3, Complex64::new(f64::INFINITY, 0.5));
+            } else {
+                for c in 0..wires[0] {
+                    z.set(0, c, Complex64::new(1.7e308, -1.7e308));
+                }
+            }
+            let zt_finite = (0..n).all(|r| {
+                (0..m).all(|c| {
+                    let s: Complex64 = (0..n).map(|j| z.get(r, j) * t[j][c]).sum();
+                    s.re.is_finite() && s.im.is_finite()
+                })
+            });
+            assert!(!zt_finite, "{case}: the fixture must make ZT non-finite");
+            let want = sine_galerkin_projection_reference(&z, &t, &rhs, m);
+            assert!(
+                want.0
+                    .iter()
+                    .flatten()
+                    .any(|v| v.re.is_nan() || v.im.is_nan()),
+                "{case}: the full loop must give a NaN the restricted one would not"
+            );
+            for par_min in [usize::MAX, 0] {
+                let got = sine_galerkin_projection_with(&z, &t, &rhs, m, par_min);
+                let bad = projection_mismatches(&got, &want);
+                assert_eq!(bad, 0, "{case}, par_min {par_min}: {bad} words differ");
+            }
+        }
+    }
+
+    /// FND-455: the spans are read from `T` itself, so a `T` that is not a
+    /// wire-block transform still projects bit for bit: an all-zero row and an
+    /// all-zero column (empty spans), a column whose nonzeros are far apart, a
+    /// row with zeros inside its span, and a block whose columns' spans do not
+    /// touch. Run with a finite `Z` (the restricted step-2 range) and with an
+    /// `∞` in `Z`'s column 1: row 1 of `T` is zero at columns 1 and 2 inside
+    /// its span `[0, 4)`, so the step-1 zero test inside the span is what keeps
+    /// a `0·∞` out of `ZT`.
+    #[test]
+    fn sine_galerkin_projection_reads_its_spans_from_t() {
+        let (n, m) = (9usize, 6usize);
+        let mut t = vec![vec![0.0f64; m]; n];
+        t[0][0] = 0.5;
+        t[1][0] = -0.25;
+        t[1][3] = 0.625; // row 1: zeros at columns 1 and 2 inside its span
+        t[7][1] = 1.5; // column 1: rows 4 and 7, far apart
+        t[4][1] = 2.0;
+        // column 2 stays all zero; row 3 stays all zero
+        t[4][3] = 0.75;
+        t[8][4] = -1.0;
+        t[5][5] = 3.0;
+        t[6][5] = -0.0; // a negative zero is a zero: row 6's span is empty
+        t[2][5] = 0.125;
+        for inf in [false, true] {
+            let (mat, rhs) = test_matrix(n, n, 0x5eed_7455);
+            let mut z = ZMatrix::new(n);
+            for (r, row) in mat.iter().enumerate() {
+                for (c, &v) in row.iter().enumerate() {
+                    z.set(r, c, v);
+                }
+            }
+            if inf {
+                z.set(3, 1, Complex64::new(f64::INFINITY, -2.0));
+            }
+            let want = sine_galerkin_projection_reference(&z, &t, &rhs, m);
+            for par_min in [usize::MAX, 0] {
+                let got = sine_galerkin_projection_with(&z, &t, &rhs, m, par_min);
+                let bad = projection_mismatches(&got, &want);
+                assert_eq!(bad, 0, "inf {inf}, par_min {par_min}: {bad} words differ");
+            }
+        }
+    }
+
+    /// [`projected_system`] exactly as it was before FND-455: the reference the
+    /// column-list form must match bit for bit.
+    fn projected_system_reference(
+        z: &ZMatrix,
+        v: &[Complex64],
+        t: &[Vec<f64>],
+    ) -> (Vec<Vec<Complex64>>, Vec<Complex64>) {
+        let n = z.n;
+        let m = t.first().map_or(0, Vec::len);
+        let mut zt = vec![vec![Complex64::new(0.0, 0.0); m]; n];
+        for (r, zt_row) in zt.iter_mut().enumerate().take(n) {
+            for (c, zt_cell) in zt_row.iter_mut().enumerate().take(m) {
+                let mut sum = Complex64::new(0.0, 0.0);
+                for (seg, t_row) in t.iter().enumerate().take(n) {
+                    let coeff = t_row[c];
+                    if coeff != 0.0 {
+                        sum += z.get(r, seg) * coeff;
+                    }
+                }
+                *zt_cell = sum;
+            }
+        }
+        let mut projected_z = vec![vec![Complex64::new(0.0, 0.0); m]; m];
+        let mut projected_v = vec![Complex64::new(0.0, 0.0); m];
+        for i in 0..m {
+            for j in 0..m {
+                let mut sum = Complex64::new(0.0, 0.0);
+                for row in 0..n {
+                    let coeff = t[row][i];
+                    if coeff != 0.0 {
+                        sum += coeff * zt[row][j];
+                    }
+                }
+                projected_z[i][j] = sum;
+            }
+            let mut sum = Complex64::new(0.0, 0.0);
+            for row in 0..n {
+                let coeff = t[row][i];
+                if coeff != 0.0 {
+                    sum += coeff * v[row];
+                }
+            }
+            projected_v[i] = sum;
+        }
+        (projected_z, projected_v)
+    }
+
+    /// FND-455: the column-list [`projected_system`] is the old loops bit for
+    /// bit, with the block sinusoidal and block continuity transforms on one to
+    /// four wires (a 4-column block across three and four wires included), and
+    /// with a dense `T` whose columns hold many terms, so their order counts. `Z`
+    /// holds `±0.0` entries and an `∞`, and `v` an `∞`: the old loops skipped a
+    /// zero coefficient, so a `0·∞` never formed and no precondition applies.
+    #[test]
+    fn projected_system_is_bit_identical_to_the_reference() {
+        let layouts: Vec<Vec<usize>> = vec![
+            vec![2],
+            vec![7],
+            vec![2, 3],
+            vec![9, 4, 6],
+            vec![2, 2, 2, 2, 3],
+            vec![150, 140],
+        ];
+        for (seed, wires) in layouts.iter().enumerate() {
+            let (endpoints, n) = wire_endpoints(wires);
+            let (mat, mut v) = test_matrix(n, n, 0x5eed_9455 + seed as u64);
+            let mut z = ZMatrix::new(n);
+            for (r, row) in mat.iter().enumerate() {
+                for (c, &x) in row.iter().enumerate() {
+                    let x = match (r * 5 + c * 3) % 13 {
+                        0 => Complex64::new(0.0, -0.0),
+                        1 => Complex64::new(-0.0, 0.0),
+                        _ => x,
+                    };
+                    z.set(r, c, x);
+                }
+            }
+            z.set(n - 1, 0, Complex64::new(f64::INFINITY, -1.0));
+            v[0] = Complex64::new(-f64::INFINITY, 2.0);
+            // The block transforms hold at most two nonzeros per column, and
+            // a two-term sum from `+0.0` has the same bits in either order;
+            // a dense `T` (every third coefficient zero) pins the row order.
+            let m_dense = n.min(7);
+            let (t_src, _) = test_matrix(n, m_dense, 0x5eed_a455 + seed as u64);
+            let dense: Vec<Vec<f64>> = t_src
+                .iter()
+                .enumerate()
+                .map(|(r, row)| {
+                    row.iter()
+                        .enumerate()
+                        .map(|(c, x)| if (r + c) % 3 == 0 { 0.0 } else { x.re * 1e3 })
+                        .collect()
+                })
+                .collect();
+            for (name, t) in [
+                (
+                    "sinusoidal",
+                    build_block_sinusoidal_transform(n, &endpoints),
+                ),
+                (
+                    "continuity",
+                    build_block_continuity_transform(n, &endpoints),
+                ),
+                ("dense", dense),
+            ] {
+                let want = projected_system_reference(&z, &v, &t);
+                let got = projected_system(&z, &v, &t);
+                let bad = projection_mismatches(&got, &want);
+                assert_eq!(bad, 0, "{name}, wires {wires:?}: {bad} words differ");
             }
         }
     }

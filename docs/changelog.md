@@ -33,6 +33,17 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The Hallén corner term is resolved on long sections** (FND-487, FND-456,
+  #783). Each row's corner integral was formed from scratch with a fixed
+  number of points whatever its length: 1e-5 of the row maximum off at 3 λ,
+  of order 1 at 10 λ, and a source end just outside the breakpoint radius
+  fell inside one wide panel. The term is now two running integrals per
+  section and source, read by every row and by the node rows, in pieces no
+  longer than λ/16 or a twentieth of the section, graded toward the section's
+  nodes and every nearby source end. A section with more than one radius
+  keeps the per-row form. A 3 λ × 1500-segment bent wire solves in 3.7 s
+  instead of 5.9 s.
+
 - **`--ground-solver sommerfeld` no longer prints a negative resistance as
   corrected** (FND-481, #781). On a feed carrying a small fraction of the
   wire's peak current — a 1 λ wire fed at its centre, a λ/2 fed at its end —
@@ -56,6 +67,56 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   decline prints a negative R and a negative X with the same ASCII `-`.
   A positive answer that is still wrong beside such a feed is not caught
   (FND-415, open).
+
+- **The device far-field pattern runs as GPU jobs of bounded work** (FND-422,
+  #780). `--exec gpu` computed an RP grid as one dispatch of every direction
+  over every segment: one GPU job with no bound, and amdgpu resets the GPU under
+  a job past its 2 s lockup timeout. The CLI's largest pattern (1e6 directions
+  over 10 000 segments) is about 1e10 updates, under a second on an RX 9070 XT,
+  so the risk was a slower GPU. The directions are now cut into jobs of the
+  device Hallén solve's budget (1e8 updates), one submit each, waited for in
+  turn; every RP card of the corpus is still one job, and the pattern is the
+  same bits however it is cut. A direction no job wrote now declines the device
+  pattern to the CPU instead of printing, and a pattern past the device's buffer
+  limits is refused by name.
+
+- **A radiation pattern integrates the radiated power once per frequency
+  point** (FND-412, #778). The pattern's normalisation and the gain
+  correction's efficiency are the same sphere integral, and each point computed
+  it twice on the CPU, three times on the device route (the f64 spot check ran
+  it again), in the CLI and both GUI pattern views. A 37-point lossy sweep with
+  an `RP` card takes 548 ms where it took 1066 ms on one thread. The far field
+  now uses one wavenumber, `2π/(C0/f)`, the pattern's: the radiation
+  efficiency's moved by about one last bit where `2πf/C0` differed, so η's
+  bits move; no printed digit changed on 77 decks (corpus, PAR-011 fixtures,
+  five lossy `RP` decks).
+
+- **The container builds never mount the checkout** (FND-451, FND-483,
+  FND-484, #777). `build-windows-kernel.sh` failed under SELinux enforcing: a
+  plain bind mount of the home directory can be neither read nor written by
+  the container. `build-release-assets.sh` worked there only by mounting the
+  checkout `ro,Z`, which relabelled every file in it. Both now copy the
+  working tree (tracked and untracked files, with their own mtimes, so cargo's
+  cache stays honest) into a scratch directory under their own output, mount
+  that copy and their caches with `:Z`, and remove the copy on exit; a cache
+  directory they did not make, or a symlink, is refused. The kernel build now
+  takes the host-wide build lock, caches the cargo registry, and records the
+  exported tree's digest in `BUILD-INFO`. An existing
+  `~/.cache/fnec-release-build` from an earlier release is refused once:
+  delete it. Self-test `scripts/test-container-build.sh` (stub podman) runs in
+  `check-all.sh` and CI.
+- **As 4nec2's kernel on Windows, fnec reads file names in the ANSI code
+  page** (FND-438, #779). 4nec2 writes the two names on stdin in the active
+  code page, so a deck named with a non-ASCII character (`ANTÄ.nec`) ran under
+  4nec2's own kernel and was refused by fnec. fnec now decodes them with
+  `MultiByteToWideChar`, refuses an undefined byte or a NUL by name, and keeps
+  the report text it writes ASCII. Deck content is still read as UTF-8.
+
+- **`pi-remote-benchmark.sh` refuses the `hybrid` scenario** (FND-480, #776).
+  A remote run times one frequency point (FND-462), and hybrid's GPU lane opens
+  only on a sweep, so every remote `hybrid` row timed the CPU pool under the
+  name hybrid. It is refused before any sync, exit 1, naming the reason;
+  hybrid is benchmarked locally, where `run_exec` says whether the lane opened.
 
 - **The G5 gate (`pi-benchmark-compare.sh --gpu-vs-cpu-max-pct`) compares
   GPU and CPU over the same points** (FND-476, #774, in part). It averaged the
@@ -898,6 +959,24 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Changed
 
+- **Hallén digits on electrically long bent wires** (FND-487, #783). A
+  90° L with 10 λ arms at 14 MHz, fed λ/4 from its end, reads 284.2 − j36.1 Ω
+  instead of 277.5 − j58.1 (nec2c 290.8 − j24.8); at twice the segments,
+  285.4 − j21.8 instead of 279.9 − j44.3 (nec2c 286.9 − j17.7). The other
+  decks measured (L, U, Z and H shapes, sections up to 5 λ) moved by less
+  than 0.1 Ω.
+
+- **Two projections skip the work they always threw away** (FND-455, #782).
+  `--solver sinusoidal`'s projection summed every row of `T` for every basis
+  function, though `T` is zero outside each wire's own block; it now sums only
+  over the nonzero span it reads from `T`, and takes the whole range when any
+  element of `Z·T` is not finite, where a skipped `0·∞` would have been a NaN.
+  `--solver continuity` walked every row of a column to find its few nonzero
+  coefficients; it now lists them once. Both give the same bits: a 5-wire,
+  1205-segment yagi solves in 1.23 s instead of 1.93 s on one thread with
+  `--solver sinusoidal`, and a 1201-segment dipole with `--solver continuity`
+  (which then falls back to pulse) in 0.96 s instead of 3.0 s.
+
 - **`fnec converge` calls a row whose meshes priced different ground models
   `SETTLED not-comparable`** (FND-481, #781). Under `--ground-solver
   sommerfeld` the correction can apply on one mesh and decline on another
@@ -909,6 +988,25 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   JSON mesh carries `gsolver` (`null` without it). The run's decline warning
   is said once per kind of decline, naming each frequency's meshes, where it
   kept only the first decline's sentence.
+
+- **A local bench record says the run's schedule: `run_exec`, last in
+  `bench_csv:` and a key in `bench_json:`** (FND-478, #776). `exec` names the
+  device that solved the point, so a `--exec hybrid` sweep split its records
+  between `gpu` and `cpu` by a race, and nothing told a hybrid file from
+  separate gpu and cpu runs. `run_exec` is `cpu`, `gpu` or `hybrid`, the last
+  only when the GPU lane opened (a hybrid run without one is the CPU pool and
+  says `cpu`; a `--hosts` record is never `hybrid`). The benchmark scripts key a
+  row whose `run_exec` is `hybrid` as `exec=hybrid`, as a remote hybrid row
+  was: two hybrid files compare on one key with every point on both sides (a
+  throughput proxy while both had the same lanes); G5 reads no hybrid row and
+  notes a key that has them and lacks a side, and notes a local file without
+  `run_exec`; a hybrid lane that fell back is warned (it retired); history
+  `append` writes such a row with `exec_mode` `hybrid`, its header unchanged.
+  The local header gains a 16th field: a reader matching it exactly must add
+  `run_exec`, and one counting columns from the end of a record finds every
+  field one place further left. A hybrid baseline from before it shares no key
+  with a new one: `--max-delta-pct` fails it (`no ok rows violation`); re-run
+  the baseline.
 
 - **A benchmark history holds one timing form, and says which** (FND-454,
   #773). Each `pi-benchmark-history.sh` row ends in a new column,
@@ -1263,6 +1361,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Docs
 
+- **The Sommerfeld remainder's perfect-ground floor is explained and bounded**
+  (FND-430, #775; rejected as a defect). Toward a perfect ground the correction
+  keeps about 1e-4 Ω that does not depend on σ: the quadrature error of the
+  static term the remainder subtracts and adds back exactly. Removing it would
+  undo FND-239's tail subtraction, so the digits stay; a comment at the
+  add-back records the mechanism and a test holds the floor under 5e-4 Ω.
 - **The CLI guide says `pi-remote-benchmark.sh` builds a debug fnec** (FND-472,
   #767); it said "builds release". `docs/benchmarks.md` now says remote rows
   are timed on a debug build.
