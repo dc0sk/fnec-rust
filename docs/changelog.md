@@ -24,6 +24,15 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The findings-ledger checker's rule D sees a stacked branch rewrite its
+  parent's rows** (FND-491, #788). `check-findings-ledger.py --base-ref NAME`
+  also judges rule D against `merge-base HEAD origin/NAME`, so a row fixed on
+  the PR's base branch keeps its PR numbers and is not deleted. Renumbering a
+  stacked PR with a global replace had rewritten its parent's rows, and with
+  `--pr` the replace turned the expected red green. Rule A, citation ancestry
+  and `--pr` stay on main's base. CI passes `github.base_ref`; `check-all.sh`
+  takes the open PR's base branch from `gh` (`scripts/ledger-base-ref.sh`,
+  `LEDGER_BASE_REF` overrides), else main with the reason printed.
 - **The G5 gate (`pi-benchmark-compare.sh --gpu-vs-cpu-max-pct`) compares
   GPU and CPU over the same points** (FND-476, #774, in part). It averaged the
   `gpu` rows and the CPU baseline's whatever points each covered: an

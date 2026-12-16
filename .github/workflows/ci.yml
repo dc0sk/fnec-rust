@@ -177,12 +177,18 @@ jobs:
       # them under `strict`). On a pull request PR_NUMBER is set, and the cited
       # number must be this PR's or a merged one's; elsewhere it is empty and
       # the flag absent. Passed through env, never `${{ }}` inside `run:`.
+      # BASE_REF is the PR's base branch: rule D is also judged against
+      # `merge-base HEAD origin/<base_ref>`, so a stacked PR's rewrite of its
+      # parent's rows is red on its own run (FND-491). Only rule D: rule A and
+      # the --pr checks stay on main's base. Empty on push, tag and schedule
+      # runs; `main` on an unstacked PR, where it changes nothing.
       - name: Findings ledger rows are well-formed
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           python3 scripts/test-check-findings-ledger.py
-          python3 scripts/check-findings-ledger.py ${PR_NUMBER:+--pr "$PR_NUMBER"}
+          python3 scripts/check-findings-ledger.py ${PR_NUMBER:+--pr "$PR_NUMBER"} ${BASE_REF:+--base-ref "$BASE_REF"}
       # Path inventory references must resolve: a cited test that has been renamed
       # away, or a gap row linking to no finding, turns the inventory into a
       # coverage claim backed by nothing.
