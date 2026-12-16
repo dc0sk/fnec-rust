@@ -184,6 +184,9 @@ run "physical-constants self-test" python3 scripts/test-check-physical-constants
 run "benchmark-gate self-test" bash scripts/test-benchmark-gate.sh
 # The Pi benchmark scripts read and write CSV quote-aware (FND-443).
 run "pi-benchmark CSV self-test" bash scripts/test-pi-benchmark-csv.sh
+# The container builds mount a scratch copy and their own caches, each :Z, never
+# the checkout (FND-451, FND-483); stub podman, no build.
+run "container-build self-test" bash scripts/test-container-build.sh
 # An apostrophe inside a single-quoted program (awk, python -c) ends the shell
 # quoting. With an even number the shell still parses and the program is
 # spliced silently, so `bash -n` and a self-test may not see it (FND-459).

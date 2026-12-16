@@ -24,6 +24,21 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The container builds never mount the checkout** (FND-451, FND-483,
+  FND-484, #777). `build-windows-kernel.sh` failed under SELinux enforcing: a
+  plain bind mount of the home directory can be neither read nor written by
+  the container. `build-release-assets.sh` worked there only by mounting the
+  checkout `ro,Z`, which relabelled every file in it. Both now copy the
+  working tree (tracked and untracked files, with their own mtimes, so cargo's
+  cache stays honest) into a scratch directory under their own output, mount
+  that copy and their caches with `:Z`, and remove the copy on exit; a cache
+  directory they did not make, or a symlink, is refused. The kernel build now
+  takes the host-wide build lock, caches the cargo registry, and records the
+  exported tree's digest in `BUILD-INFO`. An existing
+  `~/.cache/fnec-release-build` from an earlier release is refused once:
+  delete it. Self-test `scripts/test-container-build.sh` (stub podman) runs in
+  `check-all.sh` and CI.
+
 - **`pi-remote-benchmark.sh` refuses the `hybrid` scenario** (FND-480, #776).
   A remote run times one frequency point (FND-462), and hybrid's GPU lane opens
   only on a sweep, so every remote `hybrid` row timed the CPU pool under the

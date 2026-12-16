@@ -265,6 +265,13 @@ jobs:
         run: |
           awk -W version 2>/dev/null | head -n 1 || awk --version | head -n 1
           bash scripts/test-pi-benchmark-csv.sh
+      # The container builds mount a scratch copy and their own caches with :Z,
+      # never the checkout (FND-451, FND-483); a stub podman, no build.
+      # The scripts take the host build lock, which asks cargo where the
+      # checkout builds: the pinned toolchain, as everywhere else.
+      - uses: dtolnay/rust-toolchain@1.98.1
+      - name: Container builds never mount the checkout
+        run: bash scripts/test-container-build.sh
       # An apostrophe inside a single-quoted awk or python program ends the
       # shell quoting; with two the program is spliced silently (FND-459).
       - name: No apostrophe ends a single-quoted program (shellcheck SC1011)
