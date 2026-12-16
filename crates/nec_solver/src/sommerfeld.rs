@@ -253,9 +253,12 @@ pub const MAX_SEGMENT_TO_HEIGHT: f64 = 1.0;
 /// below 0.25 λ, FND-367): against it the correction reads R 15–59 % low below
 /// 0.01 λ, and above it the complex difference |Z − Z_MPIE| is 15 % / 9 % / 5 % /
 /// 2.5 % of the MPIE's |Z| at 0.012 / 0.02 / 0.03 / 0.05 λ on a mesh with a
-/// converged control (GN 1 Hallén-vs-MPIE ≤ 0.9 %), and 20–25 % at 0.012 λ with
-/// the feed off a current maximum (r ≈ 0.67); the magnitudes themselves differ by
-/// only −1.5 % / +1.3 % (FND-415, re-measured 2026-12-14). Near a current minimum
+/// converged control (GN 1 Hallén-vs-MPIE ≤ 0.9 %); the magnitudes themselves
+/// differ by only −1.5 % / +1.3 % (FND-415, re-measured 2026-12-14). It is not a
+/// bound for other wires: at 0.012 λ, fed at a current maximum, a 2.5 λ wire is
+/// 36 % off, and with the feed at r ≈ 0.7 it is 13–58 % depending on length
+/// (FND-415, 2026-12-16, against the MPIE with its feed susceptance removed,
+/// FND-482). Near a current minimum
 /// it can turn the resistance negative, and is then declined after the solve
 /// ([`price_correction`], FND-481).
 pub const MEASURED_BAND_WAVELENGTHS: f64 = 0.01;

@@ -830,7 +830,8 @@ names only the MPIE, which is within 1–3 % of nec2c there on the λ/2 dipole. 
 once two segments are about a wavelength apart below 0.25 λ, FND-367): against
 it the correction reads R 15–59 % low below 0.01 λ, and above it the complex difference
 |Z − Z_MPIE| is 15 % / 9 % / 5 % / 2.5 % of the MPIE's |Z| at 0.012 / 0.02 / 0.03 / 0.05 λ,
-and 20–25 % at 0.012 λ with the feed off a current maximum (FND-415, cross-solver). The
+and other wires are further off: at 0.012 λ a 2.5 λ wire fed at a current maximum is 36 %
+off, and with the feed at r ≈ 0.7 it is 13–58 % depending on length (FND-415, cross-solver). The
 low-height warning names the correction only where it applies inside both bounds.
 
 **A feed carrying a small fraction of the peak current** (FND-481). The correction is a
