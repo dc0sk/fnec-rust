@@ -30,6 +30,41 @@ const DB_FACTOR: f64 = 10.0_f64;
 /// Minimum normalised pattern value before clamping to -999.99 dB.
 const MIN_NORM_PATTERN: f64 = 1e-20;
 
+/// The far field's wavenumber, `2π / (C0 / f)`: the one expression the radiation
+/// pattern, its power integral and the radiation efficiency use (FND-412).
+///
+/// **Not the solve's `k`.** Every other site in the repository (the matrix fill,
+/// the near fields, the excitation, the Sommerfeld and plane-wave code, the device
+/// fill) forms `2πf / C0`, and the two differ in the last bit for about a third of
+/// all frequencies — neither is the more accurate (each rounds twice). The far
+/// field keeps this one because the pattern has always used it, so unifying on it
+/// moved only η's bits; making the matrix use it would move every impedance. Do
+/// not "unify" the two without measuring that.
+///
+/// The radiation efficiency used `2πf / C0` before FND-412, so the pattern and the
+/// gain correction integrated the same sphere twice with `k` one bit apart.
+pub fn farfield_wavenumber(freq_hz: f64) -> f64 {
+    2.0 * PI / (C0 / freq_hz)
+}
+
+thread_local! {
+    /// How many far-field power integrals this thread has run (FND-412).
+    static POWER_INTEGRALS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The number of far-field power integrals (the 181 x 360 sphere, or 91 x 360
+/// hemisphere, over every segment) entered on the calling thread so far.
+///
+/// For tests that pin "one integral per frequency point" (FND-412) through the
+/// real callers. Thread-local, so tests running beside each other do not count
+/// each other's integrals; the integral is entered on its caller's thread (it
+/// fans its rows out to the rayon pool from there). Always compiled: a
+/// `#[cfg(test)]` counter would be absent when another crate's tests link this one.
+#[doc(hidden)]
+pub fn power_integrals_on_this_thread() -> u64 {
+    POWER_INTEGRALS.with(std::cell::Cell::get)
+}
+
 /// Far-field observation angles (both in degrees).
 #[derive(Debug, Clone, Copy)]
 pub struct FarFieldPoint {
@@ -450,6 +485,27 @@ pub fn gain_correction_db(
         return None;
     }
     let eta = radiation_efficiency(segs, i_vec, freq_hz, ground, input_power);
+    correction_from_efficiency(eta)
+}
+
+/// [`gain_correction_db`] from a power integral already in hand (FND-412): the
+/// pattern computes the same integral for its normalisation, so a caller that has
+/// both passes it here instead of integrating the sphere a second time.
+/// `integral` is [`integrate_power`]'s value for this point. The same `None`
+/// rules: no input power, or η not positive and finite.
+pub fn gain_correction_db_from_integral(
+    integral: f64,
+    freq_hz: f64,
+    input_power: f64,
+) -> Option<f64> {
+    if input_power <= 0.0 {
+        return None;
+    }
+    correction_from_efficiency(efficiency_from_integral(integral, freq_hz, input_power))
+}
+
+/// `10·log10 η`, or `None` when η is not positive and finite.
+fn correction_from_efficiency(eta: f64) -> Option<f64> {
     if eta <= 0.0 || !eta.is_finite() {
         return None;
     }
@@ -521,8 +577,22 @@ pub fn radiation_efficiency(
     if input_power <= 0.0 {
         return 1.0;
     }
-    let k = 2.0 * PI * freq_hz / C0;
-    let integral = integrate_power_for_ground(segs, i_vec, k, ground);
+    efficiency_from_integral(
+        integrate_power(segs, i_vec, freq_hz, ground),
+        freq_hz,
+        input_power,
+    )
+}
+
+/// [`radiation_efficiency`] from a power integral already in hand (FND-412):
+/// `P_radiated = (k²·η₀/32π²)·integral` over `input_power`, clamped to `[0, 1]`,
+/// with `k` the far field's own ([`farfield_wavenumber`]). Returns 1.0 when
+/// `input_power <= 0`, as [`radiation_efficiency`] does.
+pub fn efficiency_from_integral(integral: f64, freq_hz: f64, input_power: f64) -> f64 {
+    if input_power <= 0.0 {
+        return 1.0;
+    }
+    let k = farfield_wavenumber(freq_hz);
     let p_rad = k * k * ETA0 / (32.0 * PI * PI) * integral;
     (p_rad / input_power).clamp(0.0, 1.0)
 }
@@ -617,8 +687,23 @@ pub fn integrate_radiated_power(
     freq_hz: f64,
     pec_ground: bool,
 ) -> f64 {
-    let k = 2.0 * PI / (C0 / freq_hz);
-    integrate_radiated_power_inner(segs, i_vec, k, pec_ground)
+    integrate_radiated_power_inner(segs, i_vec, farfield_wavenumber(freq_hz), pec_ground)
+}
+
+/// The pattern's power normalisation integral `∫ U dΩ` over any ground (the upper
+/// hemisphere over a ground plane, with its image or Fresnel field; the sphere in
+/// free space), at the far field's wavenumber. It is the value
+/// [`compute_radiation_pattern`] normalises by and [`radiation_efficiency`] turns
+/// into η: compute it once per point and hand it to
+/// [`compute_radiation_pattern_with_total`] and
+/// [`gain_correction_db_from_integral`] (FND-412).
+pub fn integrate_power(
+    segs: &[Segment],
+    i_vec: &[Complex64],
+    freq_hz: f64,
+    ground: &GroundModel,
+) -> f64 {
+    integrate_power_for_ground(segs, i_vec, farfield_wavenumber(freq_hz), ground)
 }
 
 /// Total-radiated-power normalisation integral that is aware of the ground
@@ -640,6 +725,7 @@ fn integrate_power_for_ground(
     ground: &GroundModel,
 ) -> f64 {
     use rayon::prelude::*;
+    POWER_INTEGRALS.with(|c| c.set(c.get() + 1));
     let has_ground = !matches!(ground, GroundModel::FreeSpace);
     let (n_theta, theta_max_deg): (usize, f64) = if has_ground { (91, 90.0) } else { (181, 180.0) };
     let n_phi = 360usize;
@@ -764,14 +850,53 @@ pub fn compute_radiation_pattern(
     points: &[FarFieldPoint],
     ground: &GroundModel,
 ) -> Vec<FarFieldResult> {
-    let lambda = C0 / freq_hz;
-    let k = 2.0 * PI / lambda;
+    let total_radiated = integrate_power(segs, i_vec, freq_hz, ground);
+    compute_radiation_pattern_with_total(segs, i_vec, freq_hz, points, ground, total_radiated)
+}
+
+/// The radiation pattern of one point and its gain correction, from ONE power
+/// integral (FND-412).
+///
+/// The pattern's normalisation and the gain correction's efficiency are the same
+/// sphere integral; each frontend used to compute it twice per point (once in
+/// [`compute_radiation_pattern`], once in [`gain_correction_db`]). The CLI's CPU
+/// pattern and both GUI pattern views go through here, so the integral is shared
+/// in one place rather than per frontend. The results are
+/// [`compute_radiation_pattern`]'s, bit for bit; the correction is
+/// [`gain_correction_db`]'s with the far field's `k`.
+pub fn radiation_pattern_and_gain_correction(
+    segs: &[Segment],
+    i_vec: &[Complex64],
+    freq_hz: f64,
+    points: &[FarFieldPoint],
+    ground: &GroundModel,
+    input_power: f64,
+) -> (Vec<FarFieldResult>, Option<f64>) {
+    let total = integrate_power(segs, i_vec, freq_hz, ground);
+    (
+        compute_radiation_pattern_with_total(segs, i_vec, freq_hz, points, ground, total),
+        gain_correction_db_from_integral(total, freq_hz, input_power),
+    )
+}
+
+/// [`compute_radiation_pattern`] with its power integral already in hand:
+/// `total_radiated` must be [`integrate_power`]'s value for the same currents,
+/// frequency and ground (FND-412), so a caller that also needs the gain
+/// correction or a device pattern's normalisation integrates the sphere once.
+pub fn compute_radiation_pattern_with_total(
+    segs: &[Segment],
+    i_vec: &[Complex64],
+    freq_hz: f64,
+    points: &[FarFieldPoint],
+    ground: &GroundModel,
+    total_radiated: f64,
+) -> Vec<FarFieldResult> {
+    let k = farfield_wavenumber(freq_hz);
 
     let pec = matches!(ground, GroundModel::PerfectConductor);
     let finite = matches!(ground, GroundModel::SimpleFiniteGround { .. });
     // Any ground plane confines radiation to the upper hemisphere.
     let has_ground = pec || finite;
-    let total_radiated = integrate_power_for_ground(segs, i_vec, k, ground);
     // NEC-2's far field from the current moments (its `ffld`): R·E = -j·(η₀/4π)·k
     // times the sums `far_field_components` returns.
     let field_scale = Complex64::new(0.0, -ETA0 * k / (4.0 * PI));
@@ -1235,6 +1360,139 @@ mod tests {
             let got = integrate_radiated_power_inner(&segs, &i_vec, k, pec);
             let want = radiated_power_inner_reference(&segs, &i_vec, k, pec);
             assert_eq!(got.to_bits(), want.to_bits(), "pec {pec}: {got} != {want}");
+        }
+    }
+
+    /// FND-412: the gain correction's efficiency and the pattern's normalisation
+    /// use the far field's one wavenumber, `2π/(C0/f)`, at a frequency where it
+    /// and `2πf/C0` differ in the last bit (10 MHz), over a lossy ground with an
+    /// input power that keeps η well inside (0, 1), so neither the clamp nor a
+    /// coincidence of the two `k` hides a change. The expected values are formed
+    /// here from the integral at the literal `k`, not through the functions under
+    /// test, so restoring `2πf/C0` in the efficiency turns this red.
+    #[test]
+    fn efficiency_and_pattern_share_the_far_field_wavenumber_bit_for_bit() {
+        let freq_hz = 10.0e6;
+        let k_far = 2.0 * PI / (C0 / freq_hz);
+        let k_solve = 2.0 * PI * freq_hz / C0;
+        assert_ne!(
+            k_far.to_bits(),
+            k_solve.to_bits(),
+            "the pinned frequency must separate the two expressions"
+        );
+        assert_eq!(farfield_wavenumber(freq_hz).to_bits(), k_far.to_bits());
+
+        let dir = [0.6, 0.0, 0.8];
+        let segs: Vec<Segment> = (0..5)
+            .map(|m| {
+                let t = m as f64 * 0.9 - 1.8;
+                let mid = [dir[0] * t, 0.1 * t, 4.0 + dir[2] * t];
+                let mut s = one_metre_segment();
+                s.tag_index = m as u32 + 1;
+                s.global_index = m;
+                s.midpoint = mid;
+                s.direction = dir;
+                s.length = 0.9;
+                s
+            })
+            .collect();
+        let i_vec: Vec<Complex64> = (0..5)
+            .map(|m| Complex64::new(1.0 / (1.0 + m as f64), 0.2 * (m as f64 - 2.0)))
+            .collect();
+        let ground = GroundModel::SimpleFiniteGround {
+            eps_r: 13.0,
+            sigma: 0.005,
+        };
+
+        let integral_far = integrate_power_for_ground(&segs, &i_vec, k_far, &ground);
+        let p_rad = |k: f64, integral: f64| k * k * ETA0 / (32.0 * PI * PI) * integral;
+        let input_power = 1.7 * p_rad(k_far, integral_far);
+        let want = p_rad(k_far, integral_far) / input_power;
+        assert!(want > 0.1 && want < 0.9, "η must not clamp: {want}");
+        // The other expression gives other bits here, so the assertion below can
+        // tell them apart.
+        let integral_solve = integrate_power_for_ground(&segs, &i_vec, k_solve, &ground);
+        let other = p_rad(k_solve, integral_solve) / input_power;
+        assert_ne!(other.to_bits(), want.to_bits(), "the two k must give two η");
+
+        let got = radiation_efficiency(&segs, &i_vec, freq_hz, &ground, input_power);
+        assert_eq!(got.to_bits(), want.to_bits(), "η: {got} != {want}");
+        assert_eq!(
+            efficiency_from_integral(integral_far, freq_hz, input_power).to_bits(),
+            want.to_bits()
+        );
+        // The pattern normalises by the same integral.
+        assert_eq!(
+            integrate_power(&segs, &i_vec, freq_hz, &ground).to_bits(),
+            integral_far.to_bits()
+        );
+        // And the shared helper's correction is the wrapper's.
+        let (_, delta) = radiation_pattern_and_gain_correction(
+            &segs,
+            &i_vec,
+            freq_hz,
+            &[FarFieldPoint {
+                theta_deg: 45.0,
+                phi_deg: 0.0,
+            }],
+            &ground,
+            input_power,
+        );
+        let wrapper = gain_correction_db(&segs, &i_vec, freq_hz, &ground, input_power);
+        assert_eq!(delta.map(f64::to_bits), wrapper.map(f64::to_bits));
+        assert_eq!(
+            delta.map(f64::to_bits),
+            Some((10.0 * want.log10()).to_bits())
+        );
+    }
+
+    /// FND-412: `compute_radiation_pattern` is `compute_radiation_pattern_with_total`
+    /// at its own integral, and the shared helper's pattern is that pattern — bit
+    /// for bit, every field of every direction, over each ground — with one
+    /// integral for the helper.
+    #[test]
+    fn the_pattern_with_its_integral_in_hand_is_the_same_pattern() {
+        let (segs, i_vec) = hertzian_segment(0.4);
+        let pts: Vec<FarFieldPoint> = [(0.0, 0.0), (30.0, 45.0), (90.0, 10.0), (120.0, 200.0)]
+            .iter()
+            .map(|&(t, p)| FarFieldPoint {
+                theta_deg: t,
+                phi_deg: p,
+            })
+            .collect();
+        let bits = |r: &FarFieldResult| {
+            [
+                r.gain_total_dbi.to_bits(),
+                r.gain_theta_dbi.to_bits(),
+                r.gain_phi_dbi.to_bits(),
+                r.axial_ratio.to_bits(),
+                r.e_theta.re.to_bits(),
+                r.e_theta.im.to_bits(),
+                r.e_phi.re.to_bits(),
+                r.e_phi.im.to_bits(),
+            ]
+        };
+        for ground in [
+            GroundModel::FreeSpace,
+            GroundModel::PerfectConductor,
+            GroundModel::SimpleFiniteGround {
+                eps_r: 13.0,
+                sigma: 0.005,
+            },
+        ] {
+            let freq_hz = 10.0e6;
+            let plain = compute_radiation_pattern(&segs, &i_vec, freq_hz, &pts, &ground);
+            let total = integrate_power(&segs, &i_vec, freq_hz, &ground);
+            let with =
+                compute_radiation_pattern_with_total(&segs, &i_vec, freq_hz, &pts, &ground, total);
+            let before = power_integrals_on_this_thread();
+            let (helper, _) =
+                radiation_pattern_and_gain_correction(&segs, &i_vec, freq_hz, &pts, &ground, 1.0);
+            assert_eq!(power_integrals_on_this_thread() - before, 1, "{ground:?}");
+            for ((a, b), c) in plain.iter().zip(&with).zip(&helper) {
+                assert_eq!(bits(a), bits(b), "{ground:?}");
+                assert_eq!(bits(a), bits(c), "{ground:?}");
+            }
         }
     }
 

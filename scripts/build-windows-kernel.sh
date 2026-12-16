@@ -20,6 +20,14 @@
 #
 # Tested only under Wine 10.0 (win64 prefix) with 4nec2 V5.9.3, never on Windows.
 # The binary is unsigned. Not a release asset.
+#
+# SELinux (FND-451). The container mounts only what this script owns, each with
+# `:Z` (scripts/container-export.sh): a copy of the working tree (tracked and
+# untracked files, their own mtimes) under $out/work.*, removed on exit, and the
+# caches $out/target and $out/cargo-home, which carry a marker the script left. The
+# checkout is never mounted, so it is never relabelled; `--security-opt
+# label=disable` is never used. The build takes the host-wide build lock, so two
+# runs on one $out cannot relabel a cache under each other (FND-484).
 set -euo pipefail
 
 IMAGE="docker.io/library/rust:1.98.1-bookworm@sha256:c49256cbe5ea0188bc658a689500d70c41eb51f009a7a7be209caf60a944f3ec"
@@ -45,18 +53,32 @@ case "$real" in
 esac
 command -v podman >/dev/null || { echo "podman is needed" >&2; exit 1; }
 command -v objdump >/dev/null || { echo "objdump (binutils) is needed for the import check" >&2; exit 1; }
-mkdir -p "$out/target"
 
+# shellcheck source=scripts/host-build-lock.sh
+source "$repo/scripts/host-build-lock.sh" "build-windows-kernel"
+# shellcheck source=scripts/container-export.sh
+source "$repo/scripts/container-export.sh"
+
+mkdir -p "$out"
+cx_owned_dir "$out/target"
+cx_owned_dir "$out/cargo-home"
 # The container cannot read .git: name the commit (and a dirty tree) here, as
-# build.rs would (FND-264).
-commit="$("$repo/scripts/build-commit.sh")"
-podman run --rm -v "$repo":/src:ro -v "$out":/out -e CARGO_TARGET_DIR=/out/target \
+# build.rs would (FND-264), from the same snapshot that is copied.
+cx_export "$repo" "$out"
+commit="$cx_label"
+mkdir "$cx_work/meta"
+podman run --rm \
+    -v "$cx_src":/src:ro,Z \
+    -v "$cx_work/meta":/meta:Z \
+    -v "$out/target":/target:Z \
+    -v "$out/cargo-home":/cargo-home:Z \
+    -e CARGO_TARGET_DIR=/target -e CARGO_HOME=/cargo-home \
     -e FNEC_BUILD_COMMIT="$commit" "$IMAGE" bash -c "
     set -euo pipefail
     apt-get update -qq && apt-get install -y -qq gcc-mingw-w64-x86-64 >/dev/null
     rustup target add $TARGET >/dev/null
-    dpkg-query -W -f='mingw-w64 \${Version}\n' gcc-mingw-w64-x86-64 > /out/linker-version
-    rustc --version > /out/rustc-version
+    dpkg-query -W -f='mingw-w64 \${Version}\n' gcc-mingw-w64-x86-64 > /meta/linker-version
+    rustc --version > /meta/rustc-version
     cd /src && cargo build --release --locked --target $TARGET -p nec-cli
 "
 exe="$out/target/$TARGET/release/fnec.exe"
@@ -76,10 +98,11 @@ cp "$exe" "$out/fnec.exe"
 for n in "${NAMES[@]}"; do cp "$exe" "$out/$n.exe"; done
 {
     echo "fnec Windows kernel build"
-    echo "commit $(git -C "$repo" rev-parse HEAD)"
+    echo "commit $cx_head"
     echo "build $commit"
+    echo "tree $cx_tree"
     echo "image $IMAGE"
-    cat "$out/rustc-version" "$out/linker-version"
+    cat "$cx_work/meta/rustc-version" "$cx_work/meta/linker-version"
     (cd "$out" && sha256sum fnec.exe "${NAMES[@]/%/.exe}")
 } > "$out/BUILD-INFO"
 cat "$out/BUILD-INFO"

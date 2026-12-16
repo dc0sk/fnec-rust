@@ -39,10 +39,13 @@ pub use excitation::{
     DrivenSegments, ExcitationError, HallenRhs, ImpedanceNorm, ImpedancePrint,
 };
 pub use farfield::{
-    average_power_gain, bilinear_interp_gain, compute_radiation_pattern, feedpoint_input_power,
-    gain_correction_db, integrate_radiated_power, near_e_field, near_h_field, polarization_ellipse,
-    radiation_efficiency, rp_card_points, structure_loss_w, FarFieldPoint, FarFieldResult,
-    NearFieldE, NearFieldH, NearFieldPoint, PolarizationEllipse, PolarizationSense, RpGainGrid,
+    average_power_gain, bilinear_interp_gain, compute_radiation_pattern,
+    compute_radiation_pattern_with_total, efficiency_from_integral, farfield_wavenumber,
+    feedpoint_input_power, gain_correction_db, gain_correction_db_from_integral, integrate_power,
+    integrate_radiated_power, near_e_field, near_h_field, polarization_ellipse,
+    power_integrals_on_this_thread, radiation_efficiency, radiation_pattern_and_gain_correction,
+    rp_card_points, structure_loss_w, FarFieldPoint, FarFieldResult, NearFieldE, NearFieldH,
+    NearFieldPoint, PolarizationEllipse, PolarizationSense, RpGainGrid,
 };
 pub use feedpoint::{
     accepted_power_w, check_currents_finite, feed_drives, feedpoint_drive_voltage,
