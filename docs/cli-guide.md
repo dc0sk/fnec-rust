@@ -516,6 +516,15 @@ models geometry + voltage sources (`EX` type 0) only: `LD` loads, `TL`
 transmission lines, `NT` networks, incident plane waves, and current sources are
 rejected on this path.
 
+**Comparing the MPIE with Hallén off resonance** (FND-482). The two feed models differ by a
+shunt susceptance ΔB at the feed that shrinks as the mesh is refined (about −50 µS at 90 mm
+segments and −11 µS at 10 mm, on a 1 mm wire at 29.9 MHz), while the conductances agree to
+0.3 % or better. The impedance difference is therefore abs(Z)·abs(ΔB): negligible near a series
+resonance, but 15 % on a 1 λ wire fed at its centre with 111 segments, where abs(Z) is a few
+kΩ. nec2c's susceptance lies midway between the two, so neither is shown to be nearer the
+truth. Compare the solvers by their conductance, and refine the mesh before reading reactance
+at an antiresonance.
+
 ## `--pulse-rhs` values
 
 Applies to `pulse`, `continuity`, and `sinusoidal` modes.
