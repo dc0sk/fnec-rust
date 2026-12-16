@@ -24,6 +24,17 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A radiation pattern integrates the radiated power once per frequency
+  point** (FND-412, #778). The pattern's normalisation and the gain
+  correction's efficiency are the same sphere integral, and each point computed
+  it twice on the CPU, three times on the device route (the f64 spot check ran
+  it again), in the CLI and both GUI pattern views. A 37-point lossy sweep with
+  an `RP` card takes 548 ms where it took 1066 ms on one thread. The far field
+  now uses one wavenumber, `2π/(C0/f)`, the pattern's: the radiation
+  efficiency's moved by about one last bit where `2πf/C0` differed, so η's
+  bits move; no printed digit changed on 77 decks (corpus, PAR-011 fixtures,
+  five lossy `RP` decks).
+
 - **The container builds never mount the checkout** (FND-451, FND-483,
   FND-484, #777). `build-windows-kernel.sh` failed under SELinux enforcing: a
   plain bind mount of the home directory can be neither read nor written by
