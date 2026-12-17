@@ -21,6 +21,15 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   decline is a fault of the moment (no adapter, a failed device) that one re-run
   may clear, rather than one of its input. The GPU tests decide their re-run
   through it instead of a copied match arm.
+- **`--output-format json` records say whether their impedance carries the
+  Sommerfeld correction** (FND-488, #786): each record of a point the correction
+  was requested for (`--ground-solver sommerfeld`) carries `gsolver`, the `diag:`
+  line's value for that point — `sommerfeld-applied`, or a value beginning
+  `sommerfeld-declined` where `z` is the reflection-coefficient result. The key
+  is absent where the correction was not in play (the flag not given,
+  `--solver mpie`, no finite ground, `--hosts`); absent says nothing about
+  whether `z` includes the ground's surface wave, which under `--solver mpie` it
+  does. `fnec match` notes a block whose correction was declined.
 
 ### Fixed
 
