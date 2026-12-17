@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/4nec2-drop-in.md
 status: living
-last_updated: 2026-12-08
+last_updated: 2026-12-16
 ---
 
 # fnec as 4nec2's kernel
@@ -33,7 +33,8 @@ This is a drop-in at an early evidence tier. Read this list before installing.
   - more than one `FR` card;
   - several `RP`/`NE`/`XQ` runs;
   - see `docs/cli-guide.md` § *NEC-2D output* for the rest.
-- **A deck name with a character outside ASCII is read in the Windows code page, as the old kernel reads it** (FND-438). 4nec2 writes the two names (`..\out\NAME.inp`, `.out`) in the active ANSI code page, and the old kernel opens them through the ANSI file API; fnec decodes them in that same code page, always, not UTF-8 first (some code-page names are also valid UTF-8 and would open another file). A byte sequence the code page does not define, or a NUL in a name, is refused and named. Text fnec itself writes into the output file stays ASCII, since 4nec2 reads that file in its code page: a failure names the input by its bytes (`ant\xe4.inp`), and a warning that quotes a name is escaped the same way. The deck's own content is still read as UTF-8: a comment or card with a code-page character outside ASCII is refused by the solve. Verified under Wine 10 (code page 1252) only, feeding the kernel the names 4nec2 V5.9.3 wrote; never on Windows or with a double-byte code page.
+- **A deck name with a character outside ASCII is read in the Windows code page, as the old kernel reads it** (FND-438). 4nec2 writes the two names (`..\out\NAME.inp`, `.out`) in the active ANSI code page, and the old kernel opens them through the ANSI file API; fnec decodes them in that same code page, always, not UTF-8 first (some code-page names are also valid UTF-8 and would open another file). A byte sequence the code page does not define, or a NUL in a name, is refused and named. Text fnec itself writes into the output file stays ASCII, since 4nec2 reads that file in its code page: a failure names the input by its bytes (`ant\xe4.inp`), and a warning that quotes a name is escaped the same way. Verified under Wine 10 (code page 1252) only, feeding the kernel the names 4nec2 V5.9.3 wrote; never on Windows or with a double-byte code page.
+- **A deck's own bytes are read as they stand, and a comment goes back to 4nec2 unchanged** (FND-489). The kernel runs fnec on the deck as `--exec cpu --output-format nec2d --deck-bytes`. Under `--deck-bytes` the deck is not decoded: a byte above 0x7F is carried through the solve and printed back as the same byte, so a `CM` line written in 4nec2's code page (`für` in CP 1252, or a double-byte character) reaches the `.out` as the deck held it, cut at 76 bytes as NEC-2 reads the card (A2,19A4). A message that quotes the deck's text shows such a byte as `\xNN`, as names are shown. Outside the kernel, `fnec deck.nec` still reads a deck as UTF-8 and refuses anything else. Measured 2026-12-16 under Wine (CP 1252), with 4nec2 V5.9.3's own `nec2dxs1K5.exe` as the reference: three decks — a CP-1252 `f\xfcr` comment, a 93-byte `CM` line of CP-1252 letters, and a comment that is not UTF-8 (`\x80\x81\xc3 \xff\xfe \xc3( \xa0\x85`) — give comment lines byte-identical to the old kernel's, blank padding included, and 4nec2 itself passes such a comment into the `.inp` unchanged. Not tried on Windows or under a double-byte code page.
 
 ## Build
 
