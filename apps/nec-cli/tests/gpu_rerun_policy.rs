@@ -148,3 +148,87 @@ fn no_test_spells_out_which_declines_are_transient() {
          GpuSolveDeclined::is_transient (FND-424): {offenders:?}"
     );
 }
+
+/// The calls that change or read the process-wide GPU context. Spelled in two
+/// halves so this file does not match itself.
+const PROCESS_WIDE_GPU_STATE: [&str; 5] = [
+    concat!("forget_shared", "_gpu_context"),
+    concat!("pin_shared", "_gpu_failure_for_test"),
+    concat!("lose_shared", "_gpu_device_for_test"),
+    concat!("gpu_context", "_build_count"),
+    concat!("shared_gpu", "_failures_for_test"),
+];
+
+/// How many `#[test]` functions a file holds, if it names any of
+/// [`PROCESS_WIDE_GPU_STATE`]; `None` if it names none.
+fn tests_beside_process_wide_gpu_state(text: &str) -> Option<usize> {
+    if !PROCESS_WIDE_GPU_STATE.iter().any(|s| text.contains(s)) {
+        return None;
+    }
+    Some(
+        text.lines()
+            .filter(|l| l.trim_start().starts_with(concat!("#[", "test]")))
+            .count(),
+    )
+}
+
+/// FND-485 — a test file that changes or reads the process-wide GPU context
+/// holds one `#[test]`, so that it is the only test in its process. Two tests
+/// in one binary run in parallel: one's context drop lands in the middle of the
+/// other, which builds a second device (or counts the wrong failures) with
+/// nothing to say why. Two unit tests did exactly that to
+/// `the_shared_gpu_context_is_built_at_most_once`; the unit-test side is held by
+/// a panic in the calls themselves (`wgpu_device::refuse_in_unit_tests`), this
+/// is the `tests/` side.
+#[test]
+fn a_test_file_that_touches_the_gpu_context_holds_one_test() {
+    // The detector, on a file it must flag and on files it must pass.
+    let fn_line = concat!("#[", "test]\nfn a() {}\n");
+    let one = format!("{fn_line}// {}();\n", PROCESS_WIDE_GPU_STATE[0]);
+    assert_eq!(tests_beside_process_wide_gpu_state(&one), Some(1));
+    assert_eq!(
+        tests_beside_process_wide_gpu_state(&format!("{one}    {fn_line}")),
+        Some(2)
+    );
+    assert_eq!(
+        tests_beside_process_wide_gpu_state(&format!("{fn_line}{fn_line}")),
+        None
+    );
+
+    let mut files = Vec::new();
+    for m in &members() {
+        rust_files(&root().join(m).join("tests"), &mut files);
+    }
+    assert!(files.len() >= 100, "only {} test files found", files.len());
+    let mut touching = Vec::new();
+    let mut offenders = Vec::new();
+    for f in &files {
+        let text = std::fs::read_to_string(f).expect("read test file");
+        let shown = f.strip_prefix(root()).unwrap_or(f).display().to_string();
+        if let Some(n) = tests_beside_process_wide_gpu_state(&text) {
+            if n > 1 {
+                offenders.push(format!("{shown}: {n} tests"));
+            }
+            touching.push(shown);
+        }
+    }
+    // The four files of this kind today; a scan that missed them would pass
+    // vacuously.
+    for known in [
+        "gpu_backoff.rs",
+        "gpu_context_once.rs",
+        "gpu_rerun_fresh_context.rs",
+        "gpu_unfinished_solve.rs",
+    ] {
+        assert!(
+            touching.iter().any(|t| t.ends_with(known)),
+            "{known} was not found among the files touching the GPU context: {touching:?}"
+        );
+    }
+    assert!(
+        offenders.is_empty(),
+        "these test files change or read the process-wide GPU context and hold more \
+         than one #[test], which run in parallel in one process (FND-485); give each \
+         such test a file of its own: {offenders:?}"
+    );
+}
