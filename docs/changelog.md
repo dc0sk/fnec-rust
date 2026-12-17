@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-12-13
+last_updated: 2026-12-16
 ---
 
 # Changelog
@@ -32,6 +32,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   does. `fnec match` notes a block whose correction was declined.
 
 ### Fixed
+
+- **`the_shared_gpu_context_is_built_at_most_once` no longer fails at random**
+  (FND-485, #785). Two sibling unit tests of the GPU re-run policy dropped the
+  process-wide GPU context on their re-run, and libtest runs them in parallel
+  with the counting test, which then built a second device. The re-run's reset
+  is now a parameter: the unit tests count it, and one inner function wires the
+  real drop for `gpu_attempt` and `gpu_attempt_with`. The calls that change the
+  shared context panic in the crate's unit tests, a structural test holds each
+  `tests/*.rs` file that touches it to one `#[test]`, and the assertion names
+  the possible causes.
 
 - **The Hallén corner term is resolved on long sections** (FND-487, FND-456,
   #783). Each row's corner integral was formed from scratch with a fixed

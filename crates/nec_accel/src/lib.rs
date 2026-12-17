@@ -160,7 +160,11 @@ mod wgpu_tests {
         }
         assert!(
             builds <= 1,
-            "{solved} kernel runs built {builds} devices; the shared context must be built once"
+            "{solved} kernel runs built {builds} devices; the shared context must be built once \
+             (consecutive failures now: {:?}). A second build means the context was dropped: \
+             a sibling test in this binary reset it (FND-485), or a GPU fault invalidated it \
+             (look for a `rebuilt` line and check `journalctl -k`)",
+            super::wgpu_device::shared_gpu_failures_for_test()
         );
     }
 
