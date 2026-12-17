@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-12-16
+last_updated: 2026-12-17
 ---
 
 # Changelog
@@ -33,6 +33,10 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A card written with no blank after its two-letter name (`CMtext`, `GW1 11
+  …`, `FR0 1 …`) is read as NEC-2 reads it** (FND-500, #793) instead of refused
+  as an unknown card. A longer word (`END`, `FREQ`) is still refused, and the
+  message now says which card NEC would take it for.
 - **The findings-ledger checker's rule D sees a stacked branch rewrite its
   parent's rows** (FND-491, #788). `check-findings-ledger.py --base-ref NAME`
   also judges rule D against `merge-base HEAD origin/NAME`, so a row fixed on
