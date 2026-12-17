@@ -78,21 +78,40 @@ escape grammar is needed. A row fixed at the base may not be deleted, and with
 Replayed over 250 ledger commits on main it fired on nothing, but a replay on
 main cannot tell D's base-relative parts from no rule at all, since each commit's
 base is its parent; that replay is evidence about the corpus, not about D (Fable,
-2026-12-09, reviewing FND-425). A stacked PR's parent rows are not fixed at the child's base before
-the parent merges, so they fall under rule A, which takes a rewrite to the
-child's number; `strict` branch protection closes that: the child's last CI run
-has main's tip as its base, where the parent's squash has made them fixed.
+2026-12-09, reviewing FND-425).
+
+A stacked PR's parent rows are not fixed at the child's base before the parent
+merges, so they fall under rule A, which takes a rewrite to the child's number
+(FND-491: renumbering #779 with a global replace rewrote #777's rows, and with
+`--pr 779` the replace turned the expected red green). `strict` closes it late,
+and only when main has moved: the child's run after a main merge has main's tip
+as its base, where the parent's squash has made the rows fixed. So rule D is
+also judged against a second base, the change base K: `--base-ref NAME` gives
+`merge-base HEAD origin/NAME`, the PR's base branch (CI passes
+`github.base_ref`; check-all asks `gh` for the open PR's base). A row fixed at
+either base and on disk keeps that base's numbers, and a row fixed at either
+may not be deleted. K is used for rule D ONLY: rule A's turned-fixed set,
+citation ancestry and every `--pr` check stay on the base, so a stacked PR's
+run stays red while its parent is unmerged, and the green that main sees is
+still decided at main's base (exempting the parent's rows from rule A would let
+a child retargeted to main merge on its stale green). Without `--base-ref`, K
+is the base and the checker names any `origin/` branch HEAD carries beyond the
+base, as a hint; a `--base-ref` whose merge-base lies on main's history prints
+that the change base holds nothing beyond main.
 
 Usage:
   scripts/check-findings-ledger.py          # exit 1 on any malformed row,
                                             # exit 2 if git history or the base
                                             # is unavailable
-  scripts/check-findings-ledger.py [--ledger PATH] [--base REF] [--pr N]
+  scripts/check-findings-ledger.py [--ledger PATH] [--base REF] [--base-ref NAME] [--pr N]
 
-  --base REF  the base every rule compares against -- row states, cited
-              commits, merged PRs (default:
-              `git merge-base HEAD origin/main`; neither -> exit 2)
-  --pr N      this PR's number (CI passes it on a pull_request run)
+  --base REF       the base every rule compares against -- row states, cited
+                   commits, merged PRs (default:
+                   `git merge-base HEAD origin/main`; neither -> exit 2)
+  --base-ref NAME  the PR's base branch: rule D is also judged against
+                   `merge-base HEAD refs/remotes/origin/NAME` (FND-491); an
+                   unknown NAME exits 2. `--base` does not move it.
+  --pr N           this PR's number (CI passes it on a pull_request run)
 """
 
 import re
@@ -208,6 +227,36 @@ def resolve_base(base_arg: str | None) -> tuple[str, str] | None:
     return r.stdout.strip(), "merge-base origin/main"
 
 
+def resolve_change_base(name: str) -> str | None:
+    """K for rule D: `merge-base HEAD refs/remotes/origin/NAME`, or None (the
+    caller exits 2). Never a fallback to the base: a named branch that is not
+    there is a red, not a check that looked at main instead (FND-491)."""
+    ref = f"refs/remotes/origin/{name}"
+    r = git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+    if r.returncode != 0:
+        print(
+            f"check-findings-ledger: --base-ref {name!r}: no origin/{name} "
+            f"({ref}); fetch it, or pass the PR's base branch",
+            file=sys.stderr,
+        )
+        return None
+    r = git("merge-base", "HEAD", ref)
+    if r.returncode != 0:
+        print(
+            f"check-findings-ledger: HEAD and origin/{name} share no history",
+            file=sys.stderr,
+        )
+        return None
+    return r.stdout.strip()
+
+
+def stacked_candidates(base: str) -> list[str]:
+    """`origin/` branches HEAD carries beyond the base: a hint, never a verdict."""
+    r = git("for-each-ref", "--format=%(refname:short)", "--merged", "HEAD",
+            "--no-merged", base, "refs/remotes/origin/")
+    return [n for n in r.stdout.split() if n not in ("origin/HEAD", "origin/main", "origin")]
+
+
 def base_states(base: str) -> dict[str, tuple[str, str]]:
     """{FND-id: (state, row line)} of the ledger at `base`; {} if the file is
     absent there.
@@ -248,11 +297,11 @@ def merged_prs(base: str) -> set[int]:
 
 
 def parse_args(argv: list[str]) -> dict | None:
-    opts: dict = {"base": None, "pr": None}
+    opts: dict = {"base": None, "base-ref": None, "pr": None}
     it = iter(argv)
     for a in it:
         val = next(it, None)
-        if a not in ("--ledger", "--base", "--pr") or val is None:
+        if a not in ("--ledger", "--base", "--base-ref", "--pr") or val is None:
             return None
         if a == "--pr":
             if not re.fullmatch(r"[1-9]\d*", val):
@@ -268,7 +317,8 @@ def main() -> int:
     opts = parse_args(sys.argv[1:])
     if opts is None:
         print(
-            f"usage: {sys.argv[0]} [--ledger PATH] [--base REF] [--pr N]", file=sys.stderr
+            f"usage: {sys.argv[0]} [--ledger PATH] [--base REF] [--base-ref NAME] [--pr N]",
+            file=sys.stderr,
         )
         return 2
     if opts.get("ledger"):
@@ -282,7 +332,28 @@ def main() -> int:
         return 2
     base, how = resolved
     print(f"rule A: base {base[:7]} ({how})")
+    ref_name = opts["base-ref"]
+    if ref_name is None:
+        change = base
+        print(f"rule D: change base {change[:7]} (= base, no --base-ref)")
+        for c in stacked_candidates(base):
+            print(
+                f"rule D: HEAD carries {c} beyond main; if stacked, set "
+                f"LEDGER_BASE_REF={c.removeprefix('origin/')}"
+            )
+    else:
+        k = resolve_change_base(ref_name)
+        if k is None:
+            return 2
+        change = k
+        print(f"rule D: change base {change[:7]} (merge-base origin/{ref_name})")
+        if ref_name != "main" and git("merge-base", "--is-ancestor", change, base).returncode == 0:
+            print(
+                f"rule D: change base holds nothing beyond main: origin/{ref_name} "
+                f"was rebased, force-pushed or merged; judged against the base alone"
+            )
     before = base_states(base)
+    before_k = base_states(change) if change != base else before
     pr = opts["pr"]
     merged = merged_prs(base) if pr is not None else set()
     hashes_judged = 0
@@ -359,10 +430,15 @@ def main() -> int:
                 f"PR (draft is fine), then write FIXED in #N"
             )
         base_state, base_line = before.get(fid, (None, ""))
-        # Rule D: a row fixed at the base keeps every PR number it carried.
-        if state == "fixed" and base_state == "fixed":
+        k_state, k_line = before_k.get(fid, (None, ""))
+        # Rule D: a row fixed at the base, or at the change base (FND-491),
+        # keeps every PR number it carried there.
+        if state == "fixed" and "fixed" in (base_state, k_state):
             compared += 1
-            lost = Counter(PR_NUMBER.findall(base_line)) - Counter(PR_NUMBER.findall(line))
+        here = Counter(PR_NUMBER.findall(line))
+        lost = Counter()
+        if state == "fixed" and base_state == "fixed":
+            lost = Counter(PR_NUMBER.findall(base_line)) - here
             if lost:
                 gone = ", ".join(f"#{n}" for n in sorted(lost.elements(), key=int))
                 problems.append(
@@ -371,6 +447,19 @@ def main() -> int:
                     f"rewrote merged rows, FND-421). To correct a miscited number, keep "
                     f"the old one on the line: \"FIXED in #N; was miscited as #M\""
                 )
+        if state == "fixed" and k_state == "fixed" and before_k is not before:
+            # What the base already reported is not said twice.
+            lost_k = Counter(PR_NUMBER.findall(k_line)) - here - lost
+            if lost_k:
+                gone = ", ".join(f"#{n}" for n in sorted(lost_k.elements(), key=int))
+                problems.append(
+                    f"{LEDGER}:{lineno}: {fid} was fixed at the change base (origin/"
+                    f"{ref_name}) and has lost {gone}; a stacked parent's PR numbers are "
+                    f"kept (a replace keyed on one PR's number rewrote its parent's rows, "
+                    f"FND-491). Restore them, or merge `origin/{ref_name}` if it moved; "
+                    f"to correct a miscited number, keep the old one on the line"
+                )
+        if state == "fixed" and base_state == "fixed":
             bm = ROW.match(base_line)
             base_fix = Counter(FIX_PHRASE.findall(bm.group(5) if bm else ""))
             added = Counter(FIX_PHRASE.findall(evidence)) - base_fix
@@ -416,6 +505,12 @@ def main() -> int:
             f"{LEDGER}: {fid} was fixed at the base and is gone; a merged row is not "
             f"deleted (rule D, FND-421)"
         )
+    fixed_at_k = [f for f, (st, _) in before_k.items() if st == "fixed"]
+    for fid in sorted(f for f in fixed_at_k if f not in seen and f not in fixed_at_base):
+        problems.append(
+            f"{LEDGER}: {fid} was fixed at the change base (origin/{ref_name}) and is "
+            f"gone; a stacked parent's row is not deleted (rule D, FND-491)"
+        )
     if order != sorted(order, reverse=True):
         problems.append(f"{LEDGER}: rows must be newest-first (descending FND- number)")
 
@@ -423,7 +518,7 @@ def main() -> int:
     print(f"citations: {hashes_judged} bare commit hash{'' if hashes_judged == 1 else 'es'} judged against base {base[:7]}")
     print(
         f"rule D: {len(fixed_at_base)} row{'' if len(fixed_at_base) == 1 else 's'} fixed at "
-        f"the base, {compared} compared"
+        f"the base, {len(fixed_at_k)} at the change base, {compared} compared"
     )
     if pr is None:
         print("rule A: PR number not given; the cited number is checked in CI only")

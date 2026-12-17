@@ -37,6 +37,17 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   (FND-495, #789). Any sibling test that panicked meanwhile failed with no
   message, and a failure inside the test would have left the hook silenced for
   the rest of the binary. libtest's capture already hides the deliberate panic.
+
+- **The findings-ledger checker's rule D sees a stacked branch rewrite its
+  parent's rows** (FND-491, #788). `check-findings-ledger.py --base-ref NAME`
+  also judges rule D against `merge-base HEAD origin/NAME`, so a row fixed on
+  the PR's base branch keeps its PR numbers and is not deleted. Renumbering a
+  stacked PR with a global replace had rewritten its parent's rows, and with
+  `--pr` the replace turned the expected red green. Rule A, citation ancestry
+  and `--pr` stay on main's base. CI passes `github.base_ref`; `check-all.sh`
+  takes the open PR's base branch from `gh` (`scripts/ledger-base-ref.sh`,
+  `LEDGER_BASE_REF` overrides), else main with the reason printed.
+
 - **`the_shared_gpu_context_is_built_at_most_once` no longer fails at random**
   (FND-485, #785). Two sibling unit tests of the GPU re-run policy dropped the
   process-wide GPU context on their re-run, and libtest runs them in parallel
@@ -124,6 +135,19 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   code page, so a deck named with a non-ASCII character (`ANTÄ.nec`) ran under
   4nec2's own kernel and was refused by fnec. fnec now decodes them with
   `MultiByteToWideChar`, refuses an undefined byte or a NUL by name, and keeps
+  the report text it writes ASCII. Deck content was still read as UTF-8
+  until FND-489 (below).
+- **As 4nec2's kernel, fnec reads a deck's bytes as they stand** (FND-489,
+  #787). A `CM` line written in 4nec2's code page (`f\xfcr` in CP 1252) was
+  refused ("stream did not contain valid UTF-8"), where 4nec2's own kernel
+  solved the deck. The kernel now runs fnec with `--deck-bytes`, its own
+  argument: the deck is not decoded, each byte above 0x7F is carried through
+  the solve and printed back into the `.out` as the same byte, so the comment
+  reaches 4nec2 as the deck held it, cut at 76 bytes. Under Wine (CP 1252)
+  three decks' comment lines are byte-identical to 4nec2 V5.9.3's
+  `nec2dxs1K5.exe`. A deck outside the kernel is still read as UTF-8 and
+  refused otherwise (a clearer refusal is FND-498).
+
   the report text it writes ASCII. Deck content is still read as UTF-8.
 
 - **`pi-remote-benchmark.sh` refuses the `hybrid` scenario** (FND-480, #776).
