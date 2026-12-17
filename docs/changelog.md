@@ -33,6 +33,10 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`nec_accel`'s unit tests reach the FND-485 guard through the crate's own
+  name too** (FND-499, #790). The self dev-dependency that turns the `wgpu`
+  feature on linked a second copy of the crate into the unit-test binary, with
+  its own GPU context; `extern crate self` now shadows it there.
 - **`the_shared_gpu_context_is_built_at_most_once` no longer fails at random**
   (FND-485, #785). Two sibling unit tests of the GPU re-run policy dropped the
   process-wide GPU context on their re-run, and libtest runs them in parallel
