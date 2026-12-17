@@ -33,6 +33,10 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A `nec_worker` unit test no longer replaces the process-wide panic hook**
+  (FND-495, #789). Any sibling test that panicked meanwhile failed with no
+  message, and a failure inside the test would have left the hook silenced for
+  the rest of the binary. libtest's capture already hides the deliberate panic.
 - **`the_shared_gpu_context_is_built_at_most_once` no longer fails at random**
   (FND-485, #785). Two sibling unit tests of the GPU re-run policy dropped the
   process-wide GPU context on their re-run, and libtest runs them in parallel
