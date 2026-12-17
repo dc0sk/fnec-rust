@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/cli-guide.md
 status: living
-last_updated: 2026-12-13
+last_updated: 2026-12-17
 ---
 
 # CLI Guide — fnec (v0.26.0)
@@ -659,7 +659,7 @@ diag: mode=hallen pulse_rhs=Nec2 exec=cpu freq_mhz=14.200000 abs_res=3.456789e-1
 | `contact` | `yes` when the deck touches PEC and solved as its image problem |
 | `drive` | `voltage`, `current` (an `EX 4` source) or `planewave` |
 | `ground` | `free`, `pec`, `finite` |
-| `gsolver` | Over a finite ground: `rcm`, or `sommerfeld-applied` / `-declined` / `-declined-resolution` (a segment longer than its height, FND-325) / `-declined-receive` / `-declined-nonphysical` (the correction would have made the resistance non-positive, FND-481); `mpie-exact` under `--solver mpie`, which fills the exact Sommerfeld kernels itself; `n/a` otherwise. With `sommerfeld-applied` only the feedpoint impedance carries the surface-wave correction. The row's V and I, the current table and the pattern come from the reflection-coefficient solve, so I ≠ V/Z, and an `info:` line says so once per run (FND-286). Under `--output-format json` each record of a point the correction was requested for carries this value as `gsolver` (FND-488) |
+| `gsolver` | Over a finite ground: `rcm`, or `sommerfeld-applied` / `-applied-below-band` (applied below the 0.01 λ it is measured accurate to, where the resistance reads low, FND-497) / `-declined` / `-declined-resolution` (a segment longer than its height, FND-325) / `-declined-receive` / `-declined-nonphysical` (the correction would have made the resistance non-positive, FND-481); `mpie-exact` under `--solver mpie`, which fills the exact Sommerfeld kernels itself; `n/a` otherwise. The values are read by prefix: one beginning `sommerfeld-applied` means the impedance includes the correction (a suffix qualifies it); one beginning `sommerfeld-declined` means it is the `rcm` one. With an applied value only the feedpoint impedance carries the surface-wave correction. The row's V and I, the current table and the pattern come from the reflection-coefficient solve, so I ≠ V/Z, and an `info:` line says so once per run (FND-286). Under `--output-format json` each record of a point the correction was requested for carries this value as `gsolver` (FND-488) |
 | `loads` | Where the run's loads came from: `none`, `deck` (`LD` cards), `config` (`--loads-config`), `deck+config` |
 | `fill_exec` | Where the host Z-matrix was filled: always `cpu` (in f64) since FND-307. On a resident point (`solve_exec=gpu`) the device fills its own f32 matrix for its solve, and this f64 one is what its currents are checked against (`rel_res`); a point the device declines — before the solve (a load, a bend, a ground; FND-293) or at run time (no adapter, a lost device, a rejected answer) — is solved from it in f64, as `--exec cpu` and a `--hosts` worker do. It read `gpu` at 128 segments or more until FND-307, when the host matrix was the device's f32 fill. The key stays for the parity sweep and the FND-293 record |
 | `solve_exec`, `rp_exec`, `nf_exec` | The executor that produced the solve, the radiation pattern and the near field (`cpu`, `gpu`, `none` when the deck asked for no such stage, or `skipped` when the deck has an `RP`/`NE`/`NH` card and the run does not compute it: `--output-format json` prints feedpoint impedances only, and so does a probe — `fnec match`, `converge`, `sweep --resonance` — FND-359) |
@@ -835,7 +835,9 @@ its height leaves the correction's midpoint reaction sum unresolved — a horizo
 finer is not offered, because a resolved mesh at that height falls in the next
 regime. Below 0.01 λ the correction applies but is first-order in the current and
 reads R 6–23 % low at 0.002–0.01 λ on a λ/2 dipole (measured against nec2c), and
-further off on a longer wire: the `info:` line says so, and the low-height warning
+further off on a longer wire: the `info:` line says so, the `diag:` line (and the
+JSON record's `gsolver`) reads `sommerfeld-applied-below-band`, `fnec match` adds a
+`NOTE` that the matched resistance reads low (FND-497), and the low-height warning
 names only the MPIE, which is within 1–3 % of nec2c there on the λ/2 dipole. On a
 1.5 λ wire the only comparison is fnec's own MPIE (nec2c's `GN 2` is not a reference
 once two segments are about a wavelength apart below 0.25 λ, FND-367): against
