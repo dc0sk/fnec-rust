@@ -55,6 +55,10 @@ pub struct ParsedArgs {
     /// `FNEC_HALLEN_REL_RESIDUAL_CAVEAT` and the 1e-5 default.
     pub hallen_residual_caveat_cli: Option<f64>,
     pub hosts_path: Option<PathBuf>,
+    /// `--deck-bytes`: the 4nec2 kernel's own argument (FND-489), not in USAGE.
+    /// The deck is read as bytes, not UTF-8 (`deck_bytes`), and the NEC-2D
+    /// report maps them back, so a comment reaches the `.out` as the deck held it.
+    pub deck_bytes: bool,
     pub path: PathBuf,
 }
 
@@ -77,6 +81,7 @@ pub fn parse_args(args: &[String]) -> Result<ParsedArgs, String> {
     let mut hosts_path: Option<PathBuf> = None;
     let mut deck_path: Option<PathBuf> = None;
     let mut experimental_solver = false;
+    let mut deck_bytes = false;
 
     let mut i = 1usize;
     while i < args.len() {
@@ -158,6 +163,9 @@ pub fn parse_args(args: &[String]) -> Result<ParsedArgs, String> {
             }
             "--experimental-solver" => {
                 experimental_solver = true;
+            }
+            "--deck-bytes" => {
+                deck_bytes = true;
             }
             "--bench-format" => {
                 i += 1;
@@ -294,6 +302,22 @@ pub fn parse_args(args: &[String]) -> Result<ParsedArgs, String> {
     }
 
     let path = deck_path.ok_or_else(|| "missing deck path".to_string())?;
+    // FND-489: only the NEC-2D writer maps the deck's bytes back; any other
+    // report would print them as private-use characters. And a `--vars` value
+    // is UTF-8 text that would land among the deck's code-page bytes.
+    if deck_bytes && output_format != OutputFormat::Nec2d {
+        return Err(
+            "--deck-bytes is the 4nec2 kernel's own argument and needs --output-format nec2d"
+                .to_string(),
+        );
+    }
+    if deck_bytes && vars_path.is_some() {
+        return Err(
+            "--deck-bytes is the 4nec2 kernel's own argument and is refused with --vars: \
+             a substituted value is UTF-8 text, the deck's bytes are not"
+                .to_string(),
+        );
+    }
     // FND-080: the pulse bases run only on explicit request. They are kept for
     // experiment, and nothing about their output may read as a validated result.
     if matches!(solver_mode, SolverMode::Pulse | SolverMode::Continuity) && !experimental_solver {
@@ -321,6 +345,7 @@ pub fn parse_args(args: &[String]) -> Result<ParsedArgs, String> {
         sin_fallback_rel_max_cli,
         hallen_residual_caveat_cli,
         hosts_path,
+        deck_bytes,
         path,
     })
 }
