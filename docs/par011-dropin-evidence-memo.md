@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/par011-dropin-evidence-memo.md
 status: living
-last_updated: 2026-10-16
+last_updated: 2026-12-16
 ---
 
 # PAR-011 Drop-In Compatibility Evidence Memo
@@ -113,7 +113,11 @@ in 4nec2 itself, with no kernel call.
 
 - **Preprocessed in full.** `SY` symbols are evaluated, `#12` wire gauges become
   radii, `50%` segment references are resolved, and comments are stripped
-  (`Example3`).
+  (`Example3`): 4nec2's `'` comment lines, not the `CM`/`CE` cards.
+  `CM`/`CE` cards pass through, code-page bytes included: on 2026-12-16 (FND-489,
+  Wine, CP 1252, original kernels) a deck whose `CM` line held the CP-1252 byte
+  0xFC was written to the `.inp` byte for byte, less its final `EN`, under "Use
+  original file".
 - **`RP` is substituted.** In *Far Field pattern* mode, 4nec2's own `RP` replaces
   the deck's, for example `RP 0 37 73 1003 -180 0 5 5`.
 - **`EN` is usually dropped.** "Use original file" passes the deck through

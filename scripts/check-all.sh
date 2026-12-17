@@ -154,7 +154,13 @@ fi
 run "cargo audit" cargo audit
 run "cargo deny" cargo deny check bans licenses sources
 
-for c in check-changelog-headings check-findings-ledger check-path-inventory \
+# Rule D also against this branch's PR base branch, so a stacked branch's
+# rewrite of its parent's rows is red here, not after the parent merges
+# (FND-491). The helper says where the name came from; empty is main alone.
+LEDGER_REF="$(bash scripts/ledger-base-ref.sh)"
+run "check-findings-ledger" python3 scripts/check-findings-ledger.py \
+    ${LEDGER_REF:+--base-ref "$LEDGER_REF"}
+for c in check-changelog-headings check-path-inventory \
          check-release-tags check-binding-version check-hooks-take-lock \
          check-physical-constants check-scratch-paths \
          check-json-string-interpolation check-env-var; do
