@@ -405,3 +405,64 @@ fn the_text_report_still_builds_every_table() {
     assert!(stderr.contains("rp_exec=cpu nf_exec=cpu"), "{stderr}");
     assert!(!stderr.contains("feedpoint impedances only"), "{stderr}");
 }
+
+/// A λ/2 dipole at 14.2 MHz, 21 segments, `h` metres over the `ground` card.
+fn dipole_over(h: f64, ground: &str) -> String {
+    format!(
+        "CE\nGW 1 21 -5.278 0 {h} 5.278 0 {h} 0.001\nGE {ge}\n{ground}EX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n",
+        ge = i32::from(!ground.is_empty()),
+    )
+}
+
+/// FND-488: a record carries `gsolver` only where `--ground-solver sommerfeld`
+/// was in play. Absent, not `null` and not the `diag:` line's wider value, on a
+/// finite-ground deck run plain, with `rcm` and under the MPIE (`mpie-exact`,
+/// with the correction asked for), and with the correction asked for over free
+/// space and over a perfect ground, where there is no finite ground to correct.
+#[test]
+fn json_carries_no_gsolver_without_the_correction() {
+    let finite = dipole_over(1.056, "GN 2 0 0 0 13 0.005\n");
+    let free = dipole_over(0.0, "");
+    let pec = dipole_over(1.056, "GN 1\n");
+    for (label, deck, args, diag) in [
+        ("finite, plain", &finite, &[][..], "rcm"),
+        (
+            "finite, rcm",
+            &finite,
+            &["--ground-solver", "rcm"][..],
+            "rcm",
+        ),
+        (
+            "finite, mpie + sommerfeld",
+            &finite,
+            &["--solver", "mpie", "--ground-solver", "sommerfeld"][..],
+            "mpie-exact",
+        ),
+        (
+            "free space + sommerfeld",
+            &free,
+            &["--ground-solver", "sommerfeld"][..],
+            "n/a",
+        ),
+        (
+            "PEC + sommerfeld",
+            &pec,
+            &["--ground-solver", "sommerfeld"][..],
+            "n/a",
+        ),
+    ] {
+        let path = common::TempDeck::new("json-gsolver.nec", deck);
+        let out = run_fnec(&[args, &["--output-format", "json"]].concat(), path.path());
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(out.status.success(), "{label}: {stderr}");
+        // The case is the one named: its diag line says so.
+        common::assert_diag_field(&stderr, "gsolver", diag);
+        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(!stdout.contains("gsolver"), "{label}: {stdout}");
+        assert_eq!(
+            common::assert_json_gsolver_matches_diag(&stdout, &stderr),
+            [None],
+            "{label}"
+        );
+    }
+}
