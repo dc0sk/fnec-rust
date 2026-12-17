@@ -33,6 +33,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The findings-ledger checker's rule D sees a stacked branch rewrite its
+  parent's rows** (FND-491, #788). `check-findings-ledger.py --base-ref NAME`
+  also judges rule D against `merge-base HEAD origin/NAME`, so a row fixed on
+  the PR's base branch keeps its PR numbers and is not deleted. Renumbering a
+  stacked PR with a global replace had rewritten its parent's rows, and with
+  `--pr` the replace turned the expected red green. Rule A, citation ancestry
+  and `--pr` stay on main's base. CI passes `github.base_ref`; `check-all.sh`
+  takes the open PR's base branch from `gh` (`scripts/ledger-base-ref.sh`,
+  `LEDGER_BASE_REF` overrides), else main with the reason printed.
+
 - **`the_shared_gpu_context_is_built_at_most_once` no longer fails at random**
   (FND-485, #785). Two sibling unit tests of the GPU re-run policy dropped the
   process-wide GPU context on their re-run, and libtest runs them in parallel
