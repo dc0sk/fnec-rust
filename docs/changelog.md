@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-12-16
+last_updated: 2026-12-17
 ---
 
 # Changelog
@@ -32,6 +32,17 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   does. `fnec match` notes a block whose correction was declined.
 
 ### Fixed
+
+- **`scripts/check-all.sh` keeps a failing step's full log** (FND-494, #793).
+  Every step wrote one fixed file on the tmpfs, the gate printed its last 25
+  lines, and the next step truncated it. Each gate run now has its own
+  directory under `~/.cache/fnec/gate-logs/` (`FNEC_GATE_LOG_DIR` overrides),
+  one log per step; a failing step's log is kept and the gate prints its full
+  path and line count with the step's own exit status. A run with no failure
+  leaves nothing behind; the last 10 failing runs are kept
+  (`FNEC_GATE_LOGS_KEEP`). A log that cannot be written is reported as
+  `LOG UNWRITABLE`, not as the step failing. The GPU re-run log moved into the
+  run directory too. Self-test `scripts/test-gate-step-log.sh`.
 
 - **`the_shared_gpu_context_is_built_at_most_once` no longer fails at random**
   (FND-485, #785). Two sibling unit tests of the GPU re-run policy dropped the
