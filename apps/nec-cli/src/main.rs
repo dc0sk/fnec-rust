@@ -6,6 +6,7 @@ mod ansi;
 mod bench;
 mod cli_args;
 mod converge_cmd;
+mod deck_bytes;
 mod device_pattern;
 mod exec_calibration;
 mod exec_profile;
@@ -301,6 +302,13 @@ fn json_document(
                 .as_ref()
                 .map(|c| format!(",\"caveat\":{}", json_write::json_str(c)))
                 .unwrap_or_default();
+            // What became of a `--ground-solver sommerfeld` request at this
+            // point, the `diag:` line's value (FND-488). Present only where one
+            // was requested, like `caveat`: every other record is unchanged.
+            let gsolver = summary
+                .gsolver
+                .map(|g| format!(",\"gsolver\":{}", json_write::json_str(g)))
+                .unwrap_or_default();
             // Every feedpoint, always present, in the text report's order
             // (FND-291). The top-level fields stay the first feedpoint's, so a
             // consumer that reads `records[i]["z_re"]` is unchanged, and the array
@@ -320,7 +328,7 @@ fn json_document(
                 .map(|t| input_impedance_json(t, i))
                 .unwrap_or_default();
             format!(
-                "{{\"freq_mhz\":{freq_mhz},{fields}{caveat},\"feedpoints\":[{feedpoints}]{input_impedance}}}",
+                "{{\"freq_mhz\":{freq_mhz},{fields}{caveat}{gsolver},\"feedpoints\":[{feedpoints}]{input_impedance}}}",
                 freq_mhz = json_write::json_f64(summary.freq_mhz),
                 fields = feedpoint_json_fields(summary.tag, summary.seg, summary.z_re, summary.z_im),
             )
@@ -497,6 +505,7 @@ fn main() -> ExitCode {
         sin_fallback_rel_max_cli,
         hallen_residual_caveat_cli,
         hosts_path,
+        deck_bytes,
         path,
     } = match parse_args(&args) {
         Ok(v) => v,
@@ -566,7 +575,15 @@ fn main() -> ExitCode {
         }
     };
 
-    let input = match std::fs::read_to_string(&path) {
+    // FND-489: as 4nec2's kernel (`--deck-bytes`), the deck's bytes as they
+    // stand, each byte above 0x7F one private-use character that the NEC-2D
+    // print maps back; everywhere else UTF-8, and anything else refused.
+    let read = if deck_bytes {
+        std::fs::read(&path).map(|b| deck_bytes::bytes_to_text(&b))
+    } else {
+        std::fs::read_to_string(&path)
+    };
+    let input = match read {
         Ok(s) => s,
         Err(e) => {
             eprintln!("error: cannot read '{}': {e}", path.display());
@@ -1270,6 +1287,21 @@ fn main() -> ExitCode {
             &nec2d_points,
             run_start.elapsed().as_secs_f64(),
         ) {
+            // FND-489: under `--deck-bytes` the deck's bytes go back out as
+            // they came in, so a comment reaches 4nec2 in its own code page.
+            // A failed write is the run's failure: the kernel then writes its
+            // failure to the `.out`, not a report cut short.
+            Ok(text) if deck_bytes => {
+                use std::io::Write;
+                let mut stdout = std::io::stdout().lock();
+                if let Err(e) = stdout
+                    .write_all(&deck_bytes::text_to_bytes(&text))
+                    .and_then(|()| stdout.flush())
+                {
+                    eprintln!("error: cannot write the NEC-2D report: {e}");
+                    return ExitCode::FAILURE;
+                }
+            }
             Ok(text) => print!("{text}"),
             Err(e) => {
                 eprintln!("error: {e}");
@@ -1626,6 +1658,9 @@ fn distributed_sweep_summary(
             z_re,
             z_im,
         }],
+        // The controller refuses `--ground-solver sommerfeld`, so no correction
+        // is ever requested of a distributed point.
+        gsolver: None,
     }
 }
 
@@ -2464,6 +2499,38 @@ mod tests {
             warnings.len() == 1 && warnings[0].contains("30.900000"),
             "{warnings:?}"
         );
+    }
+
+    /// FND-488: a record without a requested correction is byte-identical to the
+    /// record before the field existed; with one, `gsolver` sits after the
+    /// top-level fields and before `feedpoints`, written by `json_str`.
+    #[test]
+    fn a_record_carries_gsolver_only_when_a_correction_was_requested() {
+        let (deck, segs) = deck_and_segs(
+            "GW 1 21 0 0 -2.5 0 0 2.5 0.001\nGE 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 29.9 1\nEN\n",
+        );
+        let mut row = distributed_sweep_summary(29.9, 3.0, 4.0, &deck, &segs);
+        assert_eq!(row.gsolver, None);
+        let fields = "\"tag\":1,\"seg\":11,\"z_re\":3.0,\"z_im\":4.0,\"z_abs\":5.0,\
+                      \"z_arg_deg\":53.13010235415598";
+        let (doc, _) = json_document(&deck, &segs, std::slice::from_ref(&row), &[], &[29.9e6]);
+        assert_eq!(
+            doc,
+            format!("[{{\"freq_mhz\":29.9,{fields},\"feedpoints\":[{{{fields}}}]}}]")
+        );
+        row.gsolver = Some("sommerfeld-declined-nonphysical");
+        let (doc, _) = json_document(&deck, &segs, std::slice::from_ref(&row), &[], &[29.9e6]);
+        assert_eq!(
+            doc,
+            format!(
+                "[{{\"freq_mhz\":29.9,{fields},\"gsolver\":\"sommerfeld-declined-nonphysical\",\
+                 \"feedpoints\":[{{{fields}}}]}}]"
+            )
+        );
+        // Through `json_str`: a value needing an escape is escaped.
+        row.gsolver = Some("a\"b");
+        let (doc, _) = json_document(&deck, &segs, std::slice::from_ref(&row), &[], &[29.9e6]);
+        assert!(doc.contains(r#","gsolver":"a\"b","#), "{doc}");
     }
 
     fn row(z_re: f64) -> FeedpointRow {

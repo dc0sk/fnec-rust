@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/cli-guide.md
 status: living
-last_updated: 2026-12-13
+last_updated: 2026-12-16
 ---
 
 # CLI Guide — fnec (v0.26.0)
@@ -34,6 +34,7 @@ is a usage error naming it; rename the file.
 - A deck fnec refuses or cannot read becomes the failure 4nec2's kernel writes: its reason in the output file and no `RUN TIME` line. 4nec2 then reports a NEC error and shows the text. The exit status is 0 whenever the output file was written, as the kernel's is, and 1 when stdin names no output file. At a terminal it prints its usage and exits 2.
 - Under one of 4nec2's kernel names (`nec2dxs500`, `nec2dxs1K5`, `nec2dxs3k0`, `nec2dxs5k0`, `nec2dxs8k0`, `nec2dxs11k`, case-insensitive, or a name containing `4nec2`) and with no arguments, fnec is this kernel. With a deck argument the same name is plain fnec. The earlier filename-steered `--exec hybrid` default and its warnings are retired.
 - The kernel solves on the CPU (`--exec cpu`) for now.
+- The kernel runs fnec on the deck as `--exec cpu --output-format nec2d --deck-bytes`. `--deck-bytes` is the kernel's own argument, not for general use, and is not in the usage line: the deck is read as bytes rather than UTF-8, each byte above 0x7F is carried through the solve, and the NEC-2D report prints it back as the same byte, so a comment reaches 4nec2 in its own code page (FND-489). It needs `--output-format nec2d` and is refused with `--vars` (exit 2). Only stdout is mapped back: a message on stderr that quotes such a byte shows it as a private-use character (U+EF80..U+EFFF), which the kernel turns into `\xNN` before writing it to the output file. Every other way of running fnec reads a deck as UTF-8 and refuses a deck that is not.
 - In the native profile (normal `fnec` binary name), when `--exec` is omitted, startup now runs a quick execution probe and auto-selects the best available execution mode for the current workload shape.
 
 ## Options
@@ -659,7 +660,7 @@ diag: mode=hallen pulse_rhs=Nec2 exec=cpu freq_mhz=14.200000 abs_res=3.456789e-1
 | `contact` | `yes` when the deck touches PEC and solved as its image problem |
 | `drive` | `voltage`, `current` (an `EX 4` source) or `planewave` |
 | `ground` | `free`, `pec`, `finite` |
-| `gsolver` | Over a finite ground: `rcm`, or `sommerfeld-applied` / `-declined` / `-declined-resolution` (a segment longer than its height, FND-325) / `-declined-receive` / `-declined-nonphysical` (the correction would have made the resistance non-positive, FND-481); `mpie-exact` under `--solver mpie`, which fills the exact Sommerfeld kernels itself; `n/a` otherwise. With `sommerfeld-applied` only the feedpoint impedance carries the surface-wave correction. The row's V and I, the current table and the pattern come from the reflection-coefficient solve, so I ≠ V/Z, and an `info:` line says so once per run (FND-286) |
+| `gsolver` | Over a finite ground: `rcm`, or `sommerfeld-applied` / `-declined` / `-declined-resolution` (a segment longer than its height, FND-325) / `-declined-receive` / `-declined-nonphysical` (the correction would have made the resistance non-positive, FND-481); `mpie-exact` under `--solver mpie`, which fills the exact Sommerfeld kernels itself; `n/a` otherwise. With `sommerfeld-applied` only the feedpoint impedance carries the surface-wave correction. The row's V and I, the current table and the pattern come from the reflection-coefficient solve, so I ≠ V/Z, and an `info:` line says so once per run (FND-286). Under `--output-format json` each record of a point the correction was requested for carries this value as `gsolver` (FND-488) |
 | `loads` | Where the run's loads came from: `none`, `deck` (`LD` cards), `config` (`--loads-config`), `deck+config` |
 | `fill_exec` | Where the host Z-matrix was filled: always `cpu` (in f64) since FND-307. On a resident point (`solve_exec=gpu`) the device fills its own f32 matrix for its solve, and this f64 one is what its currents are checked against (`rel_res`); a point the device declines — before the solve (a load, a bend, a ground; FND-293) or at run time (no adapter, a lost device, a rejected answer) — is solved from it in f64, as `--exec cpu` and a `--hosts` worker do. It read `gpu` at 128 segments or more until FND-307, when the host matrix was the device's f32 fill. The key stays for the parity sweep and the FND-293 record |
 | `solve_exec`, `rp_exec`, `nf_exec` | The executor that produced the solve, the radiation pattern and the near field (`cpu`, `gpu`, `none` when the deck asked for no such stage, or `skipped` when the deck has an `RP`/`NE`/`NH` card and the run does not compute it: `--output-format json` prints feedpoint impedances only, and so does a probe — `fnec match`, `converge`, `sweep --resonance` — FND-359) |
@@ -866,7 +867,8 @@ decline names a larger `--factors` or `--solver mpie` instead of `fnec converge`
 says so once, after the sweep, naming the declined frequencies; the per-point warning
 prints only on a single-frequency run. `fnec match` prices the `rcm` impedance of a
 declined point and exits 0, the solve's warning on its stderr (as for every decline,
-FND-325). `fnec converge` marks a row whose meshes priced different models — one
+FND-325), and the block carries a `NOTE` naming the decline (`notes[]` in JSON; FND-488),
+also on a sweep, where the per-point warning is held back. `fnec converge` marks a row whose meshes priced different models — one
 applied, another declined, for any reason — `SETTLED not-comparable`.
 
 The correction is a feedpoint-impedance delta only: currents and patterns are

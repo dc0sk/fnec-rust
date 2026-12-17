@@ -21,6 +21,15 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   decline is a fault of the moment (no adapter, a failed device) that one re-run
   may clear, rather than one of its input. The GPU tests decide their re-run
   through it instead of a copied match arm.
+- **`--output-format json` records say whether their impedance carries the
+  Sommerfeld correction** (FND-488, #786): each record of a point the correction
+  was requested for (`--ground-solver sommerfeld`) carries `gsolver`, the `diag:`
+  line's value for that point — `sommerfeld-applied`, or a value beginning
+  `sommerfeld-declined` where `z` is the reflection-coefficient result. The key
+  is absent where the correction was not in play (the flag not given,
+  `--solver mpie`, no finite ground, `--hosts`); absent says nothing about
+  whether `z` includes the ground's surface wave, which under `--solver mpie` it
+  does. `fnec match` notes a block whose correction was declined.
 
 ### Fixed
 
@@ -33,6 +42,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   and `--pr` stay on main's base. CI passes `github.base_ref`; `check-all.sh`
   takes the open PR's base branch from `gh` (`scripts/ledger-base-ref.sh`,
   `LEDGER_BASE_REF` overrides), else main with the reason printed.
+
+- **`the_shared_gpu_context_is_built_at_most_once` no longer fails at random**
+  (FND-485, #785). Two sibling unit tests of the GPU re-run policy dropped the
+  process-wide GPU context on their re-run, and libtest runs them in parallel
+  with the counting test, which then built a second device. The re-run's reset
+  is now a parameter: the unit tests count it, and one inner function wires the
+  real drop for `gpu_attempt` and `gpu_attempt_with`. The calls that change the
+  shared context panic in the crate's unit tests, a structural test holds each
+  `tests/*.rs` file that touches it to one `#[test]`, and the assertion names
+  the possible causes.
 
 - **The Hallén corner term is resolved on long sections** (FND-487, FND-456,
   #783). Each row's corner integral was formed from scratch with a fixed
@@ -111,6 +130,19 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   code page, so a deck named with a non-ASCII character (`ANTÄ.nec`) ran under
   4nec2's own kernel and was refused by fnec. fnec now decodes them with
   `MultiByteToWideChar`, refuses an undefined byte or a NUL by name, and keeps
+  the report text it writes ASCII. Deck content was still read as UTF-8
+  until FND-489 (below).
+- **As 4nec2's kernel, fnec reads a deck's bytes as they stand** (FND-489,
+  #787). A `CM` line written in 4nec2's code page (`f\xfcr` in CP 1252) was
+  refused ("stream did not contain valid UTF-8"), where 4nec2's own kernel
+  solved the deck. The kernel now runs fnec with `--deck-bytes`, its own
+  argument: the deck is not decoded, each byte above 0x7F is carried through
+  the solve and printed back into the `.out` as the same byte, so the comment
+  reaches 4nec2 as the deck held it, cut at 76 bytes. Under Wine (CP 1252)
+  three decks' comment lines are byte-identical to 4nec2 V5.9.3's
+  `nec2dxs1K5.exe`. A deck outside the kernel is still read as UTF-8 and
+  refused otherwise (a clearer refusal is FND-498).
+
   the report text it writes ASCII. Deck content is still read as UTF-8.
 
 - **`pi-remote-benchmark.sh` refuses the `hybrid` scenario** (FND-480, #776).

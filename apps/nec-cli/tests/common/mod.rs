@@ -77,6 +77,45 @@ pub fn assert_diag_field_is_finite_nonnegative(stderr: &str, key: &str) {
     );
 }
 
+/// FND-488: the `gsolver` of every `--output-format json` record on `stdout`
+/// equals the `diag:` line's `gsolver` of the same point on `stderr`, the run's
+/// one statement of it; a diag value that names no requested correction (`rcm`,
+/// `mpie-exact`, `n/a`) is an absent key. Returns the records' list (`None` for
+/// an absent key), so a caller states its expected values once, not twice.
+pub fn assert_json_gsolver_matches_diag(stdout: &str, stderr: &str) -> Vec<Option<String>> {
+    let records: Vec<serde_json::Value> = serde_json::from_str(stdout)
+        .unwrap_or_else(|e| panic!("stdout is not a JSON array ({e}):\n{stdout}"));
+    let from_json: Vec<Option<String>> = records
+        .iter()
+        .map(|r| {
+            r.get("gsolver").map(|g| {
+                g.as_str()
+                    .unwrap_or_else(|| panic!("`gsolver` is not a string: {r}"))
+                    .to_string()
+            })
+        })
+        .collect();
+    let from_diag: Vec<Option<String>> = stderr
+        .lines()
+        .filter(|l| l.starts_with("diag: "))
+        .map(|l| {
+            let g = l
+                .split_whitespace()
+                .find_map(|f| f.strip_prefix("gsolver="))
+                .unwrap_or_else(|| panic!("a diag line without gsolver: {l}"));
+            match g {
+                "rcm" | "mpie-exact" | "n/a" => None,
+                other => Some(other.to_string()),
+            }
+        })
+        .collect();
+    assert_eq!(
+        from_json, from_diag,
+        "the records' gsolver against the diag lines'\nstdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+    from_json
+}
+
 /// A deck written to the system temp directory that deletes itself when the test
 /// ends — **including when the test panics**, which a trailing
 /// `fs::remove_file(&path)` does not.
