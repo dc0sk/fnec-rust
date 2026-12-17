@@ -320,7 +320,8 @@ fn converge_and_match_carry_the_decline() {
 /// segments (Δ/H 0.53): nec2c 148.71 + j170.92. The caveat says "R 6–23 % low";
 /// the value is pinned within 15 % so the sentence is a measured band, not prose.
 /// Measured 131.41 + j184.65 (2026-11-14): 9.7 % from nec2c, R 11.6 % low; rcm
-/// 31.25 + j21.84.
+/// 31.25 + j21.84. Measured 131.30 + j166.15 (2026-12-17, 8.0 %): the reactance
+/// moved and no change records why (FND-501).
 #[test]
 fn below_the_measured_band_the_correction_is_caveated_and_not_recommended() {
     let deck = horizontal(0.05, 189, 95);
