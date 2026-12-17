@@ -33,7 +33,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
-- **`scripts/check-all.sh` keeps a failing step's full log** (FND-494, #793).
+- **`scripts/check-all.sh` keeps a failing step's full log** (FND-494, #791).
   Every step wrote one fixed file on the tmpfs, the gate printed its last 25
   lines, and the next step truncated it. Each gate run now has its own
   directory under `~/.cache/fnec/gate-logs/` (`FNEC_GATE_LOG_DIR` overrides),
