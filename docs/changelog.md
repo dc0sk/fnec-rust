@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-12-16
+last_updated: 2026-12-17
 ---
 
 # Changelog
@@ -33,6 +33,17 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A deck that is not UTF-8 is refused naming the line and byte of its first
+  bad byte, and how to convert it** (FND-498, #794). `fnec deck.nec`,
+  `fnec converge` and `fnec match` said only "stream did not contain valid
+  UTF-8"; they now share `nec_parser::read_deck` and say, e.g., `not UTF-8
+  text: line 3, byte 5 (0xFC, file offset 16); a deck must be UTF-8. If it was
+  saved in a Windows code page, convert it, e.g. iconv -f CP1252 -t UTF-8
+  old.nec > new.nec`. A file that ends inside a UTF-8 character, and one that
+  starts with a UTF-16 byte-order mark, are named as such. The GUI's six deck
+  reads go through it too. The deck is still refused, exit 1; a file that cannot
+  be read keeps the operating system's words, and 4nec2's kernel still reads
+  the deck's bytes as they stand (FND-489).
 - **The findings-ledger checker's rule D sees a stacked branch rewrite its
   parent's rows** (FND-491, #788). `check-findings-ledger.py --base-ref NAME`
   also judges rule D against `merge-base HEAD origin/NAME`, so a row fixed on

@@ -24,7 +24,10 @@
     clippy::cast_possible_wrap
 )]
 
+mod deck_read;
 pub mod template;
+
+pub use deck_read::{decode_deck, read_deck, DeckEncodingError, DeckReadError};
 
 use nec_model::card::GEOMETRY_CARDS;
 use nec_model::card::{
