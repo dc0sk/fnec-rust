@@ -579,9 +579,12 @@ fn main() -> ExitCode {
     // stand, each byte above 0x7F one private-use character that the NEC-2D
     // print maps back; everywhere else UTF-8, and anything else refused.
     let read = if deck_bytes {
-        std::fs::read(&path).map(|b| deck_bytes::bytes_to_text(&b))
+        std::fs::read(&path)
+            .map(|b| deck_bytes::bytes_to_text(&b))
+            .map_err(|e| e.to_string())
     } else {
-        std::fs::read_to_string(&path)
+        // FND-498: a deck that is not UTF-8 is refused naming its line and byte.
+        nec_parser::read_deck(&path).map_err(|e| e.to_string())
     };
     let input = match read {
         Ok(s) => s,

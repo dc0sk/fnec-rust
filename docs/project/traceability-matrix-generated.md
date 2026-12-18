@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/project/traceability-matrix-generated.md
 status: living
-last_updated: 2026-12-05
+last_updated: 2026-12-17
 ---
 
 # Traceability matrix (generated — do not hand-edit)
@@ -17,7 +17,7 @@ the citations, then regenerate — never edit this file by hand.
 |:---|:------|:-------|:------------|:-------------|:------------|
 | FR-001 | Core solver implemented in Rust as reusable crates | implemented | high | review | review — Architectural fact — the crates/nec_* workspace layout; not a runtime behaviour. |
 | FR-002 | Provide CLI and GUI frontends (TUI optional) | implemented | high | review | review — Architectural — apps/nec-cli and apps/nec-gui both ship; GUI is display-dependent. |
-| FR-003 | Parse and execute real-world NEC deck files | implemented | high | test | `apps/nec-cli/tests/corpus_validation.rs:35` |
+| FR-003 | Parse and execute real-world NEC deck files | implemented | high | test | `apps/nec-cli/tests/corpus_validation.rs:35`<br>`apps/nec-cli/tests/deck_encoding.rs:10` |
 | FR-004 | Markdown-based project import/export in addition to NEC decks | implemented | medium | review | review — nec_project crate provides the round-trip; broader workflow is partial (see roadmap). |
 | FR-005 | 4nec2-like text reports for core analysis results | implemented | high | test | `apps/nec-cli/tests/report_contract.rs:116` |
 | FR-006 | Plugin/scripting extension mechanism, designed in phases | implemented | low | review | review — Phased extension points EP-1..4 ship in nec_model/nec_report (exercised by doctests); mechanism-level, verified by inspection. |
