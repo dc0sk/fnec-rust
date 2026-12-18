@@ -24,7 +24,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 - **`--output-format json` records say whether their impedance carries the
   Sommerfeld correction** (FND-488, #786): each record of a point the correction
   was requested for (`--ground-solver sommerfeld`) carries `gsolver`, the `diag:`
-  line's value for that point — `sommerfeld-applied`, or a value beginning
+  line's value for that point — a value beginning `sommerfeld-applied` where
+  `z` includes the correction (FND-497), or one beginning
   `sommerfeld-declined` where `z` is the reflection-coefficient result. The key
   is absent where the correction was not in play (the flag not given,
   `--solver mpie`, no finite ground, `--hosts`); absent says nothing about
@@ -44,6 +45,33 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   reads go through it too. The deck is still refused, exit 1; a file that cannot
   be read keeps the operating system's words, and 4nec2's kernel still reads
   the deck's bytes as they stand (FND-489).
+
+- **A card written with no blank after its two-letter name (`CMtext`, `GW1 11
+  …`, `FR0 1 …`) is read as NEC-2 reads it** (FND-500, #793) instead of refused
+  as an unknown card. A longer word (`END`, `FREQ`) is still refused, and the
+  message now says which card NEC would take it for.
+
+- **`scripts/check-all.sh` keeps a failing step's full log** (FND-494, #791).
+  Every step wrote one fixed file on the tmpfs, the gate printed its last 25
+  lines, and the next step truncated it. Each gate run now has its own
+  directory under `~/.cache/fnec/gate-logs/` (`FNEC_GATE_LOG_DIR` overrides),
+  one log per step; a failing step's log is kept and the gate prints its full
+  path and line count with the step's own exit status. A run with no failure
+  leaves nothing behind; the last 10 failing runs are kept
+  (`FNEC_GATE_LOGS_KEEP`). A log that cannot be written is reported as
+  `LOG UNWRITABLE`, not as the step failing. The GPU re-run log moved into the
+  run directory too. Self-test `scripts/test-gate-step-log.sh`.
+
+- **`nec_accel`'s unit tests reach the FND-485 guard through the crate's own
+  name too** (FND-499, #790). The self dev-dependency that turns the `wgpu`
+  feature on linked a second copy of the crate into the unit-test binary, with
+  its own GPU context; `extern crate self` now shadows it there.
+
+- **A `nec_worker` unit test no longer replaces the process-wide panic hook**
+  (FND-495, #789). Any sibling test that panicked meanwhile failed with no
+  message, and a failure inside the test would have left the hook silenced for
+  the rest of the binary. libtest's capture already hides the deliberate panic.
+
 - **The findings-ledger checker's rule D sees a stacked branch rewrite its
   parent's rows** (FND-491, #788). `check-findings-ledger.py --base-ref NAME`
   also judges rule D against `merge-base HEAD origin/NAME`, so a row fixed on
@@ -1002,6 +1030,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   point reports instead of cloning each one beside the original.
 
 ### Changed
+
+- **A Sommerfeld correction applied below its measured band says so outside
+  stderr** (FND-497, #792). Below 0.01 λ the `diag:` line read
+  `gsolver=sommerfeld-applied`, the value of a correction inside the band, and
+  only the run's `info:` line carried the caveat that the resistance reads low.
+  It now reads `sommerfeld-applied-below-band`, and so do the JSON record's
+  `gsolver` and `fnec converge`'s `GSOLVER` / `meshes[].gsolver`. `fnec match`
+  adds a note to such a block, in text and in `notes[]`: the matched resistance
+  reads low, and `--solver mpie` is the measured remedy. Read the value by
+  prefix: `sommerfeld-applied…` means the impedance includes the correction.
 
 - **Hallén digits on electrically long bent wires** (FND-487, #783). A
   90° L with 10 λ arms at 14 MHz, fed λ/4 from its end, reads 284.2 − j36.1 Ω

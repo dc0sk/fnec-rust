@@ -206,15 +206,13 @@ fn comments(text: &str) -> Vec<String> {
         {
             continue;
         }
-        let head: String = line
-            .chars()
-            .take(2)
-            .collect::<String>()
-            .to_ascii_uppercase();
+        // The card's name by the parser's own rule: columns 1–2 (FND-500).
+        let (mnemonic, rest) = nec_parser::split_card(line);
+        let head = mnemonic.to_ascii_uppercase();
         if head != "CM" && head != "CE" {
             break;
         }
-        out.push(line.chars().skip(2).collect());
+        out.push(rest.to_string());
         if head == "CE" {
             break;
         }

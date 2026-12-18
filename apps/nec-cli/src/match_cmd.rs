@@ -340,6 +340,18 @@ fn solve_deck_feedpoints(
                      reflection-coefficient impedance"
                 ));
             }
+            // Applied below its measured band, the correction is in the matched
+            // impedance but its resistance reads low; the solve's caveat is on
+            // stderr, once per run, so the block says it itself (FND-497).
+            if r.gsolver.as_deref() == Some(SommerfeldOutcome::APPLIED_BELOW_BAND_LABEL) {
+                notes.push(format!(
+                    "the Sommerfeld correction applied below the {} λ it is measured \
+                     accurate to ({}): the matched resistance reads low; --solver mpie \
+                     is the measured remedy",
+                    nec_solver::sommerfeld::MEASURED_BAND_WAVELENGTHS,
+                    SommerfeldOutcome::APPLIED_BELOW_BAND_LABEL
+                ));
+            }
             (r.freq_mhz, Complex64::new(r.z_re, r.z_im), notes)
         })
         .collect())

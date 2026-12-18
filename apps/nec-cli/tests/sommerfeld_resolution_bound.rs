@@ -319,15 +319,27 @@ fn converge_and_match_carry_the_decline() {
 /// low-ground warning no longer recommends it. λ/2 at 0.05 m (0.005 λ) on 189
 /// segments (Δ/H 0.53): nec2c 148.71 + j170.92. The caveat says "R 6–23 % low";
 /// the value is pinned within 15 % so the sentence is a measured band, not prose.
-/// Measured 131.41 + j184.65 (2026-11-14): 9.7 % from nec2c, R 11.6 % low; rcm
-/// 31.25 + j21.84.
+/// Measured 131.30 + j166.15 (2026-12-17): 8.0 % from nec2c, R 11.7 % low; rcm
+/// 31.25 + j21.84. Before #681 (FND-354, FND-365) the correction read its kernel
+/// from a coarse grid and gave 131.41 + j184.65 (2026-11-14, 9.7 %) (FND-501).
 #[test]
 fn below_the_measured_band_the_correction_is_caveated_and_not_recommended() {
     let deck = horizontal(0.05, 189, 95);
     let somm = fnec(&["--ground-solver", "sommerfeld"], &deck);
     let err = stderr(&somm);
     assert!(somm.status.success(), "{err}");
-    common::assert_diag_field(&err, "gsolver", "sommerfeld-applied");
+    // FND-497: the diag line says the correction applied below its band, and
+    // the JSON record of the same deck says what the diag line says.
+    common::assert_diag_field(&err, "gsolver", BELOW_BAND);
+    let json = fnec(
+        &["--ground-solver", "sommerfeld", "--output-format", "json"],
+        &deck,
+    );
+    assert!(json.status.success(), "{}", stderr(&json));
+    assert_eq!(
+        common::assert_json_gsolver_matches_diag(&stdout(&json), &stderr(&json)),
+        [Some(BELOW_BAND.to_string())]
+    );
     let info = err
         .lines()
         .find(|l| l.contains("Z includes the surface-wave correction"))
@@ -345,7 +357,8 @@ fn below_the_measured_band_the_correction_is_caveated_and_not_recommended() {
         "below the band the warning must not recommend the correction: {plain}"
     );
 
-    // 0.30 m (0.030 λ): no caveat (the recommendation there is G2's).
+    // 0.30 m (0.030 λ): no caveat (the recommendation there is G2's), and the
+    // in-band value exactly (FND-497).
     let above = stderr(&fnec(
         &["--ground-solver", "sommerfeld"],
         &horizontal(0.3, 21, 11),
@@ -353,6 +366,136 @@ fn below_the_measured_band_the_correction_is_caveated_and_not_recommended() {
     assert!(
         above.contains("Z includes the surface-wave correction") && !above.contains(BAND_CAVEAT),
         "{above}"
+    );
+    common::assert_diag_field(&above, "gsolver", "sommerfeld-applied");
+}
+
+/// The `gsolver` value of a correction applied below its measured band (FND-497).
+const BELOW_BAND: &str = "sommerfeld-applied-below-band";
+
+/// The `fnec match` note a block solved below the band carries (FND-497).
+const MATCH_BELOW_BAND_NOTE: &str = "the Sommerfeld correction applied below the 0.01 λ it is \
+     measured accurate to (sommerfeld-applied-below-band): the matched resistance reads low; \
+     --solver mpie is the measured remedy";
+
+/// A sweep that crosses 0.01 λ while applying at both points: the 5 m wire
+/// 0.09 m up on 63 segments (0.079 m, Δ/H 0.88), 29.9 MHz (0.0090 λ) and
+/// 35 MHz (0.0105 λ). Measured 2026-12-17 (this branch): both points apply,
+/// 119.70 + j122.55 below the band and 180.63 + j337.45 inside it.
+fn crossing_sweep() -> String {
+    horizontal(0.09, 63, 32).replace("FR 0 1 0 0 29.9 0", "FR 0 2 0 0 29.9 5.1")
+}
+
+/// FND-497: a sweep's records say, point by point, which side of the band the
+/// correction applied on — below-band, then applied — and each equals its
+/// point's diag line. The value was one `sommerfeld-applied` for both.
+#[test]
+fn a_sweep_across_the_band_names_each_points_side_of_it() {
+    let o = fnec(
+        &["--ground-solver", "sommerfeld", "--output-format", "json"],
+        &crossing_sweep(),
+    );
+    let err = stderr(&o);
+    assert!(o.status.success(), "{err}");
+    assert_eq!(
+        common::assert_json_gsolver_matches_diag(&stdout(&o), &err),
+        [
+            Some(BELOW_BAND.to_string()),
+            Some("sommerfeld-applied".to_string())
+        ]
+    );
+    // The caveat names the lower point's height, once for the run.
+    assert!(
+        err.contains(BAND_CAVEAT) && err.contains("0.0090 λ"),
+        "{err}"
+    );
+}
+
+/// FND-497: `fnec match` notes exactly the block solved below the band, in its
+/// text report and in its JSON `notes`, and that block carries no decline note:
+/// the impedance matched includes the correction.
+#[test]
+fn match_notes_exactly_the_block_below_the_band() {
+    let sweep = crossing_sweep();
+    let args = ["match", "--ground-solver", "sommerfeld"];
+    let text = fnec(&args, &sweep);
+    assert!(text.status.success(), "{}", stderr(&text));
+    let notes: Vec<String> = stdout(&text)
+        .lines()
+        .filter(|l| l.starts_with("NOTE "))
+        .map(str::to_string)
+        .collect();
+    assert_eq!(
+        notes,
+        [format!("NOTE {MATCH_BELOW_BAND_NOTE}")],
+        "{notes:?}"
+    );
+    // The one note sits in the first (29.9 MHz) block.
+    let first_block = stdout(&text)
+        .split("MATCH_RESULT")
+        .nth(1)
+        .expect("a block")
+        .to_string();
+    assert!(
+        first_block.contains("FREQ_MHZ 29.900000") && first_block.contains(MATCH_BELOW_BAND_NOTE),
+        "{first_block}"
+    );
+
+    let json = fnec(&[&args[..], &["--output-format", "json"]].concat(), &sweep);
+    assert!(json.status.success(), "{}", stderr(&json));
+    let v: serde_json::Value = serde_json::from_slice(&json.stdout).expect("json");
+    let blocks: Vec<(f64, Vec<String>)> = v["blocks"]
+        .as_array()
+        .expect("blocks")
+        .iter()
+        .map(|b| {
+            let notes = b["notes"]
+                .as_array()
+                .expect("notes")
+                .iter()
+                .map(|n| n.as_str().expect("a string").to_string())
+                .collect();
+            (b["freq_mhz"].as_f64().expect("freq"), notes)
+        })
+        .collect();
+    assert_eq!(
+        blocks,
+        [
+            (29.9, vec![MATCH_BELOW_BAND_NOTE.to_string()]),
+            (35.0, vec![])
+        ]
+    );
+}
+
+/// FND-497: `fnec converge` on the G4 deck (0.005 λ): every mesh applied below
+/// the band, so the row is one ground model and not "not-comparable". Measured
+/// 2026-12-17 (this branch): 1x 131.30 + j166.15, 3x 131.51 + j166.60, SETTLED
+/// undecided (two meshes).
+#[test]
+fn converge_below_the_band_compares_its_meshes() {
+    let o = fnec(
+        &[
+            "converge",
+            "--factors",
+            "1,3",
+            "--ground-solver",
+            "sommerfeld",
+        ],
+        &horizontal(0.05, 189, 95),
+    );
+    let out = stdout(&o);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let meshes: Vec<&str> = out.lines().filter(|l| l.starts_with("MESH ")).collect();
+    assert!(
+        meshes.len() == 2
+            && meshes
+                .iter()
+                .all(|m| m.ends_with(&format!("GSOLVER {BELOW_BAND}"))),
+        "{out}"
+    );
+    assert!(
+        out.contains("SETTLED ") && !out.contains("not-comparable"),
+        "{out}"
     );
 }
 
@@ -414,7 +557,7 @@ fn the_correction_does_not_depend_on_the_mesh_it_is_read_on() {
             );
             let err = stderr(&o);
             assert!(o.status.success(), "{n} segments:\n{err}");
-            common::assert_diag_field(&err, "gsolver", "sommerfeld-applied");
+            common::assert_diag_field(&err, "gsolver", BELOW_BAND);
             assert!(err.contains(BAND_CAVEAT), "{n} segments: caveat:\n{err}");
             feed_z(&o)
         })
