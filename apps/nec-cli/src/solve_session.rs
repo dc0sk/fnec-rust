@@ -991,14 +991,26 @@ impl SommerfeldOutcome {
         matches!(self, Self::Applied | Self::AppliedBelowMeasuredBand { .. })
     }
 
+    /// The [`gsolver_label`](Self::gsolver_label) of a correction applied inside
+    /// its measured band.
+    pub(crate) const APPLIED_LABEL: &'static str = "sommerfeld-applied";
+
+    /// The [`gsolver_label`](Self::gsolver_label) of a correction applied below
+    /// the height it is measured accurate to
+    /// ([`nec_solver::sommerfeld::MEASURED_BAND_WAVELENGTHS`]): the reported `Z`
+    /// includes it, and its resistance reads low (FND-325, FND-497).
+    pub(crate) const APPLIED_BELOW_BAND_LABEL: &'static str = "sommerfeld-applied-below-band";
+
     /// The `diag:` line's `gsolver` value for a requested correction, or `None`
     /// where none was requested: the one spelling the `diag:` line, `fnec
     /// converge`'s comparison across meshes (FND-481) and the `--output-format
-    /// json` record's `gsolver` (FND-488) read.
+    /// json` record's `gsolver` (FND-488) read. A correction applied below its
+    /// measured band is told apart from one applied inside it (FND-497).
     pub(crate) fn gsolver_label(self) -> Option<&'static str> {
         match self {
             Self::NotRequested => None,
-            Self::Applied | Self::AppliedBelowMeasuredBand { .. } => Some("sommerfeld-applied"),
+            Self::Applied => Some(Self::APPLIED_LABEL),
+            Self::AppliedBelowMeasuredBand { .. } => Some(Self::APPLIED_BELOW_BAND_LABEL),
             Self::Declined => Some("sommerfeld-declined"),
             Self::DeclinedResolution { .. } => Some("sommerfeld-declined-resolution"),
             Self::DeclinedReceive => Some("sommerfeld-declined-receive"),
@@ -1013,6 +1025,17 @@ impl SommerfeldOutcome {
     /// FND-488) needs no list of them.
     pub(crate) fn label_is_decline(label: &str) -> bool {
         label.starts_with("sommerfeld-declined")
+    }
+
+    /// Whether a [`gsolver_label`](Self::gsolver_label) value names a correction
+    /// that was applied — the reported `Z` includes it; a suffix after
+    /// `sommerfeld-applied` qualifies it (FND-497). Open like
+    /// [`label_is_decline`](Self::label_is_decline). No reader in this crate
+    /// needs it; it is the rule `docs/json-output-schema.md` gives a JSON
+    /// reader, held against every variant by the unit test.
+    #[cfg(test)]
+    pub(crate) fn label_is_applied(label: &str) -> bool {
+        label.starts_with(Self::APPLIED_LABEL)
     }
 
     /// The outcome the verdict implies before any feed is priced: a request the
@@ -4061,10 +4084,33 @@ mod sommerfeld_outcome_tests {
                 "{o:?}: {:?}",
                 o.gsolver_label()
             );
+            // FND-497: and the applied predicate holds of exactly the outcomes
+            // whose `Z` includes the correction.
+            assert_eq!(
+                o.gsolver_label()
+                    .is_some_and(SommerfeldOutcome::label_is_applied),
+                o.applied(),
+                "{o:?}: {:?}",
+                o.gsolver_label()
+            );
         }
-        // The diag line's wider values are not declines.
+        // FND-497: the two applied outcomes read two different values, the
+        // below-band one the named constant.
+        assert_eq!(
+            SommerfeldOutcome::Applied.gsolver_label(),
+            Some("sommerfeld-applied")
+        );
+        assert_eq!(
+            SommerfeldOutcome::AppliedBelowMeasuredBand {
+                height_wavelengths: 0.005
+            }
+            .gsolver_label(),
+            Some("sommerfeld-applied-below-band")
+        );
+        // The diag line's wider values are neither declines nor applications.
         for other in ["rcm", "mpie-exact", "n/a"] {
             assert!(!SommerfeldOutcome::label_is_decline(other), "{other}");
+            assert!(!SommerfeldOutcome::label_is_applied(other), "{other}");
         }
     }
 }

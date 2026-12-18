@@ -24,7 +24,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 - **`--output-format json` records say whether their impedance carries the
   Sommerfeld correction** (FND-488, #786): each record of a point the correction
   was requested for (`--ground-solver sommerfeld`) carries `gsolver`, the `diag:`
-  line's value for that point — `sommerfeld-applied`, or a value beginning
+  line's value for that point — a value beginning `sommerfeld-applied` where
+  `z` includes the correction (FND-497), or one beginning
   `sommerfeld-declined` where `z` is the reflection-coefficient result. The key
   is absent where the correction was not in play (the flag not given,
   `--solver mpie`, no finite ground, `--hosts`); absent says nothing about
@@ -1012,6 +1013,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   point reports instead of cloning each one beside the original.
 
 ### Changed
+
+- **A Sommerfeld correction applied below its measured band says so outside
+  stderr** (FND-497, #792). Below 0.01 λ the `diag:` line read
+  `gsolver=sommerfeld-applied`, the value of a correction inside the band, and
+  only the run's `info:` line carried the caveat that the resistance reads low.
+  It now reads `sommerfeld-applied-below-band`, and so do the JSON record's
+  `gsolver` and `fnec converge`'s `GSOLVER` / `meshes[].gsolver`. `fnec match`
+  adds a note to such a block, in text and in `notes[]`: the matched resistance
+  reads low, and `--solver mpie` is the measured remedy. Read the value by
+  prefix: `sommerfeld-applied…` means the impedance includes the correction.
 
 - **Hallén digits on electrically long bent wires** (FND-487, #783). A
   90° L with 10 λ arms at 14 MHz, fed λ/4 from its end, reads 284.2 − j36.1 Ω
