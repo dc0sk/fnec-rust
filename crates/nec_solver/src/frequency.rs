@@ -306,6 +306,18 @@ pub fn lowest_usable_hz(freqs_hz: &[f64]) -> Option<f64> {
         .fold(None, |m: Option<f64>, f| Some(m.map_or(f, |m| m.min(f))))
 }
 
+/// The highest usable frequency (finite, > 0) of a run's list, or `None`.
+///
+/// The frequency FND-505's short-free-end caveat is judged at: its floor grows
+/// with the segments' electrical length, so the highest point is the worst case.
+pub fn highest_usable_hz(freqs_hz: &[f64]) -> Option<f64> {
+    freqs_hz
+        .iter()
+        .copied()
+        .filter(|f| f.is_finite() && *f > 0.0)
+        .fold(None, |m: Option<f64>, f| Some(m.map_or(f, |m| m.max(f))))
+}
+
 /// The frequencies (Hz) the deck will actually be solved at.
 pub fn frequencies_hz(deck: &NecDeck) -> Vec<f64> {
     governing_fr_sweep(deck)

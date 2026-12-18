@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-12-16
+last_updated: 2026-12-18
 ---
 
 # Changelog
@@ -30,6 +30,14 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   `--solver mpie`, no finite ground, `--hosts`); absent says nothing about
   whether `z` includes the ground's surface wave, which under `--solver mpie` it
   does. `fnec match` notes a block whose correction was declined.
+- **A Hallén caveat for a short piece at a free wire end** (FND-505): where a
+  free end is a short piece beside a much longer segment, Hallén's pulse basis
+  reads the conductance low (2.4–20 % on λ/2 dipoles, where nec2c and the MPIE
+  stay within a few percent). Such a deck now warns once per free end, naming
+  the end, the long segment and their ratio, and points to comparable lengths or
+  `--solver mpie`. The rule (`h/d ≥ 7` and `ln((h/d)/3)·(d + h)/λ ≥ 0.01`, judged
+  on the deck's own segments at the highest frequency solved) is empirical, a
+  stopgap until the basis redesign that fixes the defect; the MPIE does not warn.
 
 ### Fixed
 

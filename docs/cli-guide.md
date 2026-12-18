@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/cli-guide.md
 status: living
-last_updated: 2026-12-16
+last_updated: 2026-12-18
 ---
 
 # CLI Guide — fnec (v0.26.0)
@@ -431,6 +431,20 @@ warns the same way, naming the port and the feed (FND-311): nec2c's impedance at
 such a port equals a direct end feed's at every mesh. A passive port, whose
 network carries no feed, converges and is not caveated; nor is an `NT` with
 `Y12 = 0`, which couples nothing.
+
+A **short piece at a free wire end beside a much longer segment** reads the
+conductance low on Hallén (FND-505): on λ/2 dipoles whose end segment was cut into
+a tip piece and the rest, G is 2.4–20 % low, by more the shorter the tip piece,
+where nec2c and `--solver mpie` stay within a few percent. Until the basis is
+redesigned such a deck warns, once per free end, naming the end and the long
+segment. The rule reads the deck's own segments, walking in from the tip along
+the straight conductor (across `GW` cards joined end to end, to a bend or a
+junction): a segment `h` long whose near end is `d` from the tip trips it when
+`h/d ≥ 7` and `ln((h/d)/3)·(d + h)/λ ≥ 0.01`, at a sweep's highest frequency
+(`fnec converge` and `--hosts` judge the sweep once there; the main command judges
+each point at its own). The thresholds are empirical — fitted on λ/2 dipoles at
+14 MHz, 0.1–10 mm radii — and go with the fix. Give the two comparable lengths, or
+use `--solver mpie`, which does not warn.
 
 The `--allow-noncollinear-hallen` flag is a no-op: it was the opt-in for the
 experimental non-collinear path before that path became the default, and is now
