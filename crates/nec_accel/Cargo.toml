@@ -32,6 +32,8 @@ pollster = { workspace = true }
 # in a workspace run, where another member happens to turn the feature on
 # (FND-144). `required-features` would have made cargo skip them instead —
 # silently, which is worse than failing.
+# In unit tests the copy this links is shadowed by `extern crate self` in
+# src/lib.rs (FND-499).
 nec_accel = { path = ".", features = ["wgpu"] }
 nec_solver = { workspace = true }
 nec_parser = { workspace = true }

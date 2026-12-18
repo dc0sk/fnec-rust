@@ -64,6 +64,13 @@
 //! Remaining GPU work is tracked under DEC-003 in `docs/requirements.md` and
 //! Phase 7 (`PH7-CHK-003`, `PH7-CHK-004`) in `docs/roadmap.md`.
 
+// The dev-dependency on this crate (Cargo.toml, FND-144) links a second, non-test
+// copy of it into the unit-test binary, with its own GPU context, which the FND-485
+// guard does not reach. In unit tests the name `nec_accel` means this copy
+// (FND-499).
+#[cfg(test)]
+extern crate self as nec_accel;
+
 pub mod kernel_reference;
 
 #[cfg(feature = "wgpu")]
@@ -285,5 +292,16 @@ mod wgpu_tests {
                 cpu_pt.gain_total_dbi
             );
         }
+    }
+}
+
+/// `nec_accel::` in this crate's unit tests is the test copy, so the FND-485 guard
+/// holds on that path too (FND-499).
+#[cfg(all(test, feature = "wgpu"))]
+mod self_alias_tests {
+    #[test]
+    #[should_panic(expected = "FND-485")]
+    fn the_crate_name_reaches_the_guarded_copy() {
+        nec_accel::wgpu_device::forget_shared_gpu_context();
     }
 }

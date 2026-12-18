@@ -103,6 +103,13 @@ fn apply_vars(input: &str, vars_path: Option<&str>) -> Result<String, String> {
     }
 }
 
+/// Read a deck file as UTF-8 text: every deck read in the GUI comes here, so a
+/// deck that is not UTF-8 is refused with the CLI's words, naming its line and
+/// byte (FND-498).
+fn read_input(path: &Path) -> Result<String, String> {
+    nec_parser::read_deck(path).map_err(|e| format!("cannot read '{}': {e}", path.display()))
+}
+
 /// How a GUI user reaches the MPIE: a picker, not a command-line flag.
 ///
 /// The shared diagnostics take this from the caller precisely so neither frontend
@@ -265,8 +272,7 @@ pub fn solve_deck_path(
     vars_path: Option<&str>,
     solver: SolverKind,
 ) -> Result<SolveResult, String> {
-    let input = std::fs::read_to_string(path)
-        .map_err(|e| format!("cannot read '{}': {e}", path.display()))?;
+    let input = read_input(path)?;
     let input = apply_vars(&input, vars_path)?;
     solve_deck_str(&input, solver)
 }
@@ -278,8 +284,7 @@ pub fn load_geometry_path(
     path: &Path,
     vars_path: Option<&str>,
 ) -> Result<crate::mesh::SceneGeometry, String> {
-    let input = std::fs::read_to_string(path)
-        .map_err(|e| format!("cannot read '{}': {e}", path.display()))?;
+    let input = read_input(path)?;
     let input = apply_vars(&input, vars_path)?;
     load_geometry_str(&input)
 }
@@ -312,8 +317,7 @@ pub fn load_model_doc_path(
     path: &Path,
     vars_path: Option<&str>,
 ) -> Result<crate::model_doc::ModelDoc, String> {
-    let input = std::fs::read_to_string(path)
-        .map_err(|e| format!("cannot read '{}': {e}", path.display()))?;
+    let input = read_input(path)?;
     let input = apply_vars(&input, vars_path)?;
     load_model_doc_str(&input)
 }
@@ -331,8 +335,7 @@ pub fn load_currents_path(
     vars_path: Option<&str>,
     solver: SolverKind,
 ) -> Result<crate::mesh::GeometryCurrents, String> {
-    let input = std::fs::read_to_string(path)
-        .map_err(|e| format!("cannot read '{}': {e}", path.display()))?;
+    let input = read_input(path)?;
     let input = apply_vars(&input, vars_path)?;
     load_currents_str(&input, solver)
 }
@@ -372,8 +375,7 @@ pub fn pattern_grid_path(
     vars_path: Option<&str>,
     solver: SolverKind,
 ) -> Result<crate::mesh::PatternSolve, String> {
-    let input = std::fs::read_to_string(path)
-        .map_err(|e| format!("cannot read '{}': {e}", path.display()))?;
+    let input = read_input(path)?;
     let input = apply_vars(&input, vars_path)?;
     pattern_grid_str(&input, solver)
 }
@@ -1119,8 +1121,7 @@ impl SweepJob {
 /// Read a deck file and apply `$VAR` substitution, returning the deck text.
 /// Used by the GUI to prepare a streaming sweep off the UI thread.
 pub fn read_deck_text(path: &Path, vars_path: Option<&str>) -> Result<String, String> {
-    let input = std::fs::read_to_string(path)
-        .map_err(|e| format!("cannot read '{}': {e}", path.display()))?;
+    let input = read_input(path)?;
     apply_vars(&input, vars_path)
 }
 
@@ -2341,5 +2342,44 @@ mod tests {
         pattern_slice_deck_str(CLEAN_DIPOLE, 0.0, SolverKind::Hallen).expect("slice view");
         let slice = nec_solver::power_integrals_on_this_thread() - before;
         assert_eq!(slice, 1, "the elevation slice's power integrals");
+    }
+
+    /// FND-498: a CP-1252 deck is refused with the CLI's words, naming line
+    /// and byte, by the streaming sweep's read and by the single solve alike.
+    #[test]
+    fn a_code_page_deck_is_refused_naming_line_and_byte() {
+        let p = std::env::temp_dir().join(format!("fnec_gui_fnd498_{}.nec", std::process::id()));
+        let mut deck = b"CM a\nCM f\xfcr\n".to_vec();
+        deck.extend_from_slice(CLEAN_DIPOLE.as_bytes());
+        std::fs::write(&p, deck).unwrap();
+        let want = format!(
+            "cannot read '{}': not UTF-8 text: line 2, byte 5 (0xFC, file offset 9); a deck \
+             must be UTF-8. If it was saved in a Windows code page, convert it, \
+             e.g. iconv -f CP1252 -t UTF-8 old.nec > new.nec",
+            p.display()
+        );
+        let text = read_deck_text(&p, None).expect_err("refused");
+        let solve = solve_deck_path(&p, None, SolverKind::Hallen).expect_err("refused");
+        let _ = std::fs::remove_file(&p);
+        assert_eq!(text, want);
+        assert_eq!(solve, want);
+    }
+
+    /// FND-498: every deck read in this file goes through `read_input`; the one
+    /// `read_to_string` left is the vars file's.
+    #[test]
+    fn deck_reads_go_through_read_input() {
+        let src = include_str!("solve.rs");
+        let needle = concat!("read_to", "_string(");
+        assert_eq!(
+            src.matches(needle).count(),
+            1,
+            "solve.rs reads with {needle}"
+        );
+        let vars = concat!(
+            "std::fs::read_to",
+            "_string(path)\n        .map_err(|e| format!(\"cannot read vars file"
+        );
+        assert!(src.contains(vars), "the one is the vars file's");
     }
 }

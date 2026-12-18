@@ -554,12 +554,10 @@ mod tests {
         input.push_str("{\"cmd\":\"shutdown\"}\n");
 
         let mut out: Vec<u8> = Vec::new();
-        // The panic hook prints to stderr during this; that is diagnostics, not
-        // protocol, and the assertions are on the protocol stream.
-        let prev = std::panic::take_hook();
-        std::panic::set_hook(Box::new(|_| {}));
+        // The panic is caught on this thread, so libtest's capture keeps its message
+        // off the terminal. No hook swap: the panic hook is process-wide, and
+        // replacing it silenced any sibling test that panicked meanwhile (FND-495).
         run_worker_stdio(std::io::BufReader::new(input.as_bytes()), &mut out).unwrap();
-        std::panic::set_hook(prev);
 
         let text = String::from_utf8_lossy(&out);
         let lines: Vec<&str> = text.lines().collect();
