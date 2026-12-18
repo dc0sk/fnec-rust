@@ -44,6 +44,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   `LOG UNWRITABLE`, not as the step failing. The GPU re-run log moved into the
   run directory too. Self-test `scripts/test-gate-step-log.sh`.
 
+- **`nec_accel`'s unit tests reach the FND-485 guard through the crate's own
+  name too** (FND-499, #790). The self dev-dependency that turns the `wgpu`
+  feature on linked a second copy of the crate into the unit-test binary, with
+  its own GPU context; `extern crate self` now shadows it there.
+
+- **A `nec_worker` unit test no longer replaces the process-wide panic hook**
+  (FND-495, #789). Any sibling test that panicked meanwhile failed with no
+  message, and a failure inside the test would have left the hook silenced for
+  the rest of the binary. libtest's capture already hides the deliberate panic.
+
 - **The findings-ledger checker's rule D sees a stacked branch rewrite its
   parent's rows** (FND-491, #788). `check-findings-ledger.py --base-ref NAME`
   also judges rule D against `merge-base HEAD origin/NAME`, so a row fixed on
