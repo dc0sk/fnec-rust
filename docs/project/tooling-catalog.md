@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/project/tooling-catalog.md
 status: living
-last_updated: 2026-10-18
+last_updated: 2026-12-17
 ---
 
 # Helper & validation tooling catalog
@@ -25,6 +25,7 @@ layer — they generate references, gate contracts, and benchmark performance.
 | `par011-wine-e2e.sh` | Install that build into a Wine 4nec2 under all six names, run fixture decks through 4nec2's Generate, check the reports 4nec2 reads (fnec banner + RUN TIME, or the refusal), restore and verify the originals (PAR-011) | Manual |
 | `check-asset-platform.py` | Refuse a release asset needing a newer glibc than `docs/project/release-asset-platform.toml`, or a wheel without a manylinux tag; self-test `test-check-asset-platform.py` | Release contract |
 | `host-build-lock.sh` | Take the host-wide heavy-build lock; re-entrant within one process tree (FND-184); refuses in a linked worktree whose cargo target dir lies inside it; refuses a target dir another checkout claimed (FND-279); self-test `test-host-build-lock.sh` | Host safety |
+| `gate-step-log.sh` | Sourced step runner of `check-all.sh`: one directory per gate run under `~/.cache/fnec/gate-logs/` (`FNEC_GATE_LOG_DIR`), one log per step, a failing step's log kept with its full path printed, a passing run's directory removed, failing runs pruned to the last `FNEC_GATE_LOGS_KEEP` (10); an unwritable log is reported as such; refuses a log directory inside the checkout (FND-494); self-test `test-gate-step-log.sh` | `check-all.sh` |
 | `check-changelog-unreleased-empty.py` | Refuse a mint while `docs/changelog.md`'s `[Unreleased]` has any content at the commit being tagged (release-process step 1); self-test `test-check-changelog-unreleased-empty.py` | `release-tag.yml`; self-test in `check-all.sh`, CI |
 | `mint-resolve.py` | Resolve the version and commit the Mint release tag workflow tags: main's tip by default, or the `sha` input (full 40 hex, an ancestor of main, version from its own tree), listing the later commits it leaves out (FND-322); self-test `test-mint-resolve.py` | `release-tag.yml` (self-test is its first step); self-test in `check-all.sh`, CI |
 | `mint-ci-verdict.py` | Decide whether CI is green at the commit the mint tags: judges the push-event runs of `ci.yml` at that SHA, every job, reading every `gh api --paginate` page itself (never `--jq`); says green, pending (exit 75), cancelled (`gh run rerun`), failed, not-run, unknown or none; scheduled and dispatch runs are listed, not obeyed (FND-324); self-test `test-mint-ci-verdict.py` against a fake `gh` | `release-tag.yml` (self-test is its second step); self-test in `check-all.sh`, CI |

@@ -72,8 +72,22 @@ gpu_host_decide /sys/class/drm
 echo "GPU required: $([[ ${FNEC_GPU_REQUIRED-} == 1 ]] && echo yes || echo no) ($GPU_HOST_REASON)"
 # For the kernel's GPU-fault lines at the end; journalctl's own time format.
 GATE_START="$(date '+%Y-%m-%d %H:%M:%S')"
-GPU_RERUN_LOG="${XDG_CACHE_HOME:-$HOME/.cache}/fnec/gate-gpu-reruns.log"
-mkdir -p "$(dirname "$GPU_RERUN_LOG")" && : > "$GPU_RERUN_LOG"
+
+# Each step's output goes to its own file in this run's own directory, under
+# ~/.cache/fnec/gate-logs/ (FNEC_GATE_LOG_DIR overrides): a failing step's full
+# log is kept and named, a passing run leaves nothing behind (FND-494). It used
+# to be one fixed file on the tmpfs that the next step truncated (FND-186).
+# shellcheck source=scripts/gate-step-log.sh
+source "$ROOT/scripts/gate-step-log.sh"
+gate_log_init "$@" || exit 1
+echo "gate logs: $RUN_DIR"
+# The re-run log lives in the run directory too: a fixed path was shared by
+# every gate on the host (FND-494).
+GPU_RERUN_LOG="$RUN_DIR/gpu-reruns.log"
+if ! { : > "$GPU_RERUN_LOG"; } 2>/dev/null; then
+    echo "LOG UNWRITABLE $GPU_RERUN_LOG"
+    exit 1
+fi
 export FNEC_GPU_RERUN_LOG="$GPU_RERUN_LOG"
 
 pytest_bindings() {
@@ -91,19 +105,6 @@ pytest_bindings() {
     mkdir -p "$module" &&
         cp "$target/debug/libfnec_py.so" "$module/fnec_py.abi3.so" || return 1
     PYTHONPATH="$module" "$venv/bin/python" -m pytest -q "$ROOT/bindings/fnec_py/tests"
-}
-
-FAILED=()
-run() {
-    local name="$1"; shift
-    printf '%-34s' "$name"
-    if "$@" >/tmp/check-all-step.log 2>&1; then
-        echo "ok"
-    else
-        echo "FAILED (exit $?)"
-        sed 's/^/    /' /tmp/check-all-step.log | tail -25
-        FAILED+=("$name")
-    fi
 }
 
 # One invocation, both trees — see the note above.
@@ -192,6 +193,9 @@ run "check-release-tags self-test" python3 scripts/test-check-release-tags.py
 # On a scratch lock file, so it runs inside this gate while the gate holds the
 # real one (the re-entrancy it checks is what lets it).
 run "host-build-lock self-test" bash scripts/test-host-build-lock.sh
+# A failing step's full log survives later steps and concurrent gates, and no
+# gate script names a literal tmpfs path (FND-494).
+run "gate-step-log self-test" bash scripts/test-gate-step-log.sh
 run "corpus provenance self-test" python3 scripts/test-derive-corpus-provenance.py
 run "check-asset-platform self-test" python3 scripts/test-check-asset-platform.py
 run "unreleased-empty self-test" python3 scripts/test-check-changelog-unreleased-empty.py
@@ -270,6 +274,8 @@ if [[ ${#FAILED[@]} -gt 0 || $reruns -gt 0 ]]; then
             "GTT $(mib "$dev/mem_info_gtt_used")/$(mib "$dev/mem_info_gtt_total") MiB"
     done
 fi
+# After the re-run summary above has read its log from the run directory.
+gate_log_finish
 if [[ ${#FAILED[@]} -eq 0 ]]; then
     echo "all gates passed"
     exit 0
