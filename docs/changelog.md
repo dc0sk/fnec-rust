@@ -33,6 +33,11 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A `nec_worker` unit test no longer replaces the process-wide panic hook**
+  (FND-495, #789). Any sibling test that panicked meanwhile failed with no
+  message, and a failure inside the test would have left the hook silenced for
+  the rest of the binary. libtest's capture already hides the deliberate panic.
+
 - **The findings-ledger checker's rule D sees a stacked branch rewrite its
   parent's rows** (FND-491, #788). `check-findings-ledger.py --base-ref NAME`
   also judges rule D against `merge-base HEAD origin/NAME`, so a row fixed on
