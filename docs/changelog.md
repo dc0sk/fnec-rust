@@ -34,6 +34,11 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A card written with no blank after its two-letter name (`CMtext`, `GW1 11
+  …`, `FR0 1 …`) is read as NEC-2 reads it** (FND-500, #793) instead of refused
+  as an unknown card. A longer word (`END`, `FREQ`) is still refused, and the
+  message now says which card NEC would take it for.
+
 - **`scripts/check-all.sh` keeps a failing step's full log** (FND-494, #791).
   Every step wrote one fixed file on the tmpfs, the gate printed its last 25
   lines, and the next step truncated it. Each gate run now has its own
