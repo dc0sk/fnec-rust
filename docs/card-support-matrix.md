@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/card-support-matrix.md
 status: living
-last_updated: 2026-12-07
+last_updated: 2026-12-17
 ---
 
 # NEC Card Support Matrix
@@ -23,10 +23,12 @@ program cards and the `CM`/`CE` block alike:
   form). `#LD …` is no card.
 - A line beginning with a **space** is a comment too — nec2c discards it whole —
   so an indented card is **not applied**: ` LD 0 1 11 11 100 0 0` loads nothing,
-  ` GW 2 …` builds no wire. fnec warns when the indented line's first word is a
-  card it knows ("line N: … begins with a space, so NEC-2 reads it as a comment
-  and fnec skips it too …; remove the indent to make it a card"); other
-  indented text is silent. Before FND-329 fnec trimmed the indent and applied the
+  ` GW 2 …` builds no wire. fnec warns when the indented line names a card it
+  knows, read as a card's name is read below but without the `CM`/`CE` rule
+  (` GW 2 …` and ` GW2 …` warn; ` center-fed dipole` and ` CMfoo` do not)
+  ("line N: … begins with a space, so NEC-2 reads it as a comment and fnec skips
+  it too …; remove the indent to make it a card"); other indented text is
+  silent. Before FND-329 fnec trimmed the indent and applied the
   card (164 Ω where nec2c reads 64 Ω).
 - A line beginning with a **tab** is refused by name: nec2c reads its mnemonic as
   the tab and the next character and refuses the deck, so neither reading as a
@@ -37,10 +39,23 @@ program cards and the `CM`/`CE` block alike:
   documented superset like `$NAME` templates — not a finding.
 - A comment or blank line between a tapered `GW` (radius 0) and its `GC` is no
   card between them; a `CM` there still is.
+- A card's name is **columns 1–2**, as NEC-2 reads it (FND-500): `CMno blank
+  here` is a comment reading "no blank here" and `CMCE` one reading "CE" (any
+  text may follow `CM`/`CE`), and `GW1 11 …`, `GE0`, `FR0 …`, `GW+1`, `GN-1`
+  are the spaced cards, as nec2c 1.3.1 and 4nec2's V5.9.3 kernel read them
+  (measured 2026-12-17). The field readers judge what follows the two letters:
+  `GW.5` is refused as a bad integer, as both refuse it. A longer word whose
+  third letter is no digit, sign or `.` is still one name and refused as an
+  unknown card: `END`, `FREQ`, `GWX`. V5.9.3 refuses `END` too; nec2c accepts
+  it only because it skips text that is not a number. The message says which
+  card NEC would take the word for (`'EN'` followed by `'D'`). Consequence: an
+  unindented prose line that begins with `cm` or `ce` (`Center fed …`) is a
+  silent comment, as in both references.
 - Mnemonics are case-insensitive, fields are separated by whitespace or commas
   (FND-237), and CRLF line endings are read as LF.
 
-Pinned against nec2c 1.3.1 in `apps/nec-cli/tests/line_comments_nec2c.rs`.
+Pinned against nec2c 1.3.1 in `apps/nec-cli/tests/line_comments_nec2c.rs`
+and, for the card's name, `apps/nec-cli/tests/card_columns_nec2c.rs`.
 
 ### A field that is not a number
 

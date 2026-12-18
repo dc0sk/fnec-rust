@@ -529,7 +529,9 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
         Err(e) => return usage_error(&e),
     };
 
-    let input = match std::fs::read_to_string(&args.path) {
+    // FND-498: the main command's read, so a deck that is not UTF-8 is refused
+    // with the same words.
+    let input = match nec_parser::read_deck(&args.path) {
         Ok(s) => s,
         Err(e) => {
             eprintln!("error: cannot read '{}': {e}", args.path.display());

@@ -24,7 +24,10 @@
     clippy::cast_possible_wrap
 )]
 
+mod deck_read;
 pub mod template;
+
+pub use deck_read::{decode_deck, read_deck, DeckEncodingError, DeckReadError};
 
 use nec_model::card::GEOMETRY_CARDS;
 use nec_model::card::{
@@ -147,11 +150,23 @@ pub enum ParseError {
 impl std::fmt::Display for ParseError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ParseError::UnknownCard { line, mnemonic } => write!(
-                f,
-                "line {line}: unknown card '{mnemonic}'; fnec cannot tell whether skipping it \
-                 changes the antenna, so the deck is refused"
-            ),
+            ParseError::UnknownCard { line, mnemonic } => {
+                write!(
+                    f,
+                    "line {line}: unknown card '{mnemonic}'; fnec cannot tell whether skipping \
+                     it changes the antenna, so the deck is refused"
+                )?;
+                // FND-500: a longer word that begins with a card's name.
+                match (mnemonic.get(..2), mnemonic.get(2..)) {
+                    (Some(head), Some(tail)) if !tail.is_empty() && is_known_card(head) => write!(
+                        f,
+                        ". NEC reads a card's name from columns 1–2, so this is an '{head}' \
+                         card followed by '{tail}', which NEC-2 refuses (nec2c skips the \
+                         text); write '{head}'"
+                    ),
+                    _ => Ok(()),
+                }
+            }
             ParseError::RefusedCard {
                 line,
                 mnemonic,
@@ -573,7 +588,7 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
         if is_comment_line(raw_line) {
             if raw_line.starts_with(' ') {
                 let text = raw_line.trim();
-                let mnemonic = split_mnemonic(text).0.to_ascii_uppercase();
+                let mnemonic = split_card_as(text, false).0.to_ascii_uppercase();
                 if is_known_card(&mnemonic) {
                     warnings.push(ParseError::IndentedCard {
                         line: lineno,
@@ -599,7 +614,7 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
         }
 
         if let Some((gw_line, tag, _)) = taper_pending {
-            if !split_mnemonic(line).0.eq_ignore_ascii_case("GC") {
+            if !split_card(line).0.eq_ignore_ascii_case("GC") {
                 return Err(ParseError::TaperPairing {
                     line: gw_line,
                     error: nec_model::card::TaperPairingError::WireWithoutTaper {
@@ -616,8 +631,8 @@ pub fn parse(input: &str) -> Result<ParseResult, ParseError> {
             continue;
         }
 
-        // The mnemonic is the first whitespace-delimited token.
-        let (mnemonic, rest) = split_mnemonic(line);
+        // The mnemonic is columns 1–2, as NEC-2 reads it (FND-500).
+        let (mnemonic, rest) = split_card(line);
 
         let upper = mnemonic.to_ascii_uppercase();
         if let Some(ge_line) = ge_line {
@@ -2047,10 +2062,56 @@ fn is_separator(c: char) -> bool {
     c.is_ascii_whitespace() || c == ','
 }
 
-fn split_mnemonic(line: &str) -> (&str, &str) {
+/// The first separator-delimited token of `line` and the rest of it.
+fn split_at_separator(line: &str) -> (&str, &str) {
     match line.find(is_separator) {
         Some(pos) => (&line[..pos], &line[pos..]),
         None => (line, ""),
+    }
+}
+
+/// A card's mnemonic and the rest of its line, as NEC-2 reads them: the
+/// mnemonic is columns 1–2 (FND-500). nec2c 1.3.1 and 4nec2's V5.9.3 kernel read
+/// `CMno blank here` as a comment whose text starts in column 3, and `GW1 11 …`,
+/// `GE0`, `FR0 …`, `GW+1`, `GN-1` as the spaced cards; fnec read the first
+/// separator-delimited token and refused them as unknown cards.
+///
+/// - Fewer than two characters, or the first two not both ASCII letters: the
+///   first separator-delimited token, as before (an unknown card).
+/// - Nothing or a separator after the two letters: as before.
+/// - `CM`/`CE` (any case): the two letters, and the rest whatever it holds
+///   (`CMCE` is a comment reading "CE").
+/// - A digit, sign or `.` after the two letters: the two letters, and the field
+///   readers judge the rest (`GW.5` is refused as a bad integer).
+/// - Otherwise the whole token, as before: `END`, `FREQ`, `GWX` stay unknown
+///   cards. V5.9.3 refuses `END`; nec2c accepts it only because it skips any
+///   text that is not a number (FND-345).
+pub fn split_card(line: &str) -> (&str, &str) {
+    split_card_as(line, true)
+}
+
+/// [`split_card`], with the `CM`/`CE` rule only when `comment_heads` is set.
+/// The indented-card warning reads its line without it, so ` center-fed dipole`
+/// stays silent (FND-329: other indented text is silent).
+fn split_card_as(line: &str, comment_heads: bool) -> (&str, &str) {
+    let Some(head) = line.get(..2) else {
+        return split_at_separator(line);
+    };
+    if !head.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return split_at_separator(line);
+    }
+    let rest = &line[2..];
+    match rest.chars().next() {
+        None => split_at_separator(line),
+        Some(c) if is_separator(c) => split_at_separator(line),
+        Some(_)
+            if comment_heads
+                && (head.eq_ignore_ascii_case("CM") || head.eq_ignore_ascii_case("CE")) =>
+        {
+            (head, rest)
+        }
+        Some('0'..='9' | '+' | '-' | '.') => (head, rest),
+        Some(_) => split_at_separator(line),
     }
 }
 
@@ -3948,5 +4009,221 @@ EN
             (vec![17], vec![300.0], vec![2])
         );
         assert_eq!(restarts(&r).len(), 3);
+    }
+
+    // FND-500: a card's mnemonic is columns 1–2, as nec2c 1.3.1 and 4nec2's
+    // V5.9.3 kernel read it (measured 2026-12-17 on the decks in the ledger row).
+
+    fn comment_texts(r: &ParseResult) -> Vec<&str> {
+        r.deck
+            .cards
+            .iter()
+            .filter_map(|c| match c {
+                Card::Comment(c) => Some(c.text.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// `CMno blank here` is a comment from column 3; `CMCE` is a CM reading "CE".
+    #[test]
+    fn a_comment_card_needs_no_blank_after_its_name() {
+        let r = parse("CMno blank here\nCMCE\nCEend\nGW 1 11 0 0 -2.5 0 0 2.5 0.001\nGE 0\nEN\n")
+            .expect("parses");
+        assert_eq!(comment_texts(&r), ["no blank here", "CE", "end"]);
+        assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+        assert_eq!(split_card("CMCE"), ("CM", "CE"));
+        assert_eq!(split_card("ceend"), ("ce", "end"));
+    }
+
+    /// Glue `XX 1` into `XX1` where the first field starts with a digit or sign;
+    /// None when the line has no such card.
+    fn glued(line: &str) -> Option<String> {
+        let b = line.as_bytes();
+        if b.len() < 4 || !b[0].is_ascii_alphabetic() || !b[1].is_ascii_alphabetic() {
+            return None;
+        }
+        let head = &line[..2];
+        if head.eq_ignore_ascii_case("CM") || head.eq_ignore_ascii_case("CE") {
+            return None;
+        }
+        let rest = &line[2..];
+        let field = rest.trim_start_matches([' ', '\t', ',']);
+        if field.len() == rest.len()
+            || !field.starts_with(|c: char| c.is_ascii_digit() || c == '+' || c == '-')
+        {
+            return None;
+        }
+        Some(format!("{head}{field}"))
+    }
+
+    fn corpus_decks(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).expect("corpus dir") {
+            let p = e.expect("entry").path();
+            if p.is_dir() {
+                corpus_decks(&p, out);
+            } else if p.extension().is_some_and(|x| x == "nec") {
+                out.push(p);
+            }
+        }
+    }
+
+    /// Every corpus deck with each card's first field glued to its name parses to
+    /// the same cards and program-card records as the deck as written.
+    #[test]
+    fn every_corpus_deck_parses_the_same_with_its_cards_glued() {
+        let mut decks = Vec::new();
+        corpus_decks(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"),
+            &mut decks,
+        );
+        assert!(decks.len() >= 50, "{} corpus decks", decks.len());
+        let mut glued_cards = 0;
+        let mut compared = 0;
+        for path in &decks {
+            let text = std::fs::read_to_string(path).expect("deck");
+            let glued_text: String = text
+                .lines()
+                .map(|l| match glued(l) {
+                    Some(g) => {
+                        glued_cards += 1;
+                        g + "\n"
+                    }
+                    None => format!("{l}\n"),
+                })
+                .collect();
+            let spaced = parse(&text);
+            let glue = parse(&glued_text);
+            match (spaced, glue) {
+                (Ok(a), Ok(b)) => {
+                    assert_eq!(a.deck.cards, b.deck.cards, "{}", path.display());
+                    assert_eq!(
+                        a.deck.program_cards,
+                        b.deck.program_cards,
+                        "{}",
+                        path.display()
+                    );
+                    compared += 1;
+                }
+                (Err(a), Err(b)) => assert_eq!(a.to_string(), b.to_string(), "{}", path.display()),
+                (a, b) => panic!(
+                    "{}: spaced {:?}, glued {:?}",
+                    path.display(),
+                    a.err(),
+                    b.err()
+                ),
+            }
+        }
+        assert!(compared >= 50, "{compared} decks compared");
+        assert!(glued_cards >= 300, "{glued_cards} cards glued");
+    }
+
+    /// A radius-0 GW pairs with a glued `GC0 …`, as nec2c pairs it.
+    #[test]
+    fn a_glued_gc_pairs_with_its_tapered_wire() {
+        let spaced =
+            parse("GW 1 9 0 0 -1 0 0 1 0\nGC 0 0 1.1 .001 .002\nGE 0\nEN\n").expect("spaced pairs");
+        let glue =
+            parse("GW 1 9 0 0 -1 0 0 1 0\nGC0 0 1.1 .001 .002\nGE 0\nEN\n").expect("glued pairs");
+        assert_eq!(spaced.deck.cards, glue.deck.cards);
+    }
+
+    /// The indent warning reads a glued card (` GW1 11 …` warns) but not the
+    /// comment rule: ` center-fed dipole` and ` CMfoo` stay silent (FND-329).
+    #[test]
+    fn the_indent_warning_reads_glued_cards_but_not_comment_heads() {
+        let r = parse(&dipole_with(" GW1 11 0 0 -5 1 0 5 0.001")).expect("parses");
+        assert!(
+            matches!(
+                r.warnings.as_slice(),
+                [ParseError::IndentedCard { line: 6, mnemonic, .. }] if mnemonic == "GW"
+            ),
+            "{:?}",
+            r.warnings
+        );
+        for line in [" center-fed dipole", " CMfoo", " Cement"] {
+            let r = parse(&dipole_with(line)).expect("parses");
+            assert!(r.warnings.is_empty(), "{line:?}: {:?}", r.warnings);
+        }
+    }
+
+    /// A longer word is still the whole token: `END`, `GWX`, `FREQ` are unknown
+    /// cards, and the message names the card NEC would take it for.
+    #[test]
+    fn a_longer_word_is_an_unknown_card_naming_its_two_letter_reading() {
+        for (line, word) in [
+            ("END", "END"),
+            ("GWX 1 11 0 0 -5 0 0 5 0.001", "GWX"),
+            ("FREQ 0 1 0 0 14 0", "FREQ"),
+        ] {
+            let err = parse(&dipole_with(line)).err().expect("refused");
+            assert!(
+                matches!(&err, ParseError::UnknownCard { line: 6, mnemonic } if mnemonic == word),
+                "{line}: {err:?}"
+            );
+        }
+        let says = parse("END\n").err().expect("refused").to_string();
+        assert!(
+            says.contains("columns 1–2")
+                && says.contains("an 'EN' card followed by 'D'")
+                && says.contains("write 'EN'"),
+            "{says}"
+        );
+        // An unknown two-letter card gets no such hint.
+        let says = parse("XX 1\n").err().expect("refused").to_string();
+        assert!(!says.contains("columns 1–2"), "{says}");
+    }
+
+    /// Short and non-ASCII heads fall back to the token rule without panicking
+    /// (the fuzz target feeds arbitrary UTF-8; these are its seeds too).
+    #[test]
+    fn a_short_or_non_ascii_head_is_refused_without_panicking() {
+        for line in ["G", "G 1", "Gé 1", "é", ",GW"] {
+            let _ = split_card(line);
+            assert!(
+                matches!(
+                    parse(&format!("{line}\n")),
+                    Err(ParseError::UnknownCard { .. })
+                ),
+                "{line:?}"
+            );
+        }
+    }
+
+    /// The field readers judge what follows the two letters: `GW.5` is a bad
+    /// integer, as V5.9.3 and nec2c refuse it; a sign glues like a digit.
+    #[test]
+    fn a_glued_first_field_is_read_by_the_field_readers() {
+        let err = parse("GW.5 11 0 0 -5 0 0 5 0.001\nGE 0\nEN\n")
+            .err()
+            .expect("GW.5 refused");
+        assert!(
+            matches!(&err, ParseError::UnsupportedValue { card, field: 1, raw, .. } if card == "GW" && raw == ".5"),
+            "{err:?}"
+        );
+        let deck = |gw: &str, gn: &str| {
+            parse(&format!(
+                "{gw} 11 0 0 -5 0 0 5 0.001\nGE 0\n{gn}\nFR 0 1 0 0 14 0\nEN\n"
+            ))
+            .expect("parses")
+        };
+        let spaced = deck("GW 1", "GN -1");
+        let glue = deck("GW+1", "GN-1");
+        assert_eq!(spaced.deck.cards, glue.deck.cards);
+        assert_eq!(spaced.deck.program_cards, glue.deck.program_cards);
+    }
+
+    /// Every card fnec knows has a two-letter name, so a first token of any other
+    /// length was always refused: reading columns 1–2 only turns refusals into
+    /// acceptances or other refusals (FND-500).
+    #[test]
+    fn every_known_mnemonic_has_two_letters() {
+        for m in PARSED_CARDS
+            .iter()
+            .chain(OTHER_CARDS.iter().map(|(m, _)| m))
+        {
+            assert_eq!(m.len(), 2, "{m}");
+            assert!(m.bytes().all(|b| b.is_ascii_uppercase()), "{m}");
+        }
     }
 }
