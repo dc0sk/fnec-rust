@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/cli-guide.md
 status: living
-last_updated: 2026-12-18
+last_updated: 2026-12-19
 ---
 
 # CLI Guide — fnec (v0.26.0)
@@ -445,6 +445,24 @@ junction): a segment `h` long whose near end is `d` from the tip trips it when
 each point at its own). The thresholds are empirical — fitted on λ/2 dipoles at
 14 MHz, 0.1–10 mm radii — and go with the fix. Give the two comparable lengths, or
 use `--solver mpie`, which does not warn.
+
+A **mesh coarser than λ/20** warns on every solver (FND-504): fnec's Hallén and
+MPIE solvers converge slowly on such a mesh — on a λ/2 dipole at 18 segments per
+wavelength both read the conductance 8 % high, and 26 to 32 % high at 6 (against
+nec2c's extrapolated limit). The run warns once when any segment of the deck's own
+mesh (not Hallén's refined free ends) is longer than λ/20 at the run's highest
+usable frequency — the deck's `FR`, or `--sweep-config`'s list where it replaces
+it — naming the longest segment and the count on its tag that brings it under:
+
+```
+warning: coarse mesh: tag 1 segment 1 is 0.056 λ long at 14.000 MHz, and 9 of the deck's 9 segments are longer than λ/20; … use at least 10 segments on tag 1
+```
+
+`fnec converge` judges each mesh it solves (`mesh 1x: warning: coarse mesh …`);
+`fnec sweep --resonance` judges the first trial and, if the result's mesh differs,
+the result too. λ/20 is a scope boundary (user, 2026-12-19), not a fitted
+constant. The rule is per wavelength: a short conductor of few segments — 0.1 λ in
+3 — is not warned, and nothing has been measured there.
 
 The `--allow-noncollinear-hallen` flag is a no-op: it was the opt-in for the
 experimental non-collinear path before that path became the default, and is now

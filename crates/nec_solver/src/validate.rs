@@ -92,7 +92,9 @@ pub fn solver_neutral_geometry_warnings(segs: &[Segment]) -> Vec<String> {
 /// FND-305), which describes the drive every solver applies. The CLI prints it
 /// once per run (above `--hosts`, so a distributed run carries it), the probe
 /// behind `converge` and `sweep --resonance` prints it, and [`diagnose`] returns
-/// it for the GUI and the bindings, on Hallén and the MPIE alike.
+/// it for the GUI and the bindings, on Hallén and the MPIE alike. Last comes
+/// the coarse-mesh warning ([`coarse_mesh_warning`], FND-504), which judges the
+/// deck's own mesh at the run's highest frequency, not `segs`.
 ///
 /// With [`RunFrequencies::Given`] the `FR` caveats are left out: a list that
 /// replaces every `FR` card (`--sweep-config`, the GUI's sweep range) makes a
@@ -110,7 +112,49 @@ pub fn solver_neutral_warnings(
     };
     out.extend(solver_neutral_geometry_warnings(segs));
     out.extend(overridden_source_warnings(deck, segs));
+    out.extend(coarse_mesh_warning(deck, frequencies));
     out
+}
+
+/// FND-504: one line when, at the run's highest usable frequency, some segment
+/// of the deck's own mesh ([`crate::geometry::build_deck_geometry`]) is longer
+/// than λ / [`crate::geometry::COARSE_SEGMENTS_PER_WAVELENGTH`]
+/// ([`crate::geometry::coarse_segments`]). Not the solved segments: the Hallén
+/// geometry cuts each free-end segment in three, which would hide a coarse end.
+///
+/// `None` when the geometry does not build (its error is reported by its own
+/// path), when the run has no usable frequency, or when no segment is coarse. On
+/// every solver and frontend, through [`solver_neutral_warnings`]: FND-504
+/// measured Hallén and the MPIE alike, so the text names both and no remedy that
+/// belongs to one frontend.
+pub fn coarse_mesh_warning(deck: &NecDeck, frequencies: RunFrequencies<'_>) -> Option<String> {
+    let segs = crate::geometry::build_deck_geometry(deck).ok()?;
+    let f = match frequencies {
+        RunFrequencies::Deck => {
+            crate::frequency::highest_usable_hz(&crate::frequency::frequencies_hz(deck))
+        }
+        RunFrequencies::Given { hz, .. } => crate::frequency::highest_usable_hz(hz),
+    }?;
+    let wavelength = C0 / f;
+    let c = crate::geometry::coarse_segments(&segs, wavelength)?;
+    let s = &segs[c.longest];
+    let n_tag = segs.iter().filter(|t| t.tag == s.tag).count();
+    let k = (n_tag as f64 * s.length * crate::geometry::COARSE_SEGMENTS_PER_WAVELENGTH / wavelength
+        - 1e-6)
+        .ceil() as u64;
+    Some(format!(
+        "coarse mesh: tag {tag} segment {seg} is {len_lambda:.3} λ long at {f_mhz:.3} MHz, \
+         and {n_coarse} of the deck's {n_total} segments are longer than λ/20; fnec's Hallén \
+         and MPIE solvers converge slowly on such a mesh — on a λ/2 dipole at 18 segments \
+         per wavelength both read the conductance 8 % high, and 26 to 32 % high at 6 \
+         (FND-504) — use at least {k} segments on tag {tag}",
+        tag = s.tag,
+        seg = s.tag_index,
+        len_lambda = c.length_lambda,
+        f_mhz = f / 1e6,
+        n_coarse = c.count,
+        n_total = segs.len(),
+    ))
 }
 
 pub fn segment_intersection_error(segs: &[Segment]) -> Option<String> {
@@ -5050,5 +5094,67 @@ mod env_override_tests {
             let e = override_value("FNEC_X", Err(VarError::NotUnicode(raw))).expect_err("refused");
             assert_eq!(e, r#"invalid FNEC_X="1e\xFF-3" (not valid Unicode)"#);
         }
+    }
+}
+
+#[cfg(test)]
+mod coarse_mesh_tests {
+    use super::{coarse_mesh_warning, diagnose, RunFrequencies, SolverContext, SolverKind};
+    use crate::GroundModel;
+
+    fn deck(text: &str) -> nec_model::deck::NecDeck {
+        nec_parser::parse(text).expect("parses").deck
+    }
+
+    fn dipole(n: usize, fr: &str) -> String {
+        format!("CE\nGW 1 {n} 0 0 -5.353437 0 0 5.353437 0.001\nGE 0\nEX 0 1 5 0 1 0\n{fr}EN\n")
+    }
+
+    /// FND-504 through `diagnose`, the list the GUI and the bindings read: present
+    /// on a λ/2 dipole of 9 segments on both solvers, absent at 11.
+    #[test]
+    fn diagnose_carries_the_coarse_mesh_warning() {
+        for (n, want) in [(9, 1), (11, 0)] {
+            let d = deck(&dipole(n, "FR 0 1 0 0 14 0\n"));
+            for kind in [SolverKind::Hallen, SolverKind::Mpie] {
+                let segs = crate::geometry::geometry_for(&d, kind).expect("builds");
+                let ctx = SolverContext {
+                    kind,
+                    ..SolverContext::cli_hallen()
+                };
+                let diags = diagnose(&d, &segs, &GroundModel::FreeSpace, 14e6, ctx);
+                let got = diags
+                    .iter()
+                    .filter(|x| x.message.starts_with("coarse mesh:"))
+                    .count();
+                assert_eq!(got, want, "N = {n}, {kind:?}: {diags:?}");
+            }
+        }
+    }
+
+    /// No usable frequency, or a geometry that does not build: no warning.
+    #[test]
+    fn no_frequency_or_no_geometry_is_no_warning() {
+        let d = deck(&dipole(9, ""));
+        assert_eq!(coarse_mesh_warning(&d, RunFrequencies::Deck), None);
+        let none: [f64; 0] = [];
+        let given = |hz| RunFrequencies::Given {
+            hz,
+            source: "the sweep",
+        };
+        assert_eq!(coarse_mesh_warning(&d, given(&none)), None);
+        assert_eq!(coarse_mesh_warning(&d, given(&[-1.0, f64::NAN])), None);
+        assert!(coarse_mesh_warning(&d, given(&[1e6, 14e6])).is_some());
+        let zero = deck("CE\nGW 1 9 0 0 0 0 0 0 0.001\nGE 0\nFR 0 1 0 0 14 0\nEN\n");
+        assert_eq!(coarse_mesh_warning(&zero, RunFrequencies::Deck), None);
+    }
+
+    /// The remedy count: at N = 9 on a λ/2 wire the product is 10 up to
+    /// rounding, and a bare `ceil` would print 11.
+    #[test]
+    fn the_remedy_is_ten_segments_at_nine() {
+        let w = coarse_mesh_warning(&deck(&dipole(9, "FR 0 1 0 0 14 0\n")), RunFrequencies::Deck)
+            .expect("coarse");
+        assert!(w.ends_with("use at least 10 segments on tag 1"), "{w}");
     }
 }
