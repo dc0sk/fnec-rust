@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/gui-guide.md
 status: living
-last_updated: 2026-12-05
+last_updated: 2026-12-19
 ---
 
 # fnec-gui user guide
@@ -128,7 +128,7 @@ swept frequency is refused up front, naming that frequency. The **Deck caveats**
 strip above the tabs is asked of the same frequencies: after a sweep it reads "for
 the swept range a-b MHz" and describes the sweep (the low-ground and joined-gap
 cautions are judged at the lowest swept frequency, load and transmission-line notes
-at the same one), so a deck whose own `FR` is unusable shows the same cautions
+at the same one, the coarse-mesh warning (FND-504) at the highest), so a deck whose own `FR` is unusable shows the same cautions
 here that the command line prints for it. A sweep that is refused leaves the strip
 empty. The strip describes the last action until the next one refreshes it.
 

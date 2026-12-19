@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/project/path-inventory.md
 status: living
-last_updated: 2026-12-07
+last_updated: 2026-12-19
 ---
 
 # Path inventory for cross-cutting concerns
@@ -31,14 +31,14 @@ a degenerate segment, a wire reaching an active ground) and collects the caveats
 
 | # | Path | Entry point | Covered | Evidence |
 |:--|:-----|:------------|:--------|:---------|
-| 1 | CLI, local solve | `nec-cli/src/main.rs` `main()` | yes | `apps/nec-cli/tests/geometry_diagnostics.rs` |
+| 1 | CLI, local solve | `nec-cli/src/main.rs` `main()` | yes | `apps/nec-cli/tests/geometry_diagnostics.rs`; `coarse_mesh_warning.rs`: `a_dipole_of_nine_segments_is_warned_and_of_eleven_is_not`, `the_mesh_is_judged_at_the_runs_highest_frequency` (FND-504) |
 | 2 | GUI, impedance | `nec-gui` `solve_deck_str` | yes | `gui_refuses_the_geometry_the_cli_refuses` |
-| 3 | GUI, sweep | `nec-gui` `SweepJob::prepare`; its strip is `validate::diagnose_at` over the swept list, sent as `DeckWarnings` by `sweep_stream` (FND-344) | yes | `every_gui_solve_path_applies_the_same_rejection`; `a_sweep_of_a_deck_whose_own_fr_is_unusable_shows_the_deck_caveats`; `the_strip_for_a_run_is_empty_when_the_run_is_refused`; `the_deck_strip_arrives_before_the_first_point` |
+| 3 | GUI, sweep | `nec-gui` `SweepJob::prepare`; its strip is `validate::diagnose_at` over the swept list, sent as `DeckWarnings` by `sweep_stream` (FND-344) | yes | `every_gui_solve_path_applies_the_same_rejection`; `a_sweep_of_a_deck_whose_own_fr_is_unusable_shows_the_deck_caveats`; `the_strip_for_a_run_is_empty_when_the_run_is_refused`; `the_deck_strip_arrives_before_the_first_point`; `the_strip_carries_the_coarse_mesh_warning` (FND-504, a sweep's top) |
 | 4 | GUI, currents + pattern | `nec-gui` `solve_for_currents` | yes | `every_gui_solve_path_applies_the_same_rejection` |
-| 5 | Python bindings | `fnec_py.solve_deck_str` / `sweep_deck_str` | yes | `bindings/fnec_py/tests/test_smoke.py` |
-| 6 | CLI, distributed | `nec-cli/src/main.rs`, above the `--hosts` branch | yes | `distributed_run_refuses_geometry_before_contacting_any_host`; `the_distributed_caveats_come_from_the_shared_producer`; `a_non_hallen_distributed_run_gets_no_hallen_caveats` |
+| 5 | Python bindings | `fnec_py.solve_deck_str` / `sweep_deck_str` | yes | `bindings/fnec_py/tests/test_smoke.py`; `diagnose_carries_the_coarse_mesh_warning` (FND-504, the list the bindings read) |
+| 6 | CLI, distributed | `nec-cli/src/main.rs`, above the `--hosts` branch | yes | `distributed_run_refuses_geometry_before_contacting_any_host`; `the_distributed_caveats_come_from_the_shared_producer`; `a_non_hallen_distributed_run_gets_no_hallen_caveats`; `a_distributed_run_is_warned_once_by_the_controller` (FND-504) |
 | 7 | Remote worker | `nec_worker/src/solve.rs` `solve_deck_at_frequency_with_exec` | errors yes, caveats via the controller † | `worker_refuses_geometry_the_cli_refuses` |
-| 8 | CLI, `converge` and `sweep --resonance` | `nec-cli/src/solve_session.rs` `probe_feedpoints` (refusal per probe; caveats once per mesh under `converge`, prefixed `mesh Nx: `, once per search under `--resonance`) | yes | `converge_contract.rs`: `the_fr_warnings_are_printed_on_every_route`, `sweep_resonance_names_a_superseded_fr_card_once`, `one_fr_card_is_silent_on_every_route`, `the_solver_neutral_warnings_are_printed_on_every_solver`, `converge_solves_every_point_of_a_multi_point_fr_card`; `resonance_contract.rs`: `a_resonance_search_refuses_a_governing_fr_card_of_several_points` (FND-417: one frequency, refused before any caveat), `a_resonance_search_refuses_a_template_of_several_feedpoints` (FND-427: one driven segment, refused before any caveat, after `pre_solve_error`) |
+| 8 | CLI, `converge` and `sweep --resonance` | `nec-cli/src/solve_session.rs` `probe_feedpoints` (refusal per probe; caveats once per mesh under `converge`, prefixed `mesh Nx: `, once per search under `--resonance`) | yes | `converge_contract.rs`: `the_fr_warnings_are_printed_on_every_route`, `sweep_resonance_names_a_superseded_fr_card_once`, `one_fr_card_is_silent_on_every_route`, `the_solver_neutral_warnings_are_printed_on_every_solver`, `converge_solves_every_point_of_a_multi_point_fr_card`; `resonance_contract.rs`: `a_resonance_search_refuses_a_governing_fr_card_of_several_points` (FND-417: one frequency, refused before any caveat), `a_resonance_search_refuses_a_template_of_several_feedpoints` (FND-427: one driven segment, refused before any caveat, after `pre_solve_error`); `converge_warns_on_the_coarse_mesh_only`, `a_resonance_search_reports_the_mesh_at_its_result` (FND-504) |
 
 † This concern has two halves — reject the unsupported class, **and** collect the
 caveats. The worker does the first; the second is done for it by the controller,

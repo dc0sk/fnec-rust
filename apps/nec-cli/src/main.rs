@@ -2126,12 +2126,19 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
     // The caveats describe the geometry, so they are printed once, on the first
     // probe, not once per bisection step.
     let caveats_shown = std::cell::Cell::new(false);
-    let probe = |val: f64| -> Result<(f64, f64), String> {
+    // The first trial's coarse-mesh verdict (FND-504): the search changes a
+    // geometry variable, so the mesh at the result may be coarse where the first
+    // trial's was not, or the reverse. Read from the same function as the result's.
+    let first_coarse: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
+    let deck_at = |val: f64| -> Result<nec_parser::ParseResult, String> {
         let mut vars = std::collections::HashMap::new();
         vars.insert(cfg.var.clone(), format!("{val:.9}"));
         let deck_str =
             nec_parser::template::substitute(&template, &vars).map_err(|e| e.to_string())?;
-        let result = parse(&deck_str).map_err(|e| e.to_string())?;
+        parse(&deck_str).map_err(|e| e.to_string())
+    };
+    let probe = |val: f64| -> Result<(f64, f64), String> {
+        let result = deck_at(val)?;
         let deck = &result.deck;
 
         // The shared helper-route solve: every refusal the other frontends make,
@@ -2159,11 +2166,18 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
             no_frequency_remedy: "Add an `FR` card to the template deck.",
             stderr_prefix: "",
         };
+        let first = !caveats_shown.replace(true);
+        if first {
+            *first_coarse.borrow_mut() = nec_solver::validate::coarse_mesh_warning(
+                deck,
+                nec_solver::validate::RunFrequencies::Deck,
+            );
+        }
         let points = solve_session::probe_feedpoints(
             deck,
             &probe_cfg,
             solve_session::ProbeFrequencies::Single,
-            !caveats_shown.replace(true),
+            first,
         )?;
         // Exactly one point and one row: the probe refuses a deck with more
         // (FND-417, FND-427), so a second here is a broken refusal, not a pick.
@@ -2196,6 +2210,23 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
         probe,
     ) {
         Ok(result) => {
+            // FND-504: the caveats above described the first trial's mesh.
+            if let Ok(at) = deck_at(result.converged_value) {
+                let now = nec_solver::validate::coarse_mesh_warning(
+                    &at.deck,
+                    nec_solver::validate::RunFrequencies::Deck,
+                );
+                match (first_coarse.borrow().as_deref(), now) {
+                    (first, Some(w)) if first != Some(w.as_str()) => {
+                        eprintln!("warning: {w}");
+                    }
+                    (Some(_), None) => eprintln!(
+                        "info: the mesh at the result is not coarse; the coarse-mesh \
+                         warning above described the first trial"
+                    ),
+                    _ => {}
+                }
+            }
             resonance_search::print_result(&cfg.var, &result);
             if result.converged {
                 ExitCode::SUCCESS
