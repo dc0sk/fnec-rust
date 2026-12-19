@@ -886,6 +886,51 @@ pub fn free_end_feed_warnings(deck: &NecDeck, segs: &[Segment]) -> Vec<String> {
     out
 }
 
+/// FND-505 (a stopgap, removed with the Hallén basis redesign): one caveat per
+/// free wire end where a short piece at the tip sits beside a much longer
+/// segment. Hallén's pulse basis reads the conductance low there — on λ/2
+/// dipoles G is 2.4–20 % low, by more the shorter the end piece, where nec2c and
+/// the MPIE stay within a few percent.
+///
+/// Judged on the deck's own segments ([`crate::geometry::build_deck_geometry`]),
+/// not the Hallén geometry `segs` the other caveats see: the free-end thirds are
+/// fnec's refinement, not the mesh the user wrote. `freq_hz` is the frequency
+/// judged at: a sweep's highest in [`hallen_geometry_caveats_swept`] — the worst
+/// case, since the floor grows with the segments' electrical length — and the
+/// point's own where a frontend prints per point. The rule and its constants are
+/// [`crate::geometry::short_free_ends`]'s, and EMPIRICAL (λ/2 dipoles, 14 MHz,
+/// 0.1–10 mm radii). Hallén only: the caller gates it, as every caveat here.
+pub fn short_free_end_warnings(
+    deck: &NecDeck,
+    freq_hz: f64,
+    mpie_remedy: Option<&str>,
+) -> Vec<String> {
+    let Ok(segs) = crate::geometry::build_deck_geometry(deck) else {
+        return Vec::new();
+    };
+    let or_mpie = mpie_remedy
+        .filter(|_| mpie_compatible_deck(deck))
+        .map(|m| format!(", or {m}"))
+        .unwrap_or_default();
+    crate::geometry::short_free_ends(
+        &segs,
+        crate::geometry::ground_joins_wire_ends(deck),
+        C0 / freq_hz,
+    )
+    .into_iter()
+    .map(|e| {
+        let (end, long) = (&segs[e.end], &segs[e.seg]);
+        format!(
+            "at the free wire end at tag {} segment {}, the piece from the tip to tag {} \
+             segment {} is {:.1} times shorter than that segment; on such a mesh the Hallén \
+             solver's conductance reads low, by more the shorter the end piece (FND-505) — \
+             give the two comparable lengths{or_mpie}",
+            end.tag, end.tag_index, long.tag, long.tag_index, e.ratio
+        )
+    })
+    .collect()
+}
+
 // ---------------------------------------------------------------------------
 // Post-solve result check
 // ---------------------------------------------------------------------------
@@ -1467,6 +1512,7 @@ pub fn hallen_geometry_caveats(
         freq_hz,
         remedies.mpie,
     ));
+    out.extend(short_free_end_warnings(deck, freq_hz, remedies.mpie));
     if let Some(w) = low_finite_ground_warning(segs, ground, freq_hz, surface_wave_modelled) {
         out.push(with_low_ground_remedies(w, deck, segs, freq_hz, remedies));
     }
@@ -2130,6 +2176,10 @@ pub fn hallen_geometry_caveats_swept(
             f,
             remedies.mpie,
         ));
+    }
+    // FND-505's floor grows with frequency: judged once, at the highest.
+    if let Some(f) = crate::frequency::highest_usable_hz(freqs_hz) {
+        out.extend(short_free_end_warnings(deck, f, remedies.mpie));
     }
     if let Some(w) = low_ground_caveat_swept(
         deck,

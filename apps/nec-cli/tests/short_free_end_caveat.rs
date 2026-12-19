@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Simon Keimer (DC0SK)
+
+//! FND-505 — Hallén's pulse basis reads the conductance low where a free wire end
+//! is a short piece beside a much longer segment: on λ/2 dipoles G is 2.4–20 %
+//! low, where nec2c and the MPIE stay within a few percent. Until the basis is
+//! redesigned, such a deck carries a caveat. The rule is empirical (λ/2 dipoles,
+//! 14 MHz, 0.1–10 mm): walking in from the tip along the straight conductor, some
+//! segment is r = h/d ≥ 7 times longer than its distance d from the tip, and
+//! ln(r/3)·(d + h)/λ ≥ 0.01 at the highest frequency solved. Hallén only.
+//!
+//! The decks are FND-505's "T" decks (`conf505-out/gen.py`): a λ/2 dipole at
+//! 14 MHz, one `GW` per segment, each end segment cut into a tip piece Δ0/q and
+//! the rest, so r = q − 1 at the tip.
+
+use std::process::Command;
+
+mod common;
+
+/// λ at 14 MHz, m.
+const LAM14: f64 = 21.413747;
+
+const TAG: &str = "(FND-505)";
+
+/// FND-505's T deck: `n` segments of `d0` (a λ/2 dipole at 14 MHz unless `d0` is
+/// given), each end segment split into a tip piece `d0 / q` and the rest, one
+/// `GW` per piece, fed at the centre.
+fn t_deck(radius: f64, n: usize, q: f64, d0: Option<f64>, fr: &str) -> String {
+    let d0 = d0.unwrap_or(LAM14 / 2.0 / n as f64);
+    let h = n as f64 * d0 / 2.0;
+    let tip = d0 / q;
+    let mut pieces = Vec::new();
+    for i in 0..n {
+        let (z1, z2) = (-h + i as f64 * d0, -h + (i + 1) as f64 * d0);
+        if i == 0 {
+            pieces.extend([(z1, z1 + tip), (z1 + tip, z2)]);
+        } else if i == n - 1 {
+            pieces.extend([(z1, z2 - tip), (z2 - tip, z2)]);
+        } else {
+            pieces.push((z1, z2));
+        }
+    }
+    let mut deck = String::from("CM FND-505 T deck\nCE\n");
+    let mut feed = 0;
+    for (k, (a, b)) in pieces.iter().enumerate() {
+        deck += &format!("GW {} 1 0 0 {a:.12} 0 0 {b:.12} {radius}\n", k + 1);
+        if *a < 0.0 && 0.0 < *b {
+            feed = k + 1;
+        }
+    }
+    deck + &format!("GE 0\nEX 0 {feed} 1 0 1 0\n{fr}\nEN\n")
+}
+
+const FR14: &str = "FR 0 1 0 0 14 0";
+
+fn fnec(args: &[&str], deck: &str) -> (bool, String) {
+    let dir = common::TempDir::new("short-free-end");
+    let path = dir.join("deck.nec");
+    std::fs::write(&path, deck).expect("write deck");
+    let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+        .args(args)
+        .args(["--exec", "cpu"])
+        .arg(&path)
+        .output()
+        .expect("run fnec");
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+fn caveats(stderr: &str) -> Vec<&str> {
+    stderr.lines().filter(|l| l.contains(TAG)).collect()
+}
+
+/// Solves, and returns the FND-505 lines of its stderr.
+fn solve(args: &[&str], deck: &str) -> Vec<String> {
+    let (ok, stderr) = fnec(args, deck);
+    assert!(ok, "fnec failed:\n{stderr}");
+    caveats(&stderr).into_iter().map(str::to_owned).collect()
+}
+
+/// 1 mm, 11 segments, tip Δ0/9: r = 8 at both ends, floor 0.042. One caveat
+/// per free end, naming the long segment beside each tip piece and the ratio.
+#[test]
+fn a_tip_piece_eight_times_shorter_is_caveated_once_per_free_end() {
+    let lines = solve(&[], &t_deck(0.001, 11, 9.0, None, FR14));
+    assert_eq!(lines.len(), 2, "{lines:#?}");
+    assert!(
+        lines[0].starts_with(
+            "warning: at the free wire end at tag 1 segment 1, the piece from the tip to \
+             tag 2 segment 1 is 8.0 times shorter than that segment;"
+        ),
+        "{}",
+        lines[0]
+    );
+    assert!(
+        lines[1].contains("free wire end at tag 13 segment 1, the piece from the tip to tag 12 segment 1 is 8.0 times"),
+        "{}",
+        lines[1]
+    );
+    for l in &lines {
+        assert!(
+            l.contains("give the two comparable lengths, or re-run with `--solver mpie`"),
+            "{l}"
+        );
+    }
+}
+
+/// 0.1 mm, 31 segments, r = 7 exactly (the threshold is inclusive): floor 0.0136.
+/// Δ0 = 11/32 m so every coordinate is exact in binary and r is 7, not 6.99999 —
+/// a deck written to 6 decimals lands either side of it.
+#[test]
+fn a_ratio_of_exactly_seven_is_caveated() {
+    let lines = solve(&[], &t_deck(0.0001, 31, 8.0, Some(0.34375), FR14));
+    assert_eq!(lines.len(), 2, "{lines:#?}");
+    assert!(lines[0].contains("is 7.0 times shorter"), "{}", lines[0]);
+}
+
+/// 1 mm, 101 segments, r = 8: the floor term is 0.0047, so the end piece is too
+/// short electrically to matter and the caveat stays off.
+#[test]
+fn a_fine_mesh_under_the_floor_is_not_caveated() {
+    assert_eq!(
+        solve(&[], &t_deck(0.001, 101, 9.0, None, FR14)),
+        Vec::<String>::new()
+    );
+}
+
+/// Tip Δ0/3: r = 2, under the ratio threshold (and the floor, whose log is
+/// negative below r = 3).
+#[test]
+fn a_ratio_of_two_is_not_caveated() {
+    assert_eq!(
+        solve(&[], &t_deck(0.001, 11, 3.0, None, FR14)),
+        Vec::<String>::new()
+    );
+}
+
+/// Tip Δ0/6: r = 5 clears the floor (0.023) but not the ratio threshold, so the
+/// ratio clause alone keeps it off.
+#[test]
+fn a_ratio_of_five_is_not_caveated() {
+    assert_eq!(
+        solve(&[], &t_deck(0.001, 11, 6.0, None, FR14)),
+        Vec::<String>::new()
+    );
+}
+
+/// A uniform dipole: every r on the walk is 1/k.
+#[test]
+fn a_uniform_dipole_is_not_caveated() {
+    let deck = "CE\nGW 1 11 0 0 -5.353437 0 0 5.353437 0.001\nGE 0\nEX 0 1 6 0 1 0\n\
+                FR 0 1 0 0 14 0\nEN\n";
+    assert_eq!(solve(&[], deck), Vec::<String>::new());
+}
+
+/// FND-505's E deck: each end segment meshed as one `GW` of 27 equal segments.
+/// The short end pieces grade into one another (r ≤ 1 along the walk), so the
+/// caveat stays off, though the end segments are Δ0/27.
+#[test]
+fn an_end_segment_meshed_in_equal_parts_is_not_caveated() {
+    let (h, n) = (LAM14 / 4.0, 11);
+    let d0 = 2.0 * h / n as f64;
+    let deck = format!(
+        "CE\nGW 1 27 0 0 {:.9} 0 0 {:.9} 0.001\nGW 2 {} 0 0 {:.9} 0 0 {:.9} 0.001\n\
+         GW 3 27 0 0 {:.9} 0 0 {:.9} 0.001\nGE 0\nEX 0 2 {} 0 1 0\nFR 0 1 0 0 14 0\nEN\n",
+        -h,
+        -h + d0,
+        n - 2,
+        -h + d0,
+        h - d0,
+        h - d0,
+        h,
+        (n - 1) / 2,
+    );
+    assert_eq!(solve(&[], &deck), Vec::<String>::new());
+}
+
+/// The MPIE does not share the defect: the r = 8 deck is silent on it.
+#[test]
+fn the_mpie_is_not_caveated() {
+    let deck = t_deck(0.001, 11, 9.0, None, FR14);
+    assert_eq!(solve(&["--solver", "mpie"], &deck).len(), 0);
+    // Control: the same deck on Hallén is.
+    assert_eq!(solve(&[], &deck).len(), 2);
+}
+
+/// 51 segments, r = 8: the floor is 0.0096 at 14 MHz and 0.0103 at 15. A sweep
+/// whose highest point is 15 MHz is caveated; one that stops at 14 is not.
+#[test]
+fn a_sweep_is_judged_at_its_highest_frequency() {
+    let up = solve(&[], &t_deck(0.001, 51, 9.0, None, "FR 0 3 0 0 13 1"));
+    assert!(!up.is_empty(), "13–15 MHz: no caveat");
+    assert_eq!(
+        solve(&[], &t_deck(0.001, 51, 9.0, None, "FR 0 3 0 0 12 1")),
+        Vec::<String>::new()
+    );
+}
+
+/// The same through `fnec converge`, which judges a whole sweep once per mesh
+/// (`hallen_geometry_caveats_swept`): the 1× mesh is caveated at 13–15 MHz and
+/// not at 12–14; the 3× mesh, whose tip piece is cut in three, never is.
+#[test]
+fn converge_judges_a_sweep_at_its_highest_frequency() {
+    let run = |fr: &str| {
+        let (ok, stderr) = fnec(
+            &["converge", "--factors", "1,3"],
+            &t_deck(0.001, 51, 9.0, None, fr),
+        );
+        assert!(ok, "converge failed:\n{stderr}");
+        caveats(&stderr)
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let up = run("FR 0 3 0 0 13 1");
+    assert_eq!(up.len(), 2, "{up:#?}");
+    assert!(
+        up.iter().all(|l| l.starts_with("mesh 1x: warning:")),
+        "{up:#?}"
+    );
+    assert_eq!(run("FR 0 3 0 0 12 1"), Vec::<String>::new());
+}
+
+/// The walk stops at a bend: two tip pieces of Δ0/18 along z, then the wire turns
+/// along x into a Δ0 segment. Past the bend that segment would be r = 9 (floor
+/// 0.03), but it is not on the straight conductor the tip ends.
+#[test]
+fn the_walk_stops_at_a_bend() {
+    let t = 0.5 / 18.0;
+    let deck = format!(
+        "CE\nGW 1 1 0 0 0 0 0 {t:.12} 0.001\nGW 2 1 0 0 {t:.12} 0 0 {:.12} 0.001\n\
+         GW 3 1 0 0 {:.12} 0.5 0 {:.12} 0.001\nGW 4 9 0.5 0 {:.12} 5 0 {:.12} 0.001\n\
+         GE 0\nEX 0 4 5 0 1 0\nFR 0 1 0 0 14 0\nEN\n",
+        2.0 * t,
+        2.0 * t,
+        2.0 * t,
+        2.0 * t,
+        2.0 * t,
+    );
+    let (ok, stderr) = fnec(&[], &deck);
+    assert!(ok, "{stderr}");
+    assert_eq!(caveats(&stderr), Vec::<&str>::new(), "{stderr}");
+    // Control: the same wire straight is caveated, by the segment past the joint.
+    let straight = deck
+        .replace(
+            &format!("GW 3 1 0 0 {:.12} 0.5 0 {:.12}", 2.0 * t, 2.0 * t),
+            &format!("GW 3 1 0 0 {:.12} 0 0 {:.12}", 2.0 * t, 2.0 * t + 0.5),
+        )
+        .replace(
+            &format!("GW 4 9 0.5 0 {:.12} 5 0 {:.12}", 2.0 * t, 2.0 * t),
+            &format!("GW 4 9 0 0 {:.12} 0 0 {:.12}", 2.0 * t + 0.5, 2.0 * t + 5.0),
+        );
+    assert_ne!(straight, deck, "the control's replacements missed");
+    let lines = solve(&[], &straight);
+    assert_eq!(lines.len(), 1, "{lines:#?}");
+    assert!(
+        lines[0].contains("to tag 3 segment 1 is 9.0 times"),
+        "{}",
+        lines[0]
+    );
+}
+
+/// The walk stops at a junction: the same two tip pieces and the Δ0 segment
+/// straight beyond them, but a stub ends at the joint, so the segment past it is
+/// not on the conductor the tip ends.
+#[test]
+fn the_walk_stops_at_a_junction() {
+    let t = 0.5 / 18.0;
+    let z = 2.0 * t;
+    let deck = format!(
+        "CE\nGW 1 1 0 0 0 0 0 {t:.12} 0.001\nGW 2 1 0 0 {t:.12} 0 0 {z:.12} 0.001\n\
+         GW 3 1 0 0 {z:.12} 0 0 {:.12} 0.001\nGW 4 9 0 0 {:.12} 0 0 {:.12} 0.001\n\
+         GW 5 5 0 0 {z:.12} 2.5 0 {z:.12} 0.001\nGE 0\nEX 0 4 5 0 1 0\nFR 0 1 0 0 14 0\nEN\n",
+        z + 0.5,
+        z + 0.5,
+        z + 5.0,
+    );
+    let (ok, stderr) = fnec(&[], &deck);
+    assert!(ok, "{stderr}");
+    assert_eq!(caveats(&stderr), Vec::<&str>::new(), "{stderr}");
+}

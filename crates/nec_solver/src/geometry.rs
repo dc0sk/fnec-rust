@@ -2182,6 +2182,112 @@ pub fn at_free_end(segs: &[Segment], grounded: bool) -> Vec<bool> {
         .collect()
 }
 
+/// FND-505's ratio threshold: a segment at least this many times longer than its
+/// distance from a free wire end. EMPIRICAL — fitted on λ/2 dipoles at 14 MHz,
+/// radii 0.1–10 mm, not derived; a stopgap that goes with the basis redesign.
+pub const SHORT_END_RATIO_MIN: f64 = 7.0;
+/// FND-505's floor: `ln(r / SHORT_END_RATIO_REF) · (d + h) / λ` at least this,
+/// so a fine mesh whose short end is electrically tiny is not caveated. EMPIRICAL,
+/// fitted on the same λ/2 dipoles as [`SHORT_END_RATIO_MIN`].
+pub const SHORT_END_FLOOR: f64 = 0.01;
+/// The ratio at which FND-505's floor term vanishes. EMPIRICAL, as above.
+pub const SHORT_END_RATIO_REF: f64 = 3.0;
+
+/// A free wire end that FND-505 caveats: walking in from the tip, segment `seg`
+/// is `ratio` times longer than its distance from the tip.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ShortFreeEnd {
+    /// The segment at the free end: an index into the segments judged.
+    pub end: usize,
+    /// The segment with the largest ratio of those that trip both clauses.
+    pub seg: usize,
+    /// `h / d`: that segment's length over its distance from the tip.
+    pub ratio: f64,
+}
+
+/// FND-505 (a stopgap, removed with the Hallén basis redesign): the free wire
+/// ends at which Hallén's pulse basis reads conductance low — a short piece at
+/// the tip beside a much longer segment. On λ/2 dipoles G came out 2.4–20 % low
+/// where nec2c and the MPIE stay within a few percent.
+///
+/// `segs` must be the deck's own segments ([`build_deck_geometry`]), not the
+/// Hallén geometry: its free-end thirds are the refinement, not the deck's mesh.
+/// From each free end the walk goes inward along the merged straight conductor
+/// ([`merge_collinear_wire_endpoints`], which may span several `GW` cards joined
+/// end to end) and stops at a bend ([`continues_straight`]) or at a junction,
+/// where a third wire ends. For each segment `j` on the walk, `d` is
+/// the distance from the tip to its near end and `h` its length; the end segment
+/// itself (`d = 0`) is skipped. An end is returned when some `j` has
+/// `h / d ≥` [`SHORT_END_RATIO_MIN`] and
+/// `ln((h / d) / SHORT_END_RATIO_REF) · (d + h) / λ ≥` [`SHORT_END_FLOOR`] —
+/// once, naming the `j` with the largest ratio.
+///
+/// The constants are EMPIRICAL: fitted on λ/2 dipoles at 14 MHz with radii of
+/// 0.1–10 mm, not derived. `wavelength_m` is the run's shortest, its worst case.
+pub fn short_free_ends(segs: &[Segment], grounded: bool, wavelength_m: f64) -> Vec<ShortFreeEnd> {
+    let free = free_end_segments(segs, grounded);
+    // A joint between two generated wires is a junction when a third wire ends
+    // there: the walk stops, as `merge_collinear_wire_endpoints` does not weld it.
+    let blocks = wire_endpoints_from_segs(segs);
+    let mut block_last = vec![false; segs.len()];
+    for &(_, l) in &blocks {
+        block_last[l] = true;
+    }
+    let junction_after = |a: usize| {
+        let p = segs[a].end;
+        block_last[a]
+            && blocks
+                .iter()
+                .flat_map(|&(f, l)| [segs[f].start, segs[l].end])
+                .filter(|&e| dist2(e, p) < MERGE_POS_TOL_M * MERGE_POS_TOL_M)
+                .count()
+                != 2
+    };
+    let mut out = Vec::new();
+    for (first, last) in merge_collinear_wire_endpoints(segs) {
+        if last <= first {
+            continue; // one segment: nothing straight beside the end
+        }
+        // Within a chain the first segment's end is its neighbour's start, so a
+        // free first segment is free at its start, and the last at its end. The
+        // walk goes inward from there, as far as the conductor runs straight.
+        for (end, step) in [(first, 1isize), (last, -1)] {
+            if !free[end] {
+                continue;
+            }
+            let mut d = segs[end].length;
+            let mut best: Option<ShortFreeEnd> = None;
+            let mut p = end;
+            while let Some(j) = p.checked_add_signed(step).filter(|&j| j < segs.len()) {
+                // The joint between them, in chain order.
+                let a = p.min(j);
+                if !continues_straight(&segs[a], &segs[a + 1]) {
+                    break; // a bend (or no joint at all)
+                }
+                if junction_after(a) {
+                    break;
+                }
+                let h = segs[j].length;
+                let r = h / d;
+                if r >= SHORT_END_RATIO_MIN
+                    && (r / SHORT_END_RATIO_REF).ln() * (d + h) / wavelength_m >= SHORT_END_FLOOR
+                    && best.map_or(true, |b| r > b.ratio)
+                {
+                    best = Some(ShortFreeEnd {
+                        end,
+                        seg: j,
+                        ratio: r,
+                    });
+                }
+                d += h;
+                p = j;
+            }
+            out.extend(best);
+        }
+    }
+    out
+}
+
 /// Split each segment `free` marks into three equal thirds: flank, centre, flank.
 fn refine(segs: Vec<Segment>, free: &[bool]) -> Vec<Segment> {
     let mut out = Vec::with_capacity(segs.len() + 2 * free.iter().filter(|&&f| f).count());

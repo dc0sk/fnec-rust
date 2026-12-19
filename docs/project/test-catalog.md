@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/project/test-catalog.md
 status: living
-last_updated: 2026-12-17
+last_updated: 2026-12-18
 ---
 
 # Test catalog
@@ -48,6 +48,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `apps/nec-cli/tests/gpu_rerun_policy.rs` | 3 | FND-215 — no workspace member's `tests/` calls the adapter probe itself, nor lists the transient declines itself instead of `GpuSolveDeclined::is_transient` (FND-424) (only `gpu_concurrent_init.rs`, whose subject it is): GPU tests skip and re-run through `nec_accel::gpu_test`; the scan reads the members from the root manifest and refuses an empty or mis-rooted file set; FND-485 — a `tests/*.rs` file that changes or reads the process-wide GPU context (`forget_*`, `pin_*`, `lose_*`, the build count, the failure count) holds one `#[test]`, the four known such files must be found | FND-215, FND-485 |
 | `apps/nec-cli/tests/refusal_remedy.rs` | 8 | FND-271 — a Hallén-only refusal names the MPIE the way each frontend reaches it; FND-276 — only for a deck the MPIE solves (end feed, feed between junctions, wire on the ground refused without it; a caveat drops the MPIE remedy for an end-fed deck) | — |
 | `apps/nec-cli/tests/same_tag_wires_nec2c.rs` | 14 | FND-335, FND-342, FND-343 — a wire is one generated wire, whatever its tag: a stepped element on one tag against nec2c's Leeson-equivalent value and the MPIE and silent, five numberings of it giving one answer and one set of warnings, one-tag square loops (four `GW`, `GW` + `GR 0 4`) and a delta loop against nec2c, a folded dipole on one tag solved and cautioned as on four, an octagon on one tag against nec2c and its one-segment-sided twin refused, a loop with a vertex on `GN 1` on all-zero tags (nec2c 41.996 − j1099.2); controls that must not move (a straight uniform split, an L bend, a run one segment long) and `tag_numbering_is_a_label` over nine families; FND-343 — crossing wires refused whatever their tags (nine decks, Hallén and MPIE), the crossing made a junction solved against nec2c's 82.340 + j39.808, and the arc, helix, `GM` and `GR` decks that are not crossings still solved |
+| `apps/nec-cli/tests/short_free_end_caveat.rs` | 12 | FND-505 — the Hallén caveat for a short piece at a free wire end, on FND-505's T decks (a λ/2 dipole at 14 MHz, one `GW` per segment, the end segments cut into a tip piece and the rest): r = 8 at 11 segments is caveated once per free end, naming the end, the long segment, 8.0 and the MPIE; r = 7 exactly (a dyadic mesh, 0.1 mm, 31 segments) is caveated; not caveated: r = 8 at 101 segments (under the floor), r = 2, r = 5 (over the floor, under the ratio), a uniform dipole, the E deck (end segment as one `GW` of 27), the MPIE (Hallén the control); a sweep is judged at its highest frequency, by the main command and once by `fnec converge` (13–15 MHz caveated, 12–14 not); the walk stops at a bend and at a junction (the straight wire the control). Six sabotages caught: ratio, floor, highest frequency, Hallén-only gate, bend, junction | FND-505 |
 | `apps/nec-cli/tests/slant_caveat_grounded_nec2c.rs` | 6 | FND-361 — the slant caveat exempts no wire for touching the ground: a clear 45° wire and a grounded 45° sloper are cautioned whatever their tags and card split (same Z, same warnings), a grounded sloper in the Hallén fallback is cautioned and measured more than 20 % off nec2c's 49.831 + j114.98 (so a repaired fallback demands the caveat's removal), the same sloper with its layout is silent and within 1 % of nec2c, a grounded vertical with the stub is not cautioned, and the caveat does not offer an MPIE that refuses the deck | FND-361 |
 | `apps/nec-cli/tests/sinusoidal_chain_order.rs` | 6 | FND-233 — `--solver sinusoidal` solves a collinear chain in any `GW` order: a loaded, unequally segmented split dipole gives the same Z and the same current on every deck segment in three orders, on the plain route, within 2 % of Hallén; a scrambled T is still refused; FND-249 — a reversed middle wire fed on itself equals the forward chain in every order, and the `GX` dipole equals the one-wire dipole current for current, each segment in its own sense. | FND-233, FND-249 |
 | `apps/nec-cli/tests/ex_cards.rs` | 11 | `EX` types 0/1/3 feedpoint parity; unsupported types rejected | CP-003, PH8-CHK-001/002 (baseline) |
@@ -218,7 +219,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/interior_joins.rs` | 4 | FND-192: a T drawn with its stem on a bar joint is the T (equal to the T drawn as halves, against nec2c), an X crossing at a shared joint is four arms, the merged wire list sees the junction, a plane wave on it is received exactly as on the T drawn as halves | FND-192 |
 | `crates/nec_worker/tests/gpu_exec.rs` | 2 | Worker-level GPU execution vs CPU parity | PH7-CHK-004 |
 
-Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1196 --> **1196** test
+Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1208 --> **1208** test
 functions across the `tests/` binaries listed above.
 
 ## Unit tests (in `src/`)
@@ -243,7 +244,7 @@ Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=1020 --> **1020** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=2223 --> **2223** = 1020 unit + 1196 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=2235 --> **2235** = 1020 unit + 1208 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 
