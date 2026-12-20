@@ -90,6 +90,42 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   per wavelength, so a short conductor of few segments (0.1 λ in 3) is not
   warned, and nothing has been measured there.
 
+- **`--hallen-basis <pulse|linear>`, the Hallén current basis, and the basis
+  printed wherever a Hallén result is** (FND-504, FND-505). `pulse` is the basis
+  every release has solved in, and the default. `linear`, the piecewise-linear
+  basis being built, is **refused on every deck in this release**: the run prints
+  `info: --hallen-basis linear is experimental (FND-504, FND-505)` and stops with
+  `the linear Hallén basis is not implemented for this deck's route (<route>) yet
+  …`, naming the deck's route (`plain`, `conductor-paths`, `section-graph`,
+  `pec-contact`, `ground-image`, `current-source`, `plane-wave`, `networks`,
+  `loads`). The flag applies to `--solver hallen` only (any other solver: exit 2),
+  is refused with `--ground-solver sommerfeld` when `linear`, and is taken by
+  `fnec converge` and forwarded by `fnec match`, which checks that its child
+  answered in the basis asked for. The basis a result was solved in, checked
+  against the one asked for before anything is printed, is shown as
+  `current_basis=` (last on the `diag:` line; `n/a` for a solver with no Hallén
+  basis), a `HALLEN_BASIS` section immediately before `FNEC_BUILD` in the text
+  report (no line of the `FORMAT_VERSION 1` layout moves), `hallen_basis` in JSON
+  records and in `converge`'s mesh objects (` BASIS` on its `MESH` lines), and
+  `Basis      : pulse` on the GUI's Solve tab (no control yet). Pulse results are
+  unchanged: the Hallén gate's baseline passes unre-blessed and
+  `--hallen-basis pulse` prints the default run's numbers bit for bit.
+
+- **The worker protocol carries the basis** (FND-504). A task's `basis` is
+  `"hallen"` (pulse) or `"hallen-linear"`, which the worker refuses by route as
+  `unsupported_config`; an `ok` reply names the basis it solved in
+  (`hallen_basis`, read as `"pulse"` when absent, so an older worker's replies are
+  accepted), and the controller fails a task whose reply names another basis than
+  the task's, as it does a reply on another mesh. A `--hosts` run prints the basis
+  in each point's block and on its `diag: mode=distributed` line. The controller
+  does not refuse `linear` itself: the hosts are dialled first.
+
+- **`fnec_py` takes `hallen_basis=`** (FND-504) on `solve_deck_str`,
+  `sweep_deck_str` and `solve_currents_deck_str`: `None` (the default, `"pulse"`)
+  or `"linear"` (refused by route with `RuntimeError`); another string, or the
+  keyword with `solver="mpie"`, raises `ValueError`. Each result dict of a Hallén
+  solve carries `hallen_basis`.
+
 ### Fixed
 
 - **A deck that is not UTF-8 is refused naming the line and byte of its first
@@ -1088,6 +1124,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   point reports instead of cloning each one beside the original.
 
 ### Changed
+
+- **The Hallén session's public signatures take the basis asked for** (FND-504):
+  `solve_hallen_routed`, `solve_hallen_planewave_routed`, `plan_hallen_planewave`,
+  `gpu_resident_decline` and `ResidualInputs::plain` gained a `HallenBasis`
+  argument; `HallenRouted` and `PlaneWavePlan` report the basis solved in.
+  `plan_hallen_planewave` and `ResidualInputs::residual` now return `Result`: a
+  matrix of another basis than the one asked for is `SolveError::BasisMismatch`
+  there, as it is at the entry of `solve_hallen`, `solve_hallen_paths`,
+  `solve_hallen_planewave`, `solve_hallen_sinusoidal_basis` and the section graph.
+  `ZMatrix` carries the basis it was assembled in (`ZMatrix::basis`).
 
 - **A Sommerfeld correction applied below its measured band says so outside
   stderr** (FND-497, #792). Below 0.01 λ the `diag:` line read

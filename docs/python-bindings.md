@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/python-bindings.md
 status: living
-last_updated: 2026-09-30
+last_updated: 2026-12-20
 ---
 
 # fnec Python Bindings (`fnec_py`)
@@ -40,7 +40,7 @@ environment in editable mode.
 
 ## API reference
 
-### `solve_deck_str(deck: str, solver: str = "hallen") -> dict`
+### `solve_deck_str(deck: str, solver: str = "hallen", hallen_basis: str | None = None) -> dict`
 
 Parse a NEC deck string, solve at the **first frequency** defined by the
 deck's `FR` card, and return a dictionary with the feedpoint impedance.
@@ -80,6 +80,7 @@ print(result)
 | `z_abs` | float | Ω | Impedance magnitude. |
 | `z_arg_deg` | float | ° | Impedance phase angle. |
 | `feedpoints` | list[dict] | — | Every feedpoint, in deck order, each a dict of `tag` … `z_arg_deg` as above (no `freq_mhz`). The keys above are its first element (FND-308). |
+| `hallen_basis` | str | — | The Hallén basis the solve answered in, `"pulse"` (FND-504). Present for `solver="hallen"` only: the MPIE has no Hallén basis. |
 
 `solver` selects the integral-equation formulation: `"hallen"` (default) or
 `"mpie"`. Any other value raises `ValueError`. The MPIE solver is the one to
@@ -90,9 +91,18 @@ for voltage-source decks without perfect-ground contact); `"mpie"` is
 an alternative there, and the one the warning names for a junction or loop deck
 outside that scope.
 
+`hallen_basis` selects the Hallén current basis (FND-504): `None` (the default) is
+`"pulse"`, the basis every release has solved in; `"linear"` is accepted and **refused
+on every deck in this release** with `RuntimeError` naming the deck's route, e.g. `the
+linear Hallén basis is not implemented for this deck's route (plain) yet …`. Any other
+string raises `ValueError("unknown hallen_basis '<s>' (expected: pulse|linear)")`, and
+a string given with `solver="mpie"` raises `ValueError("hallen_basis applies to
+solver='hallen' only")`. The same keyword, with the same rules, is on `sweep_deck_str`
+and `solve_currents_deck_str`.
+
 Raises `RuntimeError` on parse or solver failure.
 
-### `sweep_deck_str(deck: str, solver: str = "hallen") -> list[dict]`
+### `sweep_deck_str(deck: str, solver: str = "hallen", hallen_basis: str | None = None) -> list[dict]`
 
 Solve all frequency points defined by the deck's `FR` card(s) and return a
 list of dicts (one per frequency point), each with the same fields as
@@ -120,7 +130,7 @@ for r in records:
     print(f"{r['freq_mhz']:.1f} MHz  Z = {r['z_re']:.1f} + {r['z_im']:.1f}j Ω")
 ```
 
-### `solve_currents_deck_str(deck: str, solver: str = "hallen") -> dict`
+### `solve_currents_deck_str(deck: str, solver: str = "hallen", hallen_basis: str | None = None) -> dict`
 
 Solve the deck at its first frequency and return the current on every segment —
 the CLI's `CURRENTS` table:
@@ -128,8 +138,11 @@ the CLI's `CURRENTS` table:
 ```python
 {'freq_mhz': 14.2,
  'currents': [{'tag': 1, 'seg': 1, 're': ..., 'im': ..., 'mag': ..., 'phase_deg': ...},
-              ...]}   # one row per segment, in geometry order; amperes, degrees
+              ...],
+ 'hallen_basis': 'pulse'}   # rows: one per segment, in geometry order; amperes, degrees
 ```
+
+`hallen_basis` is present for `solver="hallen"` only, as in `solve_deck_str`.
 
 This is the entry point for a **plane-wave receive deck** (`EX 1`/`2`/`3`). A
 receiving antenna has no feedpoint, so `solve_deck_str` and `sweep_deck_str` have

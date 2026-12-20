@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/worker-deployment.md
 status: living
-last_updated: 2026-12-05
+last_updated: 2026-12-20
 ---
 
 # Worker Node Deployment Guide
@@ -245,9 +245,16 @@ reports the deck.
   "impedance": { "re_ohm": 71.8, "im_ohm": 0.3 },
   "vswr_50": 1.44,
   "feedpoint_current_mag": 0.01394,
-  "feedpoint_current_phase_deg": -0.24
+  "feedpoint_current_phase_deg": -0.24,
+  "mesh": "free-end-thirds",
+  "hallen_basis": "pulse"
 }
 ```
+
+`hallen_basis` is the Hallén basis the worker solved in (FND-504). A reply without it
+— from a worker older than the field — reads `"pulse"`, which is what such a worker
+solves. The controller checks it against the task's `basis` and fails the task, naming
+the worker, when they differ, as it does for a `mesh` that is not its own.
 
 ### Example result message (error)
 
@@ -343,8 +350,9 @@ one.
 
 | Feature | Status |
 |---|---|
-| Hallén basis (`"hallen"`) | ✓ Supported |
-| Other basis strings | ✗ Returns `unsupported_config` |
+| Hallén basis (`"hallen"`: the pulse basis) | ✓ Supported |
+| Linear Hallén basis (`"hallen-linear"`, `fnec --hallen-basis linear`) | ✗ Returns `unsupported_config` with the session's sentence naming the deck's route: `the linear Hallén basis is not implemented for this deck's route (<route>) yet (FND-504, FND-505); solve it in the pulse basis` |
+| Other basis strings | ✗ Returns `unsupported_config`: `basis '<s>' not supported in worker; only 'hallen' and 'hallen-linear' are known` |
 | `EX 0` / `EX 5` voltage source | ✓ Supported — both are delta gaps |
 | `EX 4` current source | ✓ Supported — priced from the solved port voltage |
 | `EX 1` / `2` / `3` plane wave | ✗ Solves, then returns `unsupported_config`: a receive deck has no driven port, and this API reports only a feedpoint impedance |
@@ -352,6 +360,11 @@ one.
 | Several delta gaps | Superposed; the **first** one's impedance is reported. `fnec --hosts` therefore refuses such a deck before contacting any host (FND-304); a task sent to the worker directly still gets the first |
 | A plane wave beside a driven source, or two `EX 4` | ✗ Refused before solving |
 | Ground | Taken from the deck's `GN` card. A task whose `solver_config.ground_model` is anything but `"none"` is **refused** with `unsupported_config`, rather than having the field silently ignored |
+
+**Compatibility.** A worker older than this release refuses `"hallen-linear"` with its
+own sentence (`basis 'hallen-linear' not supported in worker; only 'hallen' is
+implemented`), and its pulse replies, which carry no `hallen_basis`, are accepted: they
+read `"pulse"`. A mixed pool therefore needs no upgrade for pulse runs.
 
 Until v0.18.0 this table said every excitation but `EX 0` was rejected and that
 ground came from the `GE` card. `EX 4` and `EX 5` have been supported since

@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/distributed-execution-design.md
 status: living
-last_updated: 2026-12-05
+last_updated: 2026-12-20
 ---
 
 # Distributed Execution Design
@@ -150,7 +150,7 @@ Each task message is a JSON object with the following mandatory fields:
   "deck_hash": "<sha256-hex>",     // SHA-256 of the canonical deck bytes
   "deck_bytes": "<base64>",        // full deck, base64-encoded
   "solver_config": {               // serialised SolverConfig struct
-    "basis": "sinusoidal",         // "piecewise_linear" | "sinusoidal"
+    "basis": "hallen",             // "hallen" (the pulse basis) | "hallen-linear" (refused by route, FND-504)
     "ground_model": "sommerfeld",  // "perfect" | "sommerfeld" | "none"
     "excitation_mode": "voltage_source"
   },
