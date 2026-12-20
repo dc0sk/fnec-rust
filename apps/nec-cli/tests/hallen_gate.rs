@@ -10,10 +10,10 @@
 //!
 //! | Clause | Rule |
 //! |---|---|
-//! | C1 | d_fix ≤ d_nec + 2u |
+//! | C1 | d_fix ≤ d_nec + 2u, or a valid `waives_c1` listing and d_fix ≤ its ceiling |
 //! | C2 | d_fix ≤ d_main + 2u, or a `waives_c2` listing and d_fix ≤ its ceiling |
 //! | C3 | claimed rows only: d_main − d_fix > 2u |
-//! | C4′ | no definite sign flip of G's error away from nec2c's definite side |
+//! | C4′ | no definite sign flip of G's error onto the side opposite nec2c's definite error |
 //!
 //! with d_x = |Z_x − Z∞|, d_nec from nec2c on the same deck (`refs.json`, from
 //! `scripts/hallen-gate-refs.py`) and d_main the pulse basis at a named commit
@@ -113,6 +113,7 @@ struct Entry {
     deck: String,
     kind: String,
     waives_c2: bool,
+    waives_c1: bool,
     main_ohm: Option<f64>,
     nec_ohm: Option<f64>,
     measured_ohm: f64,
@@ -326,6 +327,10 @@ fn load() -> Gate {
             kind: r["kind"].as_str().unwrap_or_default().to_string(),
             waives_c2: r
                 .get("waives_c2")
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(false),
+            waives_c1: r
+                .get("waives_c1")
                 .and_then(toml::Value::as_bool)
                 .unwrap_or(false),
             main_ohm: r.get("main_ohm").and_then(toml::Value::as_float),
@@ -698,6 +703,47 @@ fn g_err(z: C, zi: C) -> f64 {
     (1.0 / z).re / (1.0 / zi).re - 1.0
 }
 
+/// C4′ (user decision 1, 2026-12-20, after measurement M; review-M §3): a definite
+/// flip of G's error between main and the fix fails only when nec2c's own error on
+/// the deck is definite AND the fix lands on the side opposite to it. Where nec2c's
+/// error cannot be told from zero there is no side to overshoot, and C4′ passes.
+/// Arguments are the definite errors (None: within ±g).
+fn c4_fails(en: Option<f64>, em: Option<f64>, ef: Option<f64>) -> bool {
+    let flip = matches!((em, ef), (Some(a), Some(b)) if a.signum() != b.signum());
+    let opposite_nec = matches!((en, ef), (Some(a), Some(b)) if a.signum() != b.signum());
+    flip && opposite_nec
+}
+
+/// Whether a `waives_c1` entry may lift C1 on a row (user decision 2, 2026-12-20,
+/// after measurement M; review-M §3): the row is C1-red in the committed
+/// `expected-red.toml`, the fix is closer to the limit than main at all five
+/// points of the estimator box (judged on the subject's values, not a stored
+/// claim), and d_fix is within the entry's ceiling.
+fn c1_waiver(
+    id: &str,
+    e: &Entry,
+    in_expected_red: bool,
+    closer_everywhere: bool,
+    d_fix: f64,
+) -> Result<(), String> {
+    if !in_expected_red {
+        Err(format!(
+            "{id}: waives_c1 on a row that is not C1-red in expected-red.toml"
+        ))
+    } else if !closer_everywhere {
+        Err(format!(
+            "{id}: waives_c1 but the fix is not closer to the limit than main at all five points"
+        ))
+    } else if d_fix > e.ceiling_ohm {
+        Err(format!(
+            "{id}: waives_c1 but d_fix {d_fix:.4} is above its ceiling {:.4}",
+            e.ceiling_ohm
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 fn definite(e: Option<f64>, g: Option<f64>) -> Option<f64> {
     match (e, g) {
         (Some(e), Some(g)) if e.abs() > g => Some(e),
@@ -773,7 +819,38 @@ fn judge(
         let mut listing = Vec::new();
         let entries: Vec<&Entry> = g.exceptions.iter().filter(|e| e.deck == row.id).collect();
         if let (Some(dn), Some(dm), Some(df)) = (d_nec, d_main, d_fix) {
-            clauses.push(("C1", df > dn + two_u));
+            let pts = [
+                C::new(fam.r_box[0], fam.x_box[0]),
+                C::new(fam.r_box[0], fam.x_box[1]),
+                C::new(fam.r_box[1], fam.x_box[0]),
+                C::new(fam.r_box[1], fam.x_box[1]),
+                fam.z,
+            ];
+            let (xf, xm, xn) = (fix.expect("fix"), main[&row.id], r.nec.expect("nec"));
+            let c1_plain = df <= dn + two_u;
+            let c1_entry = entries
+                .iter()
+                .find(|e| e.kind == "worse-than-nec2c" && e.waives_c1);
+            let c1_check = c1_entry.map(|e| {
+                let in_red = g.expected.as_ref().is_some_and(|(_, reds)| {
+                    reds.iter().any(|x| x.deck == row.id && x.clause == "C1")
+                });
+                let closer = pts.iter().all(|z| dist(xf, *z) < dist(xm, *z));
+                c1_waiver(&row.id, e, in_red, closer, df)
+            });
+            let c1_waived = matches!(c1_check, Some(Ok(())));
+            clauses.push(("C1", !c1_plain && !c1_waived));
+            if class == Class::Judged && subj.is_fix {
+                if let Some(Err(m)) = &c1_check {
+                    failures.push(m.clone());
+                }
+                if c1_entry.is_some() && c1_plain {
+                    failures.push(format!(
+                        "{}: waives_c1 is stale: C1 passes without it",
+                        row.id
+                    ));
+                }
+            }
             let waiver = entries
                 .iter()
                 .find(|e| e.kind == "worse-than-main" && e.waives_c2);
@@ -789,19 +866,9 @@ fn judge(
                     definite(e[1], fam.g),
                     definite(e[2], fam.g),
                 );
-                let flip = matches!((em, ef), (Some(a), Some(b)) if a.signum() != b.signum());
-                let onto_nec = matches!((en, ef), (Some(a), Some(b)) if a.signum() == b.signum());
-                clauses.push(("C4'", flip && !onto_nec));
+                clauses.push(("C4'", c4_fails(en, em, ef)));
             }
             // The listing: d_fix(z) − d_x(z) over the four corners and the centre.
-            let pts = [
-                C::new(fam.r_box[0], fam.x_box[0]),
-                C::new(fam.r_box[0], fam.x_box[1]),
-                C::new(fam.r_box[1], fam.x_box[0]),
-                C::new(fam.r_box[1], fam.x_box[1]),
-                fam.z,
-            ];
-            let (xf, xm, xn) = (fix.expect("fix"), main[&row.id], r.nec.expect("nec"));
             for (kind, other) in [("worse-than-main", xm), ("worse-than-nec2c", xn)] {
                 let deltas: Vec<f64> = pts.iter().map(|z| dist(xf, *z) - dist(other, *z)).collect();
                 let lo = deltas.iter().copied().fold(f64::INFINITY, f64::min);
@@ -897,6 +964,9 @@ fn judge(
             }
             if e.waives_c2 && e.kind != "worse-than-main" {
                 failures.push(format!("{}: waives_c2 on a {} entry", e.deck, e.kind));
+            }
+            if e.waives_c1 && e.kind != "worse-than-nec2c" {
+                failures.push(format!("{}: waives_c1 on a {} entry", e.deck, e.kind));
             }
             if e.ceiling_ohm.is_nan() || e.measured_ohm.is_nan() || e.ceiling_ohm < e.measured_ohm {
                 failures.push(format!(
@@ -1833,6 +1903,7 @@ fn port_entry(
         deck: id.into(),
         kind: kind.into(),
         waives_c2: false,
+        waives_c1: false,
         main_ohm: Some(d(main[id])),
         nec_ohm: Some(d(g.refs[id].nec.expect("nec"))),
         measured_ohm: df,
@@ -1952,6 +2023,12 @@ fn the_port_forecast_reproduces() {
         matches!((em, ef), (Some(a), Some(b)) if a.signum() != b.signum()),
         "literal C4 must fail: e_main {em:?}, e_fix {ef:?}"
     );
+    // nec2c's +1.1 % is definite there and the fix lands on its side: C4′ passes on
+    // either reading of the clause (2026-12-19 and 2026-12-20).
+    let en = definite(t27.e[0], t27.g);
+    assert!(en.is_some_and(|a| ef.is_some_and(|b| a.signum() == b.signum())));
+    // No port row fails C4′.
+    assert!(j.rows.iter().all(|v| v.fails("C4'") == Some(false)));
     // Without entries: five unlisted regressions.
     let unlisted: BTreeSet<String> = j
         .failures
@@ -2092,4 +2169,139 @@ fn the_baseline_check_can_fail() {
     let mut s = base.clone();
     s.get_mut(id).expect("row").stderr.pop();
     assert!(!baseline_errors(&g, &base, &s).is_empty());
+}
+
+/// Test 11: C4′ as amended on 2026-12-20 after measurement M (review-M §3): a
+/// definite flip fails only when nec2c's error is definite and the fix lands
+/// opposite to it.
+#[test]
+fn c4_fails_only_opposite_a_definite_nec2c() {
+    let (p, n) = (Some(0.03), Some(-0.05));
+    // The new reading: a definite flip where nec2c is not definite passes.
+    assert!(
+        !c4_fails(None, n, p),
+        "flip with nec2c indefinite must pass"
+    );
+    assert!(
+        !c4_fails(None, p, n),
+        "flip with nec2c indefinite must pass"
+    );
+    // A flip onto nec2c's definite side passes; opposite to it fails.
+    assert!(!c4_fails(p, n, p));
+    assert!(c4_fails(n, n, p));
+    assert!(c4_fails(p, p, n));
+    // No flip (same side, or either indefinite) never fails.
+    assert!(!c4_fails(n, n, n));
+    assert!(!c4_fails(p, None, n));
+    assert!(!c4_fails(p, n, None));
+    // Through the judge: F1.T27.n11 with main at -17.8 % (definite) and a fix at
+    // +3 % in G, nec2c's reading replaced by one within g of the limit.
+    let mut g = load();
+    g.rows.retain(|r| r.id == "F1.T27.n11");
+    let fam = g.fams["F1"].clone();
+    let at_g = |e: f64| C::new(1.0, 0.0) / C::new((1.0 / fam.z).re * (1.0 + e), (1.0 / fam.z).im);
+    g.refs.get_mut("F1.T27.n11").expect("row").nec = Some(at_g(0.001));
+    let (main, scope) = base_values(&g);
+    let fix: BTreeMap<String, C> = [("F1.T27.n11".to_string(), at_g(0.03))].into();
+    let j = judge(
+        &g,
+        &scope,
+        &main,
+        &Subject {
+            values: &fix,
+            is_fix: false,
+        },
+        &BTreeSet::new(),
+    );
+    let v = &j.rows[0];
+    assert!(
+        definite(v.e[1], v.g).is_some() && definite(v.e[2], v.g).is_some(),
+        "{:?}",
+        v.e
+    );
+    assert!(definite(v.e[0], v.g).is_none(), "{:?}", v.e);
+    assert_eq!(
+        v.fails("C4'"),
+        Some(false),
+        "a flip with nec2c indefinite passes C4′"
+    );
+}
+
+/// One judged row (F1.T27.n11, C1-red in expected-red.toml) with a fix subject
+/// and one `waives_c1` entry; returns the row's C1 verdict and its failures.
+fn waive_c1(
+    row: &str,
+    fix_of: impl Fn(C, C) -> C,
+    ceiling_over_d: f64,
+) -> (Option<bool>, Vec<String>) {
+    let mut g = load();
+    g.rows.retain(|r| r.id == row);
+    let fam = g.fams["F1"].clone();
+    let (main, scope) = base_values(&g);
+    let xf = fix_of(main[row], fam.z);
+    let df = (xf - fam.z).norm();
+    let dn = (g.refs[row].nec.expect("nec") - fam.z).norm();
+    g.exceptions = vec![Entry {
+        deck: row.into(),
+        kind: "worse-than-nec2c".into(),
+        waives_c1: true,
+        nec_ohm: Some(dn),
+        measured_ohm: df,
+        ceiling_ohm: df + ceiling_over_d,
+        u_ohm: fam.u,
+        ledger: "FND-505".into(),
+        approved: "test".into(),
+        ..Entry::default()
+    }];
+    let fix: BTreeMap<String, C> = [(row.to_string(), xf)].into();
+    let j = judge(
+        &g,
+        &scope,
+        &main,
+        &Subject {
+            values: &fix,
+            is_fix: true,
+        },
+        &BTreeSet::new(),
+    );
+    let failures = j
+        .failures
+        .into_iter()
+        .filter(|f| f.contains("waives_c1"))
+        .collect();
+    (j.rows[0].fails("C1"), failures)
+}
+
+/// Test 12: `waives_c1` (user decision 2, 2026-12-20, after measurement M): allowed
+/// only on a row C1-red in the committed `expected-red.toml` whose fix is closer to
+/// the limit than main at all five points, and within its ceiling.
+#[test]
+fn waives_c1_is_guarded() {
+    // Halfway from main to the limit: closer at every point, still C1-red alone.
+    let half = |m: C, z: C| z + 0.5 * (m - z);
+    let (c1, f) = waive_c1("F1.T27.n11", half, 0.1);
+    assert!(f.is_empty(), "a valid waiver: {f:?}");
+    assert_eq!(c1, Some(false), "a valid waiver lifts C1");
+    // A row that is not C1-red in expected-red.toml: refused, C1 stays red.
+    let far = |m: C, z: C| z + 10.0 * (m - z);
+    let (c1, f) = waive_c1("F1.T3.n11", far, 0.1);
+    assert!(
+        f.iter()
+            .any(|m| m.contains("not C1-red in expected-red.toml")),
+        "{f:?}"
+    );
+    assert_eq!(c1, Some(true));
+    // The fix farther than main at a point (here at all five): refused, C1 stays red.
+    let beyond = |m: C, z: C| z + 1.05 * (m - z);
+    let (c1, f) = waive_c1("F1.T27.n11", beyond, 0.1);
+    assert!(
+        f.iter()
+            .any(|m| m.contains("not closer to the limit than main")),
+        "{f:?}"
+    );
+    assert_eq!(c1, Some(true));
+    // Over its ceiling: refused, C1 stays red.
+    let (c1, f) = waive_c1("F1.T27.n11", half, -0.01);
+    assert!(f.iter().any(|m| m.contains("above its ceiling")), "{f:?}");
+    assert_eq!(c1, Some(true));
 }

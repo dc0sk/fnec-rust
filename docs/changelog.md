@@ -63,7 +63,13 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   FND-504/505 rows) must equal `expected-red.toml`. The route test
   `apps/nec-cli/tests/hallen_basis_routes.rs` records how far Hallén's routes are
   apart on a straight wire: 1.9e-7 Ω or better, except the section graph at
-  0.074 Ω (FND-506). Developer tooling; no result changes.
+  0.074 Ω (FND-506). The gate rule was amended on 2026-12-20, after measurement
+  M and Fable's re-review of it (§3): a definite flip of G's error fails C4′ only
+  when nec2c's own error on the deck is definite and the fix lands opposite to it,
+  and an exception row may carry `waives_c1`, refused unless the row is C1-red in
+  `expected-red.toml`, the fix is closer to the limit than main at all five points
+  of the estimator box, and it is within its ceiling. Developer tooling; no result
+  changes.
 
 - **A warning for a mesh coarser than λ/20** (FND-504): fnec's Hallén and MPIE
   solvers converge slowly on a coarse mesh — on a λ/2 dipole at 18 segments per
