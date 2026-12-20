@@ -1,0 +1,7 @@
+# The user-approved listings of the Hallén gate (design v2.1 sec. 1.5; PR 3 spec sec. 7.3).
+# One [[listed]] table per (deck, kind): deck, kind ("worse-than-main" or "worse-than-nec2c"),
+# waives_c2, main_ohm or nec_ohm, measured_ohm, ceiling_ohm, corner_range_ohm, u_ohm, reason,
+# ledger, approved. Entries are approved from product numbers printed by the harness, never
+# from the port or a model. Empty until a fix subject exists (PR 6): the harness fails on an
+# entry while no fix subject ran.
+schema = 1

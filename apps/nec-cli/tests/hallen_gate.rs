@@ -1,0 +1,1753 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Simon Keimer (DC0SK)
+
+//! The Hallén gate, report-only (FND-504/505; design v2.1 §1, §3, §4; PR 3 spec).
+//!
+//! Every pre-registered row (`data/hallen-gate/rows.json`, 200 rows on 198 committed
+//! decks) is solved by the binary under test, serially, and judged against nec2c's
+//! extrapolated limit Z∞ of its family (`limits.json`, from `scripts/nec2c-limit.py`)
+//! with the family's uncertainty u:
+//!
+//! | Clause | Rule |
+//! |---|---|
+//! | C1 | d_fix ≤ d_nec + 2u |
+//! | C2 | d_fix ≤ d_main + 2u, or a `waives_c2` listing and d_fix ≤ its ceiling |
+//! | C3 | claimed rows only: d_main − d_fix > 2u |
+//! | C4′ | no definite sign flip of G's error away from nec2c's definite side |
+//!
+//! with d_x = |Z_x − Z∞|, d_nec from nec2c on the same deck (`refs.json`, from
+//! `scripts/hallen-gate-refs.py`) and d_main the pulse basis at a named commit
+//! (`baseline.json`). On the pulse basis C2 and C4′ are identities, C3 is not
+//! evaluated, and the set of red (row, clause) pairs must EQUAL `expected-red.toml`:
+//! a row that turns green without a change to that file fails, and so does a new
+//! red one. The pulse values must equal the baseline to 1e-6 Ω + 1e-9·|Z|.
+//!
+//! Scope is never computed here: it is read from fnec's own coarse-mesh warning
+//! (FND-504), pinned by two controls (`F1.U.n9` warned, `F1.U.n11` not).
+//!
+//! Re-capture after a reviewed change, under the host lock, from a clean build:
+//! `HALLEN_GATE_BLESS=baseline HALLEN_GATE_BASELINE_COMMIT=<main sha> cargo test -p
+//! nec-cli --test hallen_gate`, then `HALLEN_GATE_BLESS=expected-red` and
+//! `HALLEN_GATE_BLESS=claimed`. A bless run writes its file and then fails, so it
+//! can never read as a green gate. `HALLEN_GATE_REPORT=<path>` also writes the
+//! report there. `HALLEN_GATE_SUBJECT_ENV="K=V,K2=V2"` runs a second pass with
+//! those variables set on the child as subject `candidate` and prints its table;
+//! it fails nothing unless `HALLEN_GATE_ENFORCE=1` (the entry for measurement M;
+//! no gate sets it).
+
+use num_complex::Complex64 as C;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+mod common;
+
+const RUN_TIMEOUT: Duration = Duration::from_secs(120);
+/// `d_ohm` and `bound_ohm` in `expected-red.toml` and the exception file's pinned
+/// distances are compared to this (two printed decimals).
+const PIN_TOL_OHM: f64 = 0.006;
+const PIN_TOL_REL: f64 = 6e-6;
+const SCOPE_OUT_CONTROL: &str = "F1.U.n9";
+const SCOPE_IN_CONTROL: &str = "F1.U.n11";
+const CLAIMABLE: [&str; 6] = ["U", "T9", "T27", "T100", "O9", "O27"];
+const CLAIMABLE_FAMILIES: [&str; 2] = ["F1", "F2"];
+
+fn data_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/hallen-gate")
+}
+
+// ---------------------------------------------------------------------------
+// Committed data
+
+#[derive(Clone, Debug)]
+struct Row {
+    id: String,
+    family: String,
+    variant: String,
+    class: String,
+    deck: String,
+    args: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+struct Fam {
+    status: String,
+    current: bool,
+    z: C,
+    /// u in ohm, or u_rel for a current observable.
+    u: f64,
+    /// G's tolerance for C4′ (2u / R∞); None for a current observable.
+    g: Option<f64>,
+    r_box: [f64; 2],
+    x_box: [f64; 2],
+    flags: Vec<String>,
+    top: Option<C>,
+}
+
+#[derive(Clone, Debug)]
+struct Ref {
+    limit_family: String,
+    nec: Option<C>,
+    observe: Option<(u64, u64)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Obs {
+    value: C,
+    route: String,
+    scope_out: bool,
+    stderr: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+struct Baseline {
+    commit: String,
+    rows: BTreeMap<String, Obs>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Entry {
+    deck: String,
+    kind: String,
+    waives_c2: bool,
+    main_ohm: Option<f64>,
+    nec_ohm: Option<f64>,
+    measured_ohm: f64,
+    ceiling_ohm: f64,
+    u_ohm: f64,
+    ledger: String,
+    approved: String,
+}
+
+#[derive(Clone, Debug)]
+struct Red {
+    deck: String,
+    clause: String,
+    d: f64,
+    bound: f64,
+}
+
+struct Gate {
+    rows: Vec<Row>,
+    fams: BTreeMap<String, Fam>,
+    refs: BTreeMap<String, Ref>,
+    baseline: Option<Baseline>,
+    expected: Option<(String, Vec<Red>)>,
+    claimed: Option<BTreeMap<String, String>>,
+    exceptions: Vec<Entry>,
+}
+
+fn read(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
+}
+
+fn json(path: &Path) -> serde_json::Value {
+    serde_json::from_str(&read(path)).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+fn toml_file(path: &Path) -> Option<toml::Value> {
+    path.is_file().then(|| {
+        toml::from_str(&read(path)).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    })
+}
+
+fn pair(v: &serde_json::Value) -> C {
+    C::new(
+        v[0].as_f64().expect("a number"),
+        v[1].as_f64().expect("a number"),
+    )
+}
+
+fn strs(v: &serde_json::Value) -> Vec<String> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .map(|s| s.as_str().expect("a string").to_string())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn load() -> Gate {
+    let dir = data_dir();
+    let rows = json(&dir.join("rows.json"))["rows"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .map(|r| Row {
+            id: r["id"].as_str().expect("id").to_string(),
+            family: r["family"].as_str().expect("family").to_string(),
+            variant: r["variant"].as_str().expect("variant").to_string(),
+            class: r["class"].as_str().expect("class").to_string(),
+            deck: r["deck"].as_str().expect("deck").to_string(),
+            args: strs(&r["args"]),
+        })
+        .collect();
+    let mut fams = BTreeMap::new();
+    for (id, e) in json(&dir.join("limits.json"))["families"]
+        .as_object()
+        .expect("families")
+    {
+        let status = e["status"].as_str().expect("status").to_string();
+        if status == "alias" {
+            continue;
+        }
+        let current = e["observable"].as_str() == Some("i-centre");
+        let has = e.get("limit").is_some();
+        let fam = Fam {
+            status,
+            current,
+            z: if has { pair(&e["limit"]) } else { C::new(0.0, 0.0) },
+            u: if current {
+                e["u_rel"].as_f64().expect("u_rel")
+            } else {
+                e["u"].as_f64().unwrap_or(f64::NAN)
+            },
+            g: e["g"].as_f64(),
+            r_box: if has {
+                [
+                    e["box"]["R"][0].as_f64().expect("box"),
+                    e["box"]["R"][1].as_f64().expect("box"),
+                ]
+            } else {
+                [0.0; 2]
+            },
+            x_box: if has {
+                [
+                    e["box"]["X"][0].as_f64().expect("box"),
+                    e["box"]["X"][1].as_f64().expect("box"),
+                ]
+            } else {
+                [0.0; 2]
+            },
+            flags: strs(&e["flags"]),
+            top: e["ladder"]
+                .as_array()
+                .and_then(|l| l.last())
+                .map(|p| pair(&p["value"])),
+        };
+        fams.insert(id.clone(), fam);
+    }
+    let refs_doc = json(&dir.join("refs.json"));
+    let raw = refs_doc["rows"].as_object().expect("refs rows");
+    let mut refs = BTreeMap::new();
+    for (id, e) in raw {
+        let own = e["nec2c"].get("value").map(pair);
+        let nec = match e["twin"].as_str() {
+            Some(t) => raw[t]["nec2c"].get("value").map(pair),
+            None => own,
+        };
+        refs.insert(
+            id.clone(),
+            Ref {
+                limit_family: e["limit_family"].as_str().expect("lf").to_string(),
+                nec,
+                observe: e.get("observe").map(|o| {
+                    (
+                        o["tag"].as_u64().expect("tag"),
+                        o["seg"].as_u64().expect("seg"),
+                    )
+                }),
+            },
+        );
+    }
+    let baseline = dir.join("baseline.json").is_file().then(|| {
+        let b = json(&dir.join("baseline.json"));
+        Baseline {
+            commit: b["commit"].as_str().expect("commit").to_string(),
+            rows: b["rows"]
+                .as_object()
+                .expect("rows")
+                .iter()
+                .map(|(k, v)| {
+                    (
+                        k.clone(),
+                        Obs {
+                            value: pair(&v["value"]),
+                            route: v["route"].as_str().expect("route").to_string(),
+                            scope_out: v["scope"].as_str() == Some("out"),
+                            stderr: strs(&v["stderr"]),
+                        },
+                    )
+                })
+                .collect(),
+        }
+    });
+    let expected = toml_file(&dir.join("expected-red.toml")).map(|t| {
+        let reds = t
+            .get("red")
+            .and_then(|r| r.as_array())
+            .map(|a| {
+                a.iter()
+                    .map(|r| Red {
+                        deck: r["deck"].as_str().expect("deck").to_string(),
+                        clause: r["clause"].as_str().expect("clause").to_string(),
+                        d: r["d_ohm"].as_float().expect("d_ohm"),
+                        bound: r["bound_ohm"].as_float().expect("bound_ohm"),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        (
+            t["baseline_commit"]
+                .as_str()
+                .expect("baseline_commit")
+                .to_string(),
+            reds,
+        )
+    });
+    let claimed = toml_file(&dir.join("claimed.toml")).map(|t| {
+        t.get("claimed")
+            .and_then(|r| r.as_array())
+            .map(|a| {
+                a.iter()
+                    .map(|r| {
+                        (
+                            r["deck"].as_str().expect("deck").to_string(),
+                            r["ledger"].as_str().expect("ledger").to_string(),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    });
+    let exceptions = toml_file(&dir.join("exceptions.toml"))
+        .and_then(|t| t.get("listed").and_then(|r| r.as_array()).cloned())
+        .unwrap_or_default()
+        .iter()
+        .map(|r| Entry {
+            deck: r["deck"].as_str().unwrap_or_default().to_string(),
+            kind: r["kind"].as_str().unwrap_or_default().to_string(),
+            waives_c2: r
+                .get("waives_c2")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            main_ohm: r.get("main_ohm").and_then(|v| v.as_float()),
+            nec_ohm: r.get("nec_ohm").and_then(|v| v.as_float()),
+            measured_ohm: r
+                .get("measured_ohm")
+                .and_then(|v| v.as_float())
+                .unwrap_or(f64::NAN),
+            ceiling_ohm: r
+                .get("ceiling_ohm")
+                .and_then(|v| v.as_float())
+                .unwrap_or(f64::NAN),
+            u_ohm: r
+                .get("u_ohm")
+                .and_then(|v| v.as_float())
+                .unwrap_or(f64::NAN),
+            ledger: r
+                .get("ledger")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string(),
+            approved: r
+                .get("approved")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string(),
+        })
+        .collect();
+    Gate {
+        rows,
+        fams,
+        refs,
+        baseline,
+        expected,
+        claimed,
+        exceptions,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Running fnec
+
+struct Run {
+    ok: bool,
+    stdout: String,
+    stderr: String,
+}
+
+fn run_fnec(id: &str, args: &[String], deck: &Path, env: &[(String, String)]) -> Run {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_fnec"));
+    cmd.args(args)
+        .arg(deck)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
+    let mut child = cmd.spawn().expect("spawn fnec");
+    let mut out = child.stdout.take().expect("stdout");
+    let mut err = child.stderr.take().expect("stderr");
+    let out_t = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = out.read_to_string(&mut s);
+        s
+    });
+    let err_t = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = err.read_to_string(&mut s);
+        s
+    });
+    let start = Instant::now();
+    let status = loop {
+        if let Some(st) = child.try_wait().expect("wait") {
+            break st;
+        }
+        if start.elapsed() > RUN_TIMEOUT {
+            let _ = child.kill();
+            panic!("{id}: fnec ran past {RUN_TIMEOUT:?}");
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    Run {
+        ok: status.success(),
+        stdout: out_t.join().expect("stdout reader"),
+        stderr: err_t.join().expect("stderr reader"),
+    }
+}
+
+/// One stderr line reduced to a class (spec §5).
+fn stderr_class(line: &str) -> String {
+    if line.starts_with("warning: line ") && line.contains(": XQ ignored") {
+        "xq".into()
+    } else if line.starts_with("diag:") {
+        "diag".into()
+    } else if line.starts_with("warning: coarse mesh:") {
+        "coarse".into()
+    } else if line.starts_with("warning: at the free wire end") {
+        "short-tip".into()
+    } else {
+        line.chars()
+            .take(48)
+            .filter(|c| !c.is_ascii_digit())
+            .collect()
+    }
+}
+
+fn stderr_classes(stderr: &str) -> Vec<String> {
+    let mut v: Vec<String> = stderr
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(stderr_class)
+        .collect();
+    v.sort();
+    v
+}
+
+/// The centre current of (tag, seg) from the text report's CURRENTS table.
+fn text_current(stdout: &str, tag: u64, seg: u64) -> Option<C> {
+    let mut in_table = false;
+    for line in stdout.lines() {
+        if line == "CURRENTS" {
+            in_table = true;
+            continue;
+        }
+        if in_table {
+            let f: Vec<&str> = line.split_whitespace().collect();
+            if f.is_empty() {
+                break;
+            }
+            if f.len() == 6 && f[0].parse() == Ok(tag) && f[1].parse() == Ok(seg) {
+                return Some(C::new(f[2].parse().ok()?, f[3].parse().ok()?));
+            }
+        }
+    }
+    None
+}
+
+/// Solve every row with the binary; `env` set on the child. Panics on a failed run.
+fn solve_all(g: &Gate, env: &[(String, String)]) -> BTreeMap<String, Obs> {
+    let dir = data_dir();
+    let mut out = BTreeMap::new();
+    for row in &g.rows {
+        let r = &g.refs[&row.id];
+        let current = r.observe.is_some();
+        let mut args: Vec<String> = vec!["--exec".into(), "cpu".into()];
+        if !current {
+            args.extend(["--output-format".into(), "json".into()]);
+        }
+        args.extend(row.args.iter().cloned());
+        let run = run_fnec(&row.id, &args, &dir.join(&row.deck), env);
+        assert!(
+            run.ok,
+            "{}: fnec exited non-zero:\n{}",
+            row.id, run.stderr
+        );
+        assert!(
+            !run.stderr.lines().any(|l| l.starts_with("error:")),
+            "{}: fnec printed an error line:\n{}",
+            row.id,
+            run.stderr
+        );
+        let value = if let Some((tag, seg)) = r.observe {
+            text_current(&run.stdout, tag, seg)
+                .unwrap_or_else(|| panic!("{}: no current for ({tag}, {seg})", row.id))
+        } else {
+            let v: serde_json::Value = serde_json::from_str(&run.stdout)
+                .unwrap_or_else(|e| panic!("{}: json: {e}\n{}", row.id, run.stdout));
+            C::new(
+                v[0]["z_re"].as_f64().expect("z_re"),
+                v[0]["z_im"].as_f64().expect("z_im"),
+            )
+        };
+        let route = common::diag_field(&run.stderr, "route")
+            .unwrap_or_else(|| panic!("{}: no route= in\n{}", row.id, run.stderr))
+            .to_string();
+        out.insert(
+            row.id.clone(),
+            Obs {
+                value,
+                route,
+                scope_out: run.stderr.contains("warning: coarse mesh:"),
+                stderr: stderr_classes(&run.stderr),
+            },
+        );
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// The baseline check (spec §5)
+
+fn baseline_errors(g: &Gate, base: &BTreeMap<String, Obs>, live: &BTreeMap<String, Obs>) -> Vec<String> {
+    let mut errs = Vec::new();
+    for row in &g.rows {
+        let (Some(b), Some(l)) = (base.get(&row.id), live.get(&row.id)) else {
+            errs.push(format!("{}: missing from the baseline or the run", row.id));
+            continue;
+        };
+        let current = g.refs[&row.id].observe.is_some();
+        let tol = if current {
+            2e-6 * b.value.norm()
+        } else {
+            1e-6 + 1e-9 * b.value.norm()
+        };
+        let dv = (l.value - b.value).norm();
+        if dv > tol || dv.is_nan() {
+            errs.push(format!(
+                "{}: {} against the baseline's {} ({dv:.3e} apart, tolerance {tol:.3e})",
+                row.id, l.value, b.value
+            ));
+        }
+        if l.route != b.route {
+            errs.push(format!("{}: route {} against the baseline's {}", row.id, l.route, b.route));
+        }
+        if l.scope_out != b.scope_out {
+            errs.push(format!("{}: scope changed (out = {})", row.id, l.scope_out));
+        }
+        if l.stderr != b.stderr {
+            errs.push(format!(
+                "{}: stderr {:?} against the baseline's {:?}",
+                row.id, l.stderr, b.stderr
+            ));
+        }
+    }
+    errs
+}
+
+// ---------------------------------------------------------------------------
+// The judge (spec §6.2, §6.3, §7)
+
+#[derive(Clone, Debug, PartialEq)]
+enum Class {
+    NoLimit,
+    NoReference,
+    OutOfScope,
+    Unsettled,
+    Reported(String),
+    Judged,
+}
+
+impl Class {
+    fn label(&self) -> String {
+        match self {
+            Class::NoLimit => "NO-LIMIT".into(),
+            Class::NoReference => "NO-REF".into(),
+            Class::OutOfScope => "OUT".into(),
+            Class::Unsettled => "UNSETTLED".into(),
+            Class::Reported(c) => format!("REP({c})"),
+            Class::Judged => "JUDGED".into(),
+        }
+    }
+}
+
+/// The row's class, first match wins (spec §6.2).
+fn class_of(row_class: &str, fam_status: &str, has_nec: bool, scope_out: bool) -> Class {
+    if fam_status == "no-limit" {
+        Class::NoLimit
+    } else if !has_nec {
+        Class::NoReference
+    } else if scope_out {
+        Class::OutOfScope
+    } else if fam_status == "unsettled" {
+        Class::Unsettled
+    } else if row_class != "straight" {
+        Class::Reported(row_class.to_string())
+    } else {
+        Class::Judged
+    }
+}
+
+/// The scope controls (v2.1 §1.6): the harness never computes scope, so the two
+/// pinned rows must read it from fnec's warning the right way round.
+fn scope_controls(scope_out: &BTreeMap<String, bool>) -> Result<(), String> {
+    match (scope_out.get(SCOPE_OUT_CONTROL), scope_out.get(SCOPE_IN_CONTROL)) {
+        (Some(true), Some(false)) => Ok(()),
+        (o, i) => Err(format!(
+            "scope controls: {SCOPE_OUT_CONTROL} warned = {o:?} (must be true), \
+             {SCOPE_IN_CONTROL} warned = {i:?} (must be false)"
+        )),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum State {
+    Required,
+    Optional,
+    None,
+}
+
+/// The corner-definite listing state over the five points (v2.1 §1.5).
+fn listing_state(deltas: &[f64]) -> State {
+    if deltas.iter().all(|d| *d > 0.0) {
+        State::Required
+    } else if deltas.iter().any(|d| *d > 0.0) {
+        State::Optional
+    } else {
+        State::None
+    }
+}
+
+/// The outcome of one (row, kind) on a fix subject (spec §7.3's table).
+fn listing_outcome(id: &str, kind: &str, state: State, entry: Option<&Entry>, d_fix: f64) -> Result<(), String> {
+    match (state, entry) {
+        (State::Required, None) => Err(format!("{id}: unlisted regression ({kind})")),
+        (State::None, Some(_)) => Err(format!("{id}: stale listing ({kind}), remove it")),
+        (_, Some(e)) if d_fix > e.ceiling_ohm => Err(format!(
+            "{id}: {kind} d_fix {d_fix:.4} above its ceiling {:.4}",
+            e.ceiling_ohm
+        )),
+        _ => Ok(()),
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Verdict {
+    id: String,
+    lf: String,
+    class: Class,
+    flags: Vec<String>,
+    d_nec: Option<f64>,
+    d_main: Option<f64>,
+    d_fix: Option<f64>,
+    two_u: f64,
+    e: [Option<f64>; 3],
+    g: Option<f64>,
+    /// (clause, failed): only the clauses evaluated.
+    clauses: Vec<(&'static str, bool)>,
+    /// (kind, min, max, state) of d_fix(z) − d_x(z) over the five points.
+    listing: Vec<(&'static str, f64, f64, State)>,
+    low_power: bool,
+}
+
+impl Verdict {
+    fn failed(&self) -> bool {
+        self.clauses.iter().any(|(_, f)| *f)
+    }
+    fn fails(&self, clause: &str) -> Option<bool> {
+        self.clauses.iter().find(|(c, _)| *c == clause).map(|(_, f)| *f)
+    }
+}
+
+struct Judgement {
+    rows: Vec<Verdict>,
+    red: Vec<Red>,
+    failures: Vec<String>,
+}
+
+struct Subject<'a> {
+    values: &'a BTreeMap<String, C>,
+    is_fix: bool,
+}
+
+/// G's error against the limit, e = Re(1/Z) / Re(1/Z∞) − 1.
+fn g_err(z: C, zi: C) -> f64 {
+    (1.0 / z).re / (1.0 / zi).re - 1.0
+}
+
+fn definite(e: Option<f64>, g: Option<f64>) -> Option<f64> {
+    match (e, g) {
+        (Some(e), Some(g)) if e.abs() > g => Some(e),
+        _ => None,
+    }
+}
+
+/// The judge: one pure function of the rows, limits, references, main values,
+/// subject values, claimed rows and exceptions.
+fn judge(
+    g: &Gate,
+    scope_out: &BTreeMap<String, bool>,
+    main: &BTreeMap<String, C>,
+    subj: &Subject,
+    claimed: &BTreeSet<String>,
+) -> Judgement {
+    let mut rows = Vec::new();
+    let mut red = Vec::new();
+    let mut failures = Vec::new();
+    let judged_ids: BTreeSet<&str> = g.rows.iter().map(|r| r.id.as_str()).collect();
+    for row in &g.rows {
+        let r = &g.refs[&row.id];
+        let lf = r.limit_family.clone();
+        let fam = &g.fams[&lf];
+        let class = class_of(
+            &row.class,
+            &fam.status,
+            r.nec.is_some(),
+            scope_out.get(&row.id).copied().unwrap_or(false),
+        );
+        let has_limit = fam.status != "no-limit";
+        let norm = if fam.current { fam.z.norm() } else { 1.0 };
+        let dist = |x: C, z: C| (x - z).norm() / norm;
+        let two_u = 2.0 * fam.u;
+        let d_nec = if has_limit { r.nec.map(|x| dist(x, fam.z)) } else { None };
+        let d_main = if has_limit { main.get(&row.id).map(|x| dist(*x, fam.z)) } else { None };
+        let fix = subj.values.get(&row.id).copied();
+        let d_fix = if has_limit { fix.map(|x| dist(x, fam.z)) } else { None };
+        let mut flags = Vec::new();
+        let low_power = matches!(d_main, Some(dm) if two_u > dm / 2.0);
+        if class == Class::Judged {
+            if low_power {
+                flags.push("LOW-POWER".to_string());
+            }
+            flags.extend(fam.flags.iter().filter(|f| f.starts_with("SHORT-LADDER")).cloned());
+        }
+        let e_of = |x: Option<C>| {
+            if fam.current || !has_limit {
+                None
+            } else {
+                x.map(|x| g_err(x, fam.z))
+            }
+        };
+        let e = [e_of(r.nec), e_of(main.get(&row.id).copied()), e_of(fix)];
+        let mut clauses = Vec::new();
+        let mut listing = Vec::new();
+        let entries: Vec<&Entry> = g.exceptions.iter().filter(|e| e.deck == row.id).collect();
+        if let (Some(dn), Some(dm), Some(df)) = (d_nec, d_main, d_fix) {
+            clauses.push(("C1", df > dn + two_u));
+            let waiver = entries
+                .iter()
+                .find(|e| e.kind == "worse-than-main" && e.waives_c2);
+            let c2_plain = df <= dm + two_u;
+            let c2 = c2_plain || waiver.is_some_and(|w| df <= w.ceiling_ohm);
+            clauses.push(("C2", !c2));
+            if subj.is_fix && claimed.contains(&row.id) {
+                clauses.push(("C3", dm - df <= two_u));
+            }
+            if !fam.current {
+                let (en, em, ef) = (
+                    definite(e[0], fam.g),
+                    definite(e[1], fam.g),
+                    definite(e[2], fam.g),
+                );
+                let flip = matches!((em, ef), (Some(a), Some(b)) if a.signum() != b.signum());
+                let onto_nec = matches!((en, ef), (Some(a), Some(b)) if a.signum() == b.signum());
+                clauses.push(("C4'", flip && !onto_nec));
+            }
+            // The listing: d_fix(z) − d_x(z) over the four corners and the centre.
+            let pts = [
+                C::new(fam.r_box[0], fam.x_box[0]),
+                C::new(fam.r_box[0], fam.x_box[1]),
+                C::new(fam.r_box[1], fam.x_box[0]),
+                C::new(fam.r_box[1], fam.x_box[1]),
+                fam.z,
+            ];
+            let (xf, xm, xn) = (
+                fix.expect("fix"),
+                main[&row.id],
+                r.nec.expect("nec"),
+            );
+            for (kind, other) in [("worse-than-main", xm), ("worse-than-nec2c", xn)] {
+                let deltas: Vec<f64> = pts.iter().map(|z| dist(xf, *z) - dist(other, *z)).collect();
+                let lo = deltas.iter().copied().fold(f64::INFINITY, f64::min);
+                let hi = deltas.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                listing.push((kind, lo, hi, listing_state(&deltas)));
+            }
+            if class == Class::Judged && subj.is_fix {
+                for (kind, _, _, state) in &listing {
+                    let entry = entries.iter().find(|e| e.kind == *kind).copied();
+                    if let Err(m) = listing_outcome(&row.id, kind, *state, entry, df) {
+                        failures.push(m);
+                    }
+                }
+                for e in &entries {
+                    if e.waives_c2 && c2_plain {
+                        failures.push(format!("{}: waives_c2 is stale: C2 passes without it", row.id));
+                    }
+                    let (pin, want) = if e.kind == "worse-than-main" {
+                        (e.main_ohm, dm)
+                    } else {
+                        (e.nec_ohm, dn)
+                    };
+                    if !matches!(pin, Some(p) if (p - want).abs() <= PIN_TOL_OHM) {
+                        failures.push(format!(
+                            "{}: {} pins {pin:?}, the centre distance is {want:.4}",
+                            row.id, e.kind
+                        ));
+                    }
+                    if (e.u_ohm - fam.u).abs() > 1e-3 || e.u_ohm.is_nan() {
+                        failures.push(format!("{}: u_ohm {} is not the family's {:.4}", row.id, e.u_ohm, fam.u));
+                    }
+                }
+            }
+            if class == Class::Judged {
+                for (clause, failed) in &clauses {
+                    if *failed {
+                        let bound = match *clause {
+                            "C1" => dn + two_u,
+                            "C2" => dm + two_u,
+                            "C3" => dm - two_u,
+                            _ => f64::NAN,
+                        };
+                        red.push(Red {
+                            deck: row.id.clone(),
+                            clause: clause.to_string(),
+                            d: df,
+                            bound,
+                        });
+                    }
+                }
+            }
+        }
+        rows.push(Verdict {
+            id: row.id.clone(),
+            lf,
+            class,
+            flags,
+            d_nec,
+            d_main,
+            d_fix,
+            two_u,
+            e,
+            g: fam.g,
+            clauses,
+            listing,
+            low_power,
+        });
+    }
+    // Entry validation that does not depend on a row's numbers.
+    if subj.is_fix {
+        let mut seen = BTreeSet::new();
+        for e in &g.exceptions {
+            let judged = rows.iter().any(|v| v.id == e.deck && v.class == Class::Judged);
+            if !judged_ids.contains(e.deck.as_str()) || !judged {
+                failures.push(format!("{}: an exception on a row that is not JUDGED", e.deck));
+            }
+            if !seen.insert((e.deck.clone(), e.kind.clone())) {
+                failures.push(format!("{}: two entries of kind {}", e.deck, e.kind));
+            }
+            if e.kind != "worse-than-main" && e.kind != "worse-than-nec2c" {
+                failures.push(format!("{}: unknown kind {:?}", e.deck, e.kind));
+            }
+            if e.waives_c2 && e.kind != "worse-than-main" {
+                failures.push(format!("{}: waives_c2 on a {} entry", e.deck, e.kind));
+            }
+            if e.ceiling_ohm.is_nan() || e.measured_ohm.is_nan() || e.ceiling_ohm < e.measured_ohm {
+                failures.push(format!("{}: ceiling {} below measured {}", e.deck, e.ceiling_ohm, e.measured_ohm));
+            }
+            if e.approved.trim().is_empty() || e.ledger.trim().is_empty() {
+                failures.push(format!("{}: an entry needs `approved` and `ledger`", e.deck));
+            }
+        }
+    }
+    Judgement { rows, red, failures }
+}
+
+/// The claimed rows the rule gives (spec §7.2), with their ledger rows.
+fn claimed_by_rule(g: &Gate, j: &Judgement) -> BTreeMap<String, String> {
+    let fam_of: BTreeMap<&str, &Row> = g.rows.iter().map(|r| (r.id.as_str(), r)).collect();
+    j.rows
+        .iter()
+        .filter(|v| {
+            let r = fam_of[v.id.as_str()];
+            CLAIMABLE_FAMILIES.contains(&r.family.as_str())
+                && CLAIMABLE.contains(&r.variant.as_str())
+                && v.class == Class::Judged
+                && !v.low_power
+        })
+        .map(|v| {
+            let ledger = if fam_of[v.id.as_str()].variant == "U" { "FND-504" } else { "FND-505" };
+            (v.id.clone(), ledger.to_string())
+        })
+        .collect()
+}
+
+fn claimed_errors(rule: &BTreeMap<String, String>, file: &BTreeMap<String, String>, j: &Judgement) -> Vec<String> {
+    let mut errs = Vec::new();
+    for (id, ledger) in file {
+        match rule.get(id) {
+            Some(l) if l == ledger => {}
+            Some(l) => errs.push(format!("claimed {id}: ledger {ledger}, the rule gives {l}")),
+            None => {
+                let why = j
+                    .rows
+                    .iter()
+                    .find(|v| &v.id == id)
+                    .map(|v| {
+                        if v.class != Class::Judged {
+                            v.class.label()
+                        } else if v.low_power {
+                            "LOW-POWER".into()
+                        } else {
+                            "not a claimable variant".into()
+                        }
+                    })
+                    .unwrap_or_else(|| "not a row".into());
+                errs.push(format!("claimed {id}: not claimable ({why})"));
+            }
+        }
+    }
+    for id in rule.keys() {
+        if !file.contains_key(id) {
+            errs.push(format!("{id} qualifies for the claimed list and is not on it"));
+        }
+    }
+    errs
+}
+
+fn red_errors(found: &[Red], expected: &[Red], current: &BTreeSet<String>) -> Vec<String> {
+    let key = |r: &Red| (r.deck.clone(), r.clause.clone());
+    let f: BTreeMap<_, _> = found.iter().map(|r| (key(r), r)).collect();
+    let e: BTreeMap<_, _> = expected.iter().map(|r| (key(r), r)).collect();
+    let mut errs = Vec::new();
+    for (k, r) in &f {
+        match e.get(k) {
+            None => errs.push(format!(
+                "new red row {} {}: d {:.4} > bound {:.4}",
+                k.0, k.1, r.d, r.bound
+            )),
+            Some(x) => {
+                let tol = if current.contains(&k.0) { PIN_TOL_REL } else { PIN_TOL_OHM };
+                if (x.d - r.d).abs() > tol || (x.bound - r.bound).abs() > tol {
+                    errs.push(format!(
+                        "{} {}: d {:.4} bound {:.4}, expected-red.toml says {} and {}",
+                        k.0, k.1, r.d, r.bound, x.d, x.bound
+                    ));
+                }
+            }
+        }
+    }
+    for k in e.keys() {
+        if !f.contains_key(k) {
+            errs.push(format!("{} {} turned green without a change to expected-red.toml", k.0, k.1));
+        }
+    }
+    errs
+}
+
+// ---------------------------------------------------------------------------
+// The report (spec §6.4)
+
+fn opt(v: Option<f64>, w: usize, p: usize) -> String {
+    match v {
+        Some(x) => format!("{x:>w$.p$}"),
+        None => format!("{:>w$}", "—"),
+    }
+}
+
+fn report(g: &Gate, j: &Judgement, subject: &str) -> String {
+    let mut s = String::new();
+    let _ = writeln!(s, "Hallén gate report, subject {subject}");
+    let mut by_fam: BTreeMap<String, Vec<&Verdict>> = BTreeMap::new();
+    let order: Vec<String> = {
+        let mut o: Vec<String> = Vec::new();
+        for r in &g.rows {
+            if !o.contains(&r.family) {
+                o.push(r.family.clone());
+            }
+        }
+        o
+    };
+    let fam_of: BTreeMap<&str, &str> = g.rows.iter().map(|r| (r.id.as_str(), r.family.as_str())).collect();
+    for v in &j.rows {
+        by_fam.entry(fam_of[v.id.as_str()].to_string()).or_default().push(v);
+    }
+    for f in &order {
+        let vs = &by_fam[f];
+        let lf = &vs[0].lf;
+        let fam = &g.fams[lf];
+        if fam.status == "no-limit" {
+            let _ = writeln!(s, "\n{f}  no-limit");
+        } else {
+            let unit = if fam.current { "rel" } else { "Ω" };
+            let _ = writeln!(
+                s,
+                "\n{f}  {}{}  Z∞ {:.4} {:+.4}j  u {:.4} {unit}  2u {:.4}  g {}  {}",
+                fam.status,
+                if lf != f { format!(" (limit of {lf})") } else { String::new() },
+                fam.z.re,
+                fam.z.im,
+                fam.u,
+                2.0 * fam.u,
+                fam.g.map(|g| format!("{:.2} %", 100.0 * g)).unwrap_or_else(|| "—".into()),
+                fam.flags.join(",")
+            );
+        }
+        let _ = writeln!(
+            s,
+            "{:<18} {:<16} {:>8} {:>8} {:>8} {:>8} {:<6} {:>7} {:>7} {:>7}  vs main (corners) | vs nec2c (corners)",
+            "row", "class", "d_nec", "d_main", "d_fix", "bound", "C1", "e_nec%", "e_main%", "e_fix%"
+        );
+        for v in vs {
+            let bound = v.d_nec.map(|d| d + v.two_u);
+            let c1 = match v.fails("C1") {
+                None => "".to_string(),
+                Some(f) => {
+                    let word = if f { "red" } else { "green" };
+                    if v.class == Class::Judged {
+                        if f { "RED".into() } else { "green".into() }
+                    } else {
+                        format!("({word})")
+                    }
+                }
+            };
+            let other: Vec<String> = v
+                .clauses
+                .iter()
+                .filter(|(c, f)| *c != "C1" && *f)
+                .map(|(c, _)| format!("{c} RED"))
+                .collect();
+            let ep = |i: usize| match v.e[i] {
+                Some(e) => {
+                    let star = if definite(Some(e), v.g).is_some() { "*" } else { " " };
+                    format!("{:>+6.2}{star}", 100.0 * e)
+                }
+                None => format!("{:>7}", "—"),
+            };
+            let lst = v
+                .listing
+                .iter()
+                .map(|(_, lo, hi, st)| format!("{lo:+.3} … {hi:+.3} {st:?}"))
+                .collect::<Vec<_>>()
+                .join(" | ");
+            let mut class = v.class.label();
+            for f in &v.flags {
+                class.push(' ');
+                class.push_str(if f == "LOW-POWER" { "LP" } else { "SL" });
+            }
+            let _ = writeln!(
+                s,
+                "{:<18} {:<16} {} {} {} {} {:<6} {} {} {}  {} {}",
+                v.id,
+                class,
+                opt(v.d_nec, 8, 4),
+                opt(v.d_main, 8, 4),
+                opt(v.d_fix, 8, 4),
+                opt(bound, 8, 4),
+                c1,
+                ep(0),
+                ep(1),
+                ep(2),
+                lst,
+                other.join(" ")
+            );
+        }
+        if f == "S" {
+            // Class S: e over the five points (decision 4 of v2.1 needs it).
+            let fam = &g.fams["S"];
+            for v in vs {
+                let pts = [
+                    C::new(fam.r_box[0], fam.x_box[0]),
+                    C::new(fam.r_box[0], fam.x_box[1]),
+                    C::new(fam.r_box[1], fam.x_box[0]),
+                    C::new(fam.r_box[1], fam.x_box[1]),
+                    fam.z,
+                ];
+                let r = &g.refs[&v.id];
+                let range = |x: Option<C>| -> String {
+                    match x {
+                        None => "—".into(),
+                        Some(x) => {
+                            let es: Vec<f64> = pts.iter().map(|z| 100.0 * g_err(x, *z)).collect();
+                            let lo = es.iter().copied().fold(f64::INFINITY, f64::min);
+                            let hi = es.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                            format!("{lo:+.1} … {hi:+.1} %")
+                        }
+                    }
+                };
+                let zm = g
+                    .baseline
+                    .as_ref()
+                    .and_then(|b| b.rows.get(&v.id))
+                    .map(|o| o.value);
+                let _ = writeln!(
+                    s,
+                    "  {} e over the five points: main {}, nec2c {}",
+                    v.id,
+                    range(zm),
+                    range(r.nec)
+                );
+            }
+        }
+        if f == "F14" {
+            if let (Some(a), Some(b)) = (g.fams.get("F14"), g.fams.get("F14r")) {
+                let _ = writeln!(
+                    s,
+                    "  model gap |Z∞(F14) − Z∞(F14r)| = {:.3} Ω (nec2c's GN 2 against its GN 0)",
+                    (a.z - b.z).norm()
+                );
+            }
+        }
+    }
+    let mut count: BTreeMap<String, usize> = BTreeMap::new();
+    for v in &j.rows {
+        *count.entry(v.class.label()).or_default() += 1;
+    }
+    let shadow_red = j
+        .rows
+        .iter()
+        .filter(|v| v.class != Class::Judged && v.failed())
+        .count();
+    let lp = j.rows.iter().filter(|v| v.flags.iter().any(|f| f == "LOW-POWER")).count();
+    let _ = writeln!(s, "\nTotals: {} rows", j.rows.len());
+    for (k, n) in &count {
+        let _ = writeln!(s, "  {k:<24} {n}");
+    }
+    let mut red_fams: BTreeMap<&str, usize> = BTreeMap::new();
+    for r in &j.red {
+        *red_fams.entry(fam_of[r.deck.as_str()]).or_default() += 1;
+    }
+    let _ = writeln!(
+        s,
+        "  red {} ({}), shadow-red {shadow_red}, LOW-POWER {lp}, claimed {}",
+        j.red.len(),
+        red_fams
+            .iter()
+            .map(|(f, n)| format!("{f}: {n}"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        g.claimed.as_ref().map(|c| c.len()).unwrap_or(0)
+    );
+    for m in &j.failures {
+        let _ = writeln!(s, "  FAIL {m}");
+    }
+    s
+}
+
+// ---------------------------------------------------------------------------
+// Writers for the bless modes
+
+fn utc_now() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_secs() as i64;
+    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    // Civil from days (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
+}
+
+fn write_baseline(g: &Gate, live: &BTreeMap<String, Obs>) {
+    let commit = std::env::var("HALLEN_GATE_BASELINE_COMMIT")
+        .expect("HALLEN_GATE_BASELINE_COMMIT=<the main commit the branch is cut from>");
+    let v = Command::new(env!("CARGO_BIN_EXE_fnec"))
+        .arg("--version")
+        .output()
+        .expect("fnec --version");
+    let version = String::from_utf8_lossy(&v.stdout).trim().to_string();
+    assert!(
+        !version.ends_with("-dirty)") && !version.ends_with("(unknown)"),
+        "refusing to capture a baseline from `{version}`: build from a clean commit"
+    );
+    let mut rows = serde_json::Map::new();
+    for row in &g.rows {
+        let o = &live[&row.id];
+        rows.insert(
+            row.id.clone(),
+            serde_json::json!({
+                "value": [o.value.re, o.value.im],
+                "route": o.route,
+                "scope": if o.scope_out { "out" } else { "in" },
+                "stderr": o.stderr,
+            }),
+        );
+    }
+    let doc = serde_json::json!({
+        "schema": 1,
+        "commit": commit,
+        "fnec_version": version,
+        "captured_utc": utc_now(),
+        "rows": rows,
+    });
+    let text = serde_json::to_string_pretty(&doc).expect("json") + "\n";
+    std::fs::write(data_dir().join("baseline.json"), text).expect("write baseline.json");
+}
+
+fn write_expected_red(commit: &str, red: &[Red]) {
+    let mut s = String::from(
+        "# The pulse basis's red set on the Hallén gate (FND-504/505). Written by\n\
+         # HALLEN_GATE_BLESS=expected-red; the diff is the review. d_ohm is d_fix and\n\
+         # bound_ohm the clause's bound (C1: d_nec + 2u), compared to 0.006.\n",
+    );
+    let _ = writeln!(s, "schema = 1\nsubject = \"pulse\"\nbaseline_commit = \"{commit}\"");
+    for r in red {
+        let _ = write!(
+            s,
+            "\n[[red]]\ndeck = \"{}\"\nclause = \"{}\"\nd_ohm = {:.2}\nbound_ohm = {:.2}\n",
+            r.deck, r.clause, r.d, r.bound
+        );
+    }
+    std::fs::write(data_dir().join("expected-red.toml"), s).expect("write expected-red.toml");
+}
+
+fn write_claimed(claimed: &BTreeMap<String, String>, g: &Gate) {
+    let mut s = String::from(
+        "# The pre-registered claimed-fix list (design v2.1 sec. 3; PR 3 spec sec. 7.2): variants\n\
+         # U, T9, T27, T100, O9, O27 of F1 and F2 that are JUDGED and not LOW-POWER on the\n\
+         # pulse baseline. C3 (d_main - d_fix > 2u) is evaluated on them for a fix subject.\n\
+         # Written by HALLEN_GATE_BLESS=claimed.\n",
+    );
+    let _ = writeln!(s, "schema = 1");
+    for row in &g.rows {
+        if let Some(l) = claimed.get(&row.id) {
+            let _ = write!(s, "\n[[claimed]]\ndeck = \"{}\"\nledger = \"{l}\"\n", row.id);
+        }
+    }
+    std::fs::write(data_dir().join("claimed.toml"), s).expect("write claimed.toml");
+}
+
+// ---------------------------------------------------------------------------
+// Shared pieces of the pure tests
+
+fn base_values(g: &Gate) -> (BTreeMap<String, C>, BTreeMap<String, bool>) {
+    let b = g.baseline.as_ref().expect("baseline.json is committed");
+    (
+        b.rows.iter().map(|(k, o)| (k.clone(), o.value)).collect(),
+        b.rows.iter().map(|(k, o)| (k.clone(), o.scope_out)).collect(),
+    )
+}
+
+fn claimed_set(g: &Gate) -> BTreeSet<String> {
+    g.claimed
+        .as_ref()
+        .map(|c| c.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
+fn current_rows(g: &Gate) -> BTreeSet<String> {
+    g.refs
+        .iter()
+        .filter(|(_, r)| r.observe.is_some())
+        .map(|(k, _)| k.clone())
+        .collect()
+}
+
+fn pulse_judgement(g: &Gate) -> Judgement {
+    let (main, scope) = base_values(g);
+    judge(
+        g,
+        &scope,
+        &main,
+        &Subject { values: &main, is_fix: false },
+        &claimed_set(g),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Test 1: the gate on the binary
+
+#[test]
+fn pulse_red_set_equals_expected_red() {
+    let t0 = Instant::now();
+    let g = load();
+    let live = solve_all(&g, &[]);
+    let solve_s = t0.elapsed().as_secs_f64();
+    let scope: BTreeMap<String, bool> = live.iter().map(|(k, o)| (k.clone(), o.scope_out)).collect();
+    scope_controls(&scope).unwrap_or_else(|e| panic!("{e}"));
+    let bless = std::env::var("HALLEN_GATE_BLESS").unwrap_or_default();
+    if bless == "baseline" {
+        write_baseline(&g, &live);
+        panic!("baseline.json written; re-run without HALLEN_GATE_BLESS");
+    }
+    let base = g.baseline.as_ref().expect("baseline.json is committed");
+    let errs = baseline_errors(&g, &base.rows, &live);
+    assert!(
+        errs.is_empty(),
+        "the pulse basis moved; re-capture the baseline in its own commit naming the cause — \
+         d_main moves with it:\n{}",
+        errs.join("\n")
+    );
+    let main: BTreeMap<String, C> = base.rows.iter().map(|(k, o)| (k.clone(), o.value)).collect();
+    let pulse: BTreeMap<String, C> = live.iter().map(|(k, o)| (k.clone(), o.value)).collect();
+    let claimed = claimed_set(&g);
+    let j = judge(
+        &g,
+        &scope,
+        &main,
+        &Subject { values: &pulse, is_fix: false },
+        &claimed,
+    );
+    let text = report(&g, &j, "pulse");
+    println!("{text}");
+    if let Ok(p) = std::env::var("HALLEN_GATE_REPORT") {
+        std::fs::write(&p, &text).unwrap_or_else(|e| panic!("write {p}: {e}"));
+    }
+    if bless == "expected-red" {
+        write_expected_red(&base.commit, &j.red);
+        panic!("expected-red.toml written; re-run without HALLEN_GATE_BLESS");
+    }
+    let rule = claimed_by_rule(&g, &j);
+    if bless == "claimed" {
+        write_claimed(&rule, &g);
+        panic!("claimed.toml written; re-run without HALLEN_GATE_BLESS");
+    }
+    let (commit, expected) = g.expected.as_ref().expect("expected-red.toml is committed");
+    assert_eq!(commit, &base.commit, "expected-red.toml's baseline_commit is not baseline.json's");
+    let errs = red_errors(&j.red, expected, &current_rows(&g));
+    assert!(errs.is_empty(), "the red set differs from expected-red.toml:\n{}", errs.join("\n"));
+    let errs = claimed_errors(&rule, g.claimed.as_ref().expect("claimed.toml is committed"), &j);
+    assert!(errs.is_empty(), "claimed.toml:\n{}", errs.join("\n"));
+    assert!(j.failures.is_empty(), "{}", j.failures.join("\n"));
+
+    // An optional fix subject (measurement M's entry); never set by a gate.
+    let mut fix_ran = false;
+    if let Ok(spec) = std::env::var("HALLEN_GATE_SUBJECT_ENV") {
+        let env: Vec<(String, String)> = spec
+            .split(',')
+            .filter(|kv| !kv.is_empty())
+            .map(|kv| {
+                let (k, v) = kv.split_once('=').expect("HALLEN_GATE_SUBJECT_ENV is K=V,K2=V2");
+                (k.to_string(), v.to_string())
+            })
+            .collect();
+        let cand = solve_all(&g, &env);
+        let values: BTreeMap<String, C> = cand.iter().map(|(k, o)| (k.clone(), o.value)).collect();
+        let jc = judge(&g, &scope, &main, &Subject { values: &values, is_fix: true }, &claimed);
+        let text = report(&g, &jc, &format!("candidate ({spec})"));
+        println!("{text}");
+        fix_ran = true;
+        if std::env::var("HALLEN_GATE_ENFORCE").as_deref() == Ok("1") {
+            let mut errs: Vec<String> = jc
+                .red
+                .iter()
+                .map(|r| format!("{} {}: d {:.4} > {:.4}", r.deck, r.clause, r.d, r.bound))
+                .collect();
+            errs.extend(jc.failures.iter().cloned());
+            assert!(errs.is_empty(), "candidate:\n{}", errs.join("\n"));
+        }
+    }
+    assert!(
+        g.exceptions.is_empty() || fix_ran,
+        "exceptions.toml has {} entries and no fix subject ran: an entry nobody can check",
+        g.exceptions.len()
+    );
+    println!(
+        "hallen_gate: {} rows solved in {solve_s:.2} s, {:.2} s in all",
+        live.len(),
+        t0.elapsed().as_secs_f64()
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Tests 2-10: pure functions of the committed files
+
+/// Test 2: nec2c's own readings as the subject are all green, and the subject path
+/// reaches every JUDGED row (it cannot fail on arithmetic: d_nec ≤ d_nec + 2u).
+#[test]
+fn nec2c_as_subject_is_all_green() {
+    let g = load();
+    let (main, scope) = base_values(&g);
+    let nec: BTreeMap<String, C> = g
+        .refs
+        .iter()
+        .filter_map(|(k, r)| r.nec.map(|v| (k.clone(), v)))
+        .collect();
+    let j = judge(&g, &scope, &main, &Subject { values: &nec, is_fix: false }, &claimed_set(&g));
+    let reds: Vec<String> = j.rows.iter().filter(|v| v.fails("C1") == Some(true)).map(|v| v.id.clone()).collect();
+    assert!(reds.is_empty(), "nec2c as subject is red on C1: {reds:?}");
+    let judged_here = j
+        .rows
+        .iter()
+        .filter(|v| v.class == Class::Judged && v.fails("C1").is_some())
+        .count();
+    let judged = pulse_judgement(&g)
+        .rows
+        .iter()
+        .filter(|v| v.class == Class::Judged)
+        .count();
+    assert_eq!(judged_here, judged, "the nec2c subject did not reach every JUDGED row");
+    println!("nec2c as subject: {judged_here} JUDGED rows, all green on C1");
+}
+
+/// Test 3: each limit family's finest ladder point as the subject is green on every
+/// JUDGED row; then C1's edge on every JUDGED row.
+#[test]
+fn the_ladder_top_as_subject_is_all_green() {
+    let g = load();
+    let (main, scope) = base_values(&g);
+    let top: BTreeMap<String, C> = g
+        .rows
+        .iter()
+        .filter_map(|r| {
+            let lf = &g.refs[&r.id].limit_family;
+            g.fams[lf].top.map(|t| (r.id.clone(), t))
+        })
+        .collect();
+    let j = judge(&g, &scope, &main, &Subject { values: &top, is_fix: false }, &claimed_set(&g));
+    let reds: Vec<String> = j
+        .rows
+        .iter()
+        .filter(|v| v.class == Class::Judged && v.failed())
+        .map(|v| format!("{} {:?}", v.id, v.clauses))
+        .collect();
+    assert!(reds.is_empty(), "the ladder top is red on: {reds:?}");
+    let judged: Vec<&Verdict> = j.rows.iter().filter(|v| v.class == Class::Judged).collect();
+    assert!(!judged.is_empty());
+    for (scale, want_red) in [(0.99, false), (1.01, true)] {
+        let edge: BTreeMap<String, C> = judged
+            .iter()
+            .map(|v| {
+                let fam = &g.fams[&v.lf];
+                let norm = if fam.current { fam.z.norm() } else { 1.0 };
+                let b = v.d_nec.expect("d_nec") + v.two_u;
+                (v.id.clone(), fam.z + C::new(scale * b * norm, 0.0))
+            })
+            .collect();
+        let je = judge(&g, &scope, &main, &Subject { values: &edge, is_fix: false }, &claimed_set(&g));
+        for v in je.rows.iter().filter(|v| v.class == Class::Judged) {
+            assert_eq!(v.fails("C1"), Some(want_red), "{} at {scale} of the bound", v.id);
+        }
+    }
+}
+
+/// Test 4: one reference swapped for main's value (v2.1 §4's known fail) changes the
+/// red set by exactly that row.
+#[test]
+fn a_swapped_reference_fails_the_red_set() {
+    let mut g = load();
+    let (main, _) = base_values(&g);
+    let row = "F1.T27.n11";
+    g.refs.get_mut(row).expect("row").nec = Some(main[row]);
+    let j = pulse_judgement(&g);
+    let (_, expected) = g.expected.as_ref().expect("expected-red.toml");
+    let errs = red_errors(&j.red, expected, &current_rows(&g));
+    assert_eq!(
+        errs,
+        vec![format!("{row} C1 turned green without a change to expected-red.toml")],
+        "the swap must change the red set by exactly {row}"
+    );
+}
+
+/// Test 5: the scope controls can fail.
+#[test]
+fn the_scope_controls_can_fail() {
+    let g = load();
+    let (_, scope) = base_values(&g);
+    assert!(scope_controls(&scope).is_ok());
+    let mut a = scope.clone();
+    a.insert(SCOPE_OUT_CONTROL.into(), false);
+    assert!(scope_controls(&a).is_err(), "{SCOPE_OUT_CONTROL} without the warning");
+    let mut b = scope.clone();
+    b.insert(SCOPE_IN_CONTROL.into(), true);
+    assert!(scope_controls(&b).is_err(), "{SCOPE_IN_CONTROL} with the warning");
+}
+
+/// Test 6: one synthetic row per class, first match wins.
+#[test]
+fn classes_follow_the_table() {
+    assert_eq!(class_of("straight", "no-limit", false, true), Class::NoLimit);
+    assert_eq!(class_of("straight", "settled", false, false), Class::NoReference);
+    assert_eq!(class_of("straight", "settled", true, true), Class::OutOfScope);
+    assert_eq!(class_of("straight", "unsettled", true, false), Class::Unsettled);
+    assert_eq!(class_of("bend", "settled", true, false), Class::Reported("bend".into()));
+    assert_eq!(class_of("straight", "settled", true, false), Class::Judged);
+    assert_eq!(class_of("straight", "short", true, false), Class::Judged);
+    // Out of scope and no reference: NO-REFERENCE.
+    assert_eq!(class_of("straight", "settled", false, true), Class::NoReference);
+}
+
+/// Test 7: the listing table's six outcomes; a stale waiver; a ceiling below d_fix.
+#[test]
+fn the_listing_table() {
+    let e = Entry {
+        ceiling_ohm: 1.0,
+        ..Entry::default()
+    };
+    assert_eq!(listing_state(&[0.1, 0.2, 0.05, 0.3, 0.1]), State::Required);
+    assert_eq!(listing_state(&[0.1, -0.2, 0.05, 0.3, 0.1]), State::Optional);
+    assert_eq!(listing_state(&[-0.1, -0.2, 0.0, -0.3, -0.1]), State::None);
+    // Positive at the four corners, negative at the centre: not required.
+    assert_eq!(listing_state(&[0.1, 0.1, 0.1, 0.1, -0.01]), State::Optional);
+    let k = "worse-than-main";
+    assert!(listing_outcome("r", k, State::Required, None, 0.5).is_err());
+    assert!(listing_outcome("r", k, State::Required, Some(&e), 0.5).is_ok());
+    assert!(listing_outcome("r", k, State::Optional, None, 0.5).is_ok());
+    assert!(listing_outcome("r", k, State::Optional, Some(&e), 0.5).is_ok());
+    assert!(listing_outcome("r", k, State::None, None, 0.5).is_ok());
+    assert!(listing_outcome("r", k, State::None, Some(&e), 0.5).is_err());
+    assert!(listing_outcome("r", k, State::Required, Some(&e), 1.01).is_err(), "above the ceiling");
+    // A stale waiver and a ceiling below d_fix, through the judge.
+    let (mut g, main, fix) = port_gate();
+    let (scope, _) = port_scope(&g);
+    g.exceptions = port_entries(&g, &main, &fix);
+    // T3 n11 passes C2 plainly: a waiver there is stale.
+    g.exceptions.push(Entry {
+        deck: "F1.T3.n11".into(),
+        kind: "worse-than-main".into(),
+        waives_c2: true,
+        ..port_entry(&g, &main, &fix, "F1.T3.n11", "worse-than-main")
+    });
+    let j = judge(&g, &scope, &main, &Subject { values: &fix, is_fix: true }, &BTreeSet::new());
+    assert!(
+        j.failures.iter().any(|m| m.contains("F1.T3.n11: waives_c2 is stale")),
+        "{:?}",
+        j.failures
+    );
+    let (mut g, main, fix) = port_gate();
+    g.exceptions = port_entries(&g, &main, &fix);
+    g.exceptions[0].ceiling_ohm = 0.1;
+    g.exceptions[0].measured_ohm = 0.1;
+    let j = judge(&g, &scope, &main, &Subject { values: &fix, is_fix: true }, &BTreeSet::new());
+    assert!(
+        j.failures.iter().any(|m| m.contains("above its ceiling")),
+        "{:?}",
+        j.failures
+    );
+}
+
+// --- the port forecast fixture (spec §9.2 test 8)
+
+fn port_gate() -> (Gate, BTreeMap<String, C>, BTreeMap<String, C>) {
+    let full = load();
+    let fx = json(&data_dir().join("fixtures/port-forecast.json"));
+    assert_eq!(fx["tier"].as_str(), Some("port, not the product"));
+    let mut rows = Vec::new();
+    let mut refs = BTreeMap::new();
+    let (mut main, mut fix) = (BTreeMap::new(), BTreeMap::new());
+    for r in fx["rows"].as_array().expect("rows") {
+        let id = r["id"].as_str().expect("id").to_string();
+        let variant = id.split('.').nth(1).expect("variant").to_string();
+        rows.push(Row {
+            id: id.clone(),
+            family: "F1".into(),
+            variant,
+            class: "straight".into(),
+            deck: String::new(),
+            args: Vec::new(),
+        });
+        refs.insert(
+            id.clone(),
+            Ref {
+                limit_family: "F1".into(),
+                nec: Some(pair(&r["nec2c"])),
+                observe: None,
+            },
+        );
+        main.insert(id.clone(), pair(&r["main"]));
+        fix.insert(id, pair(&r["candidate"]));
+    }
+    let g = Gate {
+        rows,
+        fams: full.fams,
+        refs,
+        baseline: None,
+        expected: None,
+        claimed: None,
+        exceptions: Vec::new(),
+    };
+    (g, main, fix)
+}
+
+fn port_scope(g: &Gate) -> (BTreeMap<String, bool>, ()) {
+    (g.rows.iter().map(|r| (r.id.clone(), false)).collect(), ())
+}
+
+fn port_entry(g: &Gate, main: &BTreeMap<String, C>, fix: &BTreeMap<String, C>, id: &str, kind: &str) -> Entry {
+    let fam = &g.fams["F1"];
+    let d = |x: C| (x - fam.z).norm();
+    let df = d(fix[id]);
+    Entry {
+        deck: id.into(),
+        kind: kind.into(),
+        waives_c2: false,
+        main_ohm: Some(d(main[id])),
+        nec_ohm: Some(d(g.refs[id].nec.expect("nec"))),
+        measured_ohm: df,
+        ceiling_ohm: df + fam.u,
+        u_ohm: fam.u,
+        ledger: "FND-505".into(),
+        approved: "test".into(),
+    }
+}
+
+/// v2.1 §1.5's five forecast entries.
+fn port_entries(g: &Gate, main: &BTreeMap<String, C>, fix: &BTreeMap<String, C>) -> Vec<Entry> {
+    let mut v = vec![
+        Entry {
+            waives_c2: true,
+            ..port_entry(g, main, fix, "F1.E27.n11", "worse-than-main")
+        },
+        port_entry(g, main, fix, "F1.E27.n15", "worse-than-main"),
+        port_entry(g, main, fix, "F1.T3.n11", "worse-than-nec2c"),
+        port_entry(g, main, fix, "F1.T9.n11", "worse-than-nec2c"),
+        port_entry(g, main, fix, "F1.T27.n11", "worse-than-nec2c"),
+    ];
+    for e in &mut v {
+        e.ledger = "FND-505".into();
+    }
+    v
+}
+
+/// Test 8: the port's numbers through the judge and the listing check reproduce
+/// v2.1 §1.5's forecast (a forecast on port numbers, not the product).
+#[test]
+fn the_port_forecast_reproduces() {
+    let (mut g, main, fix) = port_gate();
+    let (scope, _) = port_scope(&g);
+    let j = judge(&g, &scope, &main, &Subject { values: &fix, is_fix: true }, &BTreeSet::new());
+    let get = |id: &str| j.rows.iter().find(|v| v.id == id).expect("row").clone();
+    let range = |v: &Verdict, kind: &str| {
+        let l = v.listing.iter().find(|l| l.0 == kind).expect("kind");
+        (l.1, l.2, l.3)
+    };
+    let close = |got: (f64, f64, State), lo: f64, hi: f64, st: State, what: &str| {
+        assert!(
+            (got.0 - lo).abs() <= 1e-3 && (got.1 - hi).abs() <= 1e-3 && got.2 == st,
+            "{what}: {got:?}, forecast {lo} … {hi} {st:?}"
+        );
+    };
+    let m = "worse-than-main";
+    let n = "worse-than-nec2c";
+    close(range(&get("F1.E27.n11"), m), 0.250, 0.478, State::Required, "E27 n11 vs main");
+    close(range(&get("F1.E27.n15"), m), 0.047, 0.271, State::Required, "E27 n15 vs main");
+    close(range(&get("F1.T3.n11"), n), 0.047, 0.087, State::Required, "T3 n11 vs nec2c");
+    close(range(&get("F1.T9.n11"), n), 0.081, 0.140, State::Required, "T9 n11 vs nec2c");
+    close(range(&get("F1.T27.n11"), n), 0.040, 0.072, State::Required, "T27 n11 vs nec2c");
+    close(range(&get("F1.E27.n31"), m), -0.098, 0.111, State::Optional, "E27 n31 vs main");
+    close(range(&get("F1.T3.n11"), m), -0.030, 0.049, State::Optional, "T3 n11 vs main");
+    // E27 n11 fails C2 by 0.006 Ω without its waiver.
+    let e27 = get("F1.E27.n11");
+    let over = e27.d_fix.expect("d") - (e27.d_main.expect("d") + e27.two_u);
+    assert!((over - 0.006).abs() < 1e-3, "E27 n11 over C2 by {over}");
+    assert_eq!(e27.fails("C2"), Some(true));
+    // T_n11_t27 passes C4′ and would fail the literal C4.
+    let t27 = get("F1.T27.n11");
+    assert_eq!(t27.fails("C4'"), Some(false));
+    let (em, ef) = (definite(t27.e[1], t27.g), definite(t27.e[2], t27.g));
+    assert!(
+        matches!((em, ef), (Some(a), Some(b)) if a.signum() != b.signum()),
+        "literal C4 must fail: e_main {em:?}, e_fix {ef:?}"
+    );
+    // Without entries: five unlisted regressions.
+    let unlisted: BTreeSet<String> = j
+        .failures
+        .iter()
+        .filter(|f| f.contains("unlisted"))
+        .map(|f| f.split(':').next().expect("id").to_string())
+        .collect();
+    let want: BTreeSet<String> = ["F1.E27.n11", "F1.E27.n15", "F1.T3.n11", "F1.T9.n11", "F1.T27.n11"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    assert_eq!(unlisted, want);
+    // With the five entries the check passes.
+    g.exceptions = port_entries(&g, &main, &fix);
+    let j = judge(&g, &scope, &main, &Subject { values: &fix, is_fix: true }, &BTreeSet::new());
+    assert!(j.failures.is_empty(), "{:?}", j.failures);
+    assert!(j.red.is_empty(), "{:?}", j.red.iter().map(|r| (&r.deck, &r.clause)).collect::<Vec<_>>());
+    // With one removed it names that row.
+    for k in 0..5 {
+        let mut gg_ex = port_entries(&g, &main, &fix);
+        let gone = gg_ex.remove(k);
+        g.exceptions = gg_ex;
+        let j = judge(&g, &scope, &main, &Subject { values: &fix, is_fix: true }, &BTreeSet::new());
+        assert!(
+            j.failures.iter().any(|f| f.starts_with(&gone.deck)),
+            "removing {} {}: {:?}",
+            gone.deck,
+            gone.kind,
+            j.failures
+        );
+    }
+    // An entry for T_n11_t27 worse-than-main is stale.
+    let mut ex = port_entries(&g, &main, &fix);
+    ex.push(port_entry(&g, &main, &fix, "F1.T27.n11", m));
+    g.exceptions = ex;
+    let j = judge(&g, &scope, &main, &Subject { values: &fix, is_fix: true }, &BTreeSet::new());
+    assert!(
+        j.failures.iter().any(|f| f.contains("F1.T27.n11: stale listing")),
+        "{:?}",
+        j.failures
+    );
+}
+
+/// Test 9: the claimed list follows its rule, and each way it can be wrong fails.
+#[test]
+fn claimed_rows_follow_the_rule() {
+    let g = load();
+    let j = pulse_judgement(&g);
+    let rule = claimed_by_rule(&g, &j);
+    let file = g.claimed.clone().expect("claimed.toml");
+    assert!(claimed_errors(&rule, &file, &j).is_empty());
+    let lp = j
+        .rows
+        .iter()
+        .find(|v| v.class == Class::Judged && v.low_power)
+        .expect("a LOW-POWER row");
+    let mut a = file.clone();
+    a.insert(lp.id.clone(), "FND-505".into());
+    let e = claimed_errors(&rule, &a, &j);
+    assert!(e.iter().any(|m| m.contains("LOW-POWER")), "{e:?}");
+    let nr = j.rows.iter().find(|v| v.class == Class::NoReference).expect("a NO-REF row");
+    let mut b = file.clone();
+    b.insert(nr.id.clone(), "FND-505".into());
+    let e = claimed_errors(&rule, &b, &j);
+    assert!(e.iter().any(|m| m.contains("NO-REF")), "{e:?}");
+    let mut c = file.clone();
+    let first = c.keys().next().expect("a claimed row").clone();
+    c.remove(&first);
+    let e = claimed_errors(&rule, &c, &j);
+    assert!(e.iter().any(|m| m.contains(&first)), "{e:?}");
+}
+
+/// Test 10: the baseline check can fail.
+#[test]
+fn the_baseline_check_can_fail() {
+    let g = load();
+    let base = g.baseline.as_ref().expect("baseline").rows.clone();
+    assert!(baseline_errors(&g, &base, &base).is_empty());
+    let id = "F1.T27.n11";
+    for (dz, fails) in [(1e-5, true), (1e-7, false)] {
+        let mut moved = base.clone();
+        moved.get_mut(id).expect("row").value += C::new(dz, 0.0);
+        let e = baseline_errors(&g, &base, &moved);
+        assert_eq!(!e.is_empty(), fails, "moved by {dz}: {e:?}");
+        if fails {
+            assert!(e[0].starts_with(id), "{e:?}");
+        }
+    }
+    let mut r = base.clone();
+    r.get_mut(id).expect("row").route = "graph".into();
+    assert!(!baseline_errors(&g, &base, &r).is_empty());
+    let mut s = base.clone();
+    s.get_mut(id).expect("row").stderr.pop();
+    assert!(!baseline_errors(&g, &base, &s).is_empty());
+}
