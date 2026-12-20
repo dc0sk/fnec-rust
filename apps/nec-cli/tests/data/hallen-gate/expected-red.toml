@@ -1,0 +1,240 @@
+# The pulse basis's red set on the Hallén gate (FND-504/505). Written by
+# HALLEN_GATE_BLESS=expected-red; the diff is the review. d_ohm is d_fix and
+# bound_ohm the clause's bound (C1: d_nec + 2u), compared to 0.006.
+schema = 1
+subject = "pulse"
+baseline_commit = "9751eb0e64f5a21e0974b5d5c68e7b18c324ed59"
+
+[[red]]
+deck = "F1.U.n11"
+clause = "C1"
+d_ohm = 5.73
+bound_ohm = 2.13
+
+[[red]]
+deck = "F1.U.n15"
+clause = "C1"
+d_ohm = 4.44
+bound_ohm = 1.85
+
+[[red]]
+deck = "F1.U.n21"
+clause = "C1"
+d_ohm = 3.43
+bound_ohm = 1.59
+
+[[red]]
+deck = "F1.U.n31"
+clause = "C1"
+d_ohm = 2.58
+bound_ohm = 1.35
+
+[[red]]
+deck = "F1.T9.n11"
+clause = "C1"
+d_ohm = 5.58
+bound_ohm = 1.31
+
+[[red]]
+deck = "F1.T9.n15"
+clause = "C1"
+d_ohm = 4.21
+bound_ohm = 1.16
+
+[[red]]
+deck = "F1.T9.n21"
+clause = "C1"
+d_ohm = 3.08
+bound_ohm = 1.01
+
+[[red]]
+deck = "F1.T9.n31"
+clause = "C1"
+d_ohm = 2.14
+bound_ohm = 0.87
+
+[[red]]
+deck = "F1.T27.n11"
+clause = "C1"
+d_ohm = 16.41
+bound_ohm = 1.44
+
+[[red]]
+deck = "F1.T27.n15"
+clause = "C1"
+d_ohm = 12.56
+bound_ohm = 1.25
+
+[[red]]
+deck = "F1.T27.n21"
+clause = "C1"
+d_ohm = 9.39
+bound_ohm = 1.07
+
+[[red]]
+deck = "F1.T27.n31"
+clause = "C1"
+d_ohm = 6.73
+bound_ohm = 0.90
+
+[[red]]
+deck = "F1.T100.n11"
+clause = "C1"
+d_ohm = 33.56
+bound_ohm = 1.61
+
+[[red]]
+deck = "F1.O27.n11"
+clause = "C1"
+d_ohm = 5.35
+bound_ohm = 1.76
+
+[[red]]
+deck = "F1.O27.n15"
+clause = "C1"
+d_ohm = 4.07
+bound_ohm = 1.52
+
+[[red]]
+deck = "F1.O27.n21"
+clause = "C1"
+d_ohm = 2.99
+bound_ohm = 1.30
+
+[[red]]
+deck = "F1.O27.n31"
+clause = "C1"
+d_ohm = 2.08
+bound_ohm = 1.10
+
+[[red]]
+deck = "F2.U.n11"
+clause = "C1"
+d_ohm = 4.68
+bound_ohm = 1.07
+
+[[red]]
+deck = "F2.U.n15"
+clause = "C1"
+d_ohm = 3.46
+bound_ohm = 0.88
+
+[[red]]
+deck = "F2.U.n31"
+clause = "C1"
+d_ohm = 1.81
+bound_ohm = 0.57
+
+[[red]]
+deck = "F2.T9.n11"
+clause = "C1"
+d_ohm = 6.06
+bound_ohm = 0.58
+
+[[red]]
+deck = "F2.T9.n15"
+clause = "C1"
+d_ohm = 4.62
+bound_ohm = 0.50
+
+[[red]]
+deck = "F2.T9.n31"
+clause = "C1"
+d_ohm = 2.43
+bound_ohm = 0.34
+
+[[red]]
+deck = "F2.T27.n11"
+clause = "C1"
+d_ohm = 16.14
+bound_ohm = 0.70
+
+[[red]]
+deck = "F2.T27.n15"
+clause = "C1"
+d_ohm = 12.32
+bound_ohm = 0.59
+
+[[red]]
+deck = "F2.T27.n31"
+clause = "C1"
+d_ohm = 6.53
+bound_ohm = 0.39
+
+[[red]]
+deck = "F2.T100.n11"
+clause = "C1"
+d_ohm = 31.06
+bound_ohm = 0.86
+
+[[red]]
+deck = "F2.T100.n15"
+clause = "C1"
+d_ohm = 23.79
+bound_ohm = 0.71
+
+[[red]]
+deck = "F2.T100.n31"
+clause = "C1"
+d_ohm = 12.75
+bound_ohm = 0.45
+
+[[red]]
+deck = "F2.E27.n11"
+clause = "C1"
+d_ohm = 0.63
+bound_ohm = 0.51
+
+[[red]]
+deck = "F2.E27.n15"
+clause = "C1"
+d_ohm = 0.53
+bound_ohm = 0.46
+
+[[red]]
+deck = "F3.U.n11"
+clause = "C1"
+d_ohm = 8.66
+bound_ohm = 5.35
+
+[[red]]
+deck = "F3.U.n15"
+clause = "C1"
+d_ohm = 7.13
+bound_ohm = 4.79
+
+[[red]]
+deck = "F3.U.n31"
+clause = "C1"
+d_ohm = 4.69
+bound_ohm = 3.76
+
+[[red]]
+deck = "F3.T9.n11"
+clause = "C1"
+d_ohm = 4.59
+bound_ohm = 3.74
+
+[[red]]
+deck = "F7.U.n15"
+clause = "C1"
+d_ohm = 9.66
+bound_ohm = 4.84
+
+[[red]]
+deck = "F7.U.n45"
+clause = "C1"
+d_ohm = 4.37
+bound_ohm = 2.94
+
+[[red]]
+deck = "F7.T27.n15"
+clause = "C1"
+d_ohm = 28.26
+bound_ohm = 4.39
+
+[[red]]
+deck = "F7.T27.n45"
+clause = "C1"
+d_ohm = 11.12
+bound_ohm = 2.55

@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Simon Keimer (DC0SK)
+"""Known-pass / known-fail cases for `hallen-gate-refs.py` (FND-504/505). Needs no nec2c.
+
+The row table's counts; the splitter's geometry and card remapping on named
+decks; the segment/radius rule; the loaded-deck and tag-aware readers on real
+nec2c outputs; the F10 twins; `check` on the committed data and on altered
+copies; a stub nec2c that prints, and no nec2c at all.
+
+Run: python3 scripts/test-hallen-gate-refs.py
+"""
+
+from __future__ import annotations
+
+import collections
+import importlib.util
+import json
+import math
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SCRIPT = HERE / "hallen-gate-refs.py"
+spec = importlib.util.spec_from_file_location("hallen_gate_refs", SCRIPT)
+hgr = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(hgr)
+lim = hgr.lim
+DATA = hgr.DATA
+FIX = DATA / "fixtures"
+
+failures: list[str] = []
+
+
+def expect(label: str, got, want) -> None:
+    if got != want:
+        failures.append(f"{label}: got {got!r}, want {want!r}")
+
+
+def refused(label: str, fn, *args, says: tuple = ()) -> None:
+    try:
+        fn(*args)
+    except hgr.Refusal as e:
+        for s in says:
+            if s not in str(e):
+                failures.append(f"{label}: refused, but the message {str(e)!r} does not name {s!r}")
+        return
+    failures.append(f"{label}: not refused")
+
+
+def accepted(label: str, fn, *args):
+    try:
+        return fn(*args)
+    except hgr.Refusal as e:
+        failures.append(f"{label}: refused: {e}")
+        return None
+
+
+def script(*args, env=None) -> int:
+    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=env).returncode
+
+
+rows = hgr.load_rows(DATA / "rows.json")
+fams = hgr.family_map(json.loads((DATA / "families.json").read_text()))
+limits = json.loads((DATA / "limits.json").read_text())
+byid = {r["id"]: r for r in rows}
+
+# 1. The row table: spec sec. 2, with F2.T100 at n11, n15, n31 (user, 2026-12-20).
+COUNTS = {"F1": 70, "F2": 19, "F3": 16, "F4": 12, "F5": 12, "F6": 12, "F7": 4, "F8": 4, "S": 3, "F9a": 4,
+          "F9b": 4, "F10": 4, "F11": 4, "F12": 4, "F13": 4, "F14": 4, "F15L": 4, "F15U": 4, "F15Z": 4,
+          "F15V": 4, "F16": 2, "F17": 2}
+expect("1: rows per family", dict(collections.Counter(r["family"] for r in rows)), COUNTS)
+expect("1: 200 rows", len(rows), 200)
+expect("1: 198 decks", len({r["deck"] for r in rows}), 198)
+expect("1: ids unique", len({r["id"] for r in rows}), len(rows))
+expect("1: Sommerfeld rows", sorted(r["id"] for r in rows if r["args"]), ["F14.U.n15.somm", "F14.U.n31.somm"])
+expect("1: straight is F1-F8", {r["family"] for r in rows if r["class"] == "straight"},
+       {"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8"})
+expect("1: F2.T100 meshes", sorted(r["mesh"] for r in rows if r["family"] == "F2" and r["variant"] == "T100"),
+       ["n11", "n15", "n31"])
+
+
+def gws(text):
+    return [f for f in lim.deck_cards(text) if f[0] == "GW"]
+
+
+def ex(text):
+    f = [f for f in lim.deck_cards(text) if f[0] == "EX"][0]
+    return int(f[2]), int(f[3])
+
+
+def length(f):
+    return math.dist(tuple(map(float, f[3:6])), tuple(map(float, f[6:9])))
+
+
+def total(text):
+    return sum(length(f) for f in gws(text))
+
+
+# 2. The generator on F1 at N = 11.
+with tempfile.TemporaryDirectory(prefix="hgrt") as tmp:
+    deck = lambda rid: accepted(f"2: {rid}", hgr.row_deck, byid[rid], fams, Path(tmp))[0]
+    u = deck("F1.U.n11")
+    d0 = total(u) / 11
+    t27 = deck("F1.T27.n11")
+    expect("2: T27 has 5 GWs", len(gws(t27)), 5)
+    expect("2: T27 tip is Δ0/27", abs(length(gws(t27)[0]) - d0 / 27) < 1e-7 and abs(length(gws(t27)[4]) - d0 / 27) < 1e-7, True)
+    expect("2: T27 feed", ex(t27), (3, 5))
+    o27 = deck("F1.O27.n11")
+    expect("2: O27 feed", ex(o27), (3, 5))
+    expect("2: O27 last GW", int(gws(o27)[-1][2]), 10)
+    e27 = deck("F1.E27.n11")
+    expect("2: E27 segments", [int(f[2]) for f in gws(e27)], [27, 9, 27])
+    expect("2: E27 feed", ex(e27), (2, 5))
+    g = deck("F1.G.n11")
+    pieces = [length(f) for f in gws(g)]
+    want = [d0 / 9, 2 * d0 / 9, 6 * d0 / 9]
+    expect("2: G pieces at the A end", all(abs(a - b) < 1e-6 for a, b in zip(pieces[:3], want)), True)
+    expect("2: G pieces at the B end", all(abs(a - b) < 1e-6 for a, b in zip(pieces[4:], want[::-1])), True)
+    expect("2: G feed", ex(g), (4, 5))
+    for v in ("T3", "T9", "T27", "T100", "O9", "O27", "E9", "E27", "G"):
+        expect(f"2: {v} length", abs(total(deck(f"F1.{v}.n11")) - total(u)) < 1e-6, True)
+
+    # 3. Card remapping.
+    cards = lambda rid: [" ".join(f) for f in lim.deck_cards(deck(rid)) if f[0] in ("LD", "EX")]
+    expect("3: F9a.T27.n15", cards("F9a.T27.n15"),
+           ["LD 0 3 3 3 2.0 2.0e-6 0", "LD 0 3 11 11 2.0 2.0e-6 0", "EX 0 3 7 0 1 0"])
+    expect("3: F9b.T27.n15 LD 5 per tag", [c for c in cards("F9b.T27.n15") if c.startswith("LD")],
+           [f"LD 5 {t} 0 0 1.0e6" for t in range(1, 6)])
+    f12 = deck("F12.T27.n7")
+    expect("3: F12.T27.n7 GE 1", any(f[:2] == ["GE", "1"] for f in lim.deck_cards(f12)), True)
+    expect("3: F12.T27.n7 feed", ex(f12), (1, 1))
+    expect("3: F12.T27.n7 GW 1", int(gws(f12)[0][2]), 6)
+    f17 = deck("F17.T27.s1")
+    expect("3: F17.T27.s1 feed", ex(f17), (2, 11))
+    expect("3: F17.T27.s1 GW 1 and 3", [int(f[2]) for f in gws(f17) if f[1] in ("1", "3")], [9, 9])
+    # The splitter refuses a card on a split end segment.
+    bad = u.replace("EX 0 1 6", "EX 0 1 1")
+    refused("3: a feed on the end segment", hgr.split_one_wire, bad, "T", 27, "probe", says=("split end",))
+
+    # 7. F10 twins.
+    for rid in ("F10.U.n15", "F10.U.n31", "F10.T27.n15", "F10.T27.n31"):
+        mine, theirs = deck(rid).split("\n"), deck(hgr.twin_of(byid[rid])).split("\n")
+        expect(f"7: {rid} is its twin with EX 4", hgr.twin_errors(rid, mine, theirs), [])
+        moved = [" ".join(f[:3] + [str(int(f[3]) - 1)] + f[4:]) if f[:2] == ["EX", "4"] else l
+                 for l, f in ((l, l.split()) for l in mine)]
+        expect(f"7: {rid} with another segment refused", bool(hgr.twin_errors(rid, moved, theirs)), True)
+
+    # 4. Segment/radius: the 14 rows of spec sec. 4.3, no other straight row.
+    gen = hgr.generate(rows, fams)
+    planned = hgr.plan(rows, gen, limits)
+    noref = sorted(rid for rid, e in planned.items() if e["no_reference"] and "radii" in e["no_reference"])
+    expect("4: NO-REFERENCE by segment/radius", noref, sorted(
+        ["F1.T100.n15", "F1.T100.n21", "F1.T100.n31", "F3.T9.n15", "F3.T9.n31"]
+        + [f"F3.{v}.{m}" for v in ("T27", "E27") for m in ("n9", "n11", "n15", "n31")] + ["F15V.T27.s3"]))
+    expect("4: F7.T27.n45 at 8.8 has a reference", planned["F7.T27.n45"]["no_reference"], None)
+    expect("4: F17 has no limit", [planned[r]["no_reference"] for r in ("F17.U.s1", "F17.T27.s1")],
+           ["family F17 has no limit"] * 2)
+    # The rule is strict: a wire at exactly 8 is out.
+    expect("4: at 8.0", hgr.ratio_verdict("GW 1 1 0 0 0 0 0 0.008 0.001\n")[2] is not None, True)
+    expect("4: at 8.02", hgr.ratio_verdict("GW 1 1 0 0 0 0 0 0.00802 0.001\n")[2], None)
+
+# 5. The loaded deck: Z from the input block, not the loading table.
+f9b = (FIX / "F09b-n81.out").read_text()
+f9b_deck = lim.point_deck(fams["F9b"], 81, False, FIX)
+expect("5: F09b-n81", accepted("5", hgr.parse, "F9b", f9b_deck, f9b, "z", None), complex(86.486, 51.453))
+alt = f9b.replace("     1                                                                        1.0000E+06     WIRE",
+                  "     1                                               1.2345E+01  6.7890E+01  1.0000E+06     WIRE")
+expect("5: the loading row was altered", alt != f9b, True)
+expect("5: altered loading table", accepted("5", hgr.parse, "F9b", f9b_deck, alt, "z", None), complex(86.486, 51.453))
+
+# 6. The tag-aware current.
+f11 = (FIX / "F11.T27.n15.out").read_text()
+f11_deck = (DATA / "decks/F11.T27.n15.nec").read_text()
+obs = json.loads((DATA / "refs.json").read_text())["rows"]["F11.T27.n15"]["observe"]
+expect("6: the observed segment", obs, {"tag": 3, "seg": 7, "abs_seg": 9})
+expect("6: centre current on tag 3", accepted("6", hgr.parse, "F11.T27.n15", f11_deck, f11, "i-centre", obs),
+       complex(-6.6347e-2, 4.1226e-2))
+refused("6: asked for tag 1", hgr.parse, "F11.T27.n15", f11_deck, f11, "i-centre", dict(obs, tag=1), says=("tag 3",))
+
+# 8. `check` on the committed files, and on altered copies.
+expect("8: check on the committed data", script("check"), 0)
+with tempfile.TemporaryDirectory(prefix="hgrt") as tmp:
+    tmp = Path(tmp)
+
+    def copy_data(name):
+        d = tmp / name
+        shutil.copytree(DATA, d, ignore=shutil.ignore_patterns("fixtures"))
+        return d
+
+    d = copy_data("byte")
+    p = d / "decks/F1.T27.n11.nec"
+    p.write_bytes(p.read_bytes().replace(b"0.001\n", b"0.002\n", 1))
+    expect("8: one deck byte changed", script("check", "--data", str(d)), 1)
+    d = copy_data("row")
+    refs = json.loads((d / "refs.json").read_text())
+    refs["rows"].pop("F2.U.n15")
+    (d / "refs.json").write_text(json.dumps(refs))
+    expect("8: one refs.json row removed", script("check", "--data", str(d)), 1)
+    d = copy_data("extra")
+    (d / "decks/F1.U.n13.nec").write_text("CM extra\n")
+    expect("8: one extra file in decks/", script("check", "--data", str(d)), 1)
+    d = copy_data("reading")
+    refs = json.loads((d / "refs.json").read_text())
+    refs["rows"]["F3.T27.n11"]["nec2c"] = {"value": [84.0, 48.0], "out_sha256": "x", "wall_s": 0}
+    (d / "refs.json").write_text(json.dumps(refs))
+    expect("8: a reading on a NO-REFERENCE row", script("check", "--data", str(d)), 1)
+
+    # 9. A stub nec2c printing on stderr with exit 0; no nec2c on PATH.
+    STUB = """#!/bin/sh
+while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift;; esac; shift; done
+cp "$STUB_FIXTURE" "$out"; echo "a warning" >&2
+exit 0
+"""
+    (tmp / "bin").mkdir()
+    (tmp / "bin/nec2c").write_text(STUB)
+    (tmp / "bin/nec2c").chmod(0o755)
+    (tmp / "run").mkdir()
+    old_path = os.environ["PATH"]
+    os.environ["PATH"] = f"{tmp / 'bin'}:{old_path}"
+    os.environ["STUB_FIXTURE"] = str(FIX / "F11.T27.n15.out")
+    refused("9: stub printing on stderr", hgr.run_one, "F11.T27.n15", f11_deck.encode(), "i-centre", obs,
+            tmp / "run", 0, says=("F11.T27.n15", "printed"))
+    os.environ["PATH"] = old_path
+    (tmp / "empty").mkdir()
+    d = copy_data("nonec")
+    env = dict(os.environ, PATH=str(tmp / "empty"))
+    expect("9: run without nec2c", script("run", "--data", str(d), env=env), 2)
+    expect("9: refs.json untouched", (d / "refs.json").read_bytes(), (DATA / "refs.json").read_bytes())
+
+if failures:
+    print(f"test-hallen-gate-refs: {len(failures)} failure(s)", file=sys.stderr)
+    for f in failures:
+        print(f"  {f}", file=sys.stderr)
+    sys.exit(1)
+print("test-hallen-gate-refs: all cases pass")

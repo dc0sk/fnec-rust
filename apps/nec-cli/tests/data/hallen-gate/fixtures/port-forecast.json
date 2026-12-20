@@ -1,0 +1,103 @@
+{
+ "schema": 1,
+ "tier": "port, not the product",
+ "about": "Six legacy rows with nec2c, main and the 1-D port's candidate, for hallen_gate.rs test 8 (PR 3 spec sec. 9.2; design v2.1 sec. 1.5's forecast). The candidate column is the port (~/wt/review504-out), not the product.",
+ "rows": [
+  {
+   "legacy": "E_d1_n11_E27",
+   "id": "F1.E27.n11",
+   "nec2c": [
+    78.792,
+    45.866
+   ],
+   "main": [
+    79.318766,
+    45.949528
+   ],
+   "candidate": [
+    78.837101,
+    45.386962
+   ]
+  },
+  {
+   "legacy": "E_d1_n15_E27",
+   "id": "F1.E27.n15",
+   "nec2c": [
+    78.9,
+    45.828
+   ],
+   "main": [
+    79.345179,
+    45.881276
+   ],
+   "candidate": [
+    79.105394,
+    45.45229
+   ]
+  },
+  {
+   "legacy": "E_d1_n31_E27",
+   "id": "F1.E27.n31",
+   "nec2c": [
+    79.139,
+    45.766
+   ],
+   "main": [
+    79.405046,
+    45.748433
+   ],
+   "candidate": [
+    79.382065,
+    45.561683
+   ]
+  },
+  {
+   "legacy": "T_n11_t03",
+   "id": "F1.T3.n11",
+   "nec2c": [
+    78.677,
+    45.186
+   ],
+   "main": [
+    79.102202,
+    44.703812
+   ],
+   "candidate": [
+    78.737628,
+    44.974864
+   ]
+  },
+  {
+   "legacy": "T_n11_t09",
+   "id": "F1.T9.n11",
+   "nec2c": [
+    78.686,
+    45.357
+   ],
+   "main": [
+    80.171727,
+    51.205743
+   ],
+   "candidate": [
+    78.723386,
+    45.0462
+   ]
+  },
+  {
+   "legacy": "T_n11_t27",
+   "id": "F1.T27.n11",
+   "nec2c": [
+    78.645,
+    45.146
+   ],
+   "main": [
+    81.911596,
+    61.906363
+   ],
+   "candidate": [
+    78.693752,
+    44.971513
+   ]
+  }
+ ]
+}
