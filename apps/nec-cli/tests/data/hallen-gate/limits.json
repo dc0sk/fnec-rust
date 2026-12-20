@@ -1,14 +1,5 @@
 {
  "schema": 1,
- "provenance": {
-  "nec2c_v": "nec2c 1.3",
-  "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
-  "script_commit": "83215b327900ad38a439167081639e148d428f52",
-  "script_dirty": false,
-  "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
-  "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
-  "generated_utc": "2026-12-20T11:07:04Z"
- },
  "families": {
   "F1": {
    "title": "lambda/2, 1 mm, centre feed, 14 MHz",
@@ -376,7 +367,16 @@
     "key": "d1",
     "points_equal": true
    },
-   "estimate_count": 12
+   "estimate_count": 12,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "F2": {
    "title": "lambda/2, 0.1 mm, centre feed, 14 MHz",
@@ -758,7 +758,16 @@
     "key": "d0p1",
     "points_equal": true
    },
-   "estimate_count": 12
+   "estimate_count": 12,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "F3": {
    "title": "lambda/2, 10 mm, centre feed, 14 MHz",
@@ -1374,7 +1383,16 @@
     "key": "d10",
     "points_equal": true
    },
-   "estimate_count": 9
+   "estimate_count": 9,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "F4": {
    "title": "0.35 lambda, 1 mm, centre feed, 14 MHz",
@@ -2072,7 +2090,16 @@
     "key": "s1",
     "points_equal": true
    },
-   "estimate_count": 12
+   "estimate_count": 12,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "F5": {
    "title": "0.6 lambda, 1 mm, centre feed, 14 MHz",
@@ -2436,7 +2463,16 @@
    "ek": null,
    "flags": [],
    "status": "settled",
-   "estimate_count": 12
+   "estimate_count": 12,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "F6": {
    "title": "1.0 lambda, 1 mm, centre feed, 14 MHz",
@@ -2788,7 +2824,16 @@
     "MP-EDGE"
    ],
    "status": "unsettled",
-   "estimate_count": 12
+   "estimate_count": 12,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "F7": {
    "title": "lambda/2, 1 mm, fed on segment 4 of 15, 14 MHz",
@@ -3152,7 +3197,16 @@
    "ek": null,
    "flags": [],
    "status": "settled",
-   "estimate_count": 12
+   "estimate_count": 12,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "F8": {
    "title": "lambda/2, 0.01 mm, centre feed, 14 MHz",
@@ -3532,7 +3586,16 @@
     "MP-EDGE"
    ],
    "status": "unsettled",
-   "estimate_count": 12
+   "estimate_count": 12,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "S": {
    "title": "0.1 lambda, 1 mm, centre feed, 14 MHz",
@@ -3910,7 +3973,16 @@
    "ek": null,
    "flags": [],
    "status": "settled",
-   "estimate_count": 12
+   "estimate_count": 12,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "F9a": {
    "title": "F7's wire, 2 ohm + 2 uH lumped on segments 4 and 12 of 15, centre feed",
@@ -4274,7 +4346,16 @@
    "ek": null,
    "flags": [],
    "status": "settled",
-   "estimate_count": 12
+   "estimate_count": 12,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "F9b": {
    "title": "F1 with LD 5, conductivity 1e6 S/m",
@@ -4638,14 +4719,32 @@
    "ek": null,
    "flags": [],
    "status": "settled",
-   "estimate_count": 12
+   "estimate_count": 12,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "F10": {
    "title": "F1 driven by EX 4: Z = V/I is F1's",
    "gate": true,
    "status": "alias",
    "alias_of": "F1",
-   "flags": []
+   "flags": [],
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "F11": {
    "title": "F1 under a plane wave, E along the wire, 1 V/m; current at the centre",
@@ -5009,7 +5108,16 @@
    "ek": null,
    "flags": [],
    "status": "settled",
-   "estimate_count": 12
+   "estimate_count": 12,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "F12": {
    "title": "lambda/4 monopole on PEC, 1 mm, base feed, 14 MHz",
@@ -5373,7 +5481,16 @@
    "ek": null,
    "flags": [],
    "status": "settled",
-   "estimate_count": 12
+   "estimate_count": 12,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "F13": {
    "title": "F1 horizontal at 0.25 lambda over PEC",
@@ -5737,7 +5854,16 @@
    "ek": null,
    "flags": [],
    "status": "settled",
-   "estimate_count": 12
+   "estimate_count": 12,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "F14": {
    "title": "F1 horizontal at 0.25 lambda over GN 2, er 13, 0.005 S/m",
@@ -6101,7 +6227,16 @@
    "ek": null,
    "flags": [],
    "status": "settled",
-   "estimate_count": 12
+   "estimate_count": 12,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "F14r": {
    "title": "F14 on GN 0 (reflection coefficient); auxiliary, not gated",
@@ -6465,7 +6600,16 @@
    "ek": null,
    "flags": [],
    "status": "settled",
-   "estimate_count": 12
+   "estimate_count": 12,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "F15L": {
    "title": "FND-490's L, 1 lambda arms, fed on segment 4 of arm 1, without the parasite",
@@ -6829,7 +6973,16 @@
    "ek": null,
    "flags": [],
    "status": "settled",
-   "estimate_count": 12
+   "estimate_count": 12,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "F15U": {
    "title": "FND-490's U (U1.nec of 2026-12-16), centre-fed base",
@@ -7165,7 +7318,16 @@
    "ek": null,
    "flags": [],
    "status": "settled",
-   "estimate_count": 12
+   "estimate_count": 12,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "F15Z": {
    "title": "F15U with arm 3 turned down (a reconstruction)",
@@ -7501,7 +7663,16 @@
    "ek": null,
    "flags": [],
    "status": "settled",
-   "estimate_count": 12
+   "estimate_count": 12,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "F15V": {
    "title": "inverted V, lambda/4 arms, apex 120 deg, fed beside the apex",
@@ -7837,7 +8008,16 @@
    "ek": null,
    "flags": [],
    "status": "settled",
-   "estimate_count": 12
+   "estimate_count": 12,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "F16": {
    "title": "FND-490's TB: a T, lambda/4 arms, lambda/8 stub, fed at the centre of arm 1",
@@ -8187,7 +8367,16 @@
    "ek": null,
    "flags": [],
    "status": "settled",
-   "estimate_count": 12
+   "estimate_count": 12,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
   },
   "F17": {
    "title": "3 / 6 / 3 mm stepped element, 29.9 MHz (FND-362's)",
@@ -8270,6 +8459,430 @@
       "wall_s": 0.034
      }
     ]
+   },
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "83215b327900ad38a439167081639e148d428f52",
+    "script_dirty": false,
+    "script_sha256": "a9171929e1f3d1173fb9d1cbf5e402b2aba5f2cf659f4cc93aeab22214b38f2f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T11:07:04Z"
+   }
+  },
+  "H1": {
+   "title": "lambda/2, 0.5 mm, centre feed, 14 MHz (holdout, decision 4 of 2026-12-20)",
+   "gate": true,
+   "deck_sha256": "74a6b3dfba12bbce6d796383b9a432a1b6bb54452a03337ffd88fd2fa04c2bb2",
+   "observable": "z",
+   "unit": "ohm",
+   "kernel": "thin",
+   "adopted": "thin",
+   "ladder": [
+    {
+     "n": 81,
+     "s": null,
+     "segments": 81,
+     "value": [
+      78.595,
+      44.845
+     ],
+     "min_ratio": 264.3672,
+     "corner_ratio": null,
+     "in_sha256": "04dfb525e8b594a188d544f1bd423b2e9df16933dc7bfc42ad7aeddf2dbd88e7",
+     "out_sha256": "92d0b1f53dde24805a712fe760595d039e2be0368398be7c6bd9e78c7d7b081c",
+     "wall_s": 0.003
+    },
+    {
+     "n": 121,
+     "s": null,
+     "segments": 121,
+     "value": [
+      78.648,
+      44.917
+     ],
+     "min_ratio": 176.9731,
+     "corner_ratio": null,
+     "in_sha256": "dc296c4d20cf244dc5eee8c8d23702be9ef868b144ec4cffd2c44b84ea3e9027",
+     "out_sha256": "39d9dd212b5561f420b7c7e911945bc6083f6b494389524d8ac82d6108b74de6",
+     "wall_s": 0.004
+    },
+    {
+     "n": 161,
+     "s": null,
+     "segments": 161,
+     "value": [
+      78.678,
+      44.959
+     ],
+     "min_ratio": 133.0046,
+     "corner_ratio": null,
+     "in_sha256": "24e1600d6f5d2b6377069556a81028a8319dcf2822c3f1b29fd5634202db08fe",
+     "out_sha256": "d45435aa437e842c764446c95c4b8d2947c320948effe7bec62f6167d1d3ea76",
+     "wall_s": 0.007
+    },
+    {
+     "n": 243,
+     "s": null,
+     "segments": 243,
+     "value": [
+      78.712,
+      45.01
+     ],
+     "min_ratio": 88.1224,
+     "corner_ratio": null,
+     "in_sha256": "e64549a864404e0684e77c3a6f76aa8e3790e9f09df869c4fe6379e57654479a",
+     "out_sha256": "2a83f63218058ce7c9d5a5d045cc8c4f53a424a68e94f1358f5d6a363e70972a",
+     "wall_s": 0.015
+    },
+    {
+     "n": 323,
+     "s": null,
+     "segments": 323,
+     "value": [
+      78.73,
+      45.04
+     ],
+     "min_ratio": 66.2964,
+     "corner_ratio": null,
+     "in_sha256": "4973530fb680289814e9a453a156b659f15e3cdc20973a4d490159978ddf0438",
+     "out_sha256": "ed214fcd5718dde03e361bde07c1651c1a442ddd78f00858297e2dd2e714dd94",
+     "wall_s": 0.027
+    },
+    {
+     "n": 405,
+     "s": null,
+     "segments": 405,
+     "value": [
+      78.743,
+      45.061
+     ],
+     "min_ratio": 52.8734,
+     "corner_ratio": null,
+     "in_sha256": "72aa95668364427bd764627a1348494409e8e067159c73f7b2fc506e0b6396f2",
+     "out_sha256": "620a8f28c04ffa60b3e52ab4c81f01c24a45cb2d8e94350b6e94fa72c371db26",
+     "wall_s": 0.042
+    },
+    {
+     "n": 485,
+     "s": null,
+     "segments": 485,
+     "value": [
+      78.752,
+      45.076
+     ],
+     "min_ratio": 44.1521,
+     "corner_ratio": null,
+     "in_sha256": "6bc27c034067927b2a1023d3fdc8c53e731cb2560c68759601798e489063cdd5",
+     "out_sha256": "9b5ba3ce93fb2ddcbe031a01fd06c29e9dd8fe13488aa1b0e1351b49f1095af9",
+     "wall_s": 0.061
+    },
+    {
+     "n": 647,
+     "s": null,
+     "segments": 647,
+     "value": [
+      78.764,
+      45.099
+     ],
+     "min_ratio": 33.097,
+     "corner_ratio": null,
+     "in_sha256": "39c409be5baca9b0d173a011398d944d5b0170d85bf622ecd12ee2b792d98469",
+     "out_sha256": "6374656eae779ed8378c257815bc0ded4a5baa4d0bcb4afe7c9d9b32027bfd9b",
+     "wall_s": 0.118
+    },
+    {
+     "n": 809,
+     "s": null,
+     "segments": 809,
+     "value": [
+      78.772,
+      45.114
+     ],
+     "min_ratio": 26.4694,
+     "corner_ratio": null,
+     "in_sha256": "f58aec4cf46e60b1d11b451bd2346e68a0ba6038e82a7991bce4437abfbf58f3",
+     "out_sha256": "dd06bd617846d407d14178124a3e4301caf737ec1fc68782ef53896363f7c2a5",
+     "wall_s": 0.208
+    },
+    {
+     "n": 971,
+     "s": null,
+     "segments": 971,
+     "value": [
+      78.778,
+      45.125
+     ],
+     "min_ratio": 22.0533,
+     "corner_ratio": null,
+     "in_sha256": "226199f4c1e3639b0a25435b96410560cb1a7c1877b12e81e64ac25420c0f5ba",
+     "out_sha256": "cd56021fcf5bcc44ec070501e5e34a0d202600fc0876869ffba0321b9f804309",
+     "wall_s": 0.338
+    },
+    {
+     "n": 1215,
+     "s": null,
+     "segments": 1215,
+     "value": [
+      78.785,
+      45.138
+     ],
+     "min_ratio": 17.6245,
+     "corner_ratio": null,
+     "in_sha256": "de9dbff9c2141a7fc60a3fd5dfd04bd7cbafc7b4d3c4b86824a6486fd687ed60",
+     "out_sha256": "816d2f7af1b1183bb0b44eb8a6d854287f2a031b8b6e4af7db65ba956f4d5bb5",
+     "wall_s": 0.666
+    },
+    {
+     "n": 1621,
+     "s": null,
+     "segments": 1621,
+     "value": [
+      78.792,
+      45.153
+     ],
+     "min_ratio": 13.2102,
+     "corner_ratio": null,
+     "in_sha256": "9a03d6cbfc6c820935856be0b6846cc7091ab66c5a58e0ac20afd82a2bade1ad",
+     "out_sha256": "38f9e7643efc97c2795aa0cef0ec090cc5e0be06cb72ba31733796d1a23a9347",
+     "wall_s": 2.003
+    },
+    {
+     "n": 1943,
+     "s": null,
+     "segments": 1943,
+     "value": [
+      78.797,
+      45.167
+     ],
+     "min_ratio": 11.021,
+     "corner_ratio": null,
+     "in_sha256": "4acaa124bdaccbf76cb02a21245f3018fee6a4193ec706a8d737aac3e72df8a5",
+     "out_sha256": "c74d61b8a6f47566f1ef8a93ff2c9d6d5ccbbfcec3ae8d2deff6a4f8eb8cb564",
+     "wall_s": 3.473
+    },
+    {
+     "n": 2431,
+     "s": null,
+     "segments": 2431,
+     "value": [
+      78.801,
+      45.162
+     ],
+     "min_ratio": 8.8086,
+     "corner_ratio": null,
+     "in_sha256": "53b697539d065fea0c3197b54d33f62f55ad9deb8bb355a588ee6bdc93d7526f",
+     "out_sha256": "d8804ec151c3c33d89f19bd4a02f729dc50c5b1c079a99a05867e2e4a741558e",
+     "wall_s": 6.392
+    }
+   ],
+   "estimates": {
+    "R": [
+     {
+      "model": "M1",
+      "window": "all",
+      "limit": 78.79449380396723,
+      "rms": 0.008803784660731088,
+      "p": 1.0
+     },
+     {
+      "model": "M1",
+      "window": "drop-lo",
+      "limit": 78.79853223947339,
+      "rms": 0.006546015184431363,
+      "p": 1.0
+     },
+     {
+      "model": "M1",
+      "window": "drop-hi",
+      "limit": 78.79252275206477,
+      "rms": 0.008197909280925172,
+      "p": 1.0
+     },
+     {
+      "model": "M1",
+      "window": "upper-half",
+      "limit": 78.81307253358243,
+      "rms": 0.0011410742378997396,
+      "p": 1.0
+     },
+     {
+      "model": "M2",
+      "window": "all",
+      "limit": 78.80526415210697,
+      "rms": 0.0035420997193228946,
+      "p": null
+     },
+     {
+      "model": "M2",
+      "window": "drop-lo",
+      "limit": 78.80874120792535,
+      "rms": 0.0023893465600199003,
+      "p": null
+     },
+     {
+      "model": "M2",
+      "window": "drop-hi",
+      "limit": 78.80365140577736,
+      "rms": 0.0031667853399795385,
+      "p": null
+     },
+     {
+      "model": "M2",
+      "window": "upper-half",
+      "limit": 78.82005008140223,
+      "rms": 0.00026256083630616923,
+      "p": null
+     },
+     {
+      "model": "Mp",
+      "window": "all",
+      "limit": 78.82719247032844,
+      "rms": 0.0006775424170253592,
+      "p": 0.63
+     },
+     {
+      "model": "Mp",
+      "window": "drop-lo",
+      "limit": 78.82944530592212,
+      "rms": 0.0005093402217432268,
+      "p": 0.6100000000000001
+     },
+     {
+      "model": "Mp",
+      "window": "drop-hi",
+      "limit": 78.82625263172602,
+      "rms": 0.0006388035364083409,
+      "p": 0.635
+     },
+     {
+      "model": "Mp",
+      "window": "upper-half",
+      "limit": 78.83988441329059,
+      "rms": 0.0002534126872681739,
+      "p": 0.51
+     }
+    ],
+    "X": [
+     {
+      "model": "M1",
+      "window": "all",
+      "limit": 45.14925743423357,
+      "rms": 0.020392419811571097,
+      "p": 1.0
+     },
+     {
+      "model": "M1",
+      "window": "drop-lo",
+      "limit": 45.15848474781156,
+      "rms": 0.015355299947599089,
+      "p": 1.0
+     },
+     {
+      "model": "M1",
+      "window": "drop-hi",
+      "limit": 45.14579039592321,
+      "rms": 0.01993794432518552,
+      "p": 1.0
+     },
+     {
+      "model": "M1",
+      "window": "upper-half",
+      "limit": 45.190807522912785,
+      "rms": 0.0036851527924071214,
+      "p": 1.0
+     },
+     {
+      "model": "M2",
+      "window": "all",
+      "limit": 45.17409405679511,
+      "rms": 0.008391112930248301,
+      "p": null
+     },
+     {
+      "model": "M2",
+      "window": "drop-lo",
+      "limit": 45.18250545488648,
+      "rms": 0.005492287148780735,
+      "p": null
+     },
+     {
+      "model": "M2",
+      "window": "drop-hi",
+      "limit": 45.172353279516344,
+      "rms": 0.008471656662994143,
+      "p": null
+     },
+     {
+      "model": "M2",
+      "window": "upper-half",
+      "limit": 45.199294418084314,
+      "rms": 0.0034287108245997615,
+      "p": null
+     },
+     {
+      "model": "Mp",
+      "window": "all",
+      "limit": 45.24718505426734,
+      "rms": 0.0026993823868899296,
+      "p": 0.48
+     },
+     {
+      "model": "Mp",
+      "window": "drop-lo",
+      "limit": 45.248705943368904,
+      "rms": 0.0027836731751069814,
+      "p": 0.475
+     },
+     {
+      "model": "Mp",
+      "window": "drop-hi",
+      "limit": 45.259984580706906,
+      "rms": 0.0016192547373509543,
+      "p": 0.455
+     },
+     {
+      "model": "Mp",
+      "window": "upper-half",
+      "limit": 45.20753652372292,
+      "rms": 0.003524365573699011,
+      "p": 0.755
+     }
+    ]
+   },
+   "limit": [
+    78.82176790953397,
+    45.21616893011162
+   ],
+   "box": {
+    "R": [
+     78.79252275206477,
+     78.83988441329059
+    ],
+    "X": [
+     45.14579039592321,
+     45.259984580706906
+    ]
+   },
+   "u": 0.12362620592933776,
+   "top_distance": 0.058013610953370966,
+   "quantum": [
+    0.001,
+    0.001
+   ],
+   "g": 0.0031368544301423724,
+   "ek": null,
+   "flags": [],
+   "status": "settled",
+   "estimate_count": 12,
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "e86d8b4a3634b42aceac9d6ce6040655d6ee5c00",
+    "script_dirty": false,
+    "script_sha256": "380d4c75b2b8e544d758f30fb3f78d7d923f233993d285d1650c21679fa8607f",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "generated_utc": "2026-12-20T18:05:04Z"
    }
   }
  },
