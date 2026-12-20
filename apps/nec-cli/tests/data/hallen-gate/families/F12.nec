@@ -1,0 +1,9 @@
+CM FND-504 limit F12: lambda/4 monopole on PEC, 1 mm, base feed
+CE
+GW 1 {N} 0 0 0 0 0 5.3534368 0.001
+GE 1
+GN 1
+EX 0 1 {K} 0 1 0
+FR 0 1 0 0 14 0
+XQ
+EN

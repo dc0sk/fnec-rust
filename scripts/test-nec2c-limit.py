@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Simon Keimer (DC0SK)
+"""Known-pass / known-fail cases for `nec2c-limit.py` (FND-504). Needs no nec2c.
+
+The estimators against synthetic series and Run 3's points; the ladder and
+segment/radius refusals; a stub nec2c that fails in each way a run can; real
+nec2c outputs (fixtures) altered so each reading or echo check must refuse; the
+monopole control and the EK agreement on synthetic limits; and `check` on the
+committed `limits.json`, on an altered copy and on an altered `families.json`.
+
+Run: python3 scripts/test-nec2c-limit.py
+"""
+
+from __future__ import annotations
+
+import copy
+import importlib.util
+import json
+import math
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SCRIPT = HERE / "nec2c-limit.py"
+spec = importlib.util.spec_from_file_location("nec2c_limit", SCRIPT)
+lim = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(lim)
+FIX = lim.DATA / "fixtures"
+
+failures: list[str] = []
+
+
+def expect(label: str, got, want) -> None:
+    if got != want:
+        failures.append(f"{label}: got {got!r}, want {want!r}")
+
+
+def refused(label: str, fn, *args, says: tuple = ()) -> None:
+    try:
+        fn(*args)
+    except lim.Refusal as e:
+        for s in says:
+            if s not in str(e):
+                failures.append(f"{label}: refused, but the message {str(e)!r} does not name {s!r}")
+        return
+    failures.append(f"{label}: not refused")
+
+
+def accepted(label: str, fn, *args):
+    try:
+        return fn(*args)
+    except lim.Refusal as e:
+        failures.append(f"{label}: refused: {e}")
+        return None
+
+
+def script(*args, env=None) -> int:
+    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=env).returncode
+
+
+D1 = [81, 121, 161, 243, 323, 405, 485, 647, 809, 971, 1215]
+
+
+def by_model(points, model):
+    e = lim.estimate(points)
+    return [x for x in e["estimates"]["R"] if x["model"] == model]
+
+
+# 1. M2 recovers a quadratic-in-1/N series exactly; M1 does not.
+pts = [(n, 50 + 3 / n - 20 / n ** 2, 1.0) for n in D1]
+m2 = by_model(pts, "M2")
+expect("1: M2 windows", len(m2), 4)
+expect("1: M2 gives 50 in every window", all(abs(x["limit"] - 50) < 1e-9 for x in m2), True)
+expect("1: M1 does not", any(abs(x["limit"] - 50) > 1e-6 for x in by_model(pts, "M1")), True)
+
+# 2. Mp recovers a power law on the grid, and off the grid within one grid step.
+pts = [(n, 50 - 4 * n ** -0.6, 1.0) for n in D1]
+mp = [x for x in by_model(pts, "Mp") if x["window"] == "all"][0]
+expect("2: Mp on the grid gives 50", abs(mp["limit"] - 50) < 1e-9, True)
+expect("2: Mp on the grid gives p = 0.600", abs(mp["p"] - 0.6) < 1e-12, True)
+pts = [(n, 50 - 4 * n ** -0.6025, 1.0) for n in D1]
+mp = [x for x in by_model(pts, "Mp") if x["window"] == "all"][0]
+ns, ys = [float(n) for n, _, _ in pts], [y for _, y, _ in pts]
+lo, hi = lim.fit_power(ns, ys, 0.600)[0], lim.fit_power(ns, ys, 0.605)[0]
+expect("2: off the grid p is a neighbour", min(abs(mp["p"] - 0.600), abs(mp["p"] - 0.605)) < 1e-12, True)
+expect("2: off the grid Z∞ is within one grid step", abs(mp["limit"] - 50) < abs(lo - hi), True)
+
+# 3. Run 3's four families reproduce the spec's sec. 7.1 table to 1e-3.
+legacy = json.loads((lim.DATA / "legacy-run3.json").read_text())["families"]
+TABLE = {"d1": (79.550768, 45.663782, 0.196200, 12), "d0p1": (77.652716, 44.519417, 0.044625, 12),
+         "d10": (84.334259, 48.419436, 0.820319, 9), "s1": (28.726936, -414.705526, 1.398746, 12)}
+for key, (r, x, u, count) in TABLE.items():
+    e = lim.estimate([tuple(p) for p in legacy[key]["pts"]])
+    expect(f"3: {key} R∞", abs(e["limit"][0] - r) <= 1e-3, True)
+    expect(f"3: {key} X∞", abs(e["limit"][1] - x) <= 1e-3, True)
+    expect(f"3: {key} u", abs(e["u"] - u) <= 1e-3, True)
+    expect(f"3: {key} estimates", e["count"], count)
+    expect(f"3: {key} no MP-EDGE", e["mp_edge"], False)
+expect("3: 38 legacy points", sum(len(d["pts"]) for d in legacy.values()), 38)
+
+# 4. The ladder rule.
+SHORT = {"reason": "test", "approved": "test"}
+refused("4: 7 points", lim.ladder_flags, [100, 150, 200, 300, 500, 700, 1000], None, "T")
+F4 = [81, 121, 161, 243, 323, 405, 485, 647, 809]
+refused("4: 9 points over 9.988 without short", lim.ladder_flags, F4, None, "T")
+expect("4: 9 points over 9.988 with short", accepted("4", lim.ladder_flags, F4, SHORT, "T"), ["SHORT-LADDER(span)"])
+refused("4: 5 points with short", lim.ladder_flags, [41, 61, 81, 101, 121], SHORT, "T")
+refused("4: a short family with 8 points over a decade", lim.ladder_flags,
+        [81, 121, 161, 243, 323, 405, 485, 810], SHORT, "T")
+expect("4: 8 points over a decade", accepted("4", lim.ladder_flags, [81, 121, 161, 243, 323, 405, 485, 810], None, "T"), [])
+expect("4: F3's 6 points over 3.2", accepted("4", lim.ladder_flags, [41, 61, 81, 101, 121, 131], SHORT, "T"),
+       ["SHORT-LADDER(points,span)"])
+
+
+# 5. Segment/radius: every wire above 8 (thin) or 2 (EK).
+def wire(ratio, n=10, r=0.001):
+    return f"CM t\nCE\nGW 1 {n} 0 0 0 0 0 {ratio * n * r:.9f} {r}\nGE 0\nEX 0 1 1 0 1 0\nFR 0 1 0 0 14 0\nXQ\nEN\n"
+
+
+refused("5: thin at 7.9", lim.check_ratio, wire(7.9), False, "T")
+refused("5: EK at 1.9", lim.check_ratio, wire(1.9), True, "T")
+expect("5: thin at 8.02", accepted("5", lim.check_ratio, wire(8.02), False, "T") is not None, True)
+expect("5: EK at 2.2", accepted("5", lim.check_ratio, wire(2.2), True, "T") is not None, True)
+two = wire(20.0).replace("GE 0", "GW 2 10 1 0 0 1 0 0.0079 0.001\nGE 0")
+refused("5: the second wire at 7.9", lim.check_ratio, two, False, "T")
+
+# 6. A stub nec2c: each way a run can fail is refused, naming family and point.
+fams = {f["id"]: f for f in json.loads((lim.DATA / "families.json").read_text())["families"]}
+STUB = """#!/bin/sh
+while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift;; esac; shift; done
+case "$STUB_MODE" in
+  exit1) echo boom >&2; exit 1;;
+  stderr) cp "$STUB_FIXTURE" "$out"; echo "a warning" >&2;;
+  stdout) cp "$STUB_FIXTURE" "$out"; echo "a note";;
+  noblock) sed '/ANTENNA INPUT PARAMETERS/,+4d' "$STUB_FIXTURE" > "$out";;
+  good) cp "$STUB_FIXTURE" "$out";;
+esac
+exit 0
+"""
+with tempfile.TemporaryDirectory(prefix="n2ct") as tmp:
+    tmp = Path(tmp)
+    (tmp / "bin").mkdir()
+    (tmp / "bin/nec2c").write_text(STUB)
+    (tmp / "bin/nec2c").chmod(0o755)
+    (tmp / "run").mkdir()
+    old_path = os.environ["PATH"]
+    os.environ["PATH"] = f"{tmp / 'bin'}:{old_path}"
+    os.environ["STUB_FIXTURE"] = str(FIX / "F09b-n81.out")
+    text = lim.point_deck(fams["F9b"], 81, False, tmp)
+    run = ("F9b", "thin", 81, False, text, lim.expectation(text, False, "z"))
+    for k, mode in enumerate(("exit1", "stderr", "stdout", "noblock")):
+        os.environ["STUB_MODE"] = mode
+        refused(f"6: stub {mode}", lim.run_point, run, tmp / "run", k, None, says=("F9b", "81"))
+    os.environ["STUB_MODE"] = "good"
+    pt = accepted("6: stub good", lim.run_point, run, tmp / "run", 9, None)
+    expect("6: the good stub's Z", pt and pt["value"], [86.486, 51.453])
+    os.environ["PATH"] = old_path
+
+# 7. Impedance: A, B and C agree on a real output; a current altered by 1 % is refused.
+f9b = (FIX / "F09b-n81.out").read_text()
+f9b_exp = lim.expectation(lim.point_deck(fams["F9b"], 81, False, FIX), False, "z")
+expect("7: Z of the fixture", accepted("7", lim.parse_point, f9b, f9b_exp, "F9b N=81"), complex(86.486, 51.453))
+lines = f9b.split("\n")
+row = [i for i, l in enumerate(lines) if "ANTENNA INPUT PARAMETERS" in l][0] + 3
+f = lines[row].split()
+lines[row] = lines[row].replace(f[4], f"{float(f[4]) * 1.01:.4E}")
+refused("7: current altered by 1 %", lim.read_impedance, "\n".join(lines), "F9b N=81", says=("against C",))
+
+# 8. The echo must be the request.
+expect("8: the fixture's echo", accepted("8", lim.check_echo, f9b, f9b_exp, "F9b N=81"), None)
+refused("8: another segment count", lim.check_echo, f9b.replace("TOTAL SEGMENTS USED: 81", "TOTAL SEGMENTS USED: 83"),
+        f9b_exp, "F9b N=81")
+refused("8: EK asked, kernel line absent", lim.check_echo, f9b, dict(f9b_exp, ek=True), "F9b N=81")
+refused("8: an LD deck echoing NOT LOADED", lim.check_echo,
+        f9b.replace("ANTENNA ENVIRONMENT", "THIS STRUCTURE IS NOT LOADED\n ANTENNA ENVIRONMENT", 1), f9b_exp, "F9b N=81")
+refused("8: another ground", lim.check_echo, f9b, dict(f9b_exp, env="PERFECT GROUND"), "F9b N=81")
+refused("8: another frequency", lim.check_echo, f9b, dict(f9b_exp, frequency=14.1), "F9b N=81")
+
+# 9. The F11 current at the centre, read two ways.
+f11 = (FIX / "F11-n81.out").read_text()
+f11_exp = lim.expectation(lim.point_deck(fams["F11"], 81, False, FIX), False, "i-centre")
+expect("9: I(41)", accepted("9", lim.parse_point, f11, f11_exp, "F11 N=81"), complex(-6.6123e-2, 4.1286e-2))
+refused("9: phase altered", lim.read_current, f11.replace("7.7954E-02  148.020", "7.7954E-02  149.020"), 41, "F11 N=81",
+        says=("against B",))
+
+# 10. The monopole control.
+z1, u1, u12 = [80.0, 46.0], 0.2, 0.15
+tol = u12 + u1 / 2
+for frac, want in ((0.9, True), (1.1, False)):
+    z12 = [40.0 + frac * tol * math.cos(0.3), 23.0 + frac * tol * math.sin(0.3)]
+    c = lim.monopole(z12, u12, z1, u1)
+    expect(f"10: lhs = {frac} x tolerance", c["pass"], want)
+    expect(f"10: tolerance at {frac}", abs(c["tolerance"] - tol) < 1e-12, True)
+
+
+# 11. The EK agreement.
+def block(vals, limit, u):
+    return {"ladder": [{"n": n, "value": v} for n, v in vals], "limit": limit, "u": u}
+
+
+thin = block([(41, [80.0, 45.0]), (61, [80.5, 45.5])], [84.0, 48.0], 0.8)
+expect("11: agree", lim.ek_agrees(thin, block([(41, [80.1, 45.0]), (81, [81.0, 46.0])], [84.2, 48.0], 1.0)), True)
+expect("11: a shared point off by more than u/2",
+       lim.ek_agrees(thin, block([(41, [80.41, 45.0])], [84.0, 48.0], 1.0)), False)
+expect("11: limits apart by more than the summed u",
+       lim.ek_agrees(thin, block([(41, [80.0, 45.0])], [84.0, 49.81], 1.0)), False)
+
+# 12, 13. `check` on the committed data, on an altered limits copy and an altered families copy.
+expect("12: check on the committed limits.json", script("check"), 0)
+with tempfile.TemporaryDirectory(prefix="n2ct") as tmp:
+    tmp = Path(tmp)
+    data = json.loads((lim.DATA / "limits.json").read_text()) if (lim.DATA / "limits.json").is_file() else None
+    expect("12: limits.json is committed", data is not None, True)
+    bad = copy.deepcopy(data or {"families": {"F5": {"ladder": [{"value": [0.0]}] * 4}}})
+    bad["families"]["F5"]["ladder"][3]["value"][0] += 0.001
+    (tmp / "limits.json").write_text(json.dumps(bad))
+    expect("12: one F5 value moved by 0.001", script("check", "--limits", str(tmp / "limits.json")), 1)
+    fdoc = json.loads((lim.DATA / "families.json").read_text())
+    next(f for f in fdoc["families"] if f["id"] == "F5")["ladder"].pop(4)
+    (tmp / "families.json").write_text(json.dumps(fdoc))
+    expect("13: families.json with one ladder entry removed",
+           script("check", "--families-file", str(tmp / "families.json")), 1)
+
+    # 14. No nec2c on PATH: `run` exits 2.
+    (tmp / "empty").mkdir()
+    env = dict(os.environ, PATH=str(tmp / "empty"))
+    expect("14: run without nec2c", script("run", "--families", "F1", "--limits", str(tmp / "out.json"), env=env), 2)
+    expect("14: nothing written", (tmp / "out.json").exists(), False)
+
+    # 15. Refused arguments (on a scratch output, so a refusal that stops working writes nothing committed).
+    out = ("--families", "F1", "--limits", str(tmp / "out15.json"))
+    expect("15: --jobs 5", script("run", "--jobs", "5", *out), 1)
+    expect("15: --keep /tmp/x", script("run", "--keep", "/tmp/x", *out), 1)
+    expect("15: nothing written", (tmp / "out15.json").exists(), False)
+
+if failures:
+    print(f"test-nec2c-limit: {len(failures)} failure(s)", file=sys.stderr)
+    for f in failures:
+        print(f"  {f}", file=sys.stderr)
+    sys.exit(1)
+print("test-nec2c-limit: all cases pass")

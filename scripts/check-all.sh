@@ -221,6 +221,10 @@ run "scratch-paths self-test" python3 scripts/test-check-scratch-paths.py
 run "json-string-interpolation self-test" python3 scripts/test-check-json-string-interpolation.py
 run "env-var self-test" python3 scripts/test-check-env-var.py
 run "gpu-host self-test" python3 scripts/test-gpu-host.py
+# The Hallén gate's nec2c limits (FND-504): the self-test, then `check`, which
+# refits the committed limits.json from its points; neither needs nec2c.
+run "nec2c-limit self-test" python3 scripts/test-nec2c-limit.py
+run "nec2c limits fresh" python3 scripts/nec2c-limit.py check
 
 # Against the merge base, so it sees the doc-regression half — a doc comment can
 # only come adrift from an item *relative to* where that item was documented.
