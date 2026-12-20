@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/external/pymininec.md
 status: living
-last_updated: 2026-10-17
+last_updated: 2026-12-19
 ---
 
 # Reference: pymininec (schlatterbeck/pymininec)
@@ -90,7 +90,7 @@ dependency), run with `--option none` and the impedance read from `SOURCE DATA`.
 the series converges, then turns away between a segment of 0.0625 m and
 0.031 m (stem half n = 80 → 160), at radius 1e-3 and 1e-5 alike, MININEC versions
 12 and 13 identical. So at this frequency the limit is segment length, not
-segment/radius; frequency was not varied. Inside it, MININEC carries a bias: on
+segment/radius; frequency was not varied. **Revised 2026-12-19 (FND-490):** on a λ/2 dipole (1 mm) at 7.1, 14 and 28 MHz the turn falls at the same segment count, 160–240 segments (best at λ/240 to λ/320; at 14 MHz X = 43.45, 43.70, 43.65, 43.07, 42.01, 38.69 Ω at n = 80, 120, 160, 240, 320, 480), so it is not a segment length; splitting the dipole into two wires does not move it. With the 0.24 λ result above (a turn at 160–320 segments, λ/1350 to λ/675) a limit in total segment count fits both runs and a limit in segments per λ does not; the two were not varied apart. Its best 14 MHz point, 79.30 + j43.65 Ω, is 2.2 % of abs Z from nec2c's limit (G 2.3 % high), so it cannot referee a gap of a few percent. Inside it, MININEC carries a bias: on
 the straight dipole (a = 1e-3, X at n = 10 … 320: −969.9, −965.2, −962.2, −960.7,
 −962.0, −972.2) its best point is about 0.7 % more negative in X than nec2c's
 limit (21 / 63 / 189 / 567 segments: −988.7, −969.3, −961.2, −957.4, ≈ −954).
