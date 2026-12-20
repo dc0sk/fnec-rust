@@ -1,0 +1,9 @@
+CM FND-504 limit F15V: inverted V, lambda/4 arms, apex 120 deg
+CE
+GW 1 11 -4.6362122 0 -2.6767184 0 0 0 0.001
+GW 2 11 0 0 0 4.6362122 0 -2.6767184 0.001
+GE 0
+EX 0 1 11 0 1 0
+FR 0 1 0 0 14 0
+XQ
+EN

@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/project/tooling-catalog.md
 status: living
-last_updated: 2026-12-17
+last_updated: 2026-12-20
 ---
 
 # Helper & validation tooling catalog
@@ -55,6 +55,8 @@ layer — they generate references, gate contracts, and benchmark performance.
 | `nec2c-fine-mesh.py` | A deck meshed S× finer with every segment reference at the same point, refusing cards it cannot map and sub-thin-wire meshes (FND-232) |
 | `nec2c-converged-series.py` | nec2c's 1/3/9/…× feedpoint series for a corpus deck as JSON, with its kernel (`--ek`: extended, plus the 9× thin point) — what a converged reference stores (FND-255) |
 | `nec2c-receive-series.py` | nec2c's plane-wave receive currents for a deck at 1/3/9/…× on the extended kernel, read at the original segments, with each multiplier's smallest corner segment/radius flagged under 10 (FND-265, FND-267) |
+| `nec2c-limit.py` | nec2c's extrapolated limit Z∞ and its uncertainty u for each pre-registered family of the Hallén gate (`apps/nec-cli/tests/data/hallen-gate/families.json` → `limits.json`): a ladder of meshes per family, three models over four windows, the monopole control; `plan` prints the runs and their estimated cost, `run` needs nec2c (at most 4 at once), `check` refits the committed points without it (FND-504) |
+| `test-nec2c-limit.py` | Self-test of `nec2c-limit.py`, no nec2c: estimators on synthetic series and Run 3's points, the ladder and segment/radius refusals, a stub nec2c failing each way, altered real outputs, the control, `check` on altered copies |
 
 ## In-repo example harnesses
 

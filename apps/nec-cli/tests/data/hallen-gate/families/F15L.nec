@@ -1,0 +1,9 @@
+CM FND-504 limit F15L: FND-490's L, 1 lambda arms, no parasite
+CE
+GW 1 6 0 0 0 21.413747 0 0 0.001
+GW 2 6 0 0 0 0 0 -21.413747 0.001
+GE 0
+EX 0 1 4 0 1 0
+FR 0 1 0 0 14 0
+XQ
+EN

@@ -1,0 +1,8 @@
+CM FND-504 limit F6: 1.0 lambda, 1 mm, centre feed
+CE
+GW 1 {N} 0 0 -10.7068735 0 0 10.7068735 0.001
+GE 0
+EX 0 1 {K} 0 1 0
+FR 0 1 0 0 14 0
+XQ
+EN

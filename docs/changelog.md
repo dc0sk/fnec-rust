@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-12-19
+last_updated: 2026-12-20
 ---
 
 # Changelog
@@ -40,6 +40,18 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   on the deck's own segments, per frequency point; `fnec converge`, `--hosts`
   and the GUI judge a sweep once at its highest frequency) is empirical, a
   stopgap until the basis redesign that fixes the defect; the MPIE does not warn.
+- **nec2c's extrapolated limit for each family of the Hallén gate** (FND-504):
+  `scripts/nec2c-limit.py` runs nec2c on a ladder of meshes for each of the 23
+  pre-registered families in `apps/nec-cli/tests/data/hallen-gate/families.json`
+  and fits the limit Z∞ and its uncertainty u (three models over four windows,
+  Run 3's estimators), refusing a ladder under 8 points or a decade unless it is
+  marked short, a mesh below segment/radius 8, and any nec2c run that prints
+  anything or echoes another deck. The result, `limits.json`, is committed with
+  its nec2c version; `nec2c-limit.py check` refits it without nec2c in the gate
+  and CI. It reproduces Run 3's four limits (79.551 + j45.664 Ω, u = 0.196 Ω on
+  the 1 mm λ/2 dipole), and the λ/4 monopole's limit equals half that within the
+  combined u. Developer tooling; no solve changes.
+
 - **A warning for a mesh coarser than λ/20** (FND-504): fnec's Hallén and MPIE
   solvers converge slowly on a coarse mesh — on a λ/2 dipole at 18 segments per
   wavelength both read the conductance 8 % high, and 26 to 32 % high at 6. A run

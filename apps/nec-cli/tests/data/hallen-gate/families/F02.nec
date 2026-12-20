@@ -1,0 +1,8 @@
+CM FND-504 limit F2: lambda/2, 0.1 mm, centre feed
+CE
+GW 1 {N} 0 0 -5.3534368 0 0 5.3534368 0.0001
+GE 0
+EX 0 1 {K} 0 1 0
+FR 0 1 0 0 14 0
+XQ
+EN

@@ -1,0 +1,9 @@
+CM FND-504 limit F9b: F1 with LD 5, 1e6 S/m
+CE
+GW 1 {N} 0 0 -5.3534368 0 0 5.3534368 0.001
+GE 0
+LD 5 1 0 0 1.0e6
+EX 0 1 {K} 0 1 0
+FR 0 1 0 0 14 0
+XQ
+EN
