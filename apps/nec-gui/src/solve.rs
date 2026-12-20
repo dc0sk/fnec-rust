@@ -2382,4 +2382,41 @@ mod tests {
         );
         assert!(src.contains(vars), "the one is the vars file's");
     }
+
+    /// FND-504 in the GUI's strip: a λ/2 dipole of 9 segments is warned on both
+    /// solvers, and a sweep whose range tops out coarse names the range's top.
+    #[test]
+    fn the_strip_carries_the_coarse_mesh_warning() {
+        let coarse = |ws: &[String]| -> Vec<String> {
+            ws.iter()
+                .filter(|w| w.starts_with("coarse mesh:"))
+                .cloned()
+                .collect()
+        };
+        let nine = "CE\nGW 1 9 0 0 -5.353437 0 0 5.353437 0.001\nGE 0\nEX 0 1 5 0 1 0\n\
+                    FR 0 1 0 0 14 0\nEN\n";
+        for solver in [SolverKind::Hallen, SolverKind::Mpie] {
+            let got = coarse(&deck_warnings(nine, solver));
+            assert_eq!(got.len(), 1, "{solver:?}: {got:?}");
+            assert!(got[0].contains("at 14.000 MHz"), "{}", got[0]);
+        }
+        // 15 segments: λ/30 at 14 MHz, λ/15 at 28.
+        let fifteen = "CE\nGW 1 15 0 0 -5.353437 0 0 5.353437 0.001\nGE 0\nEX 0 1 8 0 1 0\n\
+                       FR 0 1 0 0 14 0\nEN\n";
+        assert_eq!(
+            coarse(&deck_warnings(fifteen, SolverKind::Hallen)),
+            Vec::<String>::new()
+        );
+        let range = [14e6, 21e6, 28e6];
+        let swept = coarse(&deck_warnings_at(
+            fifteen,
+            SolverKind::Hallen,
+            validate::RunFrequencies::Given {
+                hz: &range,
+                source: "the sweep",
+            },
+        ));
+        assert_eq!(swept.len(), 1, "{swept:?}");
+        assert!(swept[0].contains("at 28.000 MHz"), "{}", swept[0]);
+    }
 }

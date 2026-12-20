@@ -3,6 +3,8 @@ project: fnec-rust
 doc: docs/changelog.md
 status: living
 last_updated: 2026-12-20
+
+last_updated: 2026-12-19
 ---
 
 # Changelog
@@ -51,6 +53,20 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   and CI. It reproduces Run 3's four limits (79.551 + j45.664 Ω, u = 0.196 Ω on
   the 1 mm λ/2 dipole), and the λ/4 monopole's limit equals half that within the
   combined u. Developer tooling; no solve changes.
+
+- **A warning for a mesh coarser than λ/20** (FND-504): fnec's Hallén and MPIE
+  solvers converge slowly on a coarse mesh — on a λ/2 dipole at 18 segments per
+  wavelength both read the conductance 8 % high, and 26 to 32 % high at 6. A run
+  in which any segment of the deck's own mesh is longer than λ/20 at the run's
+  highest usable frequency (the deck's `FR`, or the list that replaces it) now
+  warns once, naming the longest segment, how many are over, and the segment
+  count on its tag that would bring it under. On every solver (`hallen`, `mpie`,
+  `sinusoidal`, `pulse`, `continuity`) and frontend: the main command and
+  `--hosts`, `fnec converge` (per mesh), `fnec sweep --resonance` (re-judged at
+  the result), the GUI's caveats strip and the bindings. λ/20 is the redesign's
+  scope boundary (user, 2026-12-19), not a fitted accuracy constant; the rule is
+  per wavelength, so a short conductor of few segments (0.1 λ in 3) is not
+  warned, and nothing has been measured there.
 
 ### Fixed
 

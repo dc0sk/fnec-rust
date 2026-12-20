@@ -2288,6 +2288,62 @@ pub fn short_free_ends(segs: &[Segment], grounded: bool, wavelength_m: f64) -> V
     out
 }
 
+/// FND-504's scope boundary: a deck segment longer than λ over this is coarse.
+///
+/// A SCOPE BOUNDARY, not a fitted accuracy constant. The user put 18 segments per
+/// wavelength out of the Hallén basis redesign's scope (2026-12-19); the coarsest
+/// in-scope gate mesh is 22; 20 is the round value between. FND-504's
+/// measurements agree with it as a boundary (on a λ/2 dipole both solvers read G
+/// within 10 % of nec2c's limit from 18 segments per wavelength).
+///
+/// Known limit: the rule is per wavelength. A 0.1 λ wire of 3 segments is not
+/// coarse by it, and nothing has been measured there.
+pub const COARSE_SEGMENTS_PER_WAVELENGTH: f64 = 20.0;
+
+/// The relative slack on [`COARSE_SEGMENTS_PER_WAVELENGTH`], so a deck written at
+/// exactly 20 segments per wavelength to six decimals is not called coarse.
+const COARSE_TOLERANCE: f64 = 1e-6;
+
+/// A mesh with segments longer than λ / [`COARSE_SEGMENTS_PER_WAVELENGTH`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CoarseMesh {
+    /// The longest segment: an index into the segments judged. Ties go to the
+    /// first in deck order.
+    pub longest: usize,
+    /// That segment's length in wavelengths.
+    pub length_lambda: f64,
+    /// How many segments are longer than the threshold.
+    pub count: usize,
+}
+
+/// FND-504: whether any of `segs` is longer than λ / [`COARSE_SEGMENTS_PER_WAVELENGTH`]
+/// at `wavelength_m`, with a relative tolerance of 1e-6. `None` when none is.
+///
+/// Every segment counts, on any wire, bent or straight, with or without a free
+/// end — arcs and helices by their chord. `segs` must be the deck's own segments
+/// ([`build_deck_geometry`]): the Hallén geometry cuts each free-end segment in
+/// three, which would hide a coarse end segment.
+pub fn coarse_segments(segs: &[Segment], wavelength_m: f64) -> Option<CoarseMesh> {
+    let over = |s: &Segment| {
+        s.length * COARSE_SEGMENTS_PER_WAVELENGTH / wavelength_m > 1.0 + COARSE_TOLERANCE
+    };
+    let count = segs.iter().filter(|s| over(s)).count();
+    if count == 0 {
+        return None;
+    }
+    let mut longest = 0;
+    for (i, s) in segs.iter().enumerate() {
+        if s.length > segs[longest].length {
+            longest = i;
+        }
+    }
+    Some(CoarseMesh {
+        longest,
+        length_lambda: segs[longest].length / wavelength_m,
+        count,
+    })
+}
+
 /// Split each segment `free` marks into three equal thirds: flank, centre, flank.
 fn refine(segs: Vec<Segment>, free: &[bool]) -> Vec<Segment> {
     let mut out = Vec::with_capacity(segs.len() + 2 * free.iter().filter(|&&f| f).count());
@@ -4637,5 +4693,59 @@ mod wire_ordinal_tests {
             }
         }
         assert_eq!(wire_endpoints_from_segs(&segs), vec![(0, 1), (2, 3)]);
+    }
+}
+
+#[cfg(test)]
+mod coarse_mesh_tests {
+    use super::{build_deck_geometry, build_geometry, coarse_segments};
+
+    /// λ at 14 MHz, m.
+    const LAM14: f64 = 21.413747;
+
+    fn deck(body: &str) -> nec_model::deck::NecDeck {
+        nec_parser::parse(&format!("CE\n{body}GE 0\nFR 0 1 0 0 14 0\nEN\n"))
+            .expect("parses")
+            .deck
+    }
+
+    /// FND-504: a λ/2 dipole of 9 segments is coarse in all 9, of 11 in none.
+    #[test]
+    fn a_dipole_of_nine_is_coarse_and_of_eleven_is_not() {
+        let nine = build_deck_geometry(&deck("GW 1 9 0 0 -5.353437 0 0 5.353437 0.001\n"))
+            .expect("builds");
+        let c = coarse_segments(&nine, LAM14).expect("coarse");
+        assert_eq!((c.longest, c.count), (0, 9));
+        assert!((c.length_lambda - 1.0 / 18.0).abs() < 1e-6, "{c:?}");
+        let eleven = build_deck_geometry(&deck("GW 1 11 0 0 -5.353437 0 0 5.353437 0.001\n"))
+            .expect("builds");
+        assert_eq!(coarse_segments(&eleven, LAM14), None);
+    }
+
+    /// Ties go to the first in deck order; only the coarse ones are counted.
+    #[test]
+    fn the_longest_is_the_first_of_equals() {
+        let segs = build_deck_geometry(&deck(
+            "GW 1 21 0 0 -5 0 0 0 0.001\nGW 2 1 0 0 0 0 0 2 0.001\nGW 3 1 0 0 2 0 0 4 0.001\n",
+        ))
+        .expect("builds");
+        let c = coarse_segments(&segs, LAM14).expect("coarse");
+        assert_eq!((c.longest, c.count), (21, 2), "{c:?}");
+    }
+
+    /// Why the rule reads the deck's mesh: the Hallén geometry cuts a coarse
+    /// free-end segment in three and so hides it.
+    #[test]
+    fn the_hallen_geometry_hides_a_coarse_end_segment() {
+        let d = deck(
+            "GW 1 1 0 0 -5.353437 0 0 -4.068612 0.001\nGW 2 21 0 0 -4.068612 0 0 5.353437 0.001\n",
+        );
+        let own = build_deck_geometry(&d).expect("builds");
+        let c = coarse_segments(&own, LAM14).expect("coarse");
+        assert_eq!((c.longest, c.count), (0, 1));
+        assert_eq!(
+            coarse_segments(&build_geometry(&d).expect("builds"), LAM14),
+            None
+        );
     }
 }
