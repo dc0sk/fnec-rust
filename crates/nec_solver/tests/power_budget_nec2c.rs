@@ -79,7 +79,15 @@ fn fnec_budget(case: &Case, n: u32) -> (f64, f64) {
     let segs = build_geometry(&deck).expect("geometry");
     let mut z = assemble_z_matrix_with_ground(&segs, FREQ, &ground_model_from_deck(&deck));
     let loads = build_deck_stamps(&deck, &segs, FREQ).diagonal;
-    let routed = solve_hallen_routed(&deck, &segs, &mut z, FREQ, &loads).expect("solves");
+    let routed = solve_hallen_routed(
+        &deck,
+        &segs,
+        &mut z,
+        FREQ,
+        &loads,
+        nec_solver::HallenBasis::Pulse,
+    )
+    .expect("solves");
     let currents = routed.source_currents();
     let idx = find_deck_segment(&segs, 1, feed).expect("feed");
     // ½·Re(V·I*) at the 1 V feed: NEC-2's input power.

@@ -31,6 +31,7 @@ fn decline(deck: &NecDeck, freqs_hz: &[f64], laplace: &[LaplaceLoad]) -> Option<
         &ground_model_from_deck(deck),
         freqs_hz,
         laplace,
+        nec_solver::HallenBasis::Pulse,
     )
 }
 
@@ -130,4 +131,38 @@ fn every_point_of_the_run_is_asked() {
     assert_eq!(decline(&lc, &[resonant_hz], &[]), None);
     assert!(decline(&lc, &[resonant_hz, F_HZ], &[]).is_some());
     assert!(decline(&lc, &[F_HZ, resonant_hz], &[]).is_some());
+}
+
+/// The device solves the pulse basis only: a run that asks for the linear basis
+/// is declined up front, with the reason first, even on a deck the device takes
+/// in pulse — so the CPU answers in the basis asked for, or the session refuses it
+/// (FND-504, R12/R13). No device is needed to see it.
+#[test]
+fn a_linear_basis_run_is_declined() {
+    let deck = dipole("");
+    let segs = build_geometry(&deck).expect("geometry");
+    let ground = ground_model_from_deck(&deck);
+    assert_eq!(
+        gpu_resident_decline(
+            &deck,
+            &segs,
+            &ground,
+            &[F_HZ],
+            &[],
+            nec_solver::HallenBasis::Pulse
+        ),
+        None,
+        "the deck itself is the device's"
+    );
+    assert_eq!(
+        gpu_resident_decline(
+            &deck,
+            &segs,
+            &ground,
+            &[F_HZ],
+            &[],
+            nec_solver::HallenBasis::Linear
+        ),
+        Some("the device solves the pulse basis only")
+    );
 }

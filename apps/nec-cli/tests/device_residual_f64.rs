@@ -104,9 +104,15 @@ fn f64_residual_of_the_device_solve(deck: &str) -> f64 {
     let h =
         nec_solver::hallen_homogeneous(&rhs.cos_vec, &rhs.sin_vec, c_hom, &endpoints, &junctions);
     let z = nec_solver::assemble_z_matrix(&segs, FREQ_HZ);
-    nec_solver::ResidualInputs::plain(h, rhs.rhs.clone(), endpoints)
-        .residual(&z, currents)
-        .1
+    nec_solver::ResidualInputs::plain(
+        h,
+        rhs.rhs.clone(),
+        endpoints,
+        nec_solver::HallenBasis::Pulse,
+    )
+    .residual(&z, currents)
+    .expect("a pulse matrix")
+    .1
 }
 
 #[test]

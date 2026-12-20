@@ -24,7 +24,15 @@ fn z_in(geometry: &str, feed: (u32, u32)) -> Complex64 {
     let deck = nec_parser::parse(&text).expect("parses").deck;
     let segs = build_geometry(&deck).expect("geometry");
     let mut z = assemble_z_matrix_with_ground(&segs, 14.2e6, &ground_model_from_deck(&deck));
-    let routed = solve_hallen_routed(&deck, &segs, &mut z, 14.2e6, &[]).expect("solves");
+    let routed = solve_hallen_routed(
+        &deck,
+        &segs,
+        &mut z,
+        14.2e6,
+        &[],
+        nec_solver::HallenBasis::Pulse,
+    )
+    .expect("solves");
     assert!(routed.route.paths, "a bent conductor takes the path basis");
     let idx = segs
         .iter()
@@ -121,7 +129,15 @@ fn the_residual_includes_the_corner_term_the_solve_adds() {
     let deck = nec_parser::parse(text).expect("parses").deck;
     let segs = build_geometry(&deck).expect("geometry");
     let mut z = assemble_z_matrix_with_ground(&segs, 14.2e6, &ground_model_from_deck(&deck));
-    let routed = solve_hallen_routed(&deck, &segs, &mut z, 14.2e6, &[]).expect("solves");
+    let routed = solve_hallen_routed(
+        &deck,
+        &segs,
+        &mut z,
+        14.2e6,
+        &[],
+        nec_solver::HallenBasis::Pulse,
+    )
+    .expect("solves");
     assert!(routed.route.paths, "a bent conductor takes the path basis");
     let ri = routed
         .residual_inputs
@@ -130,10 +146,15 @@ fn the_residual_includes_the_corner_term_the_solve_adds() {
     assert!(!ri.corner.is_empty(), "a bend carries corner entries");
     let (_, rel) = routed.residual.expect("the session computes the residual");
     assert!(rel < 1e-9, "residual of the solved system: {rel:e}");
-    assert_eq!(routed.residual, Some(ri.residual(&z, &routed.currents)));
+    assert_eq!(
+        routed.residual,
+        Some(ri.residual(&z, &routed.currents).expect("pulse matrix"))
+    );
     let mut no_corner = ri;
     no_corner.corner.clear();
-    let (_, without) = no_corner.residual(&z, &routed.currents);
+    let (_, without) = no_corner
+        .residual(&z, &routed.currents)
+        .expect("pulse matrix");
     assert!(
         without > 1e-2,
         "without the corner the residual must be large: {without:e}"

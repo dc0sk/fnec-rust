@@ -194,10 +194,17 @@ fn two_halves(t: f64, feed: u32, extra: &str) -> NecDeck {
 fn routed_port_voltage(deck: &NecDeck, loads: &[Complex64]) -> Complex64 {
     let segs = build_geometry(deck).expect("geometry");
     let mut z = assemble_z_matrix_with_ground(&segs, 28.4e6, &GroundModel::FreeSpace);
-    nec_solver::solve_hallen_routed(deck, &segs, &mut z, 28.4e6, loads)
-        .expect("routed")
-        .port_voltage
-        .expect("port voltage")
+    nec_solver::solve_hallen_routed(
+        deck,
+        &segs,
+        &mut z,
+        28.4e6,
+        loads,
+        nec_solver::HallenBasis::Pulse,
+    )
+    .expect("routed")
+    .port_voltage
+    .expect("port voltage")
 }
 
 /// FND-310: the library entry solves straight and collinear wires and refuses a

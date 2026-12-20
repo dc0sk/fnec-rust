@@ -196,7 +196,15 @@ fn a_same_tag_copy_is_addressed_by_occurrence_and_solved_as_its_own_wire() {
         let segs = build_geometry(&deck).expect("geometry");
         let mut z = assemble_z_matrix_with_ground(&segs, 14.2e6, &ground_model_from_deck(&deck));
         let loads = build_deck_stamps(&deck, &segs, 14.2e6).diagonal;
-        let routed = solve_hallen_routed(&deck, &segs, &mut z, 14.2e6, &loads).expect("solves");
+        let routed = solve_hallen_routed(
+            &deck,
+            &segs,
+            &mut z,
+            14.2e6,
+            &loads,
+            nec_solver::HallenBasis::Pulse,
+        )
+        .expect("solves");
         let idx = segs
             .iter()
             .position(|s| s.tag == feed.0 && s.tag_index == feed.1)

@@ -215,7 +215,8 @@ fn quote(text: &str) -> String {
 
 /// `r` with every text field the worker wrote made one line (FND-444).
 ///
-/// A line break in a warning, an error message, `exec_used` or `mesh` reached
+/// A line break in a warning, an error message, `exec_used`, `mesh` or
+/// `hallen_basis` reached
 /// the controller's stderr as it was sent, where it started a line of its own:
 /// a forged `diag:` or `bench_json:` line. This is the one place every worker
 /// answer is decoded, so every print downstream is covered. No `..` in either
@@ -233,6 +234,7 @@ fn neutralised(r: TaskResult) -> TaskResult {
             feedpoint_current_phase_deg,
             exec_used,
             mesh,
+            hallen_basis,
             warnings,
         } => TaskResult::Ok {
             task_id,
@@ -243,6 +245,7 @@ fn neutralised(r: TaskResult) -> TaskResult {
             feedpoint_current_phase_deg,
             exec_used: one_line(&exec_used),
             mesh: one_line(&mesh),
+            hallen_basis: one_line(&hallen_basis),
             warnings: lines(warnings),
         },
         TaskResult::Error {
@@ -878,6 +881,7 @@ mod tests {
             feedpoint_current_phase_deg: -30.0,
             exec_used: "cpu".to_string(),
             mesh: crate::protocol::MESH.to_string(),
+            hallen_basis: "pulse".to_string(),
             warnings: Vec::new(),
         })
         .expect("serialise")
@@ -1192,15 +1196,18 @@ mod tests {
         let ok = r#"{"status":"ok","task_id":"t1","frequency_hz":1.0,
             "impedance":{"re_ohm":50.0,"im_ohm":0.0},"vswr_50":1.0,
             "feedpoint_current_mag":1.0,"feedpoint_current_phase_deg":0.0,
-            "exec_used":"cpu\ndiag: x","mesh":"m\u2028diag: x","warnings":["w\rdiag: x"]}"#
+            "exec_used":"cpu\ndiag: x","mesh":"m\u2028diag: x",
+            "hallen_basis":"pulse\ndiag: x","warnings":["w\rdiag: x"]}"#
             .replace('\n', " ");
         match classify(Line::Text(ok), &task("t1", 1.0)) {
             Reading::Answer(TaskResult::Ok {
                 exec_used,
                 mesh,
+                hallen_basis,
                 warnings,
                 ..
             }) => {
+                assert_eq!(hallen_basis, "pulse\\ndiag: x");
                 assert_eq!(exec_used, "cpu\\ndiag: x");
                 assert_eq!(mesh, "m\\u{2028}diag: x");
                 assert_eq!(warnings, ["w\\rdiag: x"]);

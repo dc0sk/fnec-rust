@@ -26,7 +26,15 @@ fn z_in(geometry: &str, feed: (u32, u32)) -> Complex64 {
     let deck = nec_parser::parse(&text).expect("parses").deck;
     let segs = build_geometry(&deck).expect("geometry");
     let mut z = assemble_z_matrix_with_ground(&segs, FREQ, &ground_model_from_deck(&deck));
-    let routed = solve_hallen_routed(&deck, &segs, &mut z, FREQ, &[]).expect("solves");
+    let routed = solve_hallen_routed(
+        &deck,
+        &segs,
+        &mut z,
+        FREQ,
+        &[],
+        nec_solver::HallenBasis::Pulse,
+    )
+    .expect("solves");
     let idx = segs
         .iter()
         .position(|s| s.tag == feed.0 && s.tag_index == feed.1)

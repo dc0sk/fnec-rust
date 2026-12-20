@@ -3,8 +3,9 @@ use std::path::PathBuf;
 use super::bench::BenchFormat;
 use super::exec_profile::ExecutionMode;
 use super::solve_session::{GroundSolver, PulseRhsMode, SolverMode};
+use nec_solver::HallenBasis;
 
-pub const USAGE: &str = "Usage: fnec [--solver <hallen|pulse|continuity|sinusoidal|mpie>] [--ground-solver <rcm|sommerfeld>] [--pulse-rhs <raw|nec2>] [--exec <cpu|hybrid|gpu>] [--sin-fallback-rel-max <value>] [--hallen-residual-caveat <value>] [--experimental-solver] [--bench] [--bench-format <human|csv|json>] [--output-format <text|json|nec2d>] [--sweep-config <file.toml>] [--vars <vars.toml|vars.json>] [--loads-config <file.toml>] [--hosts <hosts.toml>] <deck.nec>\n       fnec sweep --resonance <file.nec.toml>\n       fnec converge [--factors 1,3,9] [--ends keep|centre] [--tol-pct 1] [--tol-ohm 0.5] [--solver <hallen|sinusoidal|mpie>] [--ground-solver <rcm|sommerfeld>] [--exec <cpu|hybrid|gpu>] [--vars <vars.toml|vars.json>] [--output-format <text|json>] <deck.nec>\n       fnec project convert <in.toml|in.md> [out.md|out.toml]\n       fnec taper --sections \"<dia1>,<len1> <dia2>,<len2> ...\"\n       fnec match (--z <R>[+-]j<X> --freq <MHz> | <deck.nec> [solve options]) [--target <R>[+-]j<X>] [--output-format <text|json>]\n       fnec worker --stdio\n       fnec calibrate [--print-key]\n       fnec nec2d-kernel < files.tmp  (4nec2's kernel: two paths on stdin)";
+pub const USAGE: &str = "Usage: fnec [--solver <hallen|pulse|continuity|sinusoidal|mpie>] [--hallen-basis <pulse|linear>] [--ground-solver <rcm|sommerfeld>] [--pulse-rhs <raw|nec2>] [--exec <cpu|hybrid|gpu>] [--sin-fallback-rel-max <value>] [--hallen-residual-caveat <value>] [--experimental-solver] [--bench] [--bench-format <human|csv|json>] [--output-format <text|json|nec2d>] [--sweep-config <file.toml>] [--vars <vars.toml|vars.json>] [--loads-config <file.toml>] [--hosts <hosts.toml>] <deck.nec>\n       fnec sweep --resonance <file.nec.toml>\n       fnec converge [--factors 1,3,9] [--ends keep|centre] [--tol-pct 1] [--tol-ohm 0.5] [--solver <hallen|sinusoidal|mpie>] [--hallen-basis <pulse|linear>] [--ground-solver <rcm|sommerfeld>] [--exec <cpu|hybrid|gpu>] [--vars <vars.toml|vars.json>] [--output-format <text|json>] <deck.nec>\n       fnec project convert <in.toml|in.md> [out.md|out.toml]\n       fnec taper --sections \"<dia1>,<len1> <dia2>,<len2> ...\"\n       fnec match (--z <R>[+-]j<X> --freq <MHz> | <deck.nec> [solve options]) [--target <R>[+-]j<X>] [--output-format <text|json>]\n       fnec worker --stdio\n       fnec calibrate [--print-key]\n       fnec nec2d-kernel < files.tmp  (4nec2's kernel: two paths on stdin)";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutputFormat {
@@ -41,6 +42,10 @@ impl OutputFormat {
 #[derive(Debug, Clone)]
 pub struct ParsedArgs {
     pub solver_mode: SolverMode,
+    /// `--hallen-basis`: the Hallén current expansion asked for (FND-504), or
+    /// `None` when the flag is absent; `main` resolves it once to
+    /// [`nec_solver::DEFAULT_HALLEN_BASIS`].
+    pub hallen_basis: Option<HallenBasis>,
     pub ground_solver: GroundSolver,
     pub pulse_rhs_mode: PulseRhsMode,
     pub execution_mode: ExecutionMode,
@@ -65,8 +70,48 @@ pub struct ParsedArgs {
 /// Why `--solver pulse|continuity` needs `--experimental-solver` (FND-080).
 pub const UNVALIDATED_SOLVER_CAVEAT: &str = "UNVALIDATED SOLVER: the pulse and continuity bases have never produced a correct dipole impedance (16+j47 ohm with --pulse-rhs raw, -346-j988 ohm with the default nec2 scaling, against nec2c's 79+j46); treat these numbers as experimental output, not a result. Use --solver hallen, sinusoidal or mpie for results (FND-080)";
 
+/// The value after `--hallen-basis`, or the usage error for a missing or unknown
+/// one. Shared with `converge`'s own parser, so the two texts cannot drift.
+pub(crate) fn parse_hallen_basis(value: Option<&String>) -> Result<HallenBasis, String> {
+    let alt = HallenBasis::FLAG_ALTERNATION;
+    let value =
+        value.ok_or_else(|| format!("missing value after --hallen-basis (expected: {alt})"))?;
+    HallenBasis::from_flag(value)
+        .ok_or_else(|| format!("invalid --hallen-basis value '{value}' (expected: {alt})"))
+}
+
+/// The usage refusals of `--hallen-basis` (FND-504), after every other one:
+/// the flag belongs to the Hallén solver alone (the sinusoidal solver is pinned
+/// to the pulse basis for good, the MPIE and experimental solvers have no Hallén
+/// basis), and the linear basis is not implemented with the Sommerfeld
+/// correction. Shared with `converge`'s parser.
+pub(crate) fn hallen_basis_refusal(
+    hallen_basis: Option<HallenBasis>,
+    solver_mode: SolverMode,
+    ground_solver: GroundSolver,
+) -> Result<(), String> {
+    if hallen_basis.is_some() && solver_mode != SolverMode::Hallen {
+        return Err(format!(
+            "--hallen-basis applies to --solver hallen only (got --solver {})",
+            solver_mode.as_flag()
+        ));
+    }
+    if hallen_basis == Some(HallenBasis::Linear) && ground_solver == GroundSolver::Sommerfeld {
+        return Err(
+            "--hallen-basis linear is not implemented with --ground-solver sommerfeld (FND-504)"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
+/// The one line `--hallen-basis linear` prints before a solve (FND-504).
+pub(crate) const LINEAR_BASIS_INFO: &str =
+    "info: --hallen-basis linear is experimental (FND-504, FND-505)";
+
 pub fn parse_args(args: &[String]) -> Result<ParsedArgs, String> {
     let mut solver_mode = SolverMode::Hallen;
+    let mut hallen_basis: Option<HallenBasis> = None;
     let mut ground_solver = GroundSolver::Rcm;
     let mut pulse_rhs_mode = PulseRhsMode::Nec2;
     let mut execution_mode = ExecutionMode::Cpu;
@@ -101,6 +146,10 @@ pub fn parse_args(args: &[String]) -> Result<ParsedArgs, String> {
                         SolverMode::flag_alternation()
                     )
                 })?;
+            }
+            "--hallen-basis" => {
+                i += 1;
+                hallen_basis = Some(parse_hallen_basis(args.get(i))?);
             }
             "--ground-solver" => {
                 i += 1;
@@ -331,8 +380,10 @@ pub fn parse_args(args: &[String]) -> Result<ParsedArgs, String> {
             }
         ));
     }
+    hallen_basis_refusal(hallen_basis, solver_mode, ground_solver)?;
     Ok(ParsedArgs {
         solver_mode,
+        hallen_basis,
         ground_solver,
         pulse_rhs_mode,
         execution_mode,

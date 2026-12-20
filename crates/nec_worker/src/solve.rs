@@ -312,6 +312,35 @@ mod tests {
         }
     }
 
+    /// FND-504: `"hallen"` is the pulse basis and says so; `"hallen-linear"`
+    /// reaches the session, which refuses it by route, its sentence verbatim; any
+    /// other string is refused before the deck is read.
+    #[test]
+    fn the_basis_string_is_parsed_and_linear_is_refused_by_route() {
+        let fp = solve_deck_at_frequency(DIPOLE, 14.0e6, "hallen").expect("pulse solves");
+        assert_eq!(fp.hallen_basis, "pulse");
+        match solve_deck_at_frequency(DIPOLE, 14.0e6, "hallen-linear") {
+            Err(SolveError::UnsupportedConfig(m)) => assert_eq!(
+                m,
+                "the linear Hallén basis is not implemented for this deck's route (plain) yet \
+                 (FND-504, FND-505); solve it in the pulse basis"
+            ),
+            other => panic!("expected the session's refusal, got {other:?}"),
+        }
+        for bad in ["pulse", "linear", "sinusoidal", ""] {
+            match solve_deck_at_frequency(DIPOLE, 14.0e6, bad) {
+                Err(SolveError::UnsupportedConfig(m)) => assert_eq!(
+                    m,
+                    format!(
+                        "basis '{bad}' not supported in worker; only 'hallen' and \
+                         'hallen-linear' are known"
+                    )
+                ),
+                other => panic!("{bad:?}: expected the basis refusal, got {other:?}"),
+            }
+        }
+    }
+
     #[test]
     fn feedpoint_result_is_deterministic() {
         let a = solve_deck_at_frequency(DIPOLE, 14.0e6, "hallen").unwrap();
@@ -323,6 +352,7 @@ mod tests {
 
 use nec_solver::{
     assemble_z_matrix_with_ground, build_geometry, build_hallen_rhs, ground_model_from_deck,
+    HallenBasis,
 };
 use num_complex::Complex64;
 
@@ -342,6 +372,9 @@ pub struct FeedpointResult {
     /// them; the parse ones are merely *masked* for the CLI, which parses the
     /// same bytes locally, and lost outright for every other caller.
     pub warnings: Vec<String>,
+    /// The Hallén basis the solve answered in, confirmed against the one the
+    /// task asked for: `"pulse"` | `"linear"` (FND-504).
+    pub hallen_basis: &'static str,
 }
 
 // The shared floor below which the GPU-resident solve is not attempted.
@@ -455,11 +488,14 @@ fn solve_inner(
     exec: &str,
     warnings: &mut Vec<String>,
 ) -> Result<FeedpointResult, SolveError> {
-    if basis != "hallen" {
+    // `"hallen"` is the pulse basis, as it always was; `"hallen-linear"` asks for
+    // the linear basis, which a worker older than FND-504 refuses here by this
+    // same test. The session decides which routes it implements (FND-504).
+    let Some(requested) = HallenBasis::from_worker_basis(basis) else {
         return Err(SolveError::UnsupportedConfig(format!(
-            "basis '{basis}' not supported in worker; only 'hallen' is implemented"
+            "basis '{basis}' not supported in worker; only 'hallen' and 'hallen-linear' are known"
         )));
-    }
+    };
 
     // 1. Parse
     let parse_result =
@@ -589,7 +625,8 @@ fn solve_inner(
         // fill and its automatic pick (FND-297 a). This gate was already
         // value-based rather than a card-type list, which is why it never had the
         // CLI's NT hole (FND-023). A worker has no Laplace loads.
-        && nec_solver::gpu_resident_decline(&deck, &segs, &ground, &[freq_hz], &[]).is_none();
+        && nec_solver::gpu_resident_decline(&deck, &segs, &ground, &[freq_hz], &[], requested)
+            .is_none();
 
     // The device solves the merged-conductor basis the CLI's GPU-resident path
     // uses: collinear `GW` runs as one conductor, a junction row only where
@@ -651,12 +688,16 @@ fn solve_inner(
                     &merged_endpoints,
                     &junction_tuples,
                 );
+                // The device solved its own fill, in its one basis; the f64 check
+                // is against `z_mat` in that basis.
                 let (_, rel) = nec_solver::ResidualInputs::plain(
                     h,
                     hallen_rhs.rhs.clone(),
                     merged_endpoints.clone(),
+                    nec_solver::GPU_RESIDENT_BASIS,
                 )
-                .residual(&z_mat, currents);
+                .residual(&z_mat, currents)
+                .map_err(|e| SolveError::UnsupportedConfig(e.to_string()))?;
                 let max = nec_solver::validate::device_residual_max()
                     .map_err(SolveError::UnsupportedConfig)?;
                 match nec_solver::validate::device_residual_decline("--exec gpu", rel, max) {
@@ -675,7 +716,7 @@ fn solve_inner(
         None
     };
 
-    let (currents, exec_used) = if let Some(x) = device_currents {
+    let (currents, exec_used, solved) = if let Some(x) = device_currents {
         // No FND-302 caveat on the device's answer, by the shared predicate and
         // not by omission: it was judged above against the f64 problem at
         // `DEVICE_REL_RESIDUAL_MAX` (FND-307), declining to the CPU arm below,
@@ -683,7 +724,7 @@ fn solve_inner(
         // breaks this arm's build.
         const _: () =
             assert!(!nec_solver::validate::ResidualKind::DeviceSolveF64.judged_by_hallen_caveat());
-        (x, "gpu")
+        (x, "gpu", nec_solver::GPU_RESIDENT_BASIS)
     } else {
         // One call for every Hallén route: plane-wave, current-source, and
         // delta-gap on either the merged-conductor or the conductor-path basis.
@@ -691,9 +732,17 @@ fn solve_inner(
         // geometry came back 9.15 - j767.60 where the CLI — which had the paths
         // arm — gave 264.88 + j410.86 and nec2c 268.56 + j452.26 (FND-121). The
         // device's fallback is this branch too, not a second, plainer solve.
-        let routed =
-            nec_solver::solve_hallen_routed(&deck, &segs, &mut z_mat, freq_hz, &stamps.diagonal)
-                .map_err(|e| SolveError::UnsupportedConfig(e.to_string()))?;
+        // A route the requested basis is not implemented on is refused here, the
+        // session's sentence verbatim (FND-504).
+        let routed = nec_solver::solve_hallen_routed(
+            &deck,
+            &segs,
+            &mut z_mat,
+            freq_hz,
+            &stamps.diagonal,
+            requested,
+        )
+        .map_err(|e| SolveError::UnsupportedConfig(e.to_string()))?;
         current_source_port = routed.port_voltage;
         // The one residual predicate, so a worker's answer carries the caveat
         // the local CLI prints for the same solve (FND-302).
@@ -709,8 +758,12 @@ fn solve_inner(
         }
         // Only the feedpoint is read from these, so they are the SOURCE currents:
         // a feed that is also a TL/NT port includes the network branch (FND-123).
-        (routed.source_currents(), "cpu")
+        (routed.source_currents(), "cpu", routed.basis)
     };
+    // The output-layer check (FND-504): the reply names the basis the solve
+    // answered in, and only one that is the basis asked for.
+    let confirmed = HallenBasis::confirm(requested, solved)
+        .map_err(|e| SolveError::UnsupportedConfig(e.to_string()))?;
 
     // 7. Extract the feedpoint, through the shared seam.
     //
@@ -751,6 +804,7 @@ fn solve_inner(
             current_mag: feed.current.norm(),
             current_phase_deg: feed.current.im.atan2(feed.current.re).to_degrees(),
             exec_used: exec_used.to_string(),
+            hallen_basis: confirmed.label(),
         });
     }
 
@@ -942,8 +996,15 @@ mod frontend_parity_tests {
             let segs = nec_solver::build_geometry(&deck).expect("geometry");
             let ground = nec_solver::ground_model_from_deck(&deck);
             let mut z = nec_solver::assemble_z_matrix_with_ground(&segs, 14.2e6, &ground);
-            let routed = nec_solver::solve_hallen_routed(&deck, &segs, &mut z, 14.2e6, &[])
-                .unwrap_or_else(|e| panic!("{name}: routed solve failed: {e}"));
+            let routed = nec_solver::solve_hallen_routed(
+                &deck,
+                &segs,
+                &mut z,
+                14.2e6,
+                &[],
+                HallenBasis::Pulse,
+            )
+            .unwrap_or_else(|e| panic!("{name}: routed solve failed: {e}"));
 
             let ex = nec_solver::first_delta_gap_feedpoint(&deck).expect("feedpoint");
             let idx =

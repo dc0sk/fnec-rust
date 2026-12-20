@@ -309,6 +309,12 @@ fn json_document(
                 .gsolver
                 .map(|g| format!(",\"gsolver\":{}", json_write::json_str(g)))
                 .unwrap_or_default();
+            // The Hallén basis the point answered in, confirmed (FND-504): after
+            // `gsolver`, before `feedpoints`; absent for a solver with none.
+            let hallen_basis = summary
+                .hallen_basis
+                .map(|b| format!(",\"hallen_basis\":{}", json_write::json_str(b.label())))
+                .unwrap_or_default();
             // Every feedpoint, always present, in the text report's order
             // (FND-291). The top-level fields stay the first feedpoint's, so a
             // consumer that reads `records[i]["z_re"]` is unchanged, and the array
@@ -328,7 +334,7 @@ fn json_document(
                 .map(|t| input_impedance_json(t, i))
                 .unwrap_or_default();
             format!(
-                "{{\"freq_mhz\":{freq_mhz},{fields}{caveat}{gsolver},\"feedpoints\":[{feedpoints}]{input_impedance}}}",
+                "{{\"freq_mhz\":{freq_mhz},{fields}{caveat}{gsolver}{hallen_basis},\"feedpoints\":[{feedpoints}]{input_impedance}}}",
                 freq_mhz = json_write::json_f64(summary.freq_mhz),
                 fields = feedpoint_json_fields(summary.tag, summary.seg, summary.z_re, summary.z_im),
             )
@@ -493,6 +499,7 @@ fn main() -> ExitCode {
 
     let ParsedArgs {
         solver_mode,
+        hallen_basis,
         ground_solver,
         pulse_rhs_mode,
         mut execution_mode,
@@ -516,6 +523,12 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // The Hallén basis asked for, resolved once (FND-504): every solve below is
+    // handed this value, and each confirms what it answered in against it.
+    let hallen_basis = hallen_basis.unwrap_or(nec_solver::DEFAULT_HALLEN_BASIS);
+    if hallen_basis == nec_solver::HallenBasis::Linear {
+        eprintln!("{}", cli_args::LINEAR_BASIS_INFO);
+    }
 
     // Optional fnec-specific Laplace-domain loads (--loads-config <file.toml>).
     let laplace_loads = match loads_config_path {
@@ -927,6 +940,7 @@ fn main() -> ExitCode {
             enable_benchmarking,
             bench_format,
             solver_mode,
+            hallen_basis,
             execution_mode,
             exec_flag_explicitly_set,
             &path,
@@ -946,8 +960,15 @@ fn main() -> ExitCode {
     let gpu_deck_class = if !matches!(solver_mode, SolverMode::Hallen) {
         Err("the device solves the Hallén basis only")
     } else {
-        nec_solver::gpu_resident_decline(deck, &segs, &ground, &freqs_hz, &laplace_loads)
-            .map_or(Ok(()), Err)
+        nec_solver::gpu_resident_decline(
+            deck,
+            &segs,
+            &ground,
+            &freqs_hz,
+            &laplace_loads,
+            hallen_basis,
+        )
+        .map_or(Ok(()), Err)
     };
     // Two homogeneous unknowns per straight wire with two free ends: the system
     // the device holds is S = N + 2W.
@@ -1099,6 +1120,7 @@ fn main() -> ExitCode {
             tables,
             pattern_fields,
             device,
+            hallen_basis,
         )
         .map_err(|message| {
             solve_session::PointFailure::new(
@@ -1637,6 +1659,7 @@ fn distributed_sweep_summary(
     z_im: f64,
     deck: &nec_model::deck::NecDeck,
     segs: &[nec_solver::Segment],
+    hallen_basis: nec_solver::ConfirmedBasis,
 ) -> SweepPointSummary {
     let (tag, seg) = distributed_feedpoint(deck, segs).unwrap_or((0, 0));
     let abs_seg = solve_session::feedpoint_abs_segments(deck, segs)
@@ -1664,6 +1687,8 @@ fn distributed_sweep_summary(
         // The controller refuses `--ground-solver sommerfeld`, so no correction
         // is ever requested of a distributed point.
         gsolver: None,
+        // The worker's reply, confirmed against the task's basis (FND-504).
+        hallen_basis: Some(hallen_basis),
     }
 }
 
@@ -1684,6 +1709,7 @@ fn run_distributed_solve(
     enable_benchmarking: bool,
     bench_format: BenchFormat,
     solver_mode: SolverMode,
+    hallen_basis: nec_solver::HallenBasis,
     execution_mode: ExecutionMode,
     // Whether `--exec` was actually passed. Without it the startup probe can
     // select Gpu from the *controller's* adapter, which says nothing about a
@@ -1715,7 +1741,15 @@ fn run_distributed_solve(
 
     let deck_b64 = encode_deck(input);
     let deck_hash = "na".to_string(); // informational; worker does not verify
-    let basis = solver_mode.as_str().to_string();
+                                      // The Hallén basis travels in the basis string, which a worker older than
+                                      // FND-504 refuses for anything but `"hallen"`: a new field would be ignored
+                                      // by it, and it would answer pulse in silence. The worker, not this
+                                      // controller, decides which routes a basis is implemented on, so the hosts
+                                      // are dialled before a `linear` refusal (FND-504).
+    let basis = match solver_mode {
+        SolverMode::Hallen => hallen_basis.worker_basis().to_string(),
+        _ => solver_mode.as_str().to_string(),
+    };
     let exec = worker_exec_preference(execution_mode);
     let solver_config = WorkerSolverConfig {
         basis,
@@ -1771,10 +1805,28 @@ fn run_distributed_solve(
                     feedpoint_current_phase_deg,
                     warnings,
                     exec_used,
+                    hallen_basis: reply_basis,
                     ..
                 },
                 label,
-            )) => {
+            )) => 'point: {
+                // The output-layer check (FND-504): the pool already refused a
+                // reply naming another basis than the task's; this is the value
+                // every line below prints, and only a confirmed one has a label.
+                let confirmed = match nec_solver::HallenBasis::from_flag(&reply_basis)
+                    .ok_or_else(|| {
+                        format!(
+                            "worker '{label}' answered in an unknown Hallén basis \
+                             '{reply_basis}' (FND-504)"
+                        )
+                    })
+                    .and_then(|solved| {
+                        nec_solver::HallenBasis::confirm(hallen_basis, solved)
+                            .map_err(|e| e.to_string())
+                    }) {
+                    Ok(c) => c,
+                    Err(m) => break 'point Err(remote_failure(m, freq_hz)),
+                };
                 // Caveats the worker raised while filling the matrix — a skipped
                 // `LD`, `TL` or `NT` card. The controller never parses the deck's
                 // stamps, so these exist nowhere else (FND-026). An older worker
@@ -1785,7 +1837,8 @@ fn run_distributed_solve(
                 }
                 let freq_mhz = freq_hz / 1e6;
                 let report = format!(
-                    "FEEDPOINTS\nFREQ {freq_mhz}\nZ {re} {im}\nVSWR 50 {vswr}\nFEEDPOINT CURRENT {mag} {phase}\n",
+                    "FEEDPOINTS\nFREQ {freq_mhz}\nZ {re} {im}\nVSWR 50 {vswr}\nFEEDPOINT CURRENT {mag} {phase}\nHALLEN_BASIS {basis}\n",
+                    basis = confirmed.label(),
                     freq_mhz = freq_mhz,
                     re = impedance.re_ohm,
                     im = impedance.im_ohm,
@@ -1794,9 +1847,10 @@ fn run_distributed_solve(
                     phase = feedpoint_current_phase_deg,
                 );
                 let diag_line = format!(
-                    "diag: mode=distributed freq_mhz={freq_mhz:.6} z_abs={:.6e} vswr={:.6} worker={label}",
+                    "diag: mode=distributed freq_mhz={freq_mhz:.6} z_abs={:.6e} vswr={:.6} worker={label} current_basis={}",
                     (impedance.re_ohm * impedance.re_ohm + impedance.im_ohm * impedance.im_ohm).sqrt(),
                     vswr_50,
+                    confirmed.label(),
                 );
                 // The worker already told us which path it took; the controller
                 // used to drop it on the floor (FND-040). A user who passed
@@ -1848,8 +1902,10 @@ fn run_distributed_solve(
                     impedance.im_ohm,
                     deck,
                     segs,
+                    confirmed,
                 ));
                 Ok(FrequencySolveResult {
+                    hallen_basis: Some(confirmed),
                     // The worker judges its own residual and sends the caveat
                     // among its warnings, which the controller prints.
                     hallen_rel_res: None,
@@ -2146,6 +2202,9 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
         // subcommand's remedies.
         let probe_cfg = solve_session::ProbeConfig {
             solver_mode: SolverMode::Hallen,
+            // `sweep --resonance` takes no solver options: the default basis,
+            // which it does not print (FND-504; the default flip decides it).
+            hallen_basis: nec_solver::DEFAULT_HALLEN_BASIS,
             ground_solver: GroundSolver::Rcm,
             execution_mode: ExecutionMode::Cpu,
             refusal_mpie_remedy: RESONANCE_REFUSAL_MPIE_REMEDY,
@@ -2301,6 +2360,44 @@ mod tests {
         assert_eq!(v["normalization_ohms"], 50.0);
     }
 
+    /// A confirmed pulse basis, for the records these tests build.
+    fn pulse() -> nec_solver::ConfirmedBasis {
+        nec_solver::HallenBasis::confirm(
+            nec_solver::HallenBasis::Pulse,
+            nec_solver::HallenBasis::Pulse,
+        )
+        .expect("equal bases confirm")
+    }
+
+    /// FND-504: a record carries `hallen_basis` after `gsolver` and before
+    /// `feedpoints` when the point has a Hallén basis, and no key when it has
+    /// none; nothing else in the record moves.
+    #[test]
+    fn a_record_carries_its_hallen_basis_before_the_feedpoints() {
+        let (deck, segs) = deck_and_segs(
+            "GW 1 21 0 0 -2.5 0 0 2.5 0.001\nGE 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 29.9 1\nEN\n",
+        );
+        let mut row = distributed_sweep_summary(29.9, 3.0, 4.0, &deck, &segs, pulse());
+        let fields = "\"tag\":1,\"seg\":11,\"z_re\":3.0,\"z_im\":4.0,\"z_abs\":5.0,\
+                      \"z_arg_deg\":53.13010235415598";
+        row.gsolver = Some("sommerfeld");
+        let (doc, _) = json_document(&deck, &segs, std::slice::from_ref(&row), &[], &[29.9e6]);
+        assert_eq!(
+            doc,
+            format!(
+                "[{{\"freq_mhz\":29.9,{fields},\"gsolver\":\"sommerfeld\",\"hallen_basis\":\"pulse\",\
+                 \"feedpoints\":[{{{fields}}}]}}]"
+            )
+        );
+        row.gsolver = None;
+        row.hallen_basis = None;
+        let (doc, _) = json_document(&deck, &segs, std::slice::from_ref(&row), &[], &[29.9e6]);
+        assert_eq!(
+            doc,
+            format!("[{{\"freq_mhz\":29.9,{fields},\"feedpoints\":[{{{fields}}}]}}]")
+        );
+    }
+
     // The distributed path is the one frontend whose end-to-end gate needs SSH.
     // Testing the mapping directly is what makes FND-014's fix verifiable here at
     // all — an unexercisable check is how the gap survived.
@@ -2326,6 +2423,7 @@ mod tests {
         .deck;
         let cfg = super::solve_session::ProbeConfig {
             solver_mode: SolverMode::Hallen,
+            hallen_basis: nec_solver::HallenBasis::Pulse,
             ground_solver: GroundSolver::Rcm,
             execution_mode: ExecutionMode::Cpu,
             refusal_mpie_remedy: "",
@@ -2388,6 +2486,7 @@ mod tests {
                     origin: crate::warnings::DeviceOrigin::ExplicitGpu,
                     sweep: false,
                 },
+                nec_solver::HallenBasis::Pulse,
             )
             .expect("solves")
             .diag_line
@@ -2469,7 +2568,7 @@ mod tests {
         // The record the JSON writer gets: that segment, at the top level and in
         // the one-element `feedpoints`, with the worker's impedance.
         let (deck, segs) = two("EX 0 0 32 0 1 0\n");
-        let s = distributed_sweep_summary(29.9, 70.5, -3.25, &deck, &segs);
+        let s = distributed_sweep_summary(29.9, 70.5, -3.25, &deck, &segs, pulse());
         assert_eq!((s.tag, s.seg, s.z_re, s.z_im), (2, 11, 70.5, -3.25));
         assert_eq!(s.feedpoints.len(), 1);
         let f = &s.feedpoints[0];
@@ -2490,8 +2589,8 @@ mod tests {
         let deck = nec_parser::parse(text).expect("parses").deck;
         let segs = nec_solver::build_geometry(&deck).expect("geometry");
         let rows = [
-            distributed_sweep_summary(29.9, 70.5, -3.25, &deck, &segs),
-            distributed_sweep_summary(30.9, 80.0, 20.0, &deck, &segs),
+            distributed_sweep_summary(29.9, 70.5, -3.25, &deck, &segs, pulse()),
+            distributed_sweep_summary(30.9, 80.0, 20.0, &deck, &segs, pulse()),
         ];
         let (doc, warnings) = json_document(&deck, &segs, &rows, &[], &[29.9e6, 30.9e6]);
         assert!(warnings.is_empty(), "{warnings:?}");
@@ -2543,8 +2642,10 @@ mod tests {
         let (deck, segs) = deck_and_segs(
             "GW 1 21 0 0 -2.5 0 0 2.5 0.001\nGE 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 29.9 1\nEN\n",
         );
-        let mut row = distributed_sweep_summary(29.9, 3.0, 4.0, &deck, &segs);
+        let mut row = distributed_sweep_summary(29.9, 3.0, 4.0, &deck, &segs, pulse());
         assert_eq!(row.gsolver, None);
+        // This test pins `gsolver`'s neighbours; the basis has its own below.
+        row.hallen_basis = None;
         let fields = "\"tag\":1,\"seg\":11,\"z_re\":3.0,\"z_im\":4.0,\"z_abs\":5.0,\
                       \"z_arg_deg\":53.13010235415598";
         let (doc, _) = json_document(&deck, &segs, std::slice::from_ref(&row), &[], &[29.9e6]);
@@ -3032,6 +3133,7 @@ mod tests {
                 feedpoint_current_phase_deg: 50.0,
                 exec_used: "cpu".to_string(),
                 mesh: nec_worker::MESH.to_string(),
+                hallen_basis: "pulse".to_string(),
                 warnings: Vec::new(),
             },
             "ssh:hostA".to_string(),
