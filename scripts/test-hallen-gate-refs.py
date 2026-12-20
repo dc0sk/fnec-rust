@@ -69,19 +69,22 @@ fams = hgr.family_map(json.loads((DATA / "families.json").read_text()))
 limits = json.loads((DATA / "limits.json").read_text())
 byid = {r["id"]: r for r in rows}
 
-# 1. The row table: spec sec. 2, with F2.T100 at n11, n15, n31 (user, 2026-12-20).
+# 1. The row table: spec sec. 2, with F2.T100 at n11, n15, n31 (user, 2026-12-20) and the
+# holdout H1 (decision 4 of 2026-12-20, class holdout).
 COUNTS = {"F1": 70, "F2": 19, "F3": 16, "F4": 12, "F5": 12, "F6": 12, "F7": 4, "F8": 4, "S": 3, "F9a": 4,
           "F9b": 4, "F10": 4, "F11": 4, "F12": 4, "F13": 4, "F14": 4, "F15L": 4, "F15U": 4, "F15Z": 4,
-          "F15V": 4, "F16": 2, "F17": 2}
+          "F15V": 4, "F16": 2, "F17": 2, "H1": 16}
 expect("1: rows per family", dict(collections.Counter(r["family"] for r in rows)), COUNTS)
-expect("1: 200 rows", len(rows), 200)
-expect("1: 198 decks", len({r["deck"] for r in rows}), 198)
+expect("1: 216 rows", len(rows), 216)
+expect("1: 214 decks", len({r["deck"] for r in rows}), 214)
 expect("1: ids unique", len({r["id"] for r in rows}), len(rows))
 expect("1: Sommerfeld rows", sorted(r["id"] for r in rows if r["args"]), ["F14.U.n15.somm", "F14.U.n31.somm"])
 expect("1: straight is F1-F8", {r["family"] for r in rows if r["class"] == "straight"},
        {"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8"})
 expect("1: F2.T100 meshes", sorted(r["mesh"] for r in rows if r["family"] == "F2" and r["variant"] == "T100"),
        ["n11", "n15", "n31"])
+expect("1: holdout is H1's 16 rows", sorted(r["id"] for r in rows if r["class"] == "holdout"),
+       sorted(f"H1.{v}.{m}" for v in ("U", "T9", "T27", "E27") for m in ("n11", "n15", "n21", "n31")))
 
 
 def gws(text):

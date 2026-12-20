@@ -1486,7 +1486,8 @@ fn write_claimed(claimed: &BTreeMap<String, String>, g: &Gate) {
     let mut s = String::from(
         "# The pre-registered claimed-fix list (design v2.1 sec. 3; PR 3 spec sec. 7.2): variants\n\
          # U, T9, T27, T100, O9, O27 of F1, F2 and the holdout (class holdout) that are\n\
-         # JUDGED and not LOW-POWER on the pulse baseline. C3 (d_main - d_fix > 2u) is evaluated on them for a fix subject.\n\
+         # JUDGED and not LOW-POWER on the pulse baseline. C3 (d_main - d_fix > 2u) is\n\
+         # evaluated on them for a fix subject.\n\
          # Written by HALLEN_GATE_BLESS=claimed.\n",
     );
     let _ = writeln!(s, "schema = 1");

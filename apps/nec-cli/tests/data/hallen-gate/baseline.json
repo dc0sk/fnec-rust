@@ -1,7 +1,7 @@
 {
-  "captured_utc": "2026-12-20T16:05:53Z",
+  "captured_utc": "2026-12-20T18:05:52Z",
   "commit": "9751eb0e64f5a21e0974b5d5c68e7b18c324ed59",
-  "fnec_version": "fnec 0.26.0 (8f5065a95364)",
+  "fnec_version": "fnec 0.26.0 (7edf81edab10)",
   "rows": {
     "F1.E27.n11": {
       "route": "plain",
@@ -2571,6 +2571,214 @@
       "value": [
         86.65381163176478,
         49.32770986407482
+      ]
+    },
+    "H1.E27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        78.69741592413273,
+        45.634913539523275
+      ]
+    },
+    "H1.E27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        78.70601959813037,
+        45.55027220842359
+      ]
+    },
+    "H1.E27.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        78.72096127326806,
+        45.46116764434089
+      ]
+    },
+    "H1.E27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        78.7380527849572,
+        45.378352091209024
+      ]
+    },
+    "H1.T27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        81.02933476706669,
+        61.44850670999983
+      ]
+    },
+    "H1.T27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        80.50852936717925,
+        57.63195260865727
+      ]
+    },
+    "H1.T27.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        80.07820705035887,
+        54.486400248009005
+      ]
+    },
+    "H1.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        79.71291200843022,
+        51.823579032984135
+      ]
+    },
+    "H1.T9.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        79.48282222467829,
+        50.966827864436496
+      ]
+    },
+    "H1.T9.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        79.30847441671612,
+        49.581618916473985
+      ]
+    },
+    "H1.T9.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        79.16953178543783,
+        48.43644298823791
+      ]
+    },
+    "H1.T9.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        79.05502367064265,
+        47.46900462300114
+      ]
+    },
+    "H1.U.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        77.6879929802731,
+        40.030232680985165
+      ]
+    },
+    "H1.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        77.97074212791945,
+        41.261557914158885
+      ]
+    },
+    "H1.U.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        78.18531602299018,
+        42.213583832942355
+      ]
+    },
+    "H1.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        78.3569461493778,
+        42.997659391858456
       ]
     },
     "S.U.n3": {
