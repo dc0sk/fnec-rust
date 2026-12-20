@@ -86,7 +86,7 @@ struct Outcome {
     stdout_text: String,
 }
 
-const DECISION_KEYS: [&str; 9] = [
+const DECISION_KEYS: [&str; 10] = [
     "route",
     "contact",
     "drive",
@@ -96,6 +96,7 @@ const DECISION_KEYS: [&str; 9] = [
     "solve_exec",
     "rp_exec",
     "nf_exec",
+    "current_basis",
 ];
 
 /// Run fnec with `args` on `deck`, plus an optional `--loads-config` / `--sweep-config`
