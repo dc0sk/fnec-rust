@@ -1,0 +1,2614 @@
+{
+  "captured_utc": "2026-12-20T16:05:53Z",
+  "commit": "9751eb0e64f5a21e0974b5d5c68e7b18c324ed59",
+  "fnec_version": "fnec 0.26.0 (8f5065a95364)",
+  "rows": {
+    "F1.E27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.3187661793645,
+        45.9495284771365
+      ]
+    },
+    "F1.E27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.34517850183647,
+        45.88127562546344
+      ]
+    },
+    "F1.E27.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.37478232810727,
+        45.81043102916243
+      ]
+    },
+    "F1.E27.n3": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        80.18135507382375,
+        45.570858716260375
+      ]
+    },
+    "F1.E27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.40504628957473,
+        45.74843289947394
+      ]
+    },
+    "F1.E27.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.3993071855867,
+        45.876192742036544
+      ]
+    },
+    "F1.E27.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.30720546533179,
+        45.983105159982635
+      ]
+    },
+    "F1.E9.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.22573270963703,
+        45.37481458002091
+      ]
+    },
+    "F1.E9.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.26837616711762,
+        45.411375193323664
+      ]
+    },
+    "F1.E9.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.31163986451958,
+        45.42740329517447
+      ]
+    },
+    "F1.E9.n3": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.92624634760648,
+        44.071653994763054
+      ]
+    },
+    "F1.E9.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.35377266016955,
+        45.43976725352239
+      ]
+    },
+    "F1.E9.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.23968511556052,
+        44.87123484067795
+      ]
+    },
+    "F1.E9.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.20132600597374,
+        45.3245543178257
+      ]
+    },
+    "F1.G.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.44600472378306,
+        46.69284147829665
+      ]
+    },
+    "F1.G.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.43671350791742,
+        46.40927008869035
+      ]
+    },
+    "F1.G.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.43660350665974,
+        46.16528157141783
+      ]
+    },
+    "F1.G.n3": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        80.4187999436202,
+        47.91468837811983
+      ]
+    },
+    "F1.G.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.44196218213017,
+        45.95992576527254
+      ]
+    },
+    "F1.G.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.6453932985943,
+        47.52549137124286
+      ]
+    },
+    "F1.G.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.46204143719928,
+        46.90243459843675
+      ]
+    },
+    "F1.O27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        80.038839492433,
+        50.98950491002923
+      ]
+    },
+    "F1.O27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        79.92370840017902,
+        49.71529399408811
+      ]
+    },
+    "F1.O27.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        79.8182613950706,
+        48.64150490455673
+      ]
+    },
+    "F1.O27.n3": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        80.17140763873859,
+        56.91606680339913
+      ]
+    },
+    "F1.O27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        79.7250791529562,
+        47.73660278797873
+      ]
+    },
+    "F1.O27.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        80.30428351187331,
+        55.29218593292707
+      ]
+    },
+    "F1.O27.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        80.11858984485369,
+        51.96830840153466
+      ]
+    },
+    "F1.O9.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        79.17663073673216,
+        45.64706505921641
+      ]
+    },
+    "F1.O9.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        79.25076951136533,
+        45.59768754965268
+      ]
+    },
+    "F1.O9.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        79.30507186944878,
+        45.53099194426446
+      ]
+    },
+    "F1.O9.n3": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        78.07630681643501,
+        41.36847523134913
+      ]
+    },
+    "F1.O9.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        79.34854620513626,
+        45.471658702251986
+      ]
+    },
+    "F1.O9.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        78.74700044157568,
+        44.96590034133624
+      ]
+    },
+    "F1.O9.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        79.10922211030159,
+        45.644309365885405
+      ]
+    },
+    "F1.T100.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        84.6832102233957,
+        78.82559296512363
+      ]
+    },
+    "F1.T100.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        83.55018344309866,
+        71.37868939584223
+      ]
+    },
+    "F1.T100.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        82.61899306387308,
+        65.33210249488235
+      ]
+    },
+    "F1.T100.n3": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        92.9244457446108,
+        138.78410280819352
+      ]
+    },
+    "F1.T100.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        81.85478716584416,
+        60.40194875450499
+      ]
+    },
+    "F1.T100.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        89.04226118795637,
+        108.85184153311316
+      ]
+    },
+    "F1.T100.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        85.57945382247051,
+        84.80189959238291
+      ]
+    },
+    "F1.T27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        81.91158130685014,
+        61.90627453009609
+      ]
+    },
+    "F1.T27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        81.35397141480036,
+        58.09530311777763
+      ]
+    },
+    "F1.T27.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        80.89208885399341,
+        54.95867676020461
+      ]
+    },
+    "F1.T27.n3": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        86.40612858347068,
+        92.6527564688372
+      ]
+    },
+    "F1.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        80.50258193778937,
+        52.324137825579754
+      ]
+    },
+    "F1.T27.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        84.1254567754152,
+        77.21317186950891
+      ]
+    },
+    "F1.T27.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        82.35457610363389,
+        64.9516539861808
+      ]
+    },
+    "F1.T3.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.10219345450668,
+        44.70375839957847
+      ]
+    },
+    "F1.T3.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.17081582395636,
+        44.85694008732828
+      ]
+    },
+    "F1.T3.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.2335681737029,
+        44.97245440752325
+      ]
+    },
+    "F1.T3.n3": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.2906817613136,
+        41.91129783881805
+      ]
+    },
+    "F1.T3.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.29161251285862,
+        45.07298476594235
+      ]
+    },
+    "F1.T3.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        78.95625607049246,
+        43.70909581647462
+      ]
+    },
+    "F1.T3.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        79.05418958057315,
+        44.56170865762302
+      ]
+    },
+    "F1.T9.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        80.17171503562241,
+        51.20567149225175
+      ]
+    },
+    "F1.T9.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        79.99875530162787,
+        49.8501149661207
+      ]
+    },
+    "F1.T9.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        79.86030352454152,
+        48.7316598073987
+      ]
+    },
+    "F1.T9.n3": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        82.12525585632228,
+        61.61787000765076
+      ]
+    },
+    "F1.T9.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        79.74661814444389,
+        47.79094014678834
+      ]
+    },
+    "F1.T9.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        80.95835654759456,
+        56.522910839451725
+      ]
+    },
+    "F1.T9.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        80.31450725038323,
+        52.28287399618377
+      ]
+    },
+    "F1.U.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        78.18749767697199,
+        40.09379773864669
+      ]
+    },
+    "F1.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        78.50626185975293,
+        41.34867213454169
+      ]
+    },
+    "F1.U.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        78.75180352513135,
+        42.33237993081454
+      ]
+    },
+    "F1.U.n3": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        74.06863829575045,
+        21.004652604722335
+      ]
+    },
+    "F1.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        78.9515023452276,
+        43.15351036421283
+      ]
+    },
+    "F1.U.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        76.5590648541275,
+        33.41781499163925
+      ]
+    },
+    "F1.U.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        77.91239542468126,
+        39.012719856101405
+      ]
+    },
+    "F10.T27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        81.35397141480036,
+        58.09530311777763
+      ]
+    },
+    "F10.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        80.50258193778937,
+        52.324137825579754
+      ]
+    },
+    "F10.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        78.50626185975293,
+        41.34867213454169
+      ]
+    },
+    "F10.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        78.95150234522761,
+        43.153510364212835
+      ]
+    },
+    "F11.T27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        -0.05708052,
+        0.04440301
+      ]
+    },
+    "F11.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        -0.06093078,
+        0.0432809
+      ]
+    },
+    "F11.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        -0.06905128,
+        0.03990819
+      ]
+    },
+    "F11.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        -0.06763443,
+        0.04059827
+      ]
+    },
+    "F12.T27.n15": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        40.0589160855863,
+        26.45813669134072
+      ]
+    },
+    "F12.T27.n7": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        40.57991295097732,
+        29.981339332462912
+      ]
+    },
+    "F12.U.n15": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        39.32168428286878,
+        21.76208261026438
+      ]
+    },
+    "F12.U.n7": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        39.26637846618293,
+        21.091256376458464
+      ]
+    },
+    "F13.T27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        98.48418261734338,
+        90.4332030784131
+      ]
+    },
+    "F13.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        97.47590172015452,
+        84.32689005191985
+      ]
+    },
+    "F13.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        94.88258398783064,
+        72.62860341928258
+      ]
+    },
+    "F13.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        95.51533651771078,
+        74.57884448524574
+      ]
+    },
+    "F14.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        90.400251770147,
+        58.445314953904905
+      ]
+    },
+    "F14.U.n15.somm": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --ground-solver sommerfeld: Z includes the",
+        "xq"
+      ],
+      "value": [
+        89.60176884438752,
+        56.850358034068734
+      ]
+    },
+    "F14.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        90.96216378612306,
+        60.31854727791661
+      ]
+    },
+    "F14.U.n31.somm": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --ground-solver sommerfeld: Z includes the",
+        "xq"
+      ],
+      "value": [
+        90.1543142206311,
+        58.71957510686203
+      ]
+    },
+    "F15L.T27.s15": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        778.4913044147348,
+        113.62517700816107
+      ]
+    },
+    "F15L.T27.s5": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        762.1487224449205,
+        124.70297029686948
+      ]
+    },
+    "F15L.U.s15": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        785.8780488347766,
+        105.39111401266506
+      ]
+    },
+    "F15L.U.s5": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        780.3071512388682,
+        104.85611520324623
+      ]
+    },
+    "F15U.T27.s1": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        2698.5247455461026,
+        -267.99063137749465
+      ]
+    },
+    "F15U.T27.s3": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        2644.918300178083,
+        -387.2047860870482
+      ]
+    },
+    "F15U.U.s1": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        2703.9525358088167,
+        -178.96971066174106
+      ]
+    },
+    "F15U.U.s3": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        2649.7598147590343,
+        -353.2873754417087
+      ]
+    },
+    "F15V.T27.s1": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        62.543652120509385,
+        35.33590648003775
+      ]
+    },
+    "F15V.T27.s3": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        62.37859674095475,
+        33.5800334054384
+      ]
+    },
+    "F15V.U.s1": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        61.65615977659304,
+        29.265920332175263
+      ]
+    },
+    "F15V.U.s3": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        61.99644181028655,
+        30.97879744679128
+      ]
+    },
+    "F15Z.T27.s1": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        2835.029326557069,
+        -829.8079854393267
+      ]
+    },
+    "F15Z.T27.s3": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        2725.749049761128,
+        -942.181007352603
+      ]
+    },
+    "F15Z.U.s1": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        2884.196018395304,
+        -733.7205804289537
+      ]
+    },
+    "F15Z.U.s3": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        2747.2586171122507,
+        -908.2120291317326
+      ]
+    },
+    "F16.U.s1": {
+      "route": "graph",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        167.01537589837588,
+        61.51907456559561
+      ]
+    },
+    "F16.U.s3": {
+      "route": "graph",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        170.21160875717635,
+        67.94358142127557
+      ]
+    },
+    "F17.T27.s1": {
+      "route": "graph",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        77.4619577437838,
+        9.021040217454898
+      ]
+    },
+    "F17.U.s1": {
+      "route": "graph",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        74.4151820265521,
+        -2.9919298253165305
+      ]
+    },
+    "F2.E27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        77.65887004440376,
+        45.1538232842262
+      ]
+    },
+    "F2.E27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        77.64171364639415,
+        45.04776541508728
+      ]
+    },
+    "F2.E27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        77.63731624667847,
+        44.82841132689966
+      ]
+    },
+    "F2.E27.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        77.68412288267346,
+        45.20991957065696
+      ]
+    },
+    "F2.T100.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        81.3327530484643,
+        75.36211481483814
+      ]
+    },
+    "F2.T100.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        80.47865651346896,
+        68.14236777457737
+      ]
+    },
+    "F2.T100.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        79.17278898812026,
+        57.18304093176405
+      ]
+    },
+    "F2.T27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        79.52820272290354,
+        60.550266905163866
+      ]
+    },
+    "F2.T27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        79.07904333995606,
+        56.75332729509158
+      ]
+    },
+    "F2.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        78.40553622108524,
+        51.007949785863154
+      ]
+    },
+    "F2.T27.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        79.89215196144094,
+        63.59616738235985
+      ]
+    },
+    "F2.T9.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        78.31240216669028,
+        50.54490668790188
+      ]
+    },
+    "F2.T9.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        78.14233702402751,
+        49.11764475813598
+      ]
+    },
+    "F2.T9.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        77.9007390404803,
+        46.94115578476625
+      ]
+    },
+    "F2.T9.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        78.45663550262476,
+        51.67865980304768
+      ]
+    },
+    "F2.U.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        76.83349844197373,
+        39.908473864252024
+      ]
+    },
+    "F2.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        77.05896031273623,
+        41.10666969999125
+      ]
+    },
+    "F2.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        77.35496568436709,
+        42.73439063682724
+      ]
+    },
+    "F2.U.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        76.63210902539808,
+        38.83773666455075
+      ]
+    },
+    "F3.E27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        83.19285890670204,
+        48.40962433275761
+      ]
+    },
+    "F3.E27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        83.37382685098054,
+        48.48384524671455
+      ]
+    },
+    "F3.E27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        83.71071505143846,
+        48.65430488731119
+      ]
+    },
+    "F3.E27.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        83.06302958602257,
+        48.35086973058682
+      ]
+    },
+    "F3.T27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        88.12302414715843,
+        68.4239062622122
+      ]
+    },
+    "F3.T27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        87.90616508195535,
+        66.56088535010484
+      ]
+    },
+    "F3.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        87.16175495880682,
+        62.04517938455104
+      ]
+    },
+    "F3.T27.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        88.37237514284121,
+        70.22150432404295
+      ]
+    },
+    "F3.T9.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        84.31609223832703,
+        53.01335893829947
+      ]
+    },
+    "F3.T9.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        84.28501523731916,
+        52.151419963171186
+      ]
+    },
+    "F3.T9.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        84.41836416304221,
+        51.4305902529719
+      ]
+    },
+    "F3.T9.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        84.37079793364853,
+        53.80429312218354
+      ]
+    },
+    "F3.U.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        81.0555972699461,
+        40.40143904618006
+      ]
+    },
+    "F3.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        81.62236607967598,
+        41.823787218643176
+      ]
+    },
+    "F3.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        82.52175916378381,
+        44.09273241799393
+      ]
+    },
+    "F3.U.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        80.5961195057085,
+        39.245453751686874
+      ]
+    },
+    "F4.E27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        29.493535069569027,
+        -419.1841083358245
+      ]
+    },
+    "F4.E27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        29.33627137418799,
+        -418.5105360115357
+      ]
+    },
+    "F4.E27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        29.111556058462504,
+        -417.34712913381776
+      ]
+    },
+    "F4.E27.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        30.331977939132752,
+        -422.1152547819253
+      ]
+    },
+    "F4.T27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        30.274853778947563,
+        -406.32367864091225
+      ]
+    },
+    "F4.T27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        29.93886497876203,
+        -408.6917673304831
+      ]
+    },
+    "F4.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        29.44335546759637,
+        -412.0071752034052
+      ]
+    },
+    "F4.T27.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        31.798995514585133,
+        -396.19961035973375
+      ]
+    },
+    "F4.U.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        29.138160649319477,
+        -423.978760114251
+      ]
+    },
+    "F4.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        29.07279360325035,
+        -422.2596312800427
+      ]
+    },
+    "F4.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        28.968235733127127,
+        -419.53437165770174
+      ]
+    },
+    "F4.U.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        29.44071921061943,
+        -431.66392185298497
+      ]
+    },
+    "F5.E27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        152.4338237283407,
+        376.3738736858017
+      ]
+    },
+    "F5.E27.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        153.1758033747127,
+        377.0282198798326
+      ]
+    },
+    "F5.E27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        153.82205712958262,
+        377.6101866185005
+      ]
+    },
+    "F5.E27.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        150.81229319503848,
+        374.95252415379326
+      ]
+    },
+    "F5.T27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        157.27191285911397,
+        393.5037791551158
+      ]
+    },
+    "F5.T27.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        156.84184396524867,
+        389.8786254215486
+      ]
+    },
+    "F5.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        156.4753458878232,
+        386.8405015864987
+      ]
+    },
+    "F5.T27.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        158.08314154482372,
+        401.4129837795187
+      ]
+    },
+    "F5.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        150.48420125822332,
+        370.1275271454603
+      ]
+    },
+    "F5.U.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        151.72040769239015,
+        372.24544203900274
+      ]
+    },
+    "F5.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        152.75901384848808,
+        374.0507475501782
+      ]
+    },
+    "F5.U.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        147.6049310158228,
+        365.27183061774224
+      ]
+    },
+    "F6.E27.n15": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        3065.6787357987546,
+        -2627.174623369032
+      ]
+    },
+    "F6.E27.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        2934.988061032225,
+        -2633.9546770041666
+      ]
+    },
+    "F6.E27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        2824.920638225616,
+        -2637.972933288054
+      ]
+    },
+    "F6.E27.n51": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        2725.543564620746,
+        -2639.962592622077
+      ]
+    },
+    "F6.T27.n15": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        2727.266948848722,
+        -2681.137793028705
+      ]
+    },
+    "F6.T27.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        2689.231578587991,
+        -2665.891938533583
+      ]
+    },
+    "F6.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        2653.8165665168417,
+        -2655.759510536207
+      ]
+    },
+    "F6.T27.n51": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        2616.5988603400724,
+        -2648.5827759966783
+      ]
+    },
+    "F6.U.n15": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "xq"
+      ],
+      "value": [
+        3200.8292017544313,
+        -2599.120076486289
+      ]
+    },
+    "F6.U.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        3030.2788220876,
+        -2618.0152721671025
+      ]
+    },
+    "F6.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        2891.1372363171167,
+        -2629.1889399392526
+      ]
+    },
+    "F6.U.n51": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        2768.842614720648,
+        -2635.640010001211
+      ]
+    },
+    "F7.T27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        194.43658238200365,
+        112.14268041616717
+      ]
+    },
+    "F7.T27.n45": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        190.1198879267555,
+        95.56238214535232
+      ]
+    },
+    "F7.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        183.56646463499743,
+        75.92430185504688
+      ]
+    },
+    "F7.U.n45": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        185.6794486888032,
+        80.76756094386707
+      ]
+    },
+    "F8.T27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        78.15945040754244,
+        59.612390526469554
+      ]
+    },
+    "F8.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        77.23207512409677,
+        50.21159422651544
+      ]
+    },
+    "F8.U.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        76.04322220407539,
+        39.77197746034895
+      ]
+    },
+    "F8.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        76.44360531663169,
+        42.492703453300514
+      ]
+    },
+    "F9a.T27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        113.23925730013012,
+        290.00614904045693
+      ]
+    },
+    "F9a.T27.n45": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        111.87285383086332,
+        279.4142195575165
+      ]
+    },
+    "F9a.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        108.14544133650516,
+        263.1465935795174
+      ]
+    },
+    "F9a.U.n45": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        109.7841975769902,
+        268.38862559539126
+      ]
+    },
+    "F9b.T27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        89.22155204782634,
+        64.39521882771905
+      ]
+    },
+    "F9b.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "short-tip",
+        "short-tip",
+        "xq"
+      ],
+      "value": [
+        88.32106850208143,
+        58.570510804556
+      ]
+    },
+    "F9b.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        86.167198646123,
+        47.52056316718293
+      ]
+    },
+    "F9b.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        86.65381163176478,
+        49.32770986407482
+      ]
+    },
+    "S.U.n3": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        2.1082197445443485,
+        -2319.1309709573848
+      ]
+    },
+    "S.U.n5": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        1.983367020046811,
+        -2258.831302414352
+      ]
+    },
+    "S.U.n9": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        1.9201168281727552,
+        -2223.0674225341804
+      ]
+    }
+  },
+  "schema": 1
+}

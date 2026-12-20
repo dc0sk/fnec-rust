@@ -1,0 +1,121 @@
+# The pre-registered claimed-fix list (design v2.1 sec. 3; PR 3 spec sec. 7.2): variants
+# U, T9, T27, T100, O9, O27 of F1 and F2 that are JUDGED and not LOW-POWER on the
+# pulse baseline. C3 (d_main - d_fix > 2u) is evaluated on them for a fix subject.
+# Written by HALLEN_GATE_BLESS=claimed.
+schema = 1
+
+[[claimed]]
+deck = "F1.U.n11"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F1.U.n15"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F1.U.n21"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F1.U.n31"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F1.T9.n11"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F1.T9.n15"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F1.T9.n21"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F1.T9.n31"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F1.T27.n11"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F1.T27.n15"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F1.T27.n21"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F1.T27.n31"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F1.T100.n11"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F1.O27.n11"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F1.O27.n15"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F1.O27.n21"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F1.O27.n31"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F2.U.n11"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F2.U.n15"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F2.U.n31"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F2.T9.n11"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F2.T9.n15"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F2.T9.n31"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F2.T27.n11"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F2.T27.n15"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F2.T27.n31"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F2.T100.n11"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F2.T100.n15"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F2.T100.n31"
+ledger = "FND-505"
