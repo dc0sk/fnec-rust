@@ -5,7 +5,7 @@
 # The holdout is a family no candidate basis has been solved on: lambda/2 at 0.3 mm,
 # 14 MHz, centre-fed, built exactly like F1 and F2 apart from the radius, with the
 # variants U, T9, T27 and E27 at n11, n15, n21 and n31. Its limit comes from
-# scripts/nec2c-limit.py with F2's ladder. Its rows carry class "holdout" in rows.json:
+# scripts/nec2c-limit.py with F2's ladder, extended (amendments below). Its rows carry class "holdout" in rows.json:
 # the harness judges them as it judges F1/F2 (C1-C4', claimed rows under C3) and lists
 # them as holdout in its report.
 #
@@ -32,3 +32,9 @@ rows = [
   "H1.T27.n11", "H1.T27.n15", "H1.T27.n21", "H1.T27.n31",
   "H1.E27.n11", "H1.E27.n15", "H1.E27.n21", "H1.E27.n31",
 ]
+
+# Amendments, each committed before any fnec solve on the holdout decks.
+[[amendment]]
+date = "2026-12-20"
+text = "ladder extended to Δ/a ≈ 8 after the first ladder came out unsettled (MP-EDGE on X Mp upper-half); no fnec number on H1 seen"
+ladder_added = [1943, 2431, 2915, 3645, 4373]
