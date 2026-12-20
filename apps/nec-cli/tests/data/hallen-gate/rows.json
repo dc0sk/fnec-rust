@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "about": "Pre-registered rows of the FND-504/505 Hallen gate (PR 3 spec sec. 2, with the user's decision of 2026-12-20 adding F2.T100 at n11, n15, n31). Read by scripts/hallen-gate-refs.py and apps/nec-cli/tests/hallen_gate.rs.",
+ "about": "Pre-registered rows of the FND-504/505 Hallen gate (PR 3 spec sec. 2, with the user's decision of 2026-12-20 adding F2.T100 at n11, n15, n31). Read by scripts/hallen-gate-refs.py and apps/nec-cli/tests/hallen_gate.rs; and the holdout family H1 (decision 4 of 2026-12-20, class holdout, prediction in holdout.toml).",
  "rows": [
   {
    "id": "F1.U.n3",
@@ -1806,6 +1806,150 @@
    "mesh": "s1",
    "class": "radius-step",
    "deck": "decks/F17.T27.s1.nec",
+   "args": []
+  },
+  {
+   "id": "H1.U.n11",
+   "family": "H1",
+   "variant": "U",
+   "mesh": "n11",
+   "class": "holdout",
+   "deck": "decks/H1.U.n11.nec",
+   "args": []
+  },
+  {
+   "id": "H1.U.n15",
+   "family": "H1",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "holdout",
+   "deck": "decks/H1.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "H1.U.n21",
+   "family": "H1",
+   "variant": "U",
+   "mesh": "n21",
+   "class": "holdout",
+   "deck": "decks/H1.U.n21.nec",
+   "args": []
+  },
+  {
+   "id": "H1.U.n31",
+   "family": "H1",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "holdout",
+   "deck": "decks/H1.U.n31.nec",
+   "args": []
+  },
+  {
+   "id": "H1.T9.n11",
+   "family": "H1",
+   "variant": "T9",
+   "mesh": "n11",
+   "class": "holdout",
+   "deck": "decks/H1.T9.n11.nec",
+   "args": []
+  },
+  {
+   "id": "H1.T9.n15",
+   "family": "H1",
+   "variant": "T9",
+   "mesh": "n15",
+   "class": "holdout",
+   "deck": "decks/H1.T9.n15.nec",
+   "args": []
+  },
+  {
+   "id": "H1.T9.n21",
+   "family": "H1",
+   "variant": "T9",
+   "mesh": "n21",
+   "class": "holdout",
+   "deck": "decks/H1.T9.n21.nec",
+   "args": []
+  },
+  {
+   "id": "H1.T9.n31",
+   "family": "H1",
+   "variant": "T9",
+   "mesh": "n31",
+   "class": "holdout",
+   "deck": "decks/H1.T9.n31.nec",
+   "args": []
+  },
+  {
+   "id": "H1.T27.n11",
+   "family": "H1",
+   "variant": "T27",
+   "mesh": "n11",
+   "class": "holdout",
+   "deck": "decks/H1.T27.n11.nec",
+   "args": []
+  },
+  {
+   "id": "H1.T27.n15",
+   "family": "H1",
+   "variant": "T27",
+   "mesh": "n15",
+   "class": "holdout",
+   "deck": "decks/H1.T27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "H1.T27.n21",
+   "family": "H1",
+   "variant": "T27",
+   "mesh": "n21",
+   "class": "holdout",
+   "deck": "decks/H1.T27.n21.nec",
+   "args": []
+  },
+  {
+   "id": "H1.T27.n31",
+   "family": "H1",
+   "variant": "T27",
+   "mesh": "n31",
+   "class": "holdout",
+   "deck": "decks/H1.T27.n31.nec",
+   "args": []
+  },
+  {
+   "id": "H1.E27.n11",
+   "family": "H1",
+   "variant": "E27",
+   "mesh": "n11",
+   "class": "holdout",
+   "deck": "decks/H1.E27.n11.nec",
+   "args": []
+  },
+  {
+   "id": "H1.E27.n15",
+   "family": "H1",
+   "variant": "E27",
+   "mesh": "n15",
+   "class": "holdout",
+   "deck": "decks/H1.E27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "H1.E27.n21",
+   "family": "H1",
+   "variant": "E27",
+   "mesh": "n21",
+   "class": "holdout",
+   "deck": "decks/H1.E27.n21.nec",
+   "args": []
+  },
+  {
+   "id": "H1.E27.n31",
+   "family": "H1",
+   "variant": "E27",
+   "mesh": "n31",
+   "class": "holdout",
+   "deck": "decks/H1.E27.n31.nec",
    "args": []
   }
  ]

@@ -238,3 +238,75 @@ deck = "F7.T27.n45"
 clause = "C1"
 d_ohm = 11.12
 bound_ohm = 2.55
+
+[[red]]
+deck = "H1.U.n11"
+clause = "C1"
+d_ohm = 5.31
+bound_ohm = 1.68
+
+[[red]]
+deck = "H1.U.n15"
+clause = "C1"
+d_ohm = 4.05
+bound_ohm = 1.44
+
+[[red]]
+deck = "H1.U.n21"
+clause = "C1"
+d_ohm = 3.07
+bound_ohm = 1.21
+
+[[red]]
+deck = "H1.U.n31"
+clause = "C1"
+d_ohm = 2.27
+bound_ohm = 1.01
+
+[[red]]
+deck = "H1.T9.n11"
+clause = "C1"
+d_ohm = 5.79
+bound_ohm = 0.99
+
+[[red]]
+deck = "H1.T9.n15"
+clause = "C1"
+d_ohm = 4.39
+bound_ohm = 0.87
+
+[[red]]
+deck = "H1.T9.n21"
+clause = "C1"
+d_ohm = 3.24
+bound_ohm = 0.75
+
+[[red]]
+deck = "H1.T9.n31"
+clause = "C1"
+d_ohm = 2.26
+bound_ohm = 0.63
+
+[[red]]
+deck = "H1.T27.n11"
+clause = "C1"
+d_ohm = 16.38
+bound_ohm = 1.13
+
+[[red]]
+deck = "H1.T27.n15"
+clause = "C1"
+d_ohm = 12.53
+bound_ohm = 0.97
+
+[[red]]
+deck = "H1.T27.n21"
+clause = "C1"
+d_ohm = 9.35
+bound_ohm = 0.82
+
+[[red]]
+deck = "H1.T27.n31"
+clause = "C1"
+d_ohm = 6.67
+bound_ohm = 0.68

@@ -3,7 +3,7 @@
 
 //! The Hallén gate, report-only (FND-504/505; design v2.1 §1, §3, §4; PR 3 spec).
 //!
-//! Every pre-registered row (`data/hallen-gate/rows.json`, 200 rows on 198 committed
+//! Every pre-registered row (`data/hallen-gate/rows.json`, 216 rows on 214 committed
 //! decks) is solved by the binary under test, serially, and judged against nec2c's
 //! extrapolated limit Z∞ of its family (`limits.json`, from `scripts/nec2c-limit.py`)
 //! with the family's uncertainty u:
@@ -21,6 +21,12 @@
 //! evaluated, and the set of red (row, clause) pairs must EQUAL `expected-red.toml`:
 //! a row that turns green without a change to that file fails, and so does a new
 //! red one. The pulse values must equal the baseline to 1e-6 Ω + 1e-9·|Z|.
+//!
+//! Rows of class `holdout` (family H1, `holdout.toml`; user decision 4 of
+//! 2026-12-20) are judged exactly like F1/F2's straight rows, claimed rows under C3
+//! included, and carry the flag HO in the report. Their prediction was committed
+//! before any candidate solve; an exception on a holdout row approved before the
+//! prediction's date is refused.
 //!
 //! Scope is never computed here: it is read from fnec's own coarse-mesh warning
 //! (FND-504), pinned by two controls (`F1.U.n9` warned, `F1.U.n11` not).
@@ -54,6 +60,8 @@ const SCOPE_OUT_CONTROL: &str = "F1.U.n9";
 const SCOPE_IN_CONTROL: &str = "F1.U.n11";
 const CLAIMABLE: [&str; 6] = ["U", "T9", "T27", "T100", "O9", "O27"];
 const CLAIMABLE_FAMILIES: [&str; 2] = ["F1", "F2"];
+/// The row class of the holdout family: judged like `straight`.
+const HOLDOUT: &str = "holdout";
 
 fn data_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/hallen-gate")
@@ -139,6 +147,17 @@ struct Gate {
     expected: Option<(String, Vec<Red>)>,
     claimed: Option<BTreeMap<String, String>>,
     exceptions: Vec<Entry>,
+    holdout: Option<Holdout>,
+}
+
+/// `holdout.toml`: the holdout family's prediction record.
+#[derive(Clone, Debug)]
+struct Holdout {
+    family: String,
+    /// The prediction's date, `YYYY-MM-DD`.
+    date: String,
+    prediction: String,
+    rows: Vec<String>,
 }
 
 fn read(path: &Path) -> String {
@@ -359,6 +378,17 @@ fn load() -> Gate {
                 .to_string(),
         })
         .collect();
+    let holdout = toml_file(&dir.join("holdout.toml")).map(|t| Holdout {
+        family: t["family"].as_str().expect("family").to_string(),
+        date: t["date"].as_str().expect("date").to_string(),
+        prediction: t["prediction"].as_str().expect("prediction").to_string(),
+        rows: t["rows"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .map(|r| r.as_str().expect("a row id").to_string())
+            .collect(),
+    });
     Gate {
         rows,
         fams,
@@ -367,6 +397,7 @@ fn load() -> Gate {
         expected,
         claimed,
         exceptions,
+        holdout,
     }
 }
 
@@ -597,7 +628,7 @@ fn class_of(row_class: &str, fam_status: &str, has_nec: bool, scope_out: bool) -
         Class::OutOfScope
     } else if fam_status == "unsettled" {
         Class::Unsettled
-    } else if row_class != "straight" {
+    } else if row_class != "straight" && row_class != HOLDOUT {
         Class::Reported(row_class.to_string())
     } else {
         Class::Judged
@@ -796,6 +827,9 @@ fn judge(
         };
         let mut flags = Vec::new();
         let low_power = matches!(d_main, Some(dm) if two_u > dm / 2.0);
+        if row.class == HOLDOUT {
+            flags.push("HOLDOUT".to_string());
+        }
         if class == Class::Judged {
             if low_power {
                 flags.push("LOW-POWER".to_string());
@@ -980,12 +1014,50 @@ fn judge(
                     e.deck
                 ));
             }
+            let on_holdout = g.rows.iter().any(|r| r.id == e.deck && r.class == HOLDOUT);
+            if on_holdout {
+                if let Err(m) = holdout_entry_date(&e.deck, &e.approved, g.holdout.as_ref()) {
+                    failures.push(m);
+                }
+            }
         }
     }
     Judgement {
         rows,
         red,
         failures,
+    }
+}
+
+/// An exception on a holdout row must be approved on or after the prediction's
+/// date: `approved` starts with an ISO date `YYYY-MM-DD` not earlier than
+/// `holdout.toml`'s `date` (day granularity; see that file).
+fn holdout_entry_date(id: &str, approved: &str, h: Option<&Holdout>) -> Result<(), String> {
+    let Some(h) = h else {
+        return Err(format!(
+            "{id}: an exception on a holdout row and no holdout.toml"
+        ));
+    };
+    let day = approved.get(..10).unwrap_or_default();
+    let iso = day.len() == 10
+        && day.bytes().enumerate().all(|(i, b)| {
+            if i == 4 || i == 7 {
+                b == b'-'
+            } else {
+                b.is_ascii_digit()
+            }
+        });
+    if !iso {
+        Err(format!(
+            "{id}: an exception on a holdout row needs `approved` to start with its date, got {approved:?}"
+        ))
+    } else if day < h.date.as_str() {
+        Err(format!(
+            "{id}: an exception on a holdout row approved {day}, before the prediction of {}",
+            h.date
+        ))
+    } else {
+        Ok(())
     }
 }
 
@@ -996,7 +1068,7 @@ fn claimed_by_rule(g: &Gate, j: &Judgement) -> BTreeMap<String, String> {
         .iter()
         .filter(|v| {
             let r = fam_of[v.id.as_str()];
-            CLAIMABLE_FAMILIES.contains(&r.family.as_str())
+            (CLAIMABLE_FAMILIES.contains(&r.family.as_str()) || r.class == HOLDOUT)
                 && CLAIMABLE.contains(&r.variant.as_str())
                 && v.class == Class::Judged
                 && !v.low_power
@@ -1197,7 +1269,11 @@ fn report(g: &Gate, j: &Judgement, subject: &str) -> String {
             let mut class = v.class.label();
             for f in &v.flags {
                 class.push(' ');
-                class.push_str(if f == "LOW-POWER" { "LP" } else { "SL" });
+                class.push_str(match f.as_str() {
+                    "LOW-POWER" => "LP",
+                    "HOLDOUT" => "HO",
+                    _ => "SL",
+                });
             }
             let _ = writeln!(
                 s,
@@ -1296,6 +1372,27 @@ fn report(g: &Gate, j: &Judgement, subject: &str) -> String {
             .join(", "),
         g.claimed.as_ref().map(BTreeMap::len).unwrap_or(0)
     );
+    let ho: Vec<&Verdict> = j
+        .rows
+        .iter()
+        .filter(|v| v.flags.iter().any(|f| f == "HOLDOUT"))
+        .collect();
+    if !ho.is_empty() {
+        let _ = writeln!(
+            s,
+            "  holdout {} rows ({} JUDGED), red {}: {}",
+            ho.len(),
+            ho.iter().filter(|v| v.class == Class::Judged).count(),
+            j.red
+                .iter()
+                .filter(|r| ho.iter().any(|v| v.id == r.deck))
+                .count(),
+            g.holdout
+                .as_ref()
+                .map(|h| format!("prediction of {} in holdout.toml", h.date))
+                .unwrap_or_else(|| "NO holdout.toml".into())
+        );
+    }
     for m in &j.failures {
         let _ = writeln!(s, "  FAIL {m}");
     }
@@ -1388,8 +1485,9 @@ fn write_expected_red(commit: &str, red: &[Red]) {
 fn write_claimed(claimed: &BTreeMap<String, String>, g: &Gate) {
     let mut s = String::from(
         "# The pre-registered claimed-fix list (design v2.1 sec. 3; PR 3 spec sec. 7.2): variants\n\
-         # U, T9, T27, T100, O9, O27 of F1 and F2 that are JUDGED and not LOW-POWER on the\n\
-         # pulse baseline. C3 (d_main - d_fix > 2u) is evaluated on them for a fix subject.\n\
+         # U, T9, T27, T100, O9, O27 of F1, F2 and the holdout (class holdout) that are\n\
+         # JUDGED and not LOW-POWER on the pulse baseline. C3 (d_main - d_fix > 2u) is\n\
+         # evaluated on them for a fix subject.\n\
          # Written by HALLEN_GATE_BLESS=claimed.\n",
     );
     let _ = writeln!(s, "schema = 1");
@@ -1881,6 +1979,7 @@ fn port_gate() -> (Gate, BTreeMap<String, C>, BTreeMap<String, C>) {
         expected: None,
         claimed: None,
         exceptions: Vec::new(),
+        holdout: None,
     };
     (g, main, fix)
 }
@@ -2304,4 +2403,94 @@ fn waives_c1_is_guarded() {
     let (c1, f) = waive_c1("F1.T27.n11", half, -0.01);
     assert!(f.iter().any(|m| m.contains("above its ceiling")), "{f:?}");
     assert_eq!(c1, Some(true));
+}
+
+/// Test 13: the holdout (user decision 4, 2026-12-20). `holdout.toml` names exactly
+/// the rows of class `holdout`, all of its family; they are judged like F1/F2 and
+/// their claimable rows are claimed; an exception on one approved before the
+/// prediction's date, or without a date, is refused.
+#[test]
+fn the_holdout_is_registered_and_guarded() {
+    let g = load();
+    let h = g.holdout.clone().expect("holdout.toml is committed");
+    assert!(!h.prediction.trim().is_empty());
+    let classed: BTreeSet<String> = g
+        .rows
+        .iter()
+        .filter(|r| r.class == HOLDOUT)
+        .map(|r| r.id.clone())
+        .collect();
+    let listed: BTreeSet<String> = h.rows.iter().cloned().collect();
+    assert_eq!(
+        classed, listed,
+        "holdout.toml's rows against rows.json's class"
+    );
+    assert_eq!(listed.len(), h.rows.len(), "a row listed twice");
+    assert!(g
+        .rows
+        .iter()
+        .filter(|r| r.class == HOLDOUT)
+        .all(|r| r.family == h.family));
+    assert_eq!(
+        class_of(HOLDOUT, "settled", true, false),
+        Class::Judged,
+        "a holdout row is judged"
+    );
+    assert_eq!(class_of(HOLDOUT, "settled", true, true), Class::OutOfScope);
+    let j = pulse_judgement(&g);
+    let rule = claimed_by_rule(&g, &j);
+    for v in j.rows.iter().filter(|v| classed.contains(&v.id)) {
+        assert!(v.flags.iter().any(|f| f == "HOLDOUT"), "{}", v.id);
+        let r = g.rows.iter().find(|r| r.id == v.id).expect("row");
+        let want =
+            v.class == Class::Judged && !v.low_power && CLAIMABLE.contains(&r.variant.as_str());
+        assert_eq!(
+            rule.contains_key(&v.id),
+            want,
+            "{} on the claimed rule",
+            v.id
+        );
+    }
+    assert!(report(&g, &j, "pulse").contains(" HO "));
+    // The date guard, through the judge on a fix subject.
+    let id = h.rows[0].clone();
+    let (main, scope) = base_values(&g);
+    let entry = |approved: &str| Entry {
+        deck: id.clone(),
+        kind: "worse-than-main".into(),
+        measured_ohm: 1.0,
+        ceiling_ohm: 1.0,
+        u_ohm: 0.0,
+        ledger: "FND-505".into(),
+        approved: approved.into(),
+        ..Entry::default()
+    };
+    let date_fail = |approved: &str| {
+        let mut gg = load();
+        gg.exceptions = vec![entry(approved)];
+        judge(
+            &gg,
+            &scope,
+            &main,
+            &Subject {
+                values: &main,
+                is_fix: true,
+            },
+            &BTreeSet::new(),
+        )
+        .failures
+        .into_iter()
+        .any(|m| m.contains("an exception on a holdout row"))
+    };
+    assert!(
+        date_fail("2026-12-19 user"),
+        "approved before the prediction"
+    );
+    assert!(date_fail("user, 2026-12-21"), "no leading date");
+    assert!(
+        !date_fail(&format!("{} user", h.date)),
+        "on the prediction's date"
+    );
+    assert!(!date_fail("2027-01-05 user"), "after the prediction");
+    assert!(holdout_entry_date(&id, "2027-01-05 user", None).is_err());
 }
