@@ -170,15 +170,15 @@ f = lines[row].split()
 lines[row] = lines[row].replace(f[4], f"{float(f[4]) * 1.01:.4E}")
 refused("7: current altered by 1 %", lim.read_impedance, "\n".join(lines), "F9b N=81", says=("against C",))
 
-# 8. The echo must be the request.
-expect("8: the fixture's echo", accepted("8", lim.check_echo, f9b, f9b_exp, "F9b N=81"), None)
-refused("8: another segment count", lim.check_echo, f9b.replace("TOTAL SEGMENTS USED: 81", "TOTAL SEGMENTS USED: 83"),
+# 8. The echo must be the request (through parse_point, as a run reads it).
+expect("8: the fixture's echo", accepted("8", lim.parse_point, f9b, f9b_exp, "F9b N=81"), complex(86.486, 51.453))
+refused("8: another segment count", lim.parse_point, f9b.replace("TOTAL SEGMENTS USED: 81", "TOTAL SEGMENTS USED: 83"),
         f9b_exp, "F9b N=81")
-refused("8: EK asked, kernel line absent", lim.check_echo, f9b, dict(f9b_exp, ek=True), "F9b N=81")
-refused("8: an LD deck echoing NOT LOADED", lim.check_echo,
+refused("8: EK asked, kernel line absent", lim.parse_point, f9b, dict(f9b_exp, ek=True), "F9b N=81")
+refused("8: an LD deck echoing NOT LOADED", lim.parse_point,
         f9b.replace("ANTENNA ENVIRONMENT", "THIS STRUCTURE IS NOT LOADED\n ANTENNA ENVIRONMENT", 1), f9b_exp, "F9b N=81")
-refused("8: another ground", lim.check_echo, f9b, dict(f9b_exp, env="PERFECT GROUND"), "F9b N=81")
-refused("8: another frequency", lim.check_echo, f9b, dict(f9b_exp, frequency=14.1), "F9b N=81")
+refused("8: another ground", lim.parse_point, f9b, dict(f9b_exp, env="PERFECT GROUND"), "F9b N=81")
+refused("8: another frequency", lim.parse_point, f9b, dict(f9b_exp, frequency=14.1), "F9b N=81")
 
 # 9. The F11 current at the centre, read two ways.
 f11 = (FIX / "F11-n81.out").read_text()
