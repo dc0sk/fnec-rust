@@ -629,7 +629,7 @@
   },
   {
    "id": "H1",
-   "title": "lambda/2, 0.3 mm, centre feed, 14 MHz (holdout, decision 4 of 2026-12-20)",
+   "title": "lambda/2, 0.5 mm, centre feed, 14 MHz (holdout, decision 4 of 2026-12-20)",
    "kind": "uniform",
    "deck": "families/H1.nec",
    "feed": "centre",
@@ -648,10 +648,7 @@
     1215,
     1621,
     1943,
-    2431,
-    2915,
-    3645,
-    4373
+    2431
    ],
    "short": null,
    "ek_ladder": null,

@@ -2,7 +2,8 @@
 # user decision 4 of 2026-12-20, taken after measurement M and Fable's re-review,
 # fnd504-505-review-M.md sec. 3).
 #
-# The holdout is a family no candidate basis has been solved on: lambda/2 at 0.3 mm,
+# The holdout is a family no candidate basis has been solved on: lambda/2 at 0.5 mm
+# (0.3 mm until the second amendment below),
 # 14 MHz, centre-fed, built exactly like F1 and F2 apart from the radius, with the
 # variants U, T9, T27 and E27 at n11, n15, n21 and n31. Its limit comes from
 # scripts/nec2c-limit.py with F2's ladder, extended (amendments below). Its rows carry class "holdout" in rows.json:
@@ -38,3 +39,9 @@ rows = [
 date = "2026-12-20"
 text = "ladder extended to Δ/a ≈ 8 after the first ladder came out unsettled (MP-EDGE on X Mp upper-half); no fnec number on H1 seen"
 ladder_added = [1943, 2431, 2915, 3645, 4373]
+
+[[amendment]]
+date = "2026-12-20"
+text = "radius 0.3 mm -> 0.5 mm after the extended ladder still came out unsettled (MP-EDGE on X Mp upper-half, p at the grid's top 2.0; X at N = 4373, segment/radius 8.16, fell 0.18 ohm below N = 3645); the ladder is cut to segment/radius >= 8 at 0.5 mm (81-2431, top 8.81, as F1's 8.8); no fnec number on H1 seen (user decision of 2026-12-20)"
+radius_m = 0.0005
+ladder_removed = [2915, 3645, 4373]

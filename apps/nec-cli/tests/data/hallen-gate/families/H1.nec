@@ -1,6 +1,6 @@
-CM FND-504 limit H1: lambda/2, 0.3 mm, centre feed (holdout)
+CM FND-504 limit H1: lambda/2, 0.5 mm, centre feed (holdout)
 CE
-GW 1 {N} 0 0 -5.3534368 0 0 5.3534368 0.0003
+GW 1 {N} 0 0 -5.3534368 0 0 5.3534368 0.0005
 GE 0
 EX 0 1 {K} 0 1 0
 FR 0 1 0 0 14 0
