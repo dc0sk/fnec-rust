@@ -1,0 +1,34 @@
+# The Hallén gate's holdout family and its pre-registered prediction (FND-504/505;
+# user decision 4 of 2026-12-20, taken after measurement M and Fable's re-review,
+# fnd504-505-review-M.md sec. 3).
+#
+# The holdout is a family no candidate basis has been solved on: lambda/2 at 0.3 mm,
+# 14 MHz, centre-fed, built exactly like F1 and F2 apart from the radius, with the
+# variants U, T9, T27 and E27 at n11, n15, n21 and n31. Its limit comes from
+# scripts/nec2c-limit.py with F2's ladder. Its rows carry class "holdout" in rows.json:
+# the harness judges them as it judges F1/F2 (C1-C4', claimed rows under C3) and lists
+# them as holdout in its report.
+#
+# The prediction below was committed in the commit that added this file, whose parent
+# is `made_at`, BEFORE any candidate basis was solved on the holdout decks. Only main's
+# pulse basis has been solved on them (baseline.json, expected-red.toml).
+#
+# The rule the harness enforces: an exceptions.toml entry on a holdout row whose
+# `approved` date is earlier than `date` here is refused, and so is one whose
+# `approved` does not start with an ISO date. The check is at day granularity; an
+# entry approved on the prediction's own date is accepted by the harness and is
+# legitimate only if it was approved from product numbers printed after this commit
+# (git log of exceptions.toml shows it).
+schema = 1
+family = "H1"
+date = "2026-12-20"
+made_at = "747689329cc7aa56dee1eea0be71c43e5da76ab3"
+decision = "user decision 4 of 2026-12-20 (fnd504-505-hallen-basis-v2.md, end; fnd504-505-review-M.md sec. 3)"
+candidate = "P4c: hats everywhere, pinned, tip rows (user decision 3 of 2026-12-20)"
+prediction = "P4c passes the amended gate on the holdout with listings and waivers only of the kinds decided on 2026-12-20 (corner-definite listing entries, `waives_c2` on LOW-POWER rows, `waives_c1` under its guards); anything else sends the design back to review."
+rows = [
+  "H1.U.n11", "H1.U.n15", "H1.U.n21", "H1.U.n31",
+  "H1.T9.n11", "H1.T9.n15", "H1.T9.n21", "H1.T9.n31",
+  "H1.T27.n11", "H1.T27.n15", "H1.T27.n21", "H1.T27.n31",
+  "H1.E27.n11", "H1.E27.n15", "H1.E27.n21", "H1.E27.n31",
+]

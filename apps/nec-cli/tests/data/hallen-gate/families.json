@@ -626,6 +626,34 @@
      9
     ]
    }
+  },
+  {
+   "id": "H1",
+   "title": "lambda/2, 0.3 mm, centre feed, 14 MHz (holdout, decision 4 of 2026-12-20)",
+   "kind": "uniform",
+   "deck": "families/H1.nec",
+   "feed": "centre",
+   "observable": "z",
+   "ladder": [
+    81,
+    121,
+    161,
+    243,
+    323,
+    405,
+    485,
+    647,
+    809,
+    971,
+    1215,
+    1621
+   ],
+   "short": null,
+   "ek_ladder": null,
+   "legacy": null,
+   "alias_of": null,
+   "no_limit_reason": null,
+   "gate": true
   }
  ]
 }
