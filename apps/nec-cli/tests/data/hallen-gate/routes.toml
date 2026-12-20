@@ -1,0 +1,118 @@
+# The pulse half of the Hallén route table (design v2.1 sec. 5.4; PR 3 spec sec. 8).
+# One physical wire, the F1 dipole at 21 segments, 14 MHz, 1 mm, spelled once per route.
+# Read by apps/nec-cli/tests/hallen_basis_routes.rs, which builds each spelling and asserts:
+# exit 0, the `diag:` fields that prove the route was forced, and min <= spread <= max.
+#
+# spread = |Z_case - Z_ref| in ohm (R8: |I_case - I_ref| / |I_ref| at the wire centre).
+# ref: "R1" (the plain spelling), "twin" (the case's own twin spelling), or "shunt"
+# (1 / (1/Z_R1 + 0.002), the NT identity). recorded_* is the value this host printed at
+# 2026-12-20 (fnec 0.26.0, product code = main 9751eb0); it is not compared.
+# The tolerances were set after the probes (user decision 6, 2026-12-20): 1e-5 ohm on the
+# identity routes; R4 bracketed 0.03 .. 0.10 ohm around its one measured value.
+# PR 4 adds `linear = { outcome = "refuse" }` to every entry.
+
+schema = 1
+
+[[route]]
+id = "R1"
+spelling = "one GW of 21, EX 0 1 11"
+diag = { route = "plain", drive = "voltage" }
+pulse = { outcome = "agree", recorded_z = [78.75180352513135, 42.33237993081454] }
+
+[[route]]
+id = "R2"
+spelling = "21 one-segment GWs, EX 0 11 1"
+ref = "R1"
+diag = { route = "plain" }
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 1.85e-7 }
+
+[[route]]
+id = "R3"
+spelling = "3 GWs: lower arm of 10 written centre to tip, centre segment, upper arm of 10; feed (2, 1)"
+ref = "R1"
+diag = { route = "paths" }
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 4.13e-8 }
+
+[[route]]
+id = "R3c"
+spelling = "R3 with the lower arm written tip to centre"
+ref = "R1"
+diag = { route = "plain" }
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 4.17e-8 }
+
+[[route]]
+id = "R4"
+spelling = "R3c with the upper arm's radius 0.001002 (a 2e-6 m step)"
+ref = "R1"
+diag = { route = "graph" }
+pulse = { outcome = "agree", max_ohm = 0.10, min_ohm = 0.03, recorded_ohm = 0.0738 }
+
+[[route]]
+id = "R4c"
+spelling = "R3c with the upper arm's radius 0.0010005 (under JUNCTION_TOL_M)"
+ref = "R1"
+diag = { route = "plain" }
+pulse = { outcome = "agree", max_ohm = 0.01, recorded_ohm = 0.00373 }
+
+[[route]]
+id = "R5"
+spelling = "monopole of 11 on GE 1 / GN 1, fed (1, 1); twin: free-space wire of 22 fed on segments 11 and 12"
+ref = "twin"
+diag = { route = "paths", contact = "yes" }
+twin_diag = { route = "plain" }
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 3.0e-10 }
+
+[[route]]
+id = "R6"
+spelling = "R1's wire horizontal 0.25 lambda over GN 1; twin: the wire and its mirror fed +1 V and -1 V"
+ref = "twin"
+diag = { ground = "pec" }
+twin_diag = { ground = "free" }
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 4.88e-8 }
+
+[[route]]
+id = "R7"
+spelling = "R1 with EX 4 1 11 0 1 0"
+ref = "R1"
+diag = { drive = "current" }
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 7.1e-15 }
+
+[[route]]
+id = "R8"
+spelling = "EX 1 1 1 0 90 0 0 on one GW of 21; twin: on 21 one-segment GWs; centre current, text report"
+ref = "twin"
+diag = { drive = "planewave" }
+pulse = { outcome = "agree", max_rel = 2e-6, recorded_rel = 0.0 }
+
+[[route]]
+id = "R9"
+spelling = "R1 with NT 1 11 1 11 0.002 0 0 0 0 0 (a shunt on the feed segment)"
+ref = "shunt"
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 7.1e-15 }
+
+[[route]]
+id = "R10"
+spelling = "R1 with LD 0 1 6 6 50 0 0; twin: R1 with 50 ohm on (1, 6) through --loads-config"
+ref = "twin"
+diag = { loads = "deck" }
+twin_diag = { loads = "config" }
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 0.0 }
+
+[[route]]
+id = "R14"
+spelling = "R1 through --hosts and a local fnec worker --stdio (fake ssh)"
+ref = "R1"
+diag = { mode = "distributed" }
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 0.0 }
+
+[[route]]
+id = "R17"
+spelling = "fnec converge --factors 1,3 on R1: rows[0].meshes[0]"
+ref = "R1"
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 0.0 }
+
+[[route]]
+id = "R18"
+spelling = "fnec match on R1: the load impedance in its JSON"
+ref = "R1"
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 0.0 }

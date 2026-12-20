@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/project/path-inventory.md
 status: living
-last_updated: 2026-12-19
+last_updated: 2026-12-20
 ---
 
 # Path inventory for cross-cutting concerns
@@ -269,12 +269,12 @@ Both now go through named exports of the same decision rather than re-deriving i
 
 | # | Path | Entry point | Covered | Evidence |
 |:--|:-----|:------------|:--------|:---------|
-| 1 | CLI, local solve | `nec-cli/src/solve_session.rs` `solve_hallen_routed` | yes | `apps/nec-cli/tests/receive_junction.rs` |
+| 1 | CLI, local solve | `nec-cli/src/solve_session.rs` `solve_hallen_routed` | yes | `apps/nec-cli/tests/receive_junction.rs`; `apps/nec-cli/tests/hallen_basis_routes.rs` (R1–R6, R9, R10) |
 | 2 | CLI, receive-pattern sweep | `nec_solver::solve_hallen_planewave_routed` | yes | `apps/nec-cli/tests/receive_junction.rs` |
 | 3 | GUI | `nec-gui/src/solve.rs` `solve_hallen_routed` | yes | `apps/nec-gui/tests/gui_smoke.rs` |
 | 4 | Python bindings | `bindings/fnec_py/src/lib.rs` `solve_hallen_routed` | yes | `bindings/fnec_py/tests/test_smoke.py` |
-| 5 | Remote worker | `nec_worker/src/solve.rs` `solve_hallen_routed` | yes | `apps/nec-cli/tests/worker_integration.rs` |
-| 6 | Current-source drive, any frontend | `nec_solver::solve_current_source_hallen` | yes | `apps/nec-cli/tests/ex_cards.rs` |
+| 5 | Remote worker | `nec_worker/src/solve.rs` `solve_hallen_routed` | yes | `apps/nec-cli/tests/worker_integration.rs`; `apps/nec-cli/tests/hallen_basis_routes.rs` (R14) |
+| 6 | Current-source drive, any frontend | `nec_solver::solve_current_source_hallen` | yes | `apps/nec-cli/tests/ex_cards.rs`; `apps/nec-cli/tests/hallen_basis_routes.rs` (R7) |
 | 7 | Caveat suppression | `nec_solver::validate` `feedpoint_at_junction_warnings` | yes | `apps/nec-cli/tests/junction_feedpoint.rs` (`split_dipole_fed_away_does_not_warn`, `degree3_tee_junction_fed_now_solves`); `nec_solver::validate` `an_unrecognised_excitation_is_not_treated_as_a_junction_feedpoint` (the warning's positive control, on the deck's own segments: since FND-251 `build_geometry` refuses the one-segment-stem T it fires on) |
 
 Row 6 is the one that reads as redundant and is not. Its arm must tell
@@ -287,6 +287,16 @@ Row 6 carries straight and collinear wires only. A bent or reversed path, like a
 junction, loop or radius step, is refused with `NeedsRoutedSolve`: its solve is
 row 1's `solve_hallen_routed`, the only one that sees the run's loads and ports
 as gaps (FND-310). The session reaches row 6 only on reducible geometry.
+
+**The route table (FND-504/505, pulse half).** `apps/nec-cli/tests/hallen_basis_routes.rs`
+spells one physical wire (λ/2, 14 MHz, 1 mm, 21 segments) once per route and asserts the
+`diag:` field that proves each route was taken (`route=plain`, `paths`, `graph`,
+`contact=yes`, `ground=pec`, `drive=current`, `drive=planewave`, `loads=deck`/`config`,
+`mode=distributed`) and its spread from the plain spelling, bounded in
+`apps/nec-cli/tests/data/hallen-gate/routes.toml`. No new path: it is evidence on rows 1,
+5 and 6, plus `converge` and `match`, which reach row 1 through the main command. On the
+pulse basis every route agrees to 1.9e-7 Ω or better except the section graph (0.0738 Ω,
+FND-506). PR 4 adds the basis flag's half.
 
 ---
 
