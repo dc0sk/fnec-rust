@@ -1,0 +1,1812 @@
+{
+ "schema": 1,
+ "about": "Pre-registered rows of the FND-504/505 Hallen gate (PR 3 spec sec. 2, with the user's decision of 2026-12-20 adding F2.T100 at n11, n15, n31). Read by scripts/hallen-gate-refs.py and apps/nec-cli/tests/hallen_gate.rs.",
+ "rows": [
+  {
+   "id": "F1.U.n3",
+   "family": "F1",
+   "variant": "U",
+   "mesh": "n3",
+   "class": "straight",
+   "deck": "decks/F1.U.n3.nec",
+   "args": []
+  },
+  {
+   "id": "F1.U.n5",
+   "family": "F1",
+   "variant": "U",
+   "mesh": "n5",
+   "class": "straight",
+   "deck": "decks/F1.U.n5.nec",
+   "args": []
+  },
+  {
+   "id": "F1.U.n9",
+   "family": "F1",
+   "variant": "U",
+   "mesh": "n9",
+   "class": "straight",
+   "deck": "decks/F1.U.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F1.U.n11",
+   "family": "F1",
+   "variant": "U",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F1.U.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F1.U.n15",
+   "family": "F1",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F1.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F1.U.n21",
+   "family": "F1",
+   "variant": "U",
+   "mesh": "n21",
+   "class": "straight",
+   "deck": "decks/F1.U.n21.nec",
+   "args": []
+  },
+  {
+   "id": "F1.U.n31",
+   "family": "F1",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F1.U.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T3.n3",
+   "family": "F1",
+   "variant": "T3",
+   "mesh": "n3",
+   "class": "straight",
+   "deck": "decks/F1.T3.n3.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T3.n5",
+   "family": "F1",
+   "variant": "T3",
+   "mesh": "n5",
+   "class": "straight",
+   "deck": "decks/F1.T3.n5.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T3.n9",
+   "family": "F1",
+   "variant": "T3",
+   "mesh": "n9",
+   "class": "straight",
+   "deck": "decks/F1.T3.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T3.n11",
+   "family": "F1",
+   "variant": "T3",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F1.T3.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T3.n15",
+   "family": "F1",
+   "variant": "T3",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F1.T3.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T3.n21",
+   "family": "F1",
+   "variant": "T3",
+   "mesh": "n21",
+   "class": "straight",
+   "deck": "decks/F1.T3.n21.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T3.n31",
+   "family": "F1",
+   "variant": "T3",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F1.T3.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T9.n3",
+   "family": "F1",
+   "variant": "T9",
+   "mesh": "n3",
+   "class": "straight",
+   "deck": "decks/F1.T9.n3.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T9.n5",
+   "family": "F1",
+   "variant": "T9",
+   "mesh": "n5",
+   "class": "straight",
+   "deck": "decks/F1.T9.n5.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T9.n9",
+   "family": "F1",
+   "variant": "T9",
+   "mesh": "n9",
+   "class": "straight",
+   "deck": "decks/F1.T9.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T9.n11",
+   "family": "F1",
+   "variant": "T9",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F1.T9.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T9.n15",
+   "family": "F1",
+   "variant": "T9",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F1.T9.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T9.n21",
+   "family": "F1",
+   "variant": "T9",
+   "mesh": "n21",
+   "class": "straight",
+   "deck": "decks/F1.T9.n21.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T9.n31",
+   "family": "F1",
+   "variant": "T9",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F1.T9.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T27.n3",
+   "family": "F1",
+   "variant": "T27",
+   "mesh": "n3",
+   "class": "straight",
+   "deck": "decks/F1.T27.n3.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T27.n5",
+   "family": "F1",
+   "variant": "T27",
+   "mesh": "n5",
+   "class": "straight",
+   "deck": "decks/F1.T27.n5.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T27.n9",
+   "family": "F1",
+   "variant": "T27",
+   "mesh": "n9",
+   "class": "straight",
+   "deck": "decks/F1.T27.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T27.n11",
+   "family": "F1",
+   "variant": "T27",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F1.T27.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T27.n15",
+   "family": "F1",
+   "variant": "T27",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F1.T27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T27.n21",
+   "family": "F1",
+   "variant": "T27",
+   "mesh": "n21",
+   "class": "straight",
+   "deck": "decks/F1.T27.n21.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T27.n31",
+   "family": "F1",
+   "variant": "T27",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F1.T27.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T100.n3",
+   "family": "F1",
+   "variant": "T100",
+   "mesh": "n3",
+   "class": "straight",
+   "deck": "decks/F1.T100.n3.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T100.n5",
+   "family": "F1",
+   "variant": "T100",
+   "mesh": "n5",
+   "class": "straight",
+   "deck": "decks/F1.T100.n5.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T100.n9",
+   "family": "F1",
+   "variant": "T100",
+   "mesh": "n9",
+   "class": "straight",
+   "deck": "decks/F1.T100.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T100.n11",
+   "family": "F1",
+   "variant": "T100",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F1.T100.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T100.n15",
+   "family": "F1",
+   "variant": "T100",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F1.T100.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T100.n21",
+   "family": "F1",
+   "variant": "T100",
+   "mesh": "n21",
+   "class": "straight",
+   "deck": "decks/F1.T100.n21.nec",
+   "args": []
+  },
+  {
+   "id": "F1.T100.n31",
+   "family": "F1",
+   "variant": "T100",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F1.T100.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F1.O9.n3",
+   "family": "F1",
+   "variant": "O9",
+   "mesh": "n3",
+   "class": "straight",
+   "deck": "decks/F1.O9.n3.nec",
+   "args": []
+  },
+  {
+   "id": "F1.O9.n5",
+   "family": "F1",
+   "variant": "O9",
+   "mesh": "n5",
+   "class": "straight",
+   "deck": "decks/F1.O9.n5.nec",
+   "args": []
+  },
+  {
+   "id": "F1.O9.n9",
+   "family": "F1",
+   "variant": "O9",
+   "mesh": "n9",
+   "class": "straight",
+   "deck": "decks/F1.O9.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F1.O9.n11",
+   "family": "F1",
+   "variant": "O9",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F1.O9.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F1.O9.n15",
+   "family": "F1",
+   "variant": "O9",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F1.O9.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F1.O9.n21",
+   "family": "F1",
+   "variant": "O9",
+   "mesh": "n21",
+   "class": "straight",
+   "deck": "decks/F1.O9.n21.nec",
+   "args": []
+  },
+  {
+   "id": "F1.O9.n31",
+   "family": "F1",
+   "variant": "O9",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F1.O9.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F1.O27.n3",
+   "family": "F1",
+   "variant": "O27",
+   "mesh": "n3",
+   "class": "straight",
+   "deck": "decks/F1.O27.n3.nec",
+   "args": []
+  },
+  {
+   "id": "F1.O27.n5",
+   "family": "F1",
+   "variant": "O27",
+   "mesh": "n5",
+   "class": "straight",
+   "deck": "decks/F1.O27.n5.nec",
+   "args": []
+  },
+  {
+   "id": "F1.O27.n9",
+   "family": "F1",
+   "variant": "O27",
+   "mesh": "n9",
+   "class": "straight",
+   "deck": "decks/F1.O27.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F1.O27.n11",
+   "family": "F1",
+   "variant": "O27",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F1.O27.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F1.O27.n15",
+   "family": "F1",
+   "variant": "O27",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F1.O27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F1.O27.n21",
+   "family": "F1",
+   "variant": "O27",
+   "mesh": "n21",
+   "class": "straight",
+   "deck": "decks/F1.O27.n21.nec",
+   "args": []
+  },
+  {
+   "id": "F1.O27.n31",
+   "family": "F1",
+   "variant": "O27",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F1.O27.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F1.E9.n3",
+   "family": "F1",
+   "variant": "E9",
+   "mesh": "n3",
+   "class": "straight",
+   "deck": "decks/F1.E9.n3.nec",
+   "args": []
+  },
+  {
+   "id": "F1.E9.n5",
+   "family": "F1",
+   "variant": "E9",
+   "mesh": "n5",
+   "class": "straight",
+   "deck": "decks/F1.E9.n5.nec",
+   "args": []
+  },
+  {
+   "id": "F1.E9.n9",
+   "family": "F1",
+   "variant": "E9",
+   "mesh": "n9",
+   "class": "straight",
+   "deck": "decks/F1.E9.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F1.E9.n11",
+   "family": "F1",
+   "variant": "E9",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F1.E9.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F1.E9.n15",
+   "family": "F1",
+   "variant": "E9",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F1.E9.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F1.E9.n21",
+   "family": "F1",
+   "variant": "E9",
+   "mesh": "n21",
+   "class": "straight",
+   "deck": "decks/F1.E9.n21.nec",
+   "args": []
+  },
+  {
+   "id": "F1.E9.n31",
+   "family": "F1",
+   "variant": "E9",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F1.E9.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F1.E27.n3",
+   "family": "F1",
+   "variant": "E27",
+   "mesh": "n3",
+   "class": "straight",
+   "deck": "decks/F1.E27.n3.nec",
+   "args": []
+  },
+  {
+   "id": "F1.E27.n5",
+   "family": "F1",
+   "variant": "E27",
+   "mesh": "n5",
+   "class": "straight",
+   "deck": "decks/F1.E27.n5.nec",
+   "args": []
+  },
+  {
+   "id": "F1.E27.n9",
+   "family": "F1",
+   "variant": "E27",
+   "mesh": "n9",
+   "class": "straight",
+   "deck": "decks/F1.E27.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F1.E27.n11",
+   "family": "F1",
+   "variant": "E27",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F1.E27.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F1.E27.n15",
+   "family": "F1",
+   "variant": "E27",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F1.E27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F1.E27.n21",
+   "family": "F1",
+   "variant": "E27",
+   "mesh": "n21",
+   "class": "straight",
+   "deck": "decks/F1.E27.n21.nec",
+   "args": []
+  },
+  {
+   "id": "F1.E27.n31",
+   "family": "F1",
+   "variant": "E27",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F1.E27.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F1.G.n3",
+   "family": "F1",
+   "variant": "G",
+   "mesh": "n3",
+   "class": "straight",
+   "deck": "decks/F1.G.n3.nec",
+   "args": []
+  },
+  {
+   "id": "F1.G.n5",
+   "family": "F1",
+   "variant": "G",
+   "mesh": "n5",
+   "class": "straight",
+   "deck": "decks/F1.G.n5.nec",
+   "args": []
+  },
+  {
+   "id": "F1.G.n9",
+   "family": "F1",
+   "variant": "G",
+   "mesh": "n9",
+   "class": "straight",
+   "deck": "decks/F1.G.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F1.G.n11",
+   "family": "F1",
+   "variant": "G",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F1.G.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F1.G.n15",
+   "family": "F1",
+   "variant": "G",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F1.G.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F1.G.n21",
+   "family": "F1",
+   "variant": "G",
+   "mesh": "n21",
+   "class": "straight",
+   "deck": "decks/F1.G.n21.nec",
+   "args": []
+  },
+  {
+   "id": "F1.G.n31",
+   "family": "F1",
+   "variant": "G",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F1.G.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F2.U.n9",
+   "family": "F2",
+   "variant": "U",
+   "mesh": "n9",
+   "class": "straight",
+   "deck": "decks/F2.U.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F2.U.n11",
+   "family": "F2",
+   "variant": "U",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F2.U.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F2.U.n15",
+   "family": "F2",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F2.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F2.U.n31",
+   "family": "F2",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F2.U.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F2.T9.n9",
+   "family": "F2",
+   "variant": "T9",
+   "mesh": "n9",
+   "class": "straight",
+   "deck": "decks/F2.T9.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F2.T9.n11",
+   "family": "F2",
+   "variant": "T9",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F2.T9.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F2.T9.n15",
+   "family": "F2",
+   "variant": "T9",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F2.T9.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F2.T9.n31",
+   "family": "F2",
+   "variant": "T9",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F2.T9.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F2.T27.n9",
+   "family": "F2",
+   "variant": "T27",
+   "mesh": "n9",
+   "class": "straight",
+   "deck": "decks/F2.T27.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F2.T27.n11",
+   "family": "F2",
+   "variant": "T27",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F2.T27.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F2.T27.n15",
+   "family": "F2",
+   "variant": "T27",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F2.T27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F2.T27.n31",
+   "family": "F2",
+   "variant": "T27",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F2.T27.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F2.T100.n11",
+   "family": "F2",
+   "variant": "T100",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F2.T100.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F2.T100.n15",
+   "family": "F2",
+   "variant": "T100",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F2.T100.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F2.T100.n31",
+   "family": "F2",
+   "variant": "T100",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F2.T100.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F2.E27.n9",
+   "family": "F2",
+   "variant": "E27",
+   "mesh": "n9",
+   "class": "straight",
+   "deck": "decks/F2.E27.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F2.E27.n11",
+   "family": "F2",
+   "variant": "E27",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F2.E27.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F2.E27.n15",
+   "family": "F2",
+   "variant": "E27",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F2.E27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F2.E27.n31",
+   "family": "F2",
+   "variant": "E27",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F2.E27.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F3.U.n9",
+   "family": "F3",
+   "variant": "U",
+   "mesh": "n9",
+   "class": "straight",
+   "deck": "decks/F3.U.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F3.U.n11",
+   "family": "F3",
+   "variant": "U",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F3.U.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F3.U.n15",
+   "family": "F3",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F3.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F3.U.n31",
+   "family": "F3",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F3.U.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F3.T9.n9",
+   "family": "F3",
+   "variant": "T9",
+   "mesh": "n9",
+   "class": "straight",
+   "deck": "decks/F3.T9.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F3.T9.n11",
+   "family": "F3",
+   "variant": "T9",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F3.T9.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F3.T9.n15",
+   "family": "F3",
+   "variant": "T9",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F3.T9.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F3.T9.n31",
+   "family": "F3",
+   "variant": "T9",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F3.T9.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F3.T27.n9",
+   "family": "F3",
+   "variant": "T27",
+   "mesh": "n9",
+   "class": "straight",
+   "deck": "decks/F3.T27.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F3.T27.n11",
+   "family": "F3",
+   "variant": "T27",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F3.T27.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F3.T27.n15",
+   "family": "F3",
+   "variant": "T27",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F3.T27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F3.T27.n31",
+   "family": "F3",
+   "variant": "T27",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F3.T27.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F3.E27.n9",
+   "family": "F3",
+   "variant": "E27",
+   "mesh": "n9",
+   "class": "straight",
+   "deck": "decks/F3.E27.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F3.E27.n11",
+   "family": "F3",
+   "variant": "E27",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F3.E27.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F3.E27.n15",
+   "family": "F3",
+   "variant": "E27",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F3.E27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F3.E27.n31",
+   "family": "F3",
+   "variant": "E27",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F3.E27.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F4.U.n5",
+   "family": "F4",
+   "variant": "U",
+   "mesh": "n5",
+   "class": "straight",
+   "deck": "decks/F4.U.n5.nec",
+   "args": []
+  },
+  {
+   "id": "F4.U.n11",
+   "family": "F4",
+   "variant": "U",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F4.U.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F4.U.n15",
+   "family": "F4",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F4.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F4.U.n31",
+   "family": "F4",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F4.U.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F4.T27.n5",
+   "family": "F4",
+   "variant": "T27",
+   "mesh": "n5",
+   "class": "straight",
+   "deck": "decks/F4.T27.n5.nec",
+   "args": []
+  },
+  {
+   "id": "F4.T27.n11",
+   "family": "F4",
+   "variant": "T27",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F4.T27.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F4.T27.n15",
+   "family": "F4",
+   "variant": "T27",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F4.T27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F4.T27.n31",
+   "family": "F4",
+   "variant": "T27",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F4.T27.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F4.E27.n5",
+   "family": "F4",
+   "variant": "E27",
+   "mesh": "n5",
+   "class": "straight",
+   "deck": "decks/F4.E27.n5.nec",
+   "args": []
+  },
+  {
+   "id": "F4.E27.n11",
+   "family": "F4",
+   "variant": "E27",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F4.E27.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F4.E27.n15",
+   "family": "F4",
+   "variant": "E27",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F4.E27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F4.E27.n31",
+   "family": "F4",
+   "variant": "E27",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F4.E27.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F5.U.n9",
+   "family": "F5",
+   "variant": "U",
+   "mesh": "n9",
+   "class": "straight",
+   "deck": "decks/F5.U.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F5.U.n15",
+   "family": "F5",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F5.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F5.U.n21",
+   "family": "F5",
+   "variant": "U",
+   "mesh": "n21",
+   "class": "straight",
+   "deck": "decks/F5.U.n21.nec",
+   "args": []
+  },
+  {
+   "id": "F5.U.n31",
+   "family": "F5",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F5.U.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F5.T27.n9",
+   "family": "F5",
+   "variant": "T27",
+   "mesh": "n9",
+   "class": "straight",
+   "deck": "decks/F5.T27.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F5.T27.n15",
+   "family": "F5",
+   "variant": "T27",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F5.T27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F5.T27.n21",
+   "family": "F5",
+   "variant": "T27",
+   "mesh": "n21",
+   "class": "straight",
+   "deck": "decks/F5.T27.n21.nec",
+   "args": []
+  },
+  {
+   "id": "F5.T27.n31",
+   "family": "F5",
+   "variant": "T27",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F5.T27.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F5.E27.n9",
+   "family": "F5",
+   "variant": "E27",
+   "mesh": "n9",
+   "class": "straight",
+   "deck": "decks/F5.E27.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F5.E27.n15",
+   "family": "F5",
+   "variant": "E27",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F5.E27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F5.E27.n21",
+   "family": "F5",
+   "variant": "E27",
+   "mesh": "n21",
+   "class": "straight",
+   "deck": "decks/F5.E27.n21.nec",
+   "args": []
+  },
+  {
+   "id": "F5.E27.n31",
+   "family": "F5",
+   "variant": "E27",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F5.E27.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F6.U.n15",
+   "family": "F6",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F6.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F6.U.n21",
+   "family": "F6",
+   "variant": "U",
+   "mesh": "n21",
+   "class": "straight",
+   "deck": "decks/F6.U.n21.nec",
+   "args": []
+  },
+  {
+   "id": "F6.U.n31",
+   "family": "F6",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F6.U.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F6.U.n51",
+   "family": "F6",
+   "variant": "U",
+   "mesh": "n51",
+   "class": "straight",
+   "deck": "decks/F6.U.n51.nec",
+   "args": []
+  },
+  {
+   "id": "F6.T27.n15",
+   "family": "F6",
+   "variant": "T27",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F6.T27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F6.T27.n21",
+   "family": "F6",
+   "variant": "T27",
+   "mesh": "n21",
+   "class": "straight",
+   "deck": "decks/F6.T27.n21.nec",
+   "args": []
+  },
+  {
+   "id": "F6.T27.n31",
+   "family": "F6",
+   "variant": "T27",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F6.T27.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F6.T27.n51",
+   "family": "F6",
+   "variant": "T27",
+   "mesh": "n51",
+   "class": "straight",
+   "deck": "decks/F6.T27.n51.nec",
+   "args": []
+  },
+  {
+   "id": "F6.E27.n15",
+   "family": "F6",
+   "variant": "E27",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F6.E27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F6.E27.n21",
+   "family": "F6",
+   "variant": "E27",
+   "mesh": "n21",
+   "class": "straight",
+   "deck": "decks/F6.E27.n21.nec",
+   "args": []
+  },
+  {
+   "id": "F6.E27.n31",
+   "family": "F6",
+   "variant": "E27",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F6.E27.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F6.E27.n51",
+   "family": "F6",
+   "variant": "E27",
+   "mesh": "n51",
+   "class": "straight",
+   "deck": "decks/F6.E27.n51.nec",
+   "args": []
+  },
+  {
+   "id": "F7.U.n15",
+   "family": "F7",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F7.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F7.U.n45",
+   "family": "F7",
+   "variant": "U",
+   "mesh": "n45",
+   "class": "straight",
+   "deck": "decks/F7.U.n45.nec",
+   "args": []
+  },
+  {
+   "id": "F7.T27.n15",
+   "family": "F7",
+   "variant": "T27",
+   "mesh": "n15",
+   "class": "straight",
+   "deck": "decks/F7.T27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F7.T27.n45",
+   "family": "F7",
+   "variant": "T27",
+   "mesh": "n45",
+   "class": "straight",
+   "deck": "decks/F7.T27.n45.nec",
+   "args": []
+  },
+  {
+   "id": "F8.U.n11",
+   "family": "F8",
+   "variant": "U",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F8.U.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F8.U.n31",
+   "family": "F8",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F8.U.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F8.T27.n11",
+   "family": "F8",
+   "variant": "T27",
+   "mesh": "n11",
+   "class": "straight",
+   "deck": "decks/F8.T27.n11.nec",
+   "args": []
+  },
+  {
+   "id": "F8.T27.n31",
+   "family": "F8",
+   "variant": "T27",
+   "mesh": "n31",
+   "class": "straight",
+   "deck": "decks/F8.T27.n31.nec",
+   "args": []
+  },
+  {
+   "id": "S.U.n3",
+   "family": "S",
+   "variant": "U",
+   "mesh": "n3",
+   "class": "short-conductor",
+   "deck": "decks/S.U.n3.nec",
+   "args": []
+  },
+  {
+   "id": "S.U.n5",
+   "family": "S",
+   "variant": "U",
+   "mesh": "n5",
+   "class": "short-conductor",
+   "deck": "decks/S.U.n5.nec",
+   "args": []
+  },
+  {
+   "id": "S.U.n9",
+   "family": "S",
+   "variant": "U",
+   "mesh": "n9",
+   "class": "short-conductor",
+   "deck": "decks/S.U.n9.nec",
+   "args": []
+  },
+  {
+   "id": "F9a.U.n15",
+   "family": "F9a",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "load-lumped",
+   "deck": "decks/F9a.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F9a.U.n45",
+   "family": "F9a",
+   "variant": "U",
+   "mesh": "n45",
+   "class": "load-lumped",
+   "deck": "decks/F9a.U.n45.nec",
+   "args": []
+  },
+  {
+   "id": "F9a.T27.n15",
+   "family": "F9a",
+   "variant": "T27",
+   "mesh": "n15",
+   "class": "load-lumped",
+   "deck": "decks/F9a.T27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F9a.T27.n45",
+   "family": "F9a",
+   "variant": "T27",
+   "mesh": "n45",
+   "class": "load-lumped",
+   "deck": "decks/F9a.T27.n45.nec",
+   "args": []
+  },
+  {
+   "id": "F9b.U.n15",
+   "family": "F9b",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "load-distributed",
+   "deck": "decks/F9b.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F9b.U.n31",
+   "family": "F9b",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "load-distributed",
+   "deck": "decks/F9b.U.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F9b.T27.n15",
+   "family": "F9b",
+   "variant": "T27",
+   "mesh": "n15",
+   "class": "load-distributed",
+   "deck": "decks/F9b.T27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F9b.T27.n31",
+   "family": "F9b",
+   "variant": "T27",
+   "mesh": "n31",
+   "class": "load-distributed",
+   "deck": "decks/F9b.T27.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F10.U.n15",
+   "family": "F10",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "current-source",
+   "deck": "decks/F10.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F10.U.n31",
+   "family": "F10",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "current-source",
+   "deck": "decks/F10.U.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F10.T27.n15",
+   "family": "F10",
+   "variant": "T27",
+   "mesh": "n15",
+   "class": "current-source",
+   "deck": "decks/F10.T27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F10.T27.n31",
+   "family": "F10",
+   "variant": "T27",
+   "mesh": "n31",
+   "class": "current-source",
+   "deck": "decks/F10.T27.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F11.U.n15",
+   "family": "F11",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "plane-wave",
+   "deck": "decks/F11.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F11.U.n31",
+   "family": "F11",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "plane-wave",
+   "deck": "decks/F11.U.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F11.T27.n15",
+   "family": "F11",
+   "variant": "T27",
+   "mesh": "n15",
+   "class": "plane-wave",
+   "deck": "decks/F11.T27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F11.T27.n31",
+   "family": "F11",
+   "variant": "T27",
+   "mesh": "n31",
+   "class": "plane-wave",
+   "deck": "decks/F11.T27.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F12.U.n7",
+   "family": "F12",
+   "variant": "U",
+   "mesh": "n7",
+   "class": "ground-contact",
+   "deck": "decks/F12.U.n7.nec",
+   "args": []
+  },
+  {
+   "id": "F12.U.n15",
+   "family": "F12",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "ground-contact",
+   "deck": "decks/F12.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F12.T27.n7",
+   "family": "F12",
+   "variant": "T27",
+   "mesh": "n7",
+   "class": "ground-contact",
+   "deck": "decks/F12.T27.n7.nec",
+   "args": []
+  },
+  {
+   "id": "F12.T27.n15",
+   "family": "F12",
+   "variant": "T27",
+   "mesh": "n15",
+   "class": "ground-contact",
+   "deck": "decks/F12.T27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F13.U.n15",
+   "family": "F13",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "ground-image",
+   "deck": "decks/F13.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F13.U.n31",
+   "family": "F13",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "ground-image",
+   "deck": "decks/F13.U.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F13.T27.n15",
+   "family": "F13",
+   "variant": "T27",
+   "mesh": "n15",
+   "class": "ground-image",
+   "deck": "decks/F13.T27.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F13.T27.n31",
+   "family": "F13",
+   "variant": "T27",
+   "mesh": "n31",
+   "class": "ground-image",
+   "deck": "decks/F13.T27.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F14.U.n15",
+   "family": "F14",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "ground-finite",
+   "deck": "decks/F14.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "F14.U.n15.somm",
+   "family": "F14",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "ground-finite",
+   "deck": "decks/F14.U.n15.nec",
+   "args": [
+    "--ground-solver",
+    "sommerfeld"
+   ]
+  },
+  {
+   "id": "F14.U.n31",
+   "family": "F14",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "ground-finite",
+   "deck": "decks/F14.U.n31.nec",
+   "args": []
+  },
+  {
+   "id": "F14.U.n31.somm",
+   "family": "F14",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "ground-finite",
+   "deck": "decks/F14.U.n31.nec",
+   "args": [
+    "--ground-solver",
+    "sommerfeld"
+   ]
+  },
+  {
+   "id": "F15L.U.s5",
+   "family": "F15L",
+   "variant": "U",
+   "mesh": "s5",
+   "class": "bend",
+   "deck": "decks/F15L.U.s5.nec",
+   "args": []
+  },
+  {
+   "id": "F15L.U.s15",
+   "family": "F15L",
+   "variant": "U",
+   "mesh": "s15",
+   "class": "bend",
+   "deck": "decks/F15L.U.s15.nec",
+   "args": []
+  },
+  {
+   "id": "F15L.T27.s5",
+   "family": "F15L",
+   "variant": "T27",
+   "mesh": "s5",
+   "class": "bend",
+   "deck": "decks/F15L.T27.s5.nec",
+   "args": []
+  },
+  {
+   "id": "F15L.T27.s15",
+   "family": "F15L",
+   "variant": "T27",
+   "mesh": "s15",
+   "class": "bend",
+   "deck": "decks/F15L.T27.s15.nec",
+   "args": []
+  },
+  {
+   "id": "F15U.U.s1",
+   "family": "F15U",
+   "variant": "U",
+   "mesh": "s1",
+   "class": "bend",
+   "deck": "decks/F15U.U.s1.nec",
+   "args": []
+  },
+  {
+   "id": "F15U.U.s3",
+   "family": "F15U",
+   "variant": "U",
+   "mesh": "s3",
+   "class": "bend",
+   "deck": "decks/F15U.U.s3.nec",
+   "args": []
+  },
+  {
+   "id": "F15U.T27.s1",
+   "family": "F15U",
+   "variant": "T27",
+   "mesh": "s1",
+   "class": "bend",
+   "deck": "decks/F15U.T27.s1.nec",
+   "args": []
+  },
+  {
+   "id": "F15U.T27.s3",
+   "family": "F15U",
+   "variant": "T27",
+   "mesh": "s3",
+   "class": "bend",
+   "deck": "decks/F15U.T27.s3.nec",
+   "args": []
+  },
+  {
+   "id": "F15Z.U.s1",
+   "family": "F15Z",
+   "variant": "U",
+   "mesh": "s1",
+   "class": "bend",
+   "deck": "decks/F15Z.U.s1.nec",
+   "args": []
+  },
+  {
+   "id": "F15Z.U.s3",
+   "family": "F15Z",
+   "variant": "U",
+   "mesh": "s3",
+   "class": "bend",
+   "deck": "decks/F15Z.U.s3.nec",
+   "args": []
+  },
+  {
+   "id": "F15Z.T27.s1",
+   "family": "F15Z",
+   "variant": "T27",
+   "mesh": "s1",
+   "class": "bend",
+   "deck": "decks/F15Z.T27.s1.nec",
+   "args": []
+  },
+  {
+   "id": "F15Z.T27.s3",
+   "family": "F15Z",
+   "variant": "T27",
+   "mesh": "s3",
+   "class": "bend",
+   "deck": "decks/F15Z.T27.s3.nec",
+   "args": []
+  },
+  {
+   "id": "F15V.U.s1",
+   "family": "F15V",
+   "variant": "U",
+   "mesh": "s1",
+   "class": "bend",
+   "deck": "decks/F15V.U.s1.nec",
+   "args": []
+  },
+  {
+   "id": "F15V.U.s3",
+   "family": "F15V",
+   "variant": "U",
+   "mesh": "s3",
+   "class": "bend",
+   "deck": "decks/F15V.U.s3.nec",
+   "args": []
+  },
+  {
+   "id": "F15V.T27.s1",
+   "family": "F15V",
+   "variant": "T27",
+   "mesh": "s1",
+   "class": "bend",
+   "deck": "decks/F15V.T27.s1.nec",
+   "args": []
+  },
+  {
+   "id": "F15V.T27.s3",
+   "family": "F15V",
+   "variant": "T27",
+   "mesh": "s3",
+   "class": "bend",
+   "deck": "decks/F15V.T27.s3.nec",
+   "args": []
+  },
+  {
+   "id": "F16.U.s1",
+   "family": "F16",
+   "variant": "U",
+   "mesh": "s1",
+   "class": "junction",
+   "deck": "decks/F16.U.s1.nec",
+   "args": []
+  },
+  {
+   "id": "F16.U.s3",
+   "family": "F16",
+   "variant": "U",
+   "mesh": "s3",
+   "class": "junction",
+   "deck": "decks/F16.U.s3.nec",
+   "args": []
+  },
+  {
+   "id": "F17.U.s1",
+   "family": "F17",
+   "variant": "U",
+   "mesh": "s1",
+   "class": "radius-step",
+   "deck": "decks/F17.U.s1.nec",
+   "args": []
+  },
+  {
+   "id": "F17.T27.s1",
+   "family": "F17",
+   "variant": "T27",
+   "mesh": "s1",
+   "class": "radius-step",
+   "deck": "decks/F17.T27.s1.nec",
+   "args": []
+  }
+ ]
+}

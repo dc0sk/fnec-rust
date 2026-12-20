@@ -303,8 +303,9 @@ def read_impedance(text: str, label: str) -> complex:
     return za
 
 
-def read_current(text: str, seg: int, label: str) -> complex:
-    """I on segment `seg` read two ways (spec sec. 5.3)."""
+def read_current(text: str, seg: int, label: str, tag: int = 1) -> complex:
+    """I on segment `seg` (nec2c's absolute number) of tag `tag`, read two ways
+    (spec sec. 5.3). The row must be on `tag` at z = 0, the wire's centre."""
     lines = text.split("\n")
     heads = _section(lines, "CURRENTS AND LOCATION")
     if not heads:
@@ -319,7 +320,7 @@ def read_current(text: str, seg: int, label: str) -> complex:
             break
     if found is None:
         raise Refusal(f"{label}: no current row for segment {seg}")
-    if found[1] != "1" or found[4] not in ("0.0000", "-0.0000"):
+    if found[1] != str(tag) or found[4] not in ("0.0000", "-0.0000"):
         raise Refusal(f"{label}: segment {seg} is tag {found[1]} at z = {found[4]}, not the wire's centre")
     ia = complex(float(found[6]), float(found[7]))
     ib = float(found[8]) * complex(math.cos(math.radians(float(found[9]))), math.sin(math.radians(float(found[9]))))
