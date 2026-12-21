@@ -13,6 +13,7 @@ pub mod frequency;
 pub mod geometry;
 pub mod ground_contact;
 pub mod hallen_session;
+mod hat_elem;
 pub mod linear;
 pub mod lnetwork;
 pub mod loads;
