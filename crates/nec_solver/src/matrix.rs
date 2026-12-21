@@ -23,6 +23,7 @@
 use num_complex::Complex64;
 
 use crate::geometry::{GroundModel, Segment};
+use crate::hallen_basis::HallenBasis;
 
 // ---------------------------------------------------------------------------
 // Physical constants (SI)
@@ -89,6 +90,14 @@ pub struct ZMatrix {
     /// one-segment `GW` four times its neighbour's length put the reactance 26 Ω
     /// off. Empty means equal lengths, the case for a matrix built by hand.
     seg_lengths: Vec<f64>,
+    /// Which Hallén current expansion the entries were integrated for (FND-504).
+    ///
+    /// Every constructor and assembler sets [`HallenBasis::Pulse`]; read by the
+    /// Hallén solvers and the residual, which refuse a matrix of another basis
+    /// than their own. A Pocklington matrix ([`assemble_pocklington_matrix`]) and
+    /// a hand-built test matrix carry `Pulse` too, a label on a thing it does not
+    /// describe; harmless, because nothing reads the tag off a Pocklington matrix.
+    basis: HallenBasis,
 }
 
 impl ZMatrix {
@@ -98,6 +107,7 @@ impl ZMatrix {
             n,
             data: vec![Complex64::new(0.0, 0.0); n * n],
             seg_lengths: Vec::new(),
+            basis: HallenBasis::Pulse,
         }
     }
 
@@ -116,7 +126,25 @@ impl ZMatrix {
             n,
             data,
             seg_lengths: Vec::new(),
+            basis: HallenBasis::Pulse,
         }
+    }
+
+    /// Which Hallén current expansion the entries were integrated for (FND-504).
+    pub fn basis(&self) -> HallenBasis {
+        self.basis
+    }
+
+    /// This matrix with its basis tag replaced, entries untouched.
+    ///
+    /// Test apparatus: in this release it is the only way to hold a
+    /// [`HallenBasis::Linear`] matrix, and it exists so the solvers' and the
+    /// residual's basis checks can be seen to fail. The linear fill (FND-504's
+    /// PR 5) replaces any production use; there is none.
+    #[doc(hidden)]
+    pub fn retagged(mut self, basis: HallenBasis) -> Self {
+        self.basis = basis;
+        self
     }
 
     /// The segment lengths this matrix was assembled from (empty if unknown).

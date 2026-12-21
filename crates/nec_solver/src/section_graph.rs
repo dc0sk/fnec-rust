@@ -703,6 +703,7 @@ impl GraphSystem {
         k: f64,
         gaps: &NodeGaps,
     ) -> Result<Self, SolveError> {
+        crate::linear::require_pulse_matrix(z)?;
         let n = z.n;
         let ns = graph.sections.len();
         let cols = n + 2 * ns;
@@ -1231,5 +1232,27 @@ mod corner_parallel_tests {
         twice.sections[1].signs.push(sign);
         twice.sections[1].s_mid.push(s_mid);
         assert!(GraphSystem::build(&z, &segs, &twice, &sources, k, &gaps).is_err());
+    }
+
+    /// FND-504: a matrix tagged for the linear basis is refused by the graph
+    /// system, which is built for the pulse basis.
+    #[test]
+    fn a_linear_basis_matrix_is_refused_by_the_graph_system() {
+        let deck = nec_parser::parse(DECKS[2]).expect("deck parses").deck;
+        let segs = build_geometry(&deck).expect("geometry");
+        let ground = ground_model_from_deck(&deck);
+        let sources = corner_sources(&segs, &ground, F_HZ);
+        let z = crate::matrix::assemble_z_matrix_with_ground(&segs, F_HZ, &ground)
+            .retagged(crate::HallenBasis::Linear);
+        let k = 2.0 * std::f64::consts::PI * F_HZ / crate::constants::C0;
+        let gaps = NodeGaps::new(&segs, vec![0], &[]);
+        let graph = build_section_graph(&segs).expect("a section graph");
+        assert_eq!(
+            GraphSystem::build(&z, &segs, &graph, &sources, k, &gaps).err(),
+            Some(SolveError::BasisMismatch {
+                matrix: crate::HallenBasis::Linear,
+                solver: crate::HallenBasis::Pulse,
+            })
+        );
     }
 }

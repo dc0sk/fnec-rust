@@ -196,7 +196,8 @@ use nec_report::{
 use nec_solver::{
     assemble_pocklington_matrix, assemble_z_matrix_with_ground, build_hallen_rhs,
     scale_excitation_for_pulse_rhs, solve, solve_hallen, solve_hallen_sinusoidal_basis,
-    solve_with_continuity_basis_per_wire, FarFieldPoint, GroundModel, Segment, ZMatrix,
+    solve_with_continuity_basis_per_wire, ConfirmedBasis, FarFieldPoint, GroundModel, HallenBasis,
+    Segment, ZMatrix,
 };
 use num_complex::Complex64;
 
@@ -321,6 +322,9 @@ pub(super) struct FrequencySolveResult {
     /// (judged by `--sin-fallback-rel-max`) and the pulse and continuity bases
     /// (printed, not judged).
     pub(super) hallen_rel_res: Option<f64>,
+    /// The Hallén basis this point answered in, confirmed against the one asked
+    /// for (FND-504); `None` for a solver with no Hallén basis.
+    pub(super) hallen_basis: Option<ConfirmedBasis>,
 }
 
 /// The `exec` a point actually ran: `gpu` only when the device solved it.
@@ -356,6 +360,9 @@ pub(super) struct SweepPointSummary {
     /// consumer that never reads stderr can tell a corrected `Z` from a
     /// declined one (FND-488).
     pub(super) gsolver: Option<&'static str>,
+    /// The Hallén basis the point answered in (FND-504); the JSON record carries
+    /// it as `hallen_basis`, absent where `None` (a solver with no Hallén basis).
+    pub(super) hallen_basis: Option<ConfirmedBasis>,
 }
 
 /// One feedpoint of a [`SweepPointSummary`].
@@ -444,6 +451,7 @@ fn plane_wave_receive_sweep(
     freq_hz: f64,
     ground: &GroundModel,
     loads: &[Complex64],
+    hallen_basis: HallenBasis,
 ) -> Result<Vec<nec_report::ReceivePatternRow>, String> {
     let ex = deck
         .cards
@@ -465,7 +473,11 @@ fn plane_wave_receive_sweep(
     // incident field its reflected wave (FND-170).
     // The loads in full — deck LD and --loads-config — so the plan builds its own
     // loaded matrix and never reads `z_mat`'s stamps (FND-197).
-    let plan = nec_solver::plan_hallen_planewave(segs, freq_hz, ground, loads);
+    let plan = nec_solver::plan_hallen_planewave(segs, freq_hz, ground, loads, hallen_basis)
+        .map_err(|e| e.to_string())?;
+    // The output-layer check of this table (FND-504): the plan answers in the basis
+    // asked for, or the sweep prints nothing.
+    HallenBasis::confirm(hallen_basis, plan.basis()).map_err(|e| e.to_string())?;
     let mut raw: Vec<(f64, f64, f64)> = Vec::new(); // (θ, φ, peak|I|)
     for it in 0..n_theta {
         for ip in 0..n_phi {
@@ -1549,6 +1561,9 @@ pub(super) fn frequencies_from_fr(deck: &nec_model::deck::NecDeck) -> Vec<f64> {
 /// no-frequency refusal names a remedy the route can take (FND-070).
 pub(crate) struct ProbeConfig<'a> {
     pub(crate) solver_mode: SolverMode,
+    /// The Hallén basis asked for (FND-504): `--hallen-basis` resolved, or
+    /// [`nec_solver::DEFAULT_HALLEN_BASIS`] for a route that takes no flag.
+    pub(crate) hallen_basis: HallenBasis,
     pub(crate) ground_solver: GroundSolver,
     pub(crate) execution_mode: ExecutionMode,
     /// Joined on a refusal of the geometry the MPIE would solve.
@@ -1585,6 +1600,9 @@ pub(crate) struct ProbePoint {
     pub(crate) sommerfeld_outcome: SommerfeldOutcome,
     /// See [`FrequencySolveResult::sommerfeld_would_apply`].
     pub(crate) sommerfeld_would_apply: bool,
+    /// The Hallén basis the point answered in, confirmed (FND-504); `None` for a
+    /// solver with no Hallén basis. `fnec converge` prints it, never the flag.
+    pub(crate) hallen_basis: Option<ConfirmedBasis>,
 }
 
 /// Solve a parsed deck for its feedpoints, as a helper route does: the geometry,
@@ -1742,6 +1760,7 @@ pub(crate) fn probe_feedpoints(
                 origin: DeviceOrigin::ExplicitGpu,
                 sweep: false,
             },
+            cfg.hallen_basis,
         )?;
         // A probe is not a sweep point: each one still says so itself, as
         // before the sweep caveat was aggregated (FND-069).
@@ -1761,6 +1780,7 @@ pub(crate) fn probe_feedpoints(
             diag_line: solved.diag_line,
             sommerfeld_outcome: solved.sommerfeld_outcome,
             sommerfeld_would_apply: solved.sommerfeld_would_apply,
+            hallen_basis: solved.hallen_basis,
         });
     }
     if let Some(remedies) = low_ground_after_solve {
@@ -1803,6 +1823,7 @@ struct GpuResidentPlan {
 /// `nec_accel::MIN_GPU_RESIDENT_SEGS` segments, and an excitation outside the
 /// homogeneous span (FND-227). Every condition but the adapter: a device that is
 /// missing or fails declines at run time, and says so on stderr.
+#[allow(clippy::too_many_arguments)]
 fn gpu_resident_plan(
     deck: &nec_model::deck::NecDeck,
     segs: &[Segment],
@@ -1811,11 +1832,20 @@ fn gpu_resident_plan(
     solver_mode: SolverMode,
     execution_mode: ExecutionMode,
     freq_hz: f64,
+    hallen_basis: HallenBasis,
 ) -> Result<Option<GpuResidentPlan>, String> {
     if execution_mode != ExecutionMode::Gpu
         || !matches!(solver_mode, SolverMode::Hallen)
         || segs.len() < nec_accel::MIN_GPU_RESIDENT_SEGS
-        || nec_solver::gpu_resident_decline(deck, segs, ground, &[freq_hz], laplace_loads).is_some()
+        || nec_solver::gpu_resident_decline(
+            deck,
+            segs,
+            ground,
+            &[freq_hz],
+            laplace_loads,
+            hallen_basis,
+        )
+        .is_some()
     {
         return Ok(None);
     }
@@ -2009,6 +2039,7 @@ pub(super) fn solve_frequency_point(
     tables: PointTables,
     pattern_fields: PatternFields,
     device: RunDevice,
+    hallen_basis: HallenBasis,
 ) -> Result<FrequencySolveResult, String> {
     let device_origin = device.origin;
     // A feedpoints-only point builds no pattern, whatever the caller holds.
@@ -2058,6 +2089,7 @@ pub(super) fn solve_frequency_point(
         solver_mode,
         execution_mode,
         freq_hz,
+        hallen_basis,
     )?;
     let mut z_mat = match solver_mode {
         // In f64 on the CPU, a resident point too. The device fills its own f32
@@ -2200,6 +2232,9 @@ pub(super) fn solve_frequency_point(
     // not say: the label read `gpu(cpu-fallback)` on every point, including the
     // ones the device solved.
     let mut ran_on_gpu = false;
+    // The Hallén basis the arm that ran solved in (FND-504): the tag of the
+    // matrix it solved, the device's one basis, or `None` off the Hallén family.
+    let mut solved_basis: Option<HallenBasis> = None;
     let (i_vec, diag_res, diag_label) = match solver_mode {
         SolverMode::Hallen => {
             // One decision, shared with the GUI, the bindings and the worker
@@ -2242,12 +2277,16 @@ pub(super) fn solve_frequency_point(
                 // Against `z_mat`, the CPU's f64 fill: the device's currents
                 // checked against the problem, not against the device's own f32
                 // matrix (FND-307).
+                // The device solved its own fill in its one basis; the f64 check
+                // is over `z_mat`, which must carry the same (FND-504).
                 let res = nec_solver::ResidualInputs::plain(
                     h,
                     hallen_rhs.rhs.clone(),
                     merged_endpoints.clone(),
+                    nec_solver::GPU_RESIDENT_BASIS,
                 )
-                .residual(&z_mat, &sol.currents);
+                .residual(&z_mat, &sol.currents)
+                .map_err(|e| e.to_string())?;
                 let max = nec_solver::validate::device_residual_max()?;
                 match nec_solver::validate::device_residual_decline(
                     device_origin.label(),
@@ -2261,6 +2300,7 @@ pub(super) fn solve_frequency_point(
 
             if let Some((currents, res)) = device {
                 ran_on_gpu = true;
+                solved_basis = Some(nec_solver::GPU_RESIDENT_BASIS);
                 (
                     currents,
                     Some((res, nec_solver::validate::ResidualKind::DeviceSolveF64)),
@@ -2273,8 +2313,10 @@ pub(super) fn solve_frequency_point(
                     &mut z_mat,
                     freq_hz,
                     &stamps.diagonal,
+                    hallen_basis,
                 )
                 .map_err(|e| e.to_string())?;
+                solved_basis = Some(routed.basis);
                 current_source_port = routed.port_voltage;
                 network_branch.clone_from(&routed.network_branch);
                 // Computed by the session against the system it solved, corner term
@@ -2389,8 +2431,13 @@ pub(super) fn solve_frequency_point(
                     h,
                     hallen_rhs.rhs.clone(),
                     sin_endpoints.clone(),
+                    z_mat.basis(),
                 )
-                .residual(&z_mat, &sol.currents);
+                .residual(&z_mat, &sol.currents)
+                .map_err(|e| e.to_string())?;
+                // The sinusoidal solver projects the Hallén matrix it was handed,
+                // and so does its fallback below.
+                solved_basis = Some(z_mat.basis());
                 sin_rel_res = Some(r);
                 if r <= sin_fallback_rel_max {
                     (
@@ -2426,8 +2473,10 @@ pub(super) fn solve_frequency_point(
                         h2,
                         hallen_rhs.rhs.clone(),
                         sin_endpoints.clone(),
+                        z_mat.basis(),
                     )
-                    .residual(&z_mat, &hallen_sol.currents);
+                    .residual(&z_mat, &hallen_sol.currents)
+                    .map_err(|e| e.to_string())?;
                     (
                         hallen_sol.currents,
                         Some((res2, nec_solver::validate::ResidualKind::HallenF64)),
@@ -2446,6 +2495,29 @@ pub(super) fn solve_frequency_point(
                     .map_err(|e| format!("--solver mpie: {e}"))?;
             // The MPIE computes no residual: "n/a", not a perfect 0 (FND-306).
             (currents, None, "mpie")
+        }
+    };
+
+    // The output-layer check (FND-504), before anything of this point is built or
+    // printed: the basis solved must be the one asked for. The sinusoidal solver is
+    // pinned to the pulse basis for good (`--hallen-basis` is a usage error with
+    // it); the other solvers have no Hallén basis.
+    let requested_basis = match solver_mode {
+        SolverMode::Hallen => Some(hallen_basis),
+        SolverMode::Sinusoidal => Some(HallenBasis::Pulse),
+        SolverMode::Pulse | SolverMode::Continuity | SolverMode::Mpie => None,
+    };
+    let confirmed_basis = match (requested_basis, solved_basis) {
+        (Some(requested), Some(solved)) => {
+            Some(HallenBasis::confirm(requested, solved).map_err(|e| e.to_string())?)
+        }
+        (None, None) => None,
+        (requested, solved) => {
+            return Err(format!(
+            "internal: the {} solver asked for Hallén basis {requested:?} and solved {solved:?} \
+                 (FND-504)",
+            solver_mode.as_flag()
+        ))
         }
     };
 
@@ -2692,7 +2764,15 @@ pub(super) fn solve_frequency_point(
 
     // PH9-CHK-001: incident-plane-wave receive-pattern sweep (NTHETA·NPHI > 1).
     let receive_pattern_table = if deck_has_plane_wave(deck) {
-        plane_wave_receive_sweep(deck, segs, &z_mat, freq_hz, ground, &stamps.diagonal)?
+        plane_wave_receive_sweep(
+            deck,
+            segs,
+            &z_mat,
+            freq_hz,
+            ground,
+            &stamps.diagonal,
+            hallen_basis,
+        )?
     } else {
         Vec::new()
     };
@@ -2760,6 +2840,7 @@ pub(super) fn solve_frequency_point(
             })
             .collect(),
         gsolver: sommerfeld_outcome.gsolver_label(),
+        hallen_basis: confirmed_basis,
     });
     let report = PointOutput::Tables(Box::new(PointReport {
         solver_mode: diag_label.to_string(),
@@ -2781,6 +2862,7 @@ pub(super) fn solve_frequency_point(
             .any(|c| matches!(c, Card::Rp(rp) if rp.normalize)),
         avg_power_gain,
         power_budget,
+        hallen_basis: confirmed_basis.map(ConfirmedBasis::label),
     }));
     let diag_line = format!(
         "diag: mode={diag_label} pulse_rhs={} exec={} freq_mhz={:.6} abs_res={} rel_res={} diag_spread={:.6e} sin_rel_res={} sin_fallback_rel_max={:.6e} {}",
@@ -2806,6 +2888,7 @@ pub(super) fn solve_frequency_point(
             pattern_on_device: rp_on_device,
             near_field_points,
             tables,
+            current_basis: confirmed_basis,
         }),
     );
 
@@ -2838,6 +2921,7 @@ pub(super) fn solve_frequency_point(
         ran_on_gpu,
         sommerfeld_outcome,
         sommerfeld_would_apply,
+        hallen_basis: confirmed_basis,
     })
 }
 
@@ -2864,6 +2948,9 @@ pub(super) struct DecisionInputs<'a> {
     /// Which tables the point built; a table the deck asked for and the point
     /// skipped reads `skipped`, not `none` (FND-359).
     pub(super) tables: PointTables,
+    /// The Hallén basis the point answered in, confirmed (FND-504): the last key,
+    /// `current_basis=pulse|linear`, or `n/a` for a solver with none.
+    pub(super) current_basis: Option<ConfirmedBasis>,
 }
 
 /// `key=value` fields appended to the `diag:` line; see [`DecisionInputs`].
@@ -2937,9 +3024,13 @@ pub(super) fn decision_record(d: &DecisionInputs<'_>) -> String {
     // own for every output that must add the image (FND-201).
     let contact = matches!(d.ground, GroundModel::PerfectConductor)
         && nec_solver::ground_contact::touches_ground(d.segs);
+    // The basis the solve answered in, not the flag (FND-504); `route=` names the
+    // homogeneous basis (plain, paths, graph), a different axis.
+    let current_basis = d.current_basis.map_or("n/a", ConfirmedBasis::label);
     format!(
         "route={route} contact={} drive={drive} ground={ground} gsolver={gsolver} \
-         loads={loads} fill_exec={fill} solve_exec={solve} rp_exec={rp} nf_exec={nf}",
+         loads={loads} fill_exec={fill} solve_exec={solve} rp_exec={rp} nf_exec={nf} \
+         current_basis={current_basis}",
         if contact { "yes" } else { "no" }
     )
 }

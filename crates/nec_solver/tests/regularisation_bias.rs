@@ -32,7 +32,8 @@ fn a_tiny_dipole_is_not_biased_by_the_regularisation() {
     let segs = build_geometry(&deck).expect("geometry");
     let f = 14.2e6;
     let mut z = assemble_z_matrix_with_ground(&segs, f, &ground_model_from_deck(&deck));
-    let routed = solve_hallen_routed(&deck, &segs, &mut z, f, &[]).expect("solves");
+    let routed = solve_hallen_routed(&deck, &segs, &mut z, f, &[], nec_solver::HallenBasis::Pulse)
+        .expect("solves");
     // nec2c numbers the deck's segments (FND-227).
     let feed = find_deck_segment(&segs, 1, 11).expect("feed");
     let zin = Complex64::new(1.0, 0.0) / routed.source_current(feed);

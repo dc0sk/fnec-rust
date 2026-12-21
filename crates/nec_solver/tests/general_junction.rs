@@ -399,7 +399,15 @@ fn a_bent_end_to_start_chain_takes_the_path_basis() {
         let deck = nec_parser::parse(text).expect("parses").deck;
         let segs = build_geometry(&deck).expect("geometry");
         let mut z = assemble_z_matrix_with_ground(&segs, 14.2e6, &ground_model_from_deck(&deck));
-        let routed = solve_hallen_routed(&deck, &segs, &mut z, 14.2e6, &[]).expect("solves");
+        let routed = solve_hallen_routed(
+            &deck,
+            &segs,
+            &mut z,
+            14.2e6,
+            &[],
+            nec_solver::HallenBasis::Pulse,
+        )
+        .expect("solves");
         let idx = segs
             .iter()
             .position(|s| s.tag == feed.0 && s.tag_index == feed.1)

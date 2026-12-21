@@ -271,9 +271,11 @@ fn converge_and_match_carry_the_decline() {
     let somm_rows: Vec<String> = mesh_rows(&somm)
         .iter()
         .map(|l| {
-            l.strip_suffix(tag)
-                .unwrap_or_else(|| panic!("no `{tag}`: {l}"))
-                .to_string()
+            // The tag sits before the line's last field, ` BASIS pulse` (FND-504).
+            l.strip_suffix(" BASIS pulse")
+                .and_then(|l| l.strip_suffix(tag))
+                .map(|l| format!("{l} BASIS pulse"))
+                .unwrap_or_else(|| panic!("no `{tag} BASIS pulse`: {l}"))
         })
         .collect();
     assert_eq!(
@@ -490,7 +492,7 @@ fn converge_below_the_band_compares_its_meshes() {
         meshes.len() == 2
             && meshes
                 .iter()
-                .all(|m| m.ends_with(&format!("GSOLVER {BELOW_BAND}"))),
+                .all(|m| m.ends_with(&format!("GSOLVER {BELOW_BAND} BASIS pulse"))),
         "{out}"
     );
     assert!(

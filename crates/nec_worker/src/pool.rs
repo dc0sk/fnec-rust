@@ -11,6 +11,7 @@ use crate::controller::LocalWorkerHandle;
 use crate::hosts::HostEntry;
 use crate::protocol::{TaskMessage, TaskResult};
 use crate::ssh_worker::SshWorkerHandle;
+use nec_solver::HallenBasis;
 
 /// A handle to a single worker, either local or remote.
 #[derive(Debug)]
@@ -45,6 +46,25 @@ impl WorkerHandle {
                     },
                     crate::protocol::MESH
                 )));
+            }
+        }
+        // The same for the Hallén basis (FND-504): a worker that ignored the
+        // task's basis string — or answered in another — fails the task. An old
+        // worker's reply has no field and reads `"pulse"`, which is what it
+        // solves; it refuses `"hallen-linear"` itself.
+        if let TaskResult::Ok { hallen_basis, .. } = &result {
+            if let Some(want) = HallenBasis::from_worker_basis(&task.solver_config.basis) {
+                if HallenBasis::from_flag(hallen_basis) != Some(want) {
+                    return Err(crate::DispatchError::Task(format!(
+                        "worker {} answered in the {hallen_basis} Hallén basis and {} was \
+                         asked for (FND-504)",
+                        self.label(),
+                        match want {
+                            HallenBasis::Pulse => "pulse",
+                            HallenBasis::Linear => "linear",
+                        }
+                    )));
+                }
             }
         }
         Ok(result)

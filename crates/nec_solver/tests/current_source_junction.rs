@@ -43,7 +43,15 @@ fn ex(excitation_type: u32, tag: u32, seg: u32, v_re: f64, v_im: f64) -> ExCard 
 /// side of this identity already runs the production grouping.
 fn voltage_source_z(deck: &NecDeck, segs: &[Segment], feed_tag: u32, feed_seg: u32) -> Complex64 {
     let mut z = assemble_z_matrix_with_ground(segs, FREQ, &GroundModel::FreeSpace);
-    let routed = nec_solver::solve_hallen_routed(deck, segs, &mut z, FREQ, &[]).unwrap();
+    let routed = nec_solver::solve_hallen_routed(
+        deck,
+        segs,
+        &mut z,
+        FREQ,
+        &[],
+        nec_solver::HallenBasis::Pulse,
+    )
+    .unwrap();
     let idx = segs
         .iter()
         .position(|s| s.tag == feed_tag && s.tag_index == feed_seg)
@@ -79,8 +87,15 @@ fn current_source_z(
     // is gone: a current source is now the voltage solve rescaled (FND-118), and a
     // non-trivial path is the routed solve's alone — the library entry refuses it
     // (FND-310). These decks carry no loads, so the diagonal is empty.
-    let routed =
-        nec_solver::solve_hallen_routed(&d, segs, &mut z, FREQ, &[]).expect("current-source solve");
+    let routed = nec_solver::solve_hallen_routed(
+        &d,
+        segs,
+        &mut z,
+        FREQ,
+        &[],
+        nec_solver::HallenBasis::Pulse,
+    )
+    .expect("current-source solve");
     let src_seg = segs
         .iter()
         .position(|s| s.tag == feed_tag && s.tag_index == feed_seg)

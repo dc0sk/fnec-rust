@@ -258,6 +258,7 @@ fn collinear_chain_recovers_single_wire_plane_wave_currents() {
             &z,
             FREQ,
             &nec_solver::build_deck_stamps(deck, &segs, FREQ).diagonal,
+            nec_solver::HallenBasis::Pulse,
         )
         .expect("a collinear split is one conductor, not a junction");
         // nec2c numbers the deck's segments (FND-227).

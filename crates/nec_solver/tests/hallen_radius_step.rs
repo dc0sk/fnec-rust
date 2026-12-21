@@ -37,7 +37,15 @@ fn z_routed(text: &str) -> Complex64 {
     let segs = build_geometry(&deck).expect("geometry");
     let mut z = assemble_z_matrix_with_ground(&segs, F, &ground_model_from_deck(&deck));
     let loads = build_deck_stamps(&deck, &segs, F).diagonal;
-    let routed = solve_hallen_routed(&deck, &segs, &mut z, F, &loads).expect("solves");
+    let routed = solve_hallen_routed(
+        &deck,
+        &segs,
+        &mut z,
+        F,
+        &loads,
+        nec_solver::HallenBasis::Pulse,
+    )
+    .expect("solves");
     let idx = segs
         .iter()
         .position(|s| s.tag == 2 && s.tag_index == 23)

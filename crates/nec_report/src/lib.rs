@@ -160,6 +160,12 @@ pub struct ReportInput<'a> {
     /// figure quoted from the report names its binary (FND-264). Printed last, as
     /// its own section, so every earlier line keeps its position. `None` omits it.
     pub build: Option<&'a str>,
+    /// The Hallén basis the solve answered in, confirmed against the one asked
+    /// for — `pulse` or `linear` — printed as a one-line `HALLEN_BASIS` section
+    /// immediately before `FNEC_BUILD`, so no earlier line moves (FND-504).
+    /// `None` for a solver with no Hallén basis (pulse, continuity, MPIE), and
+    /// then omitted.
+    pub hallen_basis: Option<&'a str>,
     pub frequency_hz: f64,
     pub rows: &'a [FeedpointRow],
     /// Source-definition table captured from EX cards.
@@ -214,6 +220,8 @@ pub struct PointReport {
     pub avg_power_gain: Option<f64>,
     /// NEC-2's power budget; `None` when nothing is driven (a receive deck).
     pub power_budget: Option<PowerBudget>,
+    /// [`ReportInput::hallen_basis`].
+    pub hallen_basis: Option<&'static str>,
 }
 
 /// One frequency point's power budget as NEC-2 reports it (PAR-011): watts,
@@ -250,6 +258,7 @@ impl PointReport {
             pulse_rhs: &self.pulse_rhs,
             caveat: self.caveat.as_deref(),
             build: None,
+            hallen_basis: self.hallen_basis,
             frequency_hz: self.frequency_hz,
             rows: &self.rows,
             source_table: &self.source_table,
@@ -357,6 +366,7 @@ pub trait ResultFilter {
 ///     pulse_rhs: "Nec2",
 ///     caveat: None,
 ///     build: None,
+///     hallen_basis: None,
 ///     frequency_hz: 14_200_000.0,
 ///     rows: &[row],
 ///     source_table: &[],
@@ -405,7 +415,7 @@ pub trait ReportSection {
 ///     z_in: Complex64::new(50.0, 0.0),
 /// };
 /// let input = ReportInput {
-///     solver_mode: "hallen", pulse_rhs: "Nec2", caveat: None, build: None,
+///     solver_mode: "hallen", pulse_rhs: "Nec2", caveat: None, build: None, hallen_basis: None,
 ///     frequency_hz: 14e6,
 ///     rows: &[row],
 ///     source_table: &[], load_table: &[],
@@ -556,6 +566,13 @@ pub fn render_text_report(input: &ReportInput<'_>) -> String {
         out.push_str(&format!("AVERAGE_POWER_GAIN {apg:.4}\n"));
     }
 
+    // The Hallén basis, its own one-line section just before the build line: in
+    // the header it would move `FEEDPOINTS` off its line (FND-504).
+    if let Some(basis) = input.hallen_basis {
+        out.push('\n');
+        out.push_str(&format!("HALLEN_BASIS {basis}\n"));
+    }
+
     // Last, after a blank line, so no line a positional parser reads moves.
     if let Some(build) = input.build {
         out.push('\n');
@@ -649,6 +666,7 @@ mod tests {
             pulse_rhs: "Nec2",
             caveat: None,
             build: None,
+            hallen_basis: None,
             frequency_hz: 14_200_000.0,
             rows: &rows,
             source_table: &[],
@@ -671,6 +689,49 @@ mod tests {
         assert!(report.contains("1 26 1.000000 0.000000 0.013471 -0.002522 74.242874 13.899516\n"));
         // No CURRENTS section when current_table is empty.
         assert!(!report.contains("CURRENTS\n"));
+    }
+
+    /// FND-504: `HALLEN_BASIS` is its own section, immediately before
+    /// `FNEC_BUILD`, and absent without a Hallén basis; the header is unchanged.
+    #[test]
+    fn the_hallen_basis_is_the_section_before_the_build_line() {
+        let rows = [FeedpointRow {
+            tag: 1,
+            seg: 26,
+            v_source: Complex64::new(1.0, 0.0),
+            current: Complex64::new(0.013471, -0.002522),
+            z_in: Complex64::new(74.242874, 13.899516),
+        }];
+        let input = |basis| ReportInput {
+            solver_mode: "hallen",
+            pulse_rhs: "Nec2",
+            caveat: None,
+            build: Some("0.0.0 (test)"),
+            hallen_basis: basis,
+            frequency_hz: 14_200_000.0,
+            rows: &rows,
+            source_table: &[],
+            load_table: &[],
+            current_table: &[],
+            pattern_table: &[],
+            receive_pattern_table: &[],
+            near_field_table: &[],
+            near_h_field_table: &[],
+            normalize_pattern: false,
+            avg_power_gain: None,
+        };
+        let with = render_text_report(&input(Some("pulse")));
+        assert!(
+            with.ends_with("\n\nHALLEN_BASIS pulse\n\nFNEC_BUILD 0.0.0 (test)\n"),
+            "{with}"
+        );
+        let without = render_text_report(&input(None));
+        assert!(!without.contains("HALLEN_BASIS"), "{without}");
+        assert_eq!(
+            with.replace("\nHALLEN_BASIS pulse\n", ""),
+            without,
+            "the section is the only difference"
+        );
     }
 
     #[test]
@@ -699,6 +760,7 @@ mod tests {
             pulse_rhs: "Nec2",
             caveat: None,
             build: None,
+            hallen_basis: None,
             frequency_hz: 14_200_000.0,
             rows: &rows,
             source_table: &[],
@@ -793,6 +855,7 @@ mod tests {
             pulse_rhs: "Nec2",
             caveat: None,
             build: None,
+            hallen_basis: None,
             frequency_hz: 14_200_000.0,
             rows: &rows,
             source_table: &[],
@@ -841,6 +904,7 @@ mod tests {
             pulse_rhs: "Nec2",
             caveat: None,
             build: None,
+            hallen_basis: None,
             frequency_hz: 14_200_000.0,
             rows: &rows,
             source_table: &source_table,
@@ -880,6 +944,7 @@ mod tests {
             pulse_rhs: "Nec2",
             caveat: None,
             build: None,
+            hallen_basis: None,
             frequency_hz: 14_200_000.0,
             rows,
             source_table: &[],
@@ -995,6 +1060,7 @@ mod tests {
             pulse_rhs: "Nec2",
             caveat: None,
             build: None,
+            hallen_basis: None,
             frequency_hz: 14_200_000.0,
             rows: &[],
             source_table: &[],

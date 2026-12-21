@@ -61,7 +61,15 @@ fn solve_at(body: &str, mhz: f64) -> (Vec<nec_solver::Segment>, Vec<Complex64>) 
     let mut z = assemble_z_matrix_with_ground(&segs, freq, &ground_model_from_deck(&deck));
     // The deck's lumped loads, as every frontend passes them.
     let loads = nec_solver::build_deck_stamps(&deck, &segs, freq).diagonal;
-    let routed = solve_hallen_routed(&deck, &segs, &mut z, freq, &loads).expect("solves");
+    let routed = solve_hallen_routed(
+        &deck,
+        &segs,
+        &mut z,
+        freq,
+        &loads,
+        nec_solver::HallenBasis::Pulse,
+    )
+    .expect("solves");
     // The source currents: the wire current plus any TL/NT branch in parallel at
     // a driven segment, which is what a feedpoint impedance divides by (as every
     // frontend does). Equal to the wire currents on a deck without networks.
@@ -492,7 +500,8 @@ fn z_at_7mhz(body: &str, feed: (u32, u32)) -> Complex64 {
     let segs = build_geometry(&deck).expect("geometry");
     let f = 7.1e6;
     let mut z = assemble_z_matrix_with_ground(&segs, f, &ground_model_from_deck(&deck));
-    let routed = solve_hallen_routed(&deck, &segs, &mut z, f, &[]).expect("solves");
+    let routed = solve_hallen_routed(&deck, &segs, &mut z, f, &[], nec_solver::HallenBasis::Pulse)
+        .expect("solves");
     let idx = nec_solver::find_deck_segment(&segs, feed.0, feed.1).expect("feed");
     Complex64::new(1.0, 0.0) / routed.currents[idx]
 }
@@ -544,7 +553,8 @@ fn h_both_solvers(s: u32) -> ([Complex64; 2], [Complex64; 2]) {
     };
     let segs = build_geometry(&deck).expect("geometry");
     let mut z = assemble_z_matrix_with_ground(&segs, f, &ground);
-    let routed = solve_hallen_routed(&deck, &segs, &mut z, f, &[]).expect("Hallén solves");
+    let routed = solve_hallen_routed(&deck, &segs, &mut z, f, &[], nec_solver::HallenBasis::Pulse)
+        .expect("Hallén solves");
     let hallen = at(&segs, &routed.currents);
     let segs = nec_solver::build_deck_geometry(&deck).expect("geometry");
     let currents =
@@ -607,7 +617,8 @@ fn the_h_keeps_its_same_mesh_gap_to_nec2c() {
     let segs = build_geometry(&deck).expect("geometry");
     let f = 7.1e6;
     let mut z = assemble_z_matrix_with_ground(&segs, f, &ground_model_from_deck(&deck));
-    let routed = solve_hallen_routed(&deck, &segs, &mut z, f, &[]).expect("solves");
+    let routed = solve_hallen_routed(&deck, &segs, &mut z, f, &[], nec_solver::HallenBasis::Pulse)
+        .expect("solves");
     let idx = nec_solver::find_deck_segment(&segs, 1, 41).expect("feed");
     let hallen = Complex64::new(1.0, 0.0) / routed.currents[idx];
     let gap = rel(hallen, Complex64::new(16.468, -57.426));
@@ -688,8 +699,15 @@ fn z_current_source(body: &str, feed: (u32, u32)) -> (Complex64, Option<String>)
     // before the loads are stamped, which `solve_current_source_hallen` cannot
     // do, and now refuses (FND-211).
     let loads = nec_solver::build_deck_stamps(&deck, &segs, FREQ).diagonal;
-    let routed =
-        nec_solver::solve_hallen_routed(&deck, &segs, &mut z, FREQ, &loads).expect("solves");
+    let routed = nec_solver::solve_hallen_routed(
+        &deck,
+        &segs,
+        &mut z,
+        FREQ,
+        &loads,
+        nec_solver::HallenBasis::Pulse,
+    )
+    .expect("solves");
     let port_voltage = routed
         .port_voltage
         .expect("a current-source solve has a port voltage");

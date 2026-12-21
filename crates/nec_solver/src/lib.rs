@@ -12,6 +12,7 @@ pub mod feedpoint;
 pub mod frequency;
 pub mod geometry;
 pub mod ground_contact;
+mod hallen_basis;
 pub mod hallen_session;
 mod hat_elem;
 pub mod linear;
@@ -68,6 +69,9 @@ pub use geometry::{
 // `classify_paths`, `group_paths` and `PathRoute` are deliberately NOT re-exported:
 // they are `pub(crate)`, because nothing outside this crate consumes them and a
 // public API with no caller is surface that no test constrains.
+pub use hallen_basis::{
+    BasisMismatch, ConfirmedBasis, HallenBasis, DEFAULT_HALLEN_BASIS, GPU_RESIDENT_BASIS,
+};
 pub use hallen_session::{
     deck_has_current_source, deck_has_plane_wave, gpu_resident_class, gpu_resident_decline,
     hallen_leaves_a_bend_unmodelled, hallen_route, merged_grouping, path_end_rows,

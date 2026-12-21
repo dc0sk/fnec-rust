@@ -61,7 +61,14 @@ fn a_graph_route_is_a_solve_that_computed_no_residual() {
         }
         let mut z = assemble_z_matrix_with_ground(&segs, freq, &ground);
         let loads = nec_solver::build_deck_stamps(&deck, &segs, freq).diagonal;
-        let Ok(routed) = solve_hallen_routed(&deck, &segs, &mut z, freq, &loads) else {
+        let Ok(routed) = solve_hallen_routed(
+            &deck,
+            &segs,
+            &mut z,
+            freq,
+            &loads,
+            nec_solver::HallenBasis::Pulse,
+        ) else {
             continue;
         };
         let name = path

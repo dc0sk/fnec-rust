@@ -48,10 +48,17 @@ fn receive(geometry: &str, ground: &str, wave: &str) -> Result<Vec<Complex64>, S
     }
     let mut z = assemble_z_matrix_with_ground(&segs, FREQ, &g);
     let loads = build_deck_stamps(&d, &segs, FREQ).diagonal;
-    solve_hallen_routed(&d, &segs, &mut z, FREQ, &loads)
-        // nec2c numbers the deck's segments (FND-227).
-        .map(|r| nec_solver::deck_values(&segs, &r.currents))
-        .map_err(|e| e.to_string())
+    solve_hallen_routed(
+        &d,
+        &segs,
+        &mut z,
+        FREQ,
+        &loads,
+        nec_solver::HallenBasis::Pulse,
+    )
+    // nec2c numbers the deck's segments (FND-227).
+    .map(|r| nec_solver::deck_values(&segs, &r.currents))
+    .map_err(|e| e.to_string())
 }
 
 /// The receive-sweep route (the CLI's): one plan over the deck's ground, then the
@@ -66,7 +73,9 @@ fn receive_planned(geometry: &str, wave: &str) -> Vec<Complex64> {
         FREQ,
         &g,
         &build_deck_stamps(&d, &segs, FREQ).diagonal,
-    );
+        nec_solver::HallenBasis::Pulse,
+    )
+    .expect("pulse plan");
     let currents =
         solve_hallen_planewave_planned(&d, &segs, &z, FREQ, &plan).expect("planned receive");
     nec_solver::deck_values(&segs, &currents)
@@ -186,7 +195,15 @@ fn receive_series_deck(name: &str) -> Vec<Complex64> {
     assert_eq!(pre_solve_error(&d, &segs, &g), None);
     let mut z = assemble_z_matrix_with_ground(&segs, FREQ, &g);
     let loads = build_deck_stamps(&d, &segs, FREQ).diagonal;
-    let r = solve_hallen_routed(&d, &segs, &mut z, FREQ, &loads).expect("solves");
+    let r = solve_hallen_routed(
+        &d,
+        &segs,
+        &mut z,
+        FREQ,
+        &loads,
+        nec_solver::HallenBasis::Pulse,
+    )
+    .expect("solves");
     nec_solver::deck_values(&segs, &r.currents)
 }
 

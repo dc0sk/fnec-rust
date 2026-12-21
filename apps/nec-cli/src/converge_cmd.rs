@@ -14,7 +14,8 @@
 //!
 //! ```text
 //! fnec converge [--factors 1,3,9] [--ends keep|centre] [--tol-pct 1] [--tol-ohm 0.5]
-//!               [--solver hallen|sinusoidal|mpie] [--ground-solver rcm|sommerfeld]
+//!               [--solver hallen|sinusoidal|mpie] [--hallen-basis pulse|linear]
+//!               [--ground-solver rcm|sommerfeld]
 //!               [--exec cpu|hybrid|gpu] [--vars <file>] [--output-format text|json] <deck.nec>
 //! ```
 
@@ -32,7 +33,7 @@ use crate::solve_session::{
 };
 use crate::VERSION;
 
-const CONVERGE_USAGE: &str = "Usage: fnec converge [--factors 1,3,9] [--ends keep|centre] [--tol-pct 1] [--tol-ohm 0.5] [--solver <hallen|sinusoidal|mpie>] [--ground-solver <rcm|sommerfeld>] [--exec <cpu|hybrid|gpu>] [--vars <vars.toml|vars.json>] [--output-format <text|json>] <deck.nec>\n\
+const CONVERGE_USAGE: &str = "Usage: fnec converge [--factors 1,3,9] [--ends keep|centre] [--tol-pct 1] [--tol-ohm 0.5] [--solver <hallen|sinusoidal|mpie>] [--hallen-basis <pulse|linear>] [--ground-solver <rcm|sommerfeld>] [--exec <cpu|hybrid|gpu>] [--vars <vars.toml|vars.json>] [--output-format <text|json>] <deck.nec>\n\
     Solves the deck at each factor's mesh (odd factors in geometric progression) and reports\n\
     every feedpoint impedance per mesh and whether its series has settled.";
 
@@ -47,6 +48,9 @@ struct Args {
     tol_pct: f64,
     tol_ohm: f64,
     solver_mode: SolverMode,
+    /// `--hallen-basis`, or `None` when absent (FND-504); resolved in
+    /// [`probe_config`].
+    hallen_basis: Option<nec_solver::HallenBasis>,
     ground_solver: GroundSolver,
     execution_mode: ExecutionMode,
     vars_path: Option<PathBuf>,
@@ -113,6 +117,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut tol_pct = 1.0;
     let mut tol_ohm = 0.5;
     let mut solver_mode = SolverMode::Hallen;
+    let mut hallen_basis = None;
     let mut ground_solver = GroundSolver::Rcm;
     let mut execution_mode = ExecutionMode::Cpu;
     let mut vars_path = None;
@@ -163,6 +168,11 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
                         SolverMode::flag_alternation()
                     )
                 })?;
+            }
+            // The main command's texts, through its own functions (FND-504).
+            "--hallen-basis" => {
+                i += 1;
+                hallen_basis = Some(crate::cli_args::parse_hallen_basis(args.get(i))?);
             }
             "--ground-solver" => {
                 let v = value(&mut i, "--ground-solver", "rcm|sommerfeld")?;
@@ -229,12 +239,14 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             solver_mode.as_flag()
         ));
     }
+    crate::cli_args::hallen_basis_refusal(hallen_basis, solver_mode, ground_solver)?;
     Ok(Args {
         factors,
         ends,
         tol_pct,
         tol_ohm,
         solver_mode,
+        hallen_basis,
         ground_solver,
         execution_mode,
         vars_path,
@@ -246,10 +258,17 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
 /// One feedpoint of one solved frequency: `(tag, seg, z_re, z_im)`.
 type FeedRow = (usize, usize, f64, f64);
 
-/// One solved frequency of a mesh: `(freq_hz, route, gsolver, rows)`, `gsolver`
-/// the `diag:` line's value for a requested surface-wave correction, `None` where
-/// none was requested.
-type MeshPoint = (f64, String, Option<&'static str>, Vec<FeedRow>);
+/// One solved frequency of a mesh: `(freq_hz, route, gsolver, basis, rows)`,
+/// `gsolver` the `diag:` line's value for a requested surface-wave correction,
+/// `None` where none was requested; `basis` the Hallén basis the point answered
+/// in, confirmed (FND-504), `None` for a solver with none.
+type MeshPoint = (
+    f64,
+    String,
+    Option<&'static str>,
+    Option<&'static str>,
+    Vec<FeedRow>,
+);
 
 /// One mesh of the study: its factor, segment count, the refined deck's
 /// references, and each frequency's feedpoint rows with the route that solved it.
@@ -265,7 +284,7 @@ struct Row {
     freq_mhz: f64,
     tag: usize,
     seg: usize,
-    /// `(factor, segments, z_re, z_im, route, gsolver)` per mesh.
+    /// `(factor, segments, z_re, z_im, route, gsolver, basis)` per mesh.
     meshes: Vec<MeshCell>,
     steps_r: Vec<f64>,
     steps_x: Vec<f64>,
@@ -281,8 +300,16 @@ struct Row {
     not_comparable: bool,
 }
 
-/// One mesh of a row: `(factor, segments, z_re, z_im, route, gsolver)`.
-type MeshCell = (u32, usize, f64, f64, String, Option<&'static str>);
+/// One mesh of a row: `(factor, segments, z_re, z_im, route, gsolver, basis)`.
+type MeshCell = (
+    u32,
+    usize,
+    f64,
+    f64,
+    String,
+    Option<&'static str>,
+    Option<&'static str>,
+);
 
 impl Row {
     /// The verdict's word: `true`, `false`, `undecided` or `not-comparable`.
@@ -410,12 +437,14 @@ fn print_study(args: &Args, meshes: &[Mesh], rows: &[Row], notes: &[String]) {
                 for n in notes {
                     println!("NOTE {n}");
                 }
-                for (factor, segments, z_re, z_im, route, gsolver) in &row.meshes {
+                for (factor, segments, z_re, z_im, route, gsolver, basis) in &row.meshes {
                     // The model each mesh priced, where a correction was asked
                     // for: a mix makes the row not comparable (FND-481).
                     let gsolver = gsolver.map(|g| format!(" GSOLVER {g}")).unwrap_or_default();
+                    // The Hallén basis the mesh answered in, last (FND-504).
+                    let basis = basis.map(|b| format!(" BASIS {b}")).unwrap_or_default();
                     println!(
-                        "MESH {factor} SEGMENTS {segments} Z_RE {z_re:.6} Z_IM {z_im:.6} ROUTE {route}{gsolver}"
+                        "MESH {factor} SEGMENTS {segments} Z_RE {z_re:.6} Z_IM {z_im:.6} ROUTE {route}{gsolver}{basis}"
                     );
                 }
                 let list = |v: &[f64]| {
@@ -465,13 +494,14 @@ fn print_study(args: &Args, meshes: &[Mesh], rows: &[Row], notes: &[String]) {
                     let meshes: Vec<String> = row
                         .meshes
                         .iter()
-                        .map(|(factor, segments, z_re, z_im, route, gsolver)| {
+                        .map(|(factor, segments, z_re, z_im, route, gsolver, basis)| {
                             format!(
-                                "{{\"factor\":{factor},\"segments\":{segments},\"z_re\":{},\"z_im\":{},\"route\":{},\"gsolver\":{}}}",
+                                "{{\"factor\":{factor},\"segments\":{segments},\"z_re\":{},\"z_im\":{},\"route\":{},\"gsolver\":{},\"hallen_basis\":{}}}",
                                 num(*z_re),
                                 num(*z_im),
                                 json_str(route),
-                                gsolver.map(json_str).unwrap_or_else(|| "null".to_string())
+                                gsolver.map(json_str).unwrap_or_else(|| "null".to_string()),
+                                basis.map(json_str).unwrap_or_else(|| "null".to_string())
                             )
                         })
                         .collect();
@@ -528,6 +558,9 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
         Ok(a) => a,
         Err(e) => return usage_error(&e),
     };
+    if args.hallen_basis == Some(nec_solver::HallenBasis::Linear) {
+        eprintln!("{}", crate::cli_args::LINEAR_BASIS_INFO);
+    }
 
     // FND-498: the main command's read, so a deck that is not UTF-8 is refused
     // with the same words.
@@ -700,6 +733,8 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
                             p.freq_hz,
                             route_of(&p.diag_line),
                             p.sommerfeld_outcome.gsolver_label(),
+                            // The basis the probe confirmed, never the flag (FND-504).
+                            p.hallen_basis.map(nec_solver::ConfirmedBasis::label),
                             rows,
                         )
                     })
@@ -721,17 +756,25 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     // meshes; the row's tag and segment are the deck's own.
     let mut rows: Vec<Row> = Vec::new();
     if let Some(first) = meshes.first() {
-        for (fi, (freq_hz, _, _, feeds)) in first.points.iter().enumerate() {
+        for (fi, (freq_hz, _, _, _, feeds)) in first.points.iter().enumerate() {
             for (ri, (tag, seg, _, _)) in feeds.iter().enumerate() {
                 let mut per_mesh = Vec::with_capacity(meshes.len());
                 for m in &meshes {
-                    let Some((_, route, gsolver, rows_m)) = m.points.get(fi) else {
+                    let Some((_, route, gsolver, basis, rows_m)) = m.points.get(fi) else {
                         break;
                     };
                     let Some((_, _, z_re, z_im)) = rows_m.get(ri) else {
                         break;
                     };
-                    per_mesh.push((m.factor, m.segments, *z_re, *z_im, route.clone(), *gsolver));
+                    per_mesh.push((
+                        m.factor,
+                        m.segments,
+                        *z_re,
+                        *z_im,
+                        route.clone(),
+                        *gsolver,
+                        *basis,
+                    ));
                 }
                 let mut row = Row {
                     freq_mhz: freq_hz / 1e6,
@@ -869,6 +912,9 @@ fn warn_sommerfeld_once(outcomes: &[(u32, f64, solve_session::SommerfeldOutcome)
 fn probe_config<'a>(args: &Args, prefix: &'a str) -> ProbeConfig<'a> {
     ProbeConfig {
         solver_mode: args.solver_mode,
+        hallen_basis: args
+            .hallen_basis
+            .unwrap_or(nec_solver::DEFAULT_HALLEN_BASIS),
         ground_solver: args.ground_solver,
         execution_mode: args.execution_mode,
         refusal_mpie_remedy: CLI_MPIE_REMEDY,

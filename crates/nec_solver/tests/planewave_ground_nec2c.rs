@@ -59,6 +59,7 @@ fn receive(geometry: &str, ground: &str, wave: &str) -> Result<Vec<Complex64>, S
         &z,
         FREQ,
         &nec_solver::build_deck_stamps(&d, &segs, FREQ).diagonal,
+        nec_solver::HallenBasis::Pulse,
     )
     // nec2c numbers the deck's segments (FND-227).
     .map(|currents| nec_solver::deck_values(&segs, &currents))

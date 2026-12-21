@@ -37,9 +37,10 @@ fn gpu_rp_kernel_not_more_than_50_percent_slower_than_cpu() {
     let ground = ground_model_from_deck(&deck);
     let f = 14.2e6;
     let mut z = assemble_z_matrix_with_ground(&segs, f, &ground);
-    let currents = solve_hallen_routed(&deck, &segs, &mut z, f, &[])
-        .expect("solves")
-        .currents;
+    let currents =
+        solve_hallen_routed(&deck, &segs, &mut z, f, &[], nec_solver::HallenBasis::Pulse)
+            .expect("solves")
+            .currents;
 
     let points = rp_card_points(37, 73, 0.0, 0.0, 5.0, 5.0);
     assert_eq!(points.len(), 2701);

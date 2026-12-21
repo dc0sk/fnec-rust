@@ -35,7 +35,15 @@ fn dipole_over(sig: f64) -> (Complex64, f64) {
     assert_eq!(pre_solve_error(&deck, &segs, &ground), None);
     let mut z = assemble_z_matrix_with_ground(&segs, F, &ground);
     let loads = build_deck_stamps(&deck, &segs, F).diagonal;
-    let routed = solve_hallen_routed(&deck, &segs, &mut z, F, &loads).expect("solves");
+    let routed = solve_hallen_routed(
+        &deck,
+        &segs,
+        &mut z,
+        F,
+        &loads,
+        nec_solver::HallenBasis::Pulse,
+    )
+    .expect("solves");
     let feed = segs
         .iter()
         .position(|s| s.tag == 1 && s.tag_index == 11)

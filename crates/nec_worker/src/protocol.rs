@@ -32,6 +32,7 @@ mod tests {
             feedpoint_current_phase_deg: 0.0,
             exec_used: "cpu".into(),
             mesh: MESH.into(),
+            hallen_basis: "pulse".into(),
             warnings: Vec::new(),
         };
         let json = serde_json::to_string(&result).expect("serialise");
@@ -66,6 +67,7 @@ mod tests {
             feedpoint_current_phase_deg: 0.0,
             exec_used: "cpu".into(),
             mesh: MESH.into(),
+            hallen_basis: "pulse".into(),
             warnings: Vec::new(),
         };
         let json = serde_json::to_string(&result).expect("serialise");
@@ -91,6 +93,7 @@ mod tests {
             feedpoint_current_phase_deg: 10.0,
             exec_used: "cpu".into(),
             mesh: MESH.into(),
+            hallen_basis: "pulse".into(),
             warnings: vec!["NT card has 8 fields; expected 10".into()],
         };
         let json = serde_json::to_string(&result).unwrap();
@@ -117,6 +120,7 @@ mod tests {
         let TaskResult::Ok {
             warnings,
             exec_used,
+            hallen_basis,
             ..
         } = back
         else {
@@ -124,6 +128,10 @@ mod tests {
         };
         assert!(warnings.is_empty(), "an old worker reports no warnings");
         assert_eq!(exec_used, "cpu", "and still defaults its exec path");
+        assert_eq!(
+            hallen_basis, "pulse",
+            "and the pulse basis, the only one an old worker solves (FND-504)"
+        );
     }
 
     /// Old controller ← new worker: an unknown field must be ignored rather than
@@ -356,7 +364,9 @@ pub fn read_bounded_line<R: BufRead + ?Sized>(
 /// Solver configuration included with each task message.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorkerSolverConfig {
-    /// Solver basis: `"hallen"` | `"sinusoidal"` | `"pulse"` | `"continuity"`.
+    /// Solver basis: `"hallen"` (the pulse Hallén basis) | `"hallen-linear"` (the
+    /// linear Hallén basis, FND-504). The worker refuses any other string, and a
+    /// worker built before FND-504 refuses `"hallen-linear"` too.
     #[serde(default = "default_basis")]
     pub basis: String,
     /// **Not honoured, and refused if it is not `"none"`** (FND-019).
@@ -389,6 +399,11 @@ fn default_ground() -> String {
 }
 fn default_exec() -> String {
     "cpu".to_string()
+}
+/// An absent `hallen_basis` reply field: a worker built before FND-504, which
+/// solves the pulse basis only.
+fn pulse_label() -> String {
+    "pulse".to_string()
 }
 
 impl Default for WorkerSolverConfig {
@@ -611,6 +626,14 @@ pub enum TaskResult {
         /// the points would disagree by the refinement's effect with no word.
         #[serde(default)]
         mesh: String,
+        /// The Hallén basis the worker solved in, confirmed against the task's
+        /// `solver_config.basis`: `"pulse"` | `"linear"` (FND-504). Absent from a
+        /// worker built before — which solves `"hallen"` in the pulse basis and
+        /// refuses every other string — so it defaults to `"pulse"`. The
+        /// controller fails a task whose reply names another basis than it asked
+        /// for (`pool::WorkerHandle::dispatch`), as it does a mesh mismatch.
+        #[serde(default = "pulse_label")]
+        hallen_basis: String,
         /// Caveats only the worker can know — a malformed `LD`, `TL` or `NT` card
         /// it skipped while filling the matrix (FND-026).
         ///
