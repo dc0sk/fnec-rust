@@ -45,3 +45,14 @@ date = "2026-12-20"
 text = "radius 0.3 mm -> 0.5 mm after the extended ladder still came out unsettled (MP-EDGE on X Mp upper-half, p at the grid's top 2.0; X at N = 4373, segment/radius 8.16, fell 0.18 ohm below N = 3645); the ladder is cut to segment/radius >= 8 at 0.5 mm (81-2431, top 8.81, as F1's 8.8); no fnec number on H1 seen (user decision of 2026-12-20)"
 radius_m = 0.0005
 ladder_removed = [2915, 3645, 4373]
+
+# The one run of the candidate on the holdout (PR 6 spec sec. 4.4): the linear pass of
+# `cargo test -p nec-cli --test hallen_gate` without HALLEN_GATE_HOLDOUT=defer, from a
+# clean build of `result_commit`, with exceptions.toml empty. Its report
+# (HALLEN_GATE_REPORT) was saved before any entry was written; its sha256 is below.
+[result]
+date = "2026-12-21"
+result_commit = "07fe1485121d7983904c92045897bca25191f4cd"
+report_sha256 = "0232640cd41ab63284032267e7b8de949168a8ec5a4d770e5b8aee3b52296e9d"
+values_sha256 = "3bee8a5d5aae291df34ee08b3399693977d3b02b6b053f7ca30b122ce027d4e7"
+text = "16 rows JUDGED. C1 green on all 16 (H1.T9.n11 0.9098 <= 0.9949), C3 green on the 12 claimed, C4' green. One red: C2 on H1.E27.n11 (LOW-POWER), d 0.6852 > 0.6841. Listings required: H1.T9.n11 worse-than-nec2c, H1.T27.n11 worse-than-nec2c, H1.E27.n11 both kinds. Every red and listing is of a kind the prediction allows; the 12 bracketed d_fix lie between F2's and F1's. The prediction holds if the user approves those entries from this print."
