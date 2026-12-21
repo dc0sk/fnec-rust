@@ -52,6 +52,14 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   the 1 mm λ/2 dipole), and the λ/4 monopole's limit equals half that within the
   combined u. Developer tooling; no solve changes.
 
+- **The hat element, unrouted** (FND-504/505): `crates/nec_solver/src/hat_elem.rs`
+  integrates a current linear on each half of a source piece, the element the
+  linear Hallén basis will fill with. It is within 1e-9 (worst 1.8e-11) of an
+  independent reference on self, tip, adjacent, near, far and off-axis pairs at
+  0.1 and 10 mm, the reference pinned by QUADPACK values from
+  `scripts/hat-element-anchors.py`. Nothing calls it yet and
+  `--hallen-basis linear` stays refused. Developer code; no result changes.
+
 - **The Hallén gate, report-only** (FND-504/505): `apps/nec-cli/tests/hallen_gate.rs`
   solves 216 pre-registered rows (214 decks: λ/2 dipoles at four radii, other
   lengths, an off-centre feed, loads, `EX 4`, a plane wave, ground, bends, a

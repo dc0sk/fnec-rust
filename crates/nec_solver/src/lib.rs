@@ -14,6 +14,7 @@ pub mod geometry;
 pub mod ground_contact;
 mod hallen_basis;
 pub mod hallen_session;
+mod hat_elem;
 pub mod linear;
 pub mod lnetwork;
 pub mod loads;

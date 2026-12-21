@@ -49,7 +49,7 @@ const GL_W4: [f64; 4] = [
 ];
 
 // 8-point Gauss-Legendre quadrature (better accuracy for off-diagonal)
-const GL_N8: [f64; 8] = [
+pub(crate) const GL_N8: [f64; 8] = [
     -0.960_289_856_497_536,
     -0.796_666_477_413_627,
     -0.525_532_409_916_329,
@@ -59,7 +59,7 @@ const GL_N8: [f64; 8] = [
     0.796_666_477_413_627,
     0.960_289_856_497_536,
 ];
-const GL_W8: [f64; 8] = [
+pub(crate) const GL_W8: [f64; 8] = [
     0.101_228_536_290_376,
     0.222_381_034_453_374,
     0.313_706_645_877_887,
@@ -393,7 +393,7 @@ pub(crate) fn fresnel_reflection_scalar(freq_hz: f64, eps_r: f64, sigma: f64) ->
 /// within 0.04 ohm of the MPIE's extrapolated value. One-radius decks are
 /// unchanged. The self term is the same either way. The GPU copy
 /// (`zmatrix_fill.wgsl`) and the corner term (`corner::f_n`) follow the same rule.
-fn elem(obs: &Segment, src: &Segment, k: f64, is_self: bool) -> Complex64 {
+pub(crate) fn elem(obs: &Segment, src: &Segment, k: f64, is_self: bool) -> Complex64 {
     let cos_alpha = dot3(obs.direction, src.direction);
     let half = src.length * 0.5;
     let a = obs.radius;
@@ -502,7 +502,7 @@ fn green_k(r: f64, k: f64) -> Complex64 {
 
 // --- 3-vector helpers -------------------------------------------------------
 
-fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
+pub(crate) fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
