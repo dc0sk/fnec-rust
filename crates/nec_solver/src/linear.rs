@@ -1492,6 +1492,73 @@ pub fn solve_hallen(
     })
 }
 
+/// Hallén's system in the linear basis on one conductor (FND-504/505): the `n`
+/// midpoint rows of `z` and the two tip rows, unknowns
+/// `x = [I_0 … I_{n−1}, C, D]`, homogeneous term `cos(k·s)·C + sin(k·s)·D`.
+///
+/// The mirror of [`solve_hallen`] for a matrix of [`HallenBasis::Linear`]: its
+/// first act is to refuse any other ([`SolveError::BasisMismatch`]). There are
+/// no free-end rows — the pinned hats carry `I = 0` at both tips — and no
+/// junction rows: the linear route is one conductor (`linear_unimplemented`).
+/// The same span check as every Hallén solve (FND-227), over all `n + 2` rows,
+/// then [`solve_normal_equations`]. `c_hom_per_wire` is `[C, D]`, the layout
+/// [`hallen_homogeneous`] reads for one conductor with a sin column.
+pub(crate) fn solve_hallen_linear(
+    z: &ZMatrix,
+    rhs: &[Complex64],
+    cos_vec: &[f64],
+    sin_vec: &[f64],
+    tips: &[crate::hallen_linear::TipRow],
+) -> Result<HallenSolution, SolveError> {
+    if z.basis() != HallenBasis::Linear {
+        return Err(SolveError::BasisMismatch {
+            matrix: z.basis(),
+            solver: HallenBasis::Linear,
+        });
+    }
+    let n = z.n;
+    if rhs.len() != n
+        || cos_vec.len() != n
+        || sin_vec.len() != n
+        || tips.len() != 2
+        || tips.iter().any(|t| t.row.len() != n)
+    {
+        return Err(SolveError::HallenDimensionMismatch {
+            z_n: n,
+            rhs_len: rhs.len(),
+            cos_len: cos_vec.len().min(sin_vec.len()),
+        });
+    }
+    let cols = n + 2;
+    let mut m = vec![vec![Complex64::new(0.0, 0.0); cols]; n + 2];
+    let mut y = vec![Complex64::new(0.0, 0.0); n + 2];
+    for r in 0..n {
+        for c in 0..n {
+            m[r][c] = z.get(r, c);
+        }
+        m[r][n] = Complex64::new(-cos_vec[r], 0.0);
+        m[r][n + 1] = Complex64::new(-sin_vec[r], 0.0);
+        y[r] = rhs[r];
+    }
+    for (t, tip) in tips.iter().enumerate() {
+        let r = n + t;
+        m[r][..n].copy_from_slice(&tip.row);
+        m[r][n] = Complex64::new(-tip.cos, 0.0);
+        m[r][n + 1] = Complex64::new(-tip.sin, 0.0);
+        y[r] = tip.rhs;
+    }
+    if augmented_excitation_in_homogeneous_span(&m, &y, n) {
+        return Err(SolveError::ExcitationInHomogeneousSpan);
+    }
+    let x = solve_normal_equations(&m, &y, cols)?;
+    let c_hom_per_wire = x[n..].to_vec();
+    Ok(HallenSolution {
+        currents: x[..n].to_vec(),
+        c_hom: c_hom_per_wire[0],
+        c_hom_per_wire,
+    })
+}
+
 /// Hallén solve over **conductor paths** — the general-junction delta-gap solver
 /// (PH9-CHK-002).
 ///

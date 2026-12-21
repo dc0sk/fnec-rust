@@ -147,6 +147,17 @@ impl ZMatrix {
         self
     }
 
+    /// A matrix integrated for the linear Hallén basis (FND-504): `data` row-major,
+    /// `n × n`, one row per piece midpoint and one column per hat, built by
+    /// `hallen_linear::assemble_linear_matrix` and nothing else. Tagged
+    /// [`HallenBasis::Linear`], so a pulse solver refuses it.
+    pub(crate) fn linear_from_flat(segs: &[Segment], data: Vec<Complex64>) -> Self {
+        let mut z = Self::from_flat(segs.len(), data);
+        z.set_segments(segs);
+        z.basis = HallenBasis::Linear;
+        z
+    }
+
     /// The segment lengths this matrix was assembled from (empty if unknown).
     pub fn seg_lengths(&self) -> &[f64] {
         &self.seg_lengths
@@ -245,7 +256,7 @@ pub fn assemble_z_matrix_with_ground(
 /// thread; from it, the rows across the pool (FND-404). A pure scheduling choice:
 /// every element is the same `elem` call either way. The same measured reason
 /// and value as the normal matrix's threshold (`linear.rs`).
-const FILL_PARALLEL_MIN_SEGS: usize = 128;
+pub(crate) const FILL_PARALLEL_MIN_SEGS: usize = 128;
 
 /// [`assemble_z_matrix_with_ground`], parallel from `par_min` segments (a test
 /// forces either arm).

@@ -910,7 +910,14 @@ fn main() -> ExitCode {
         // one alone, so a distributed run of a low-over-ground or junction-fed deck
         // returned numbers with none of the qualifications the same deck earns
         // locally (FND-020).
-        for w in distributed_pre_solve_caveats(deck, &segs, &ground, &freqs_hz, solver_mode) {
+        for w in distributed_pre_solve_caveats(
+            deck,
+            &segs,
+            &ground,
+            &freqs_hz,
+            solver_mode,
+            hallen_basis,
+        ) {
             eprintln!("warning: {w}");
         }
         // The worker returns one feedpoint impedance and no currents, so the
@@ -1378,6 +1385,7 @@ fn distributed_pre_solve_caveats(
     ground: &nec_solver::GroundModel,
     freqs_hz: &[f64],
     solver_mode: SolverMode,
+    basis: nec_solver::HallenBasis,
 ) -> Vec<String> {
     if !matches!(solver_mode, SolverMode::Hallen) {
         return Vec::new();
@@ -1398,6 +1406,7 @@ fn distributed_pre_solve_caveats(
         // FND-221) — fixed here, like the `false` above, so no caller can get it
         // wrong. The MPIE is reached without `--hosts`.
         nec_solver::validate::Remedies::mpie_only(HOSTS_MPIE_REMEDY),
+        basis,
     )
 }
 
@@ -2923,6 +2932,7 @@ mod tests {
                 mpie_low_ground: Some(crate::solve_session::CLI_MPIE_REMEDY),
                 sommerfeld: Some(crate::solve_session::CLI_SOMMERFELD_REMEDY),
             },
+            nec_solver::HallenBasis::Pulse,
         );
         assert!(
             offered
@@ -2930,8 +2940,14 @@ mod tests {
                 .any(|w| w.contains("--ground-solver sommerfeld")),
             "the fixture must earn the remedy: {offered:?}"
         );
-        let distributed =
-            distributed_pre_solve_caveats(&deck, &segs, &ground, &[14.2e6], SolverMode::Hallen);
+        let distributed = distributed_pre_solve_caveats(
+            &deck,
+            &segs,
+            &ground,
+            &[14.2e6],
+            SolverMode::Hallen,
+            nec_solver::HallenBasis::Pulse,
+        );
         assert!(
             distributed
                 .iter()
@@ -2970,14 +2986,21 @@ mod tests {
             14.2e6,
             false,
             nec_solver::validate::Remedies::mpie_only(super::HOSTS_MPIE_REMEDY),
+            nec_solver::HallenBasis::Pulse,
         );
         assert!(
             produced.len() >= 3,
             "fixture must earn several caveats or this proves little: {produced:?}"
         );
 
-        let distributed =
-            distributed_pre_solve_caveats(&deck, &segs, &ground, &[14.2e6], SolverMode::Hallen);
+        let distributed = distributed_pre_solve_caveats(
+            &deck,
+            &segs,
+            &ground,
+            &[14.2e6],
+            SolverMode::Hallen,
+            nec_solver::HallenBasis::Pulse,
+        );
         assert_eq!(
             distributed, produced,
             "a single-frequency distributed run must emit exactly the shared set"
@@ -2994,13 +3017,27 @@ mod tests {
         let (deck, segs) = deck_and_segs(LOW_BENT);
         let ground = nec_solver::ground_model_from_deck(&deck);
         assert!(
-            !distributed_pre_solve_caveats(&deck, &segs, &ground, &[14.2e6], SolverMode::Hallen)
-                .is_empty(),
+            !distributed_pre_solve_caveats(
+                &deck,
+                &segs,
+                &ground,
+                &[14.2e6],
+                SolverMode::Hallen,
+                nec_solver::HallenBasis::Pulse
+            )
+            .is_empty(),
             "fixture must earn caveats on the Hallén path"
         );
         assert!(
-            distributed_pre_solve_caveats(&deck, &segs, &ground, &[14.2e6], SolverMode::Mpie)
-                .is_empty(),
+            distributed_pre_solve_caveats(
+                &deck,
+                &segs,
+                &ground,
+                &[14.2e6],
+                SolverMode::Mpie,
+                nec_solver::HallenBasis::Pulse
+            )
+            .is_empty(),
             "the MPIE solves all three correctly; the caveats do not apply"
         );
     }
@@ -3017,8 +3054,14 @@ mod tests {
         );
         let ground = nec_solver::ground_model_from_deck(&deck);
         assert_eq!(nec_solver::more_than_one_feedpoint(&deck, &segs), None);
-        let caveats =
-            distributed_pre_solve_caveats(&deck, &segs, &ground, &[14.2e6], SolverMode::Hallen);
+        let caveats = distributed_pre_solve_caveats(
+            &deck,
+            &segs,
+            &ground,
+            &[14.2e6],
+            SolverMode::Hallen,
+            nec_solver::HallenBasis::Pulse,
+        );
         let count = |ws: &[String]| {
             ws.iter()
                 .filter(|w| w.contains("NEC-2 applies only the last"))
@@ -3050,7 +3093,14 @@ mod tests {
         let caveats = |seg: u32| {
             let (deck, segs) = deck_and_segs(&deck(seg));
             let ground = nec_solver::ground_model_from_deck(&deck);
-            distributed_pre_solve_caveats(&deck, &segs, &ground, &[29.9e6], SolverMode::Hallen)
+            distributed_pre_solve_caveats(
+                &deck,
+                &segs,
+                &ground,
+                &[29.9e6],
+                SolverMode::Hallen,
+                nec_solver::HallenBasis::Pulse,
+            )
         };
         let end = caveats(1);
         assert!(
@@ -3228,7 +3278,8 @@ mod tests {
             &segs,
             &ground,
             &[14.2e6],
-            SolverMode::Hallen
+            SolverMode::Hallen,
+            nec_solver::HallenBasis::Pulse
         )
         .is_empty());
     }
@@ -3253,7 +3304,14 @@ mod tests {
             "fixture must straddle the threshold, got {tripping}/{}",
             freqs.len()
         );
-        let out = distributed_pre_solve_caveats(&deck, &segs, &ground, &freqs, SolverMode::Hallen);
+        let out = distributed_pre_solve_caveats(
+            &deck,
+            &segs,
+            &ground,
+            &freqs,
+            SolverMode::Hallen,
+            nec_solver::HallenBasis::Pulse,
+        );
         assert!(
             out.iter()
                 .any(|w| w.contains(&format!("{tripping} of {} swept frequencies", freqs.len()))),
@@ -3283,8 +3341,14 @@ mod tests {
             "fixture must trip at its lowest frequency"
         );
 
-        let out =
-            distributed_pre_solve_caveats(&deck, &segs, &ground, &descending, SolverMode::Hallen);
+        let out = distributed_pre_solve_caveats(
+            &deck,
+            &segs,
+            &ground,
+            &descending,
+            SolverMode::Hallen,
+            nec_solver::HallenBasis::Pulse,
+        );
         assert!(
             out.iter().any(|w| w.contains("above finite ground")),
             "the low-ground caveat must survive a descending sweep: {out:?}"

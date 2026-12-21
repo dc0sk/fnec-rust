@@ -424,6 +424,10 @@ pub struct SolverContext<'a> {
     pub sommerfeld_remedy: Option<&'a str>,
     /// What the run's RESOLVED loads are, which the deck alone cannot say.
     pub loads: RunLoads,
+    /// The Hallén basis the run solves in (FND-504): a caveat about one basis's
+    /// error is not printed over a solve in the other (FND-505's short-tip
+    /// caveat under `linear`, PR 6 decision D7). `Pulse` on the MPIE.
+    pub hallen_basis: crate::HallenBasis,
 }
 
 /// The remedies a frontend can offer, as the geometry caveats name them.
@@ -529,6 +533,7 @@ impl SolverContext<'static> {
             mpie_remedy: "re-run with `--solver mpie`",
             sommerfeld_remedy: None,
             loads: RunLoads::NONE,
+            hallen_basis: crate::HallenBasis::Pulse,
         }
     }
 }
@@ -1547,6 +1552,7 @@ pub fn hallen_geometry_caveats(
     freq_hz: f64,
     surface_wave_modelled: bool,
     remedies: Remedies<'_>,
+    basis: crate::HallenBasis,
 ) -> Vec<String> {
     let mut out = frequency_independent_caveats(deck, segs, ground, remedies.mpie);
     out.extend(joined_gaps_at_a_bend_warning(
@@ -1556,7 +1562,12 @@ pub fn hallen_geometry_caveats(
         freq_hz,
         remedies.mpie,
     ));
-    out.extend(short_free_end_warnings(deck, freq_hz, remedies.mpie));
+    // FND-505's short-tip caveat is about the pulse basis: under `linear` it would
+    // say the conductance reads low where the linear basis reads it on nec2c's
+    // side (PR 6 decision D7).
+    if basis == crate::HallenBasis::Pulse {
+        out.extend(short_free_end_warnings(deck, freq_hz, remedies.mpie));
+    }
     if let Some(w) = low_finite_ground_warning(segs, ground, freq_hz, surface_wave_modelled) {
         out.push(with_low_ground_remedies(w, deck, segs, freq_hz, remedies));
     }
@@ -2207,6 +2218,7 @@ pub fn hallen_geometry_caveats_swept(
     freqs_hz: &[f64],
     surface_wave_modelled: bool,
     remedies: Remedies<'_>,
+    basis: crate::HallenBasis,
 ) -> Vec<String> {
     let mut out = frequency_independent_caveats(deck, segs, ground, remedies.mpie);
     // The gaps are the run's loads at a frequency; a load's step is the same at
@@ -2221,8 +2233,11 @@ pub fn hallen_geometry_caveats_swept(
             remedies.mpie,
         ));
     }
-    // FND-505's floor grows with frequency: judged once, at the highest.
-    if let Some(f) = crate::frequency::highest_usable_hz(freqs_hz) {
+    // FND-505's floor grows with frequency: judged once, at the highest. Pulse
+    // basis only, as in `hallen_geometry_caveats` (D7).
+    if let Some(f) =
+        crate::frequency::highest_usable_hz(freqs_hz).filter(|_| basis == crate::HallenBasis::Pulse)
+    {
         out.extend(short_free_end_warnings(deck, f, remedies.mpie));
     }
     if let Some(w) = low_ground_caveat_swept(
@@ -3029,6 +3044,7 @@ fn diagnose_run(
                     deck_freq_hz,
                     false,
                     ctx.remedies(),
+                    ctx.hallen_basis,
                 ),
                 RunFrequencies::Given { hz, .. } => hallen_geometry_caveats_swept(
                     deck,
@@ -3038,6 +3054,7 @@ fn diagnose_run(
                     hz,
                     false,
                     ctx.remedies(),
+                    ctx.hallen_basis,
                 ),
             };
             for w in caveats {
@@ -4588,6 +4605,7 @@ mod tests {
             mpie_remedy: "unused on the MPIE arm",
             sommerfeld_remedy: None,
             loads: RunLoads::NONE,
+            hallen_basis: crate::HallenBasis::Pulse,
         };
         let diags = diagnose(&deck, &segs, &GroundModel::FreeSpace, 14.2e6, ctx);
         assert!(
@@ -4729,6 +4747,7 @@ mod tests {
             &[30e6, 28.4e6, 29e6],
             false,
             SolverContext::cli_hallen().remedies(),
+            crate::HallenBasis::Pulse,
         );
         assert_eq!(
             swept.iter().filter(|w| w.contains("FND-278")).count(),
@@ -4813,6 +4832,7 @@ mod tests {
             mpie_remedy: "unused on the MPIE arm",
             sommerfeld_remedy: None,
             loads: RunLoads::NONE,
+            hallen_basis: crate::HallenBasis::Pulse,
         };
         let diags = diagnose(&parsed.deck, &segs, &GroundModel::FreeSpace, 28.4e6, ctx);
         assert!(
@@ -4894,6 +4914,7 @@ mod run_loads_tests {
                 mpie_remedy: "re-run with `--solver mpie`",
                 sommerfeld_remedy: None,
                 loads,
+                hallen_basis: crate::HallenBasis::Pulse,
             };
             let cause = negative_resistance_cause(&deck, &segs, ctx);
             assert!(

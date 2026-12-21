@@ -482,7 +482,6 @@ pub fn build_hallen_rhs_from_sources(
         };
     }
     let k = 2.0 * std::f64::consts::PI * freq_hz / C0;
-    let scale = 2.0 * std::f64::consts::PI / ETA0;
 
     // Collinear-connected `GW` wires form one logical conductor for the Hallén
     // homogeneous solution (PH9-CHK-002): the `cos(k·s)` coordinate and the source
@@ -491,53 +490,28 @@ pub fn build_hallen_rhs_from_sources(
     // physically is. For geometry without collinear splits (single wires, parallel
     // arrays, bends, T/Y junctions) the merge is a no-op and this reproduces the
     // per-wire behaviour exactly.
-    let components = merge_collinear_wire_endpoints(segs);
-    let mut comp_of_seg = vec![0usize; segs.len()];
-    for (ci, &(first, last)) in components.iter().enumerate() {
-        for slot in comp_of_seg.iter_mut().take(last + 1).skip(first) {
-            *slot = ci;
-        }
-    }
+    let (components, comp_of_seg) = merged_components(segs);
 
     let mut rhs = vec![Complex64::new(0.0, 0.0); segs.len()];
     let mut cos_vec = vec![0.0; segs.len()];
     let mut sin_vec = vec![0.0; segs.len()];
 
-    // cos_vec: cos(k·s_local), with s_local measured from the merged conductor's
-    // midpoint along its axis.
+    // One sample per midpoint, through the function the linear basis's tip rows
+    // also take theirs from (FND-504), so a tip row and a midpoint row cannot
+    // disagree on the conductor's origin, axis or source term.
     for (m, seg) in segs.iter().enumerate() {
-        let (first, last) = components[comp_of_seg[m]];
-        let wire_dir = segs[first].direction;
-        let wire_mid = [
-            (segs[first].midpoint[0] + segs[last].midpoint[0]) / 2.0,
-            (segs[first].midpoint[1] + segs[last].midpoint[1]) / 2.0,
-            (segs[first].midpoint[2] + segs[last].midpoint[2]) / 2.0,
-        ];
-        let dl = [
-            seg.midpoint[0] - wire_mid[0],
-            seg.midpoint[1] - wire_mid[1],
-            seg.midpoint[2] - wire_mid[2],
-        ];
-        let s_local = dl[0] * wire_dir[0] + dl[1] * wire_dir[1] + dl[2] * wire_dir[2];
-        cos_vec[m] = (k * s_local).cos();
-        sin_vec[m] = (k * s_local).sin();
-    }
-
-    // rhs: each voltage source drives its whole merged conductor; `s` is measured
-    // from the source segment along its axis. (Superposes for multi-source decks.)
-    for &(fi, vsrc) in sources {
-        let (cf, cl) = components[comp_of_seg[fi]];
-        let src_mid = segs[fi].midpoint;
-        let src_dir = segs[fi].direction;
-        for m in cf..=cl {
-            let d = [
-                segs[m].midpoint[0] - src_mid[0],
-                segs[m].midpoint[1] - src_mid[1],
-                segs[m].midpoint[2] - src_mid[2],
-            ];
-            let s = d[0] * src_dir[0] + d[1] * src_dir[1] + d[2] * src_dir[2];
-            rhs[m] += Complex64::new(0.0, -scale * (k * s.abs()).sin()) * vsrc;
-        }
+        let (c, s, r) = hallen_sample_at(
+            segs,
+            &components,
+            &comp_of_seg,
+            comp_of_seg[m],
+            seg.midpoint,
+            k,
+            sources,
+        );
+        cos_vec[m] = c;
+        sin_vec[m] = s;
+        rhs[m] = r;
     }
 
     HallenRhs {
@@ -545,6 +519,70 @@ pub fn build_hallen_rhs_from_sources(
         cos_vec,
         sin_vec,
     }
+}
+
+/// The merged conductors ([`merge_collinear_wire_endpoints`]) and the index of
+/// each segment's conductor: the frame [`hallen_sample_at`] samples in.
+pub(crate) fn merged_components(segs: &[Segment]) -> (Vec<(usize, usize)>, Vec<usize>) {
+    let components = merge_collinear_wire_endpoints(segs);
+    let mut comp_of_seg = vec![0usize; segs.len()];
+    for (ci, &(first, last)) in components.iter().enumerate() {
+        for slot in comp_of_seg.iter_mut().take(last + 1).skip(first) {
+            *slot = ci;
+        }
+    }
+    (components, comp_of_seg)
+}
+
+/// `(cos(k·s), sin(k·s), b)` of Hallén's equation at `point` on merged conductor
+/// `comp`: `s` is measured from the conductor's midpoint (the mean of its first
+/// and last segment midpoints) along its first segment's axis, and `b` sums
+/// `−j·(2π/η₀)·V·sin(k·|s_f|)` over the conductor's own sources, `s_f` measured
+/// from each source segment's midpoint along its axis, in source order.
+///
+/// The one copy of that arithmetic: [`build_hallen_rhs_from_sources`] samples it
+/// at every segment midpoint and the linear basis's tip rows at a free tip
+/// (FND-504). `sources` must be non-empty: a deck with no gap has all-zero
+/// columns, which the caller writes itself.
+pub(crate) fn hallen_sample_at(
+    segs: &[Segment],
+    components: &[(usize, usize)],
+    comp_of_seg: &[usize],
+    comp: usize,
+    point: [f64; 3],
+    k: f64,
+    sources: &[(usize, Complex64)],
+) -> (f64, f64, Complex64) {
+    let scale = 2.0 * std::f64::consts::PI / ETA0;
+    let (first, last) = components[comp];
+    let wire_dir = segs[first].direction;
+    let wire_mid = [
+        (segs[first].midpoint[0] + segs[last].midpoint[0]) / 2.0,
+        (segs[first].midpoint[1] + segs[last].midpoint[1]) / 2.0,
+        (segs[first].midpoint[2] + segs[last].midpoint[2]) / 2.0,
+    ];
+    let dl = [
+        point[0] - wire_mid[0],
+        point[1] - wire_mid[1],
+        point[2] - wire_mid[2],
+    ];
+    let s_local = dl[0] * wire_dir[0] + dl[1] * wire_dir[1] + dl[2] * wire_dir[2];
+    let mut rhs = Complex64::new(0.0, 0.0);
+    for &(fi, vsrc) in sources {
+        if comp_of_seg[fi] != comp {
+            continue;
+        }
+        let src_mid = segs[fi].midpoint;
+        let src_dir = segs[fi].direction;
+        let d = [
+            point[0] - src_mid[0],
+            point[1] - src_mid[1],
+            point[2] - src_mid[2],
+        ];
+        let s = d[0] * src_dir[0] + d[1] * src_dir[1] + d[2] * src_dir[2];
+        rhs += Complex64::new(0.0, -scale * (k * s.abs()).sin()) * vsrc;
+    }
+    ((k * s_local).cos(), (k * s_local).sin(), rhs)
 }
 
 /// Build Hallén RHS data over **conductor paths** — the general-junction delta-gap

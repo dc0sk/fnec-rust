@@ -35,11 +35,19 @@
 //! `HALLEN_GATE_BLESS=baseline HALLEN_GATE_BASELINE_COMMIT=<main sha> cargo test -p
 //! nec-cli --test hallen_gate`, then `HALLEN_GATE_BLESS=expected-red` and
 //! `HALLEN_GATE_BLESS=claimed`. A bless run writes its file and then fails, so it
-//! can never read as a green gate. `HALLEN_GATE_REPORT=<path>` also writes the
-//! report there. `HALLEN_GATE_SUBJECT_ENV="K=V,K2=V2"` runs a second pass with
-//! those variables set on the child as subject `candidate` and prints its table;
-//! it fails nothing unless `HALLEN_GATE_ENFORCE=1` (the entry for measurement M;
-//! no gate sets it).
+//! can never read as a green gate. `HALLEN_GATE_REPORT=<path>` also writes both
+//! reports there; `HALLEN_GATE_VALUES=<path>` writes both passes' Z at full precision.
+//!
+//! **The linear pass** (PR 6; FND-504/505). Every row is solved a second time with
+//! `--hallen-basis linear`, subject `linear`, judged as a fix and always enforced: no
+//! red pair, no failure. A row's class says what the pass must see (`linear_expect`):
+//! the plain route's classes solve, labelled linear; every other class is refused
+//! with its route's slug. The solved rows' values are pinned in
+//! `baseline-linear.json` (bless `HALLEN_GATE_BLESS=baseline-linear`, from a clean
+//! build of the commit it names) to the pulse baseline's tolerance.
+//! `HALLEN_GATE_HOLDOUT=defer` skips the linear pass on the holdout rows and fails the
+//! test at its end: it is for developing before the holdout's one run (PR 6 spec
+//! §4.4), and cannot pass a gate.
 
 use num_complex::Complex64 as C;
 use std::collections::{BTreeMap, BTreeSet};
@@ -144,6 +152,8 @@ struct Gate {
     fams: BTreeMap<String, Fam>,
     refs: BTreeMap<String, Ref>,
     baseline: Option<Baseline>,
+    /// The linear pass's solved rows at PR 6's commit (`baseline-linear.json`).
+    baseline_linear: Option<Baseline>,
     expected: Option<(String, Vec<Red>)>,
     claimed: Option<BTreeMap<String, String>>,
     exceptions: Vec<Entry>,
@@ -277,8 +287,8 @@ fn load() -> Gate {
             },
         );
     }
-    let baseline = dir.join("baseline.json").is_file().then(|| {
-        let b = json(&dir.join("baseline.json"));
+    let read_baseline = |file: &str| {
+        let b = json(&dir.join(file));
         Baseline {
             commit: b["commit"].as_str().expect("commit").to_string(),
             rows: b["rows"]
@@ -298,7 +308,15 @@ fn load() -> Gate {
                 })
                 .collect(),
         }
-    });
+    };
+    let baseline = dir
+        .join("baseline.json")
+        .is_file()
+        .then(|| read_baseline("baseline.json"));
+    let baseline_linear = dir
+        .join("baseline-linear.json")
+        .is_file()
+        .then(|| read_baseline("baseline-linear.json"));
     let expected = toml_file(&dir.join("expected-red.toml")).map(|t| {
         let reds = t
             .get("red")
@@ -394,6 +412,7 @@ fn load() -> Gate {
         fams,
         refs,
         baseline,
+        baseline_linear,
         expected,
         claimed,
         exceptions,
@@ -406,6 +425,7 @@ fn load() -> Gate {
 
 struct Run {
     ok: bool,
+    code: Option<i32>,
     stdout: String,
     stderr: String,
 }
@@ -445,6 +465,7 @@ fn run_fnec(id: &str, args: &[String], deck: &Path, env: &[(String, String)]) ->
     };
     Run {
         ok: status.success(),
+        code: status.code(),
         stdout: out_t.join().expect("stdout reader"),
         stderr: err_t.join().expect("stderr reader"),
     }
@@ -499,19 +520,48 @@ fn text_current(stdout: &str, tag: u64, seg: u64) -> Option<C> {
     None
 }
 
-/// Solve every row with the binary; `env` set on the child. Panics on a failed run.
-fn solve_all(g: &Gate, env: &[(String, String)]) -> BTreeMap<String, Obs> {
+/// The command line of a row: `--exec cpu`, JSON output unless the row reads a
+/// current, the row's own arguments and `extra`.
+fn row_args(g: &Gate, row: &Row, extra: &[&str]) -> Vec<String> {
+    let mut args: Vec<String> = vec!["--exec".into(), "cpu".into()];
+    if g.refs[&row.id].observe.is_none() {
+        args.extend(["--output-format".into(), "json".into()]);
+    }
+    args.extend(row.args.iter().cloned());
+    args.extend(extra.iter().map(|a| a.to_string()));
+    args
+}
+
+/// What a successful run of a row observed. Panics on a malformed one.
+fn observe(g: &Gate, row: &Row, run: &Run) -> Obs {
+    let value = if let Some((tag, seg)) = g.refs[&row.id].observe {
+        text_current(&run.stdout, tag, seg)
+            .unwrap_or_else(|| panic!("{}: no current for ({tag}, {seg})", row.id))
+    } else {
+        let v: serde_json::Value = serde_json::from_str(&run.stdout)
+            .unwrap_or_else(|e| panic!("{}: json: {e}\n{}", row.id, run.stdout));
+        C::new(
+            v[0]["z_re"].as_f64().expect("z_re"),
+            v[0]["z_im"].as_f64().expect("z_im"),
+        )
+    };
+    let route = common::diag_field(&run.stderr, "route")
+        .unwrap_or_else(|| panic!("{}: no route= in\n{}", row.id, run.stderr))
+        .to_string();
+    Obs {
+        value,
+        route,
+        scope_out: run.stderr.contains("warning: coarse mesh:"),
+        stderr: stderr_classes(&run.stderr),
+    }
+}
+
+/// Solve every row with the binary in the pulse basis. Panics on a failed run.
+fn solve_all(g: &Gate) -> BTreeMap<String, Obs> {
     let dir = data_dir();
     let mut out = BTreeMap::new();
     for row in &g.rows {
-        let r = &g.refs[&row.id];
-        let current = r.observe.is_some();
-        let mut args: Vec<String> = vec!["--exec".into(), "cpu".into()];
-        if !current {
-            args.extend(["--output-format".into(), "json".into()]);
-        }
-        args.extend(row.args.iter().cloned());
-        let run = run_fnec(&row.id, &args, &dir.join(&row.deck), env);
+        let run = run_fnec(&row.id, &row_args(g, row, &[]), &dir.join(&row.deck), &[]);
         assert!(run.ok, "{}: fnec exited non-zero:\n{}", row.id, run.stderr);
         assert!(
             !run.stderr.lines().any(|l| l.starts_with("error:")),
@@ -519,31 +569,133 @@ fn solve_all(g: &Gate, env: &[(String, String)]) -> BTreeMap<String, Obs> {
             row.id,
             run.stderr
         );
-        let value = if let Some((tag, seg)) = r.observe {
-            text_current(&run.stdout, tag, seg)
-                .unwrap_or_else(|| panic!("{}: no current for ({tag}, {seg})", row.id))
-        } else {
-            let v: serde_json::Value = serde_json::from_str(&run.stdout)
-                .unwrap_or_else(|e| panic!("{}: json: {e}\n{}", row.id, run.stdout));
-            C::new(
-                v[0]["z_re"].as_f64().expect("z_re"),
-                v[0]["z_im"].as_f64().expect("z_im"),
-            )
-        };
-        let route = common::diag_field(&run.stderr, "route")
-            .unwrap_or_else(|| panic!("{}: no route= in\n{}", row.id, run.stderr))
-            .to_string();
-        out.insert(
-            row.id.clone(),
-            Obs {
-                value,
-                route,
-                scope_out: run.stderr.contains("warning: coarse mesh:"),
-                stderr: stderr_classes(&run.stderr),
-            },
-        );
+        out.insert(row.id.clone(), observe(g, row, &run));
     }
     out
+}
+
+/// What the linear pass must see on a row (PR 6 spec §3).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Expect {
+    /// Exit 0, labelled linear.
+    Solve,
+    /// Refused by the session with this route slug.
+    Refuse(&'static str),
+    /// Refused before the solve as a usage error (exit 2): Sommerfeld.
+    Usage,
+}
+
+/// The hand-written table of spec §3, by row class. A class it does not name panics:
+/// a new class must be placed here by hand, not defaulted.
+fn linear_expect(row: &Row) -> Expect {
+    if row.args.iter().any(|a| a == "sommerfeld") {
+        return Expect::Usage;
+    }
+    match row.class.as_str() {
+        "straight" | "short-conductor" | HOLDOUT => Expect::Solve,
+        "load-lumped" | "load-distributed" => Expect::Refuse("loads"),
+        "current-source" => Expect::Refuse("current-source"),
+        "plane-wave" => Expect::Refuse("plane-wave"),
+        "ground-contact" => Expect::Refuse("pec-contact"),
+        "ground-image" | "ground-finite" => Expect::Refuse("ground-image"),
+        "bend" => Expect::Refuse("conductor-paths"),
+        "junction" | "radius-step" => Expect::Refuse("section-graph"),
+        other => panic!("{}: class {other:?} has no linear expectation", row.id),
+    }
+}
+
+/// Whether a linear run is what `expect` says; `Err` names the difference.
+fn linear_outcome(id: &str, expect: Expect, json_out: bool, run: &Run) -> Result<(), String> {
+    match expect {
+        Expect::Solve => {
+            if !run.ok {
+                return Err(format!("{id}: linear refused or failed:\n{}", run.stderr));
+            }
+            if run.stderr.lines().any(|l| l.starts_with("error:")) {
+                return Err(format!("{id}: an error line:\n{}", run.stderr));
+            }
+            let label = common::diag_field(&run.stderr, "current_basis");
+            if label != Some("linear") {
+                return Err(format!("{id}: diag current_basis={label:?}, not linear"));
+            }
+            if json_out && !run.stdout.contains("\"hallen_basis\":\"linear\"") {
+                return Err(format!(
+                    "{id}: the JSON record does not say hallen_basis linear"
+                ));
+            }
+            Ok(())
+        }
+        Expect::Refuse(slug) => {
+            let sentence = format!(
+                "error: the linear Hallén basis is not implemented for this deck's route ({slug})"
+            );
+            if run.ok || !run.stderr.contains(&sentence) {
+                Err(format!(
+                    "{id}: expected the refusal ({slug}), got exit {:?}:\n{}",
+                    run.code, run.stderr
+                ))
+            } else {
+                Ok(())
+            }
+        }
+        Expect::Usage => {
+            let sentence =
+                "error: --hallen-basis linear is not implemented with --ground-solver sommerfeld";
+            if run.code != Some(2) || !run.stderr.contains(sentence) {
+                Err(format!(
+                    "{id}: expected the Sommerfeld usage error (exit 2), got exit {:?}:\n{}",
+                    run.code, run.stderr
+                ))
+            } else {
+                Ok(())
+            }
+        }
+    }
+}
+
+/// The linear pass: every row with `--hallen-basis linear`. Returns the solved rows'
+/// observations and every row whose outcome is not `linear_expect`'s. `defer` skips
+/// the holdout rows.
+fn solve_linear(g: &Gate, defer: bool) -> (BTreeMap<String, Obs>, Vec<String>) {
+    let dir = data_dir();
+    let mut out = BTreeMap::new();
+    let mut errs = Vec::new();
+    for row in &g.rows {
+        if defer && row.class == HOLDOUT {
+            continue;
+        }
+        let expect = linear_expect(row);
+        let args = row_args(g, row, &["--hallen-basis", "linear"]);
+        let run = run_fnec(&row.id, &args, &dir.join(&row.deck), &[]);
+        let json_out = g.refs[&row.id].observe.is_none();
+        match linear_outcome(&row.id, expect, json_out, &run) {
+            Err(m) => errs.push(m),
+            Ok(()) if expect == Expect::Solve => {
+                out.insert(row.id.clone(), observe(g, row, &run));
+            }
+            Ok(()) => {}
+        }
+    }
+    (out, errs)
+}
+
+/// `HALLEN_GATE_VALUES=<path>`: both passes' Z at full precision, as JSON.
+fn write_values(pulse: &BTreeMap<String, Obs>, linear: &BTreeMap<String, Obs>) {
+    let Ok(path) = std::env::var("HALLEN_GATE_VALUES") else {
+        return;
+    };
+    let mut rows = serde_json::Map::new();
+    for (id, p) in pulse {
+        rows.insert(
+            id.clone(),
+            serde_json::json!({
+                "pulse": [p.value.re, p.value.im],
+                "linear": linear.get(id).map(|o| [o.value.re, o.value.im]),
+            }),
+        );
+    }
+    let text = serde_json::to_string_pretty(&serde_json::json!({ "rows": rows })).expect("json");
+    std::fs::write(&path, text + "\n").unwrap_or_else(|e| panic!("write {path}: {e}"));
 }
 
 // ---------------------------------------------------------------------------
@@ -551,11 +703,12 @@ fn solve_all(g: &Gate, env: &[(String, String)]) -> BTreeMap<String, Obs> {
 
 fn baseline_errors(
     g: &Gate,
+    rows: &[&Row],
     base: &BTreeMap<String, Obs>,
     live: &BTreeMap<String, Obs>,
 ) -> Vec<String> {
     let mut errs = Vec::new();
-    for row in &g.rows {
+    for row in rows {
         let (Some(b), Some(l)) = (base.get(&row.id), live.get(&row.id)) else {
             errs.push(format!("{}: missing from the baseline or the run", row.id));
             continue;
@@ -829,6 +982,19 @@ fn judge(
         let low_power = matches!(d_main, Some(dm) if two_u > dm / 2.0);
         if row.class == HOLDOUT {
             flags.push("HOLDOUT".to_string());
+            // The prediction allows `waives_c2` on LOW-POWER rows only (PR 6 spec §3).
+            if subj.is_fix && !low_power {
+                for e in g
+                    .exceptions
+                    .iter()
+                    .filter(|e| e.deck == row.id && e.waives_c2)
+                {
+                    failures.push(format!(
+                        "{}: waives_c2 on a holdout row that is not LOW-POWER",
+                        e.deck
+                    ));
+                }
+            }
         }
         if class == Class::Judged {
             if low_power {
@@ -1426,9 +1592,9 @@ fn utc_now() -> String {
     )
 }
 
-fn write_baseline(g: &Gate, live: &BTreeMap<String, Obs>) {
+fn write_baseline(g: &Gate, live: &BTreeMap<String, Obs>, file: &str) {
     let commit = std::env::var("HALLEN_GATE_BASELINE_COMMIT")
-        .expect("HALLEN_GATE_BASELINE_COMMIT=<the main commit the branch is cut from>");
+        .expect("HALLEN_GATE_BASELINE_COMMIT=<the commit the binary is built from>");
     let v = Command::new(env!("CARGO_BIN_EXE_fnec"))
         .arg("--version")
         .output()
@@ -1439,7 +1605,7 @@ fn write_baseline(g: &Gate, live: &BTreeMap<String, Obs>) {
         "refusing to capture a baseline from `{version}`: build from a clean commit"
     );
     let mut rows = serde_json::Map::new();
-    for row in &g.rows {
+    for row in g.rows.iter().filter(|r| live.contains_key(&r.id)) {
         let o = &live[&row.id];
         rows.insert(
             row.id.clone(),
@@ -1459,7 +1625,7 @@ fn write_baseline(g: &Gate, live: &BTreeMap<String, Obs>) {
         "rows": rows,
     });
     let text = serde_json::to_string_pretty(&doc).expect("json") + "\n";
-    std::fs::write(data_dir().join("baseline.json"), text).expect("write baseline.json");
+    std::fs::write(data_dir().join(file), text).unwrap_or_else(|e| panic!("write {file}: {e}"));
 }
 
 fn write_expected_red(commit: &str, red: &[Red]) {
@@ -1532,6 +1698,10 @@ fn current_rows(g: &Gate) -> BTreeSet<String> {
         .collect()
 }
 
+fn all_rows(g: &Gate) -> Vec<&Row> {
+    g.rows.iter().collect()
+}
+
 fn pulse_judgement(g: &Gate) -> Judgement {
     let (main, scope) = base_values(g);
     judge(
@@ -1553,18 +1723,18 @@ fn pulse_judgement(g: &Gate) -> Judgement {
 fn pulse_red_set_equals_expected_red() {
     let t0 = Instant::now();
     let g = load();
-    let live = solve_all(&g, &[]);
+    let live = solve_all(&g);
     let solve_s = t0.elapsed().as_secs_f64();
     let scope: BTreeMap<String, bool> =
         live.iter().map(|(k, o)| (k.clone(), o.scope_out)).collect();
     scope_controls(&scope).unwrap_or_else(|e| panic!("{e}"));
     let bless = std::env::var("HALLEN_GATE_BLESS").unwrap_or_default();
     if bless == "baseline" {
-        write_baseline(&g, &live);
+        write_baseline(&g, &live, "baseline.json");
         panic!("baseline.json written; re-run without HALLEN_GATE_BLESS");
     }
     let base = g.baseline.as_ref().expect("baseline.json is committed");
-    let errs = baseline_errors(&g, &base.rows, &live);
+    let errs = baseline_errors(&g, &all_rows(&g), &base.rows, &live);
     assert!(
         errs.is_empty(),
         "the pulse basis moved; re-capture the baseline in its own commit naming the cause — \
@@ -1590,9 +1760,6 @@ fn pulse_red_set_equals_expected_red() {
     );
     let text = report(&g, &j, "pulse");
     println!("{text}");
-    if let Ok(p) = std::env::var("HALLEN_GATE_REPORT") {
-        std::fs::write(&p, &text).unwrap_or_else(|e| panic!("write {p}: {e}"));
-    }
     if bless == "expected-red" {
         write_expected_red(&base.commit, &j.red);
         panic!("expected-red.toml written; re-run without HALLEN_GATE_BLESS");
@@ -1621,48 +1788,75 @@ fn pulse_red_set_equals_expected_red() {
     assert!(errs.is_empty(), "claimed.toml:\n{}", errs.join("\n"));
     assert!(j.failures.is_empty(), "{}", j.failures.join("\n"));
 
-    // An optional fix subject (measurement M's entry); never set by a gate.
-    let mut fix_ran = false;
-    if let Ok(spec) = std::env::var("HALLEN_GATE_SUBJECT_ENV") {
-        let env: Vec<(String, String)> = spec
-            .split(',')
-            .filter(|kv| !kv.is_empty())
-            .map(|kv| {
-                let (k, v) = kv
-                    .split_once('=')
-                    .expect("HALLEN_GATE_SUBJECT_ENV is K=V,K2=V2");
-                (k.to_string(), v.to_string())
-            })
-            .collect();
-        let cand = solve_all(&g, &env);
-        let values: BTreeMap<String, C> = cand.iter().map(|(k, o)| (k.clone(), o.value)).collect();
-        let jc = judge(
-            &g,
-            &scope,
-            &main,
-            &Subject {
-                values: &values,
-                is_fix: true,
-            },
-            &claimed,
-        );
-        let text = report(&g, &jc, &format!("candidate ({spec})"));
-        println!("{text}");
-        fix_ran = true;
-        if std::env::var("HALLEN_GATE_ENFORCE").as_deref() == Ok("1") {
-            let mut errs: Vec<String> = jc
-                .red
-                .iter()
-                .map(|r| format!("{} {}: d {:.4} > {:.4}", r.deck, r.clause, r.d, r.bound))
+    // The linear pass (PR 6), judged as a fix and always enforced.
+    let defer = match std::env::var("HALLEN_GATE_HOLDOUT").as_deref() {
+        Ok("defer") => true,
+        Ok(other) => panic!("HALLEN_GATE_HOLDOUT={other:?}: the only value is `defer`"),
+        Err(_) => false,
+    };
+    let (lin, mut errs) = solve_linear(&g, defer);
+    write_values(&live, &lin);
+    if bless == "baseline-linear" {
+        assert!(errs.is_empty(), "linear outcomes:\n{}", errs.join("\n"));
+        assert!(!defer, "a linear baseline is captured with every row");
+        write_baseline(&g, &lin, "baseline-linear.json");
+        panic!("baseline-linear.json written; re-run without HALLEN_GATE_BLESS");
+    }
+    let solved: Vec<&Row> = g
+        .rows
+        .iter()
+        .filter(|r| linear_expect(r) == Expect::Solve && !(defer && r.class == HOLDOUT))
+        .collect();
+    // A missing pin is a failure, not a panic: the run still prints its report (the
+    // holdout's one run comes before the pin is blessed, PR 6 spec §4.4).
+    match g.baseline_linear.as_ref() {
+        None => errs.push("baseline-linear.json is not committed".into()),
+        Some(bl) => {
+            errs.extend(baseline_errors(&g, &solved, &bl.rows, &lin));
+            let extra: Vec<&String> = bl
+                .rows
+                .keys()
+                .filter(|k| {
+                    !g.rows
+                        .iter()
+                        .any(|r| &r.id == *k && linear_expect(r) == Expect::Solve)
+                })
                 .collect();
-            errs.extend(jc.failures.iter().cloned());
-            assert!(errs.is_empty(), "candidate:\n{}", errs.join("\n"));
+            if !extra.is_empty() {
+                errs.push(format!(
+                    "baseline-linear.json pins rows the pass does not solve: {extra:?}"
+                ));
+            }
         }
     }
+    let values: BTreeMap<String, C> = lin.iter().map(|(k, o)| (k.clone(), o.value)).collect();
+    let jl = judge(
+        &g,
+        &scope,
+        &main,
+        &Subject {
+            values: &values,
+            is_fix: true,
+        },
+        &claimed,
+    );
+    let ltext = report(&g, &jl, "linear");
+    println!("{ltext}");
+    if let Ok(p) = std::env::var("HALLEN_GATE_REPORT") {
+        std::fs::write(&p, format!("{text}\n{ltext}")).unwrap_or_else(|e| panic!("write {p}: {e}"));
+    }
+    errs.extend(jl.red.iter().map(|r| {
+        format!(
+            "linear {} {}: d {:.4} > {:.4}",
+            r.deck, r.clause, r.d, r.bound
+        )
+    }));
+    errs.extend(jl.failures.iter().map(|f| format!("linear {f}")));
+    assert!(errs.is_empty(), "the linear pass:\n{}", errs.join("\n"));
     assert!(
-        g.exceptions.is_empty() || fix_ran,
-        "exceptions.toml has {} entries and no fix subject ran: an entry nobody can check",
-        g.exceptions.len()
+        !defer,
+        "holdout deferred (HALLEN_GATE_HOLDOUT=defer): the linear pass skipped the \
+         holdout rows, so this run cannot pass"
     );
     println!(
         "hallen_gate: {} rows solved in {solve_s:.2} s, {:.2} s in all",
@@ -1976,6 +2170,7 @@ fn port_gate() -> (Gate, BTreeMap<String, C>, BTreeMap<String, C>) {
         fams: full.fams,
         refs,
         baseline: None,
+        baseline_linear: None,
         expected: None,
         claimed: None,
         exceptions: Vec::new(),
@@ -2251,12 +2446,12 @@ fn claimed_rows_follow_the_rule() {
 fn the_baseline_check_can_fail() {
     let g = load();
     let base = g.baseline.as_ref().expect("baseline").rows.clone();
-    assert!(baseline_errors(&g, &base, &base).is_empty());
+    assert!(baseline_errors(&g, &all_rows(&g), &base, &base).is_empty());
     let id = "F1.T27.n11";
     for (dz, fails) in [(1e-5, true), (1e-7, false)] {
         let mut moved = base.clone();
         moved.get_mut(id).expect("row").value += C::new(dz, 0.0);
-        let e = baseline_errors(&g, &base, &moved);
+        let e = baseline_errors(&g, &all_rows(&g), &base, &moved);
         assert_eq!(!e.is_empty(), fails, "moved by {dz}: {e:?}");
         if fails {
             assert!(e[0].starts_with(id), "{e:?}");
@@ -2264,10 +2459,10 @@ fn the_baseline_check_can_fail() {
     }
     let mut r = base.clone();
     r.get_mut(id).expect("row").route = "graph".into();
-    assert!(!baseline_errors(&g, &base, &r).is_empty());
+    assert!(!baseline_errors(&g, &all_rows(&g), &base, &r).is_empty());
     let mut s = base.clone();
     s.get_mut(id).expect("row").stderr.pop();
-    assert!(!baseline_errors(&g, &base, &s).is_empty());
+    assert!(!baseline_errors(&g, &all_rows(&g), &base, &s).is_empty());
 }
 
 /// Test 11: C4′ as amended on 2026-12-20 after measurement M (review-M §3): a
@@ -2493,4 +2688,155 @@ fn the_holdout_is_registered_and_guarded() {
     );
     assert!(!date_fail("2027-01-05 user"), "after the prediction");
     assert!(holdout_entry_date(&id, "2027-01-05 user", None).is_err());
+}
+
+/// Test 14: the linear pass's outcome table (PR 6 spec §3) places every row's class,
+/// and its checker fails each way a run can differ from it.
+#[test]
+fn the_linear_outcome_table_and_its_checker() {
+    let g = load();
+    let mut count: BTreeMap<String, usize> = BTreeMap::new();
+    for r in &g.rows {
+        let key = match linear_expect(r) {
+            Expect::Solve => "solve".to_string(),
+            Expect::Refuse(slug) => slug.to_string(),
+            Expect::Usage => "usage".to_string(),
+        };
+        *count.entry(key).or_default() += 1;
+    }
+    let want: BTreeMap<String, usize> = [
+        ("solve", 168),
+        ("loads", 8),
+        ("current-source", 4),
+        ("plane-wave", 4),
+        ("pec-contact", 4),
+        ("ground-image", 6),
+        ("usage", 2),
+        ("conductor-paths", 16),
+        ("section-graph", 4),
+    ]
+    .into_iter()
+    .map(|(k, n)| (k.to_string(), n))
+    .collect();
+    assert_eq!(count, want);
+
+    let run = |ok: bool, code: i32, stdout: &str, stderr: &str| Run {
+        ok,
+        code: Some(code),
+        stdout: stdout.into(),
+        stderr: stderr.into(),
+    };
+    let diag = |basis: &str| format!("diag: mode=hallen route=plain current_basis={basis}\n");
+    let json = r#"[{"hallen_basis":"linear","z_re":1}]"#;
+    assert!(linear_outcome(
+        "r",
+        Expect::Solve,
+        true,
+        &run(true, 0, json, &diag("linear"))
+    )
+    .is_ok());
+    // A pulse answer, a pulse label, a missing JSON label, a refusal: all red.
+    assert!(linear_outcome(
+        "r",
+        Expect::Solve,
+        true,
+        &run(true, 0, json, &diag("pulse"))
+    )
+    .is_err());
+    let pulse_json = r#"[{"hallen_basis":"pulse","z_re":1}]"#;
+    assert!(linear_outcome(
+        "r",
+        Expect::Solve,
+        true,
+        &run(true, 0, pulse_json, &diag("linear"))
+    )
+    .is_err());
+    assert!(linear_outcome(
+        "r",
+        Expect::Solve,
+        false,
+        &run(false, 1, "", &diag("linear"))
+    )
+    .is_err());
+    let refusal = "error: the linear Hallén basis is not implemented for this deck's route \
+                   (loads) yet (FND-504, FND-505); solve it in the pulse basis\n";
+    assert!(linear_outcome(
+        "r",
+        Expect::Refuse("loads"),
+        true,
+        &run(false, 1, "", refusal)
+    )
+    .is_ok());
+    assert!(
+        linear_outcome(
+            "r",
+            Expect::Refuse("bend"),
+            true,
+            &run(false, 1, "", refusal)
+        )
+        .is_err(),
+        "the wrong slug"
+    );
+    assert!(
+        linear_outcome(
+            "r",
+            Expect::Refuse("loads"),
+            true,
+            &run(true, 0, json, &diag("linear"))
+        )
+        .is_err(),
+        "a row that should refuse solved"
+    );
+    let usage = "error: --hallen-basis linear is not implemented with --ground-solver sommerfeld \
+                 (FND-504)\n";
+    assert!(linear_outcome("r", Expect::Usage, true, &run(false, 2, "", usage)).is_ok());
+    assert!(linear_outcome("r", Expect::Usage, true, &run(false, 1, "", usage)).is_err());
+}
+
+/// Test 15: on a holdout row, `waives_c2` is allowed only where the row is LOW-POWER
+/// (the registered prediction's kinds; PR 6 spec §3).
+#[test]
+fn waives_c2_on_the_holdout_only_where_low_power() {
+    let g = load();
+    let j = pulse_judgement(&g);
+    let ho = |lp: bool| {
+        j.rows
+            .iter()
+            .find(|v| {
+                v.flags.iter().any(|f| f == "HOLDOUT")
+                    && v.class == Class::Judged
+                    && v.low_power == lp
+            })
+            .map(|v| v.id.clone())
+            .unwrap_or_else(|| panic!("a judged holdout row with LOW-POWER = {lp}"))
+    };
+    let (main, scope) = base_values(&g);
+    let fails = |id: &str| {
+        let mut gg = load();
+        gg.exceptions = vec![Entry {
+            deck: id.into(),
+            kind: "worse-than-main".into(),
+            waives_c2: true,
+            measured_ohm: 1.0,
+            ceiling_ohm: 1.0,
+            ledger: "FND-505".into(),
+            approved: "2027-01-05 user".into(),
+            ..Entry::default()
+        }];
+        judge(
+            &gg,
+            &scope,
+            &main,
+            &Subject {
+                values: &main,
+                is_fix: true,
+            },
+            &BTreeSet::new(),
+        )
+        .failures
+        .into_iter()
+        .any(|m| m.contains("waives_c2 on a holdout row that is not LOW-POWER"))
+    };
+    assert!(fails(&ho(false)), "not LOW-POWER: refused");
+    assert!(!fails(&ho(true)), "LOW-POWER: allowed");
 }
