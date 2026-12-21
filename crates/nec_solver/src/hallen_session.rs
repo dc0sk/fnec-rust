@@ -33,6 +33,7 @@ use crate::geometry::{
     build_conductor_paths, detect_wire_junctions, merge_collinear_wire_endpoints, ConductorPath,
     Segment,
 };
+use crate::hallen_basis::HallenBasis;
 use crate::linear::{
     solve_hallen, solve_hallen_paths, solve_hallen_planewave, ConstraintRow, SolveError,
 };
@@ -168,13 +169,21 @@ pub fn gpu_resident_class(
 /// What it does not ask, because only the solve holds the facts: the device's
 /// segment floor and adapter, and whether the excitation lies in the homogeneous
 /// span (FND-227), which needs the frequency's right-hand side.
+///
+/// `basis` is the Hallén basis the run asks for: the device solves
+/// [`crate::GPU_RESIDENT_BASIS`] only, and any other is declined first, so the
+/// CPU answers in the basis asked for — or the session refuses it (FND-504).
 pub fn gpu_resident_decline(
     deck: &NecDeck,
     segs: &[Segment],
     ground: &crate::geometry::GroundModel,
     freqs_hz: &[f64],
     laplace: &[crate::loads::LaplaceLoad],
+    basis: HallenBasis,
 ) -> Option<&'static str> {
+    if basis != crate::GPU_RESIDENT_BASIS {
+        return Some("the device solves the pulse basis only");
+    }
     if let Err(why) = gpu_resident_class(deck, segs, ground) {
         return Some(why);
     }
@@ -388,6 +397,64 @@ pub fn hallen_route(deck: &NecDeck, segs: &[Segment]) -> HallenRoute {
         unsupported_topology: matches!(class, PathRoute::Unsupported) && !graph,
         graph,
     }
+}
+
+/// The slug of the route on which the linear Hallén basis is not implemented
+/// yet, or `None` (FND-504, FND-505). The one refusal seam for every frontend:
+/// [`solve_hallen_routed`] and [`solve_hallen_planewave_routed`] ask it before
+/// any solve, when [`HallenBasis::Linear`] is asked for.
+///
+/// The first row that matches wins, in this order; a later PR that implements a
+/// route deletes its row, and the route test's row flips in the same PR:
+///
+/// | # | Slug | Condition |
+/// |---|---|---|
+/// | 0 | `None` | an unsupported topology: the pulse basis's own handling speaks |
+/// | 1 | `plane-wave` | an incident plane wave |
+/// | 2 | `current-source` | a current source |
+/// | 3 | `pec-contact` | wires touching PEC ground (the image problem) |
+/// | 4 | `ground-image` | any ground but free space |
+/// | 5 | `section-graph` | the section graph |
+/// | 6 | `conductor-paths` | the conductor-path basis |
+/// | 7 | `networks` | a `TL` or `NT` card |
+/// | 8 | `loads` | an `LD` card, or a non-zero entry in `loads` |
+/// | 9 | `plain` | otherwise |
+///
+/// `loads` is the per-segment load diagonal the session is given: all zeros,
+/// not empty, on an unloaded deck, so a load is a non-zero entry.
+fn linear_unimplemented(
+    deck: &NecDeck,
+    segs: &[Segment],
+    loads: &[Complex64],
+) -> Option<&'static str> {
+    let route = hallen_route(deck, segs);
+    let ground = crate::ground_model_from_deck(deck);
+    let has_card = |f: fn(&Card) -> bool| deck.cards.iter().any(f);
+    if route.unsupported_topology {
+        return None;
+    }
+    Some(if route.drive == HallenDrive::PlaneWave {
+        "plane-wave"
+    } else if route.drive == HallenDrive::CurrentSource {
+        "current-source"
+    } else if matches!(
+        crate::ground_contact::pec_ground_contact(deck, segs, &ground),
+        Ok(Some(_))
+    ) {
+        "pec-contact"
+    } else if !matches!(ground, crate::GroundModel::FreeSpace) {
+        "ground-image"
+    } else if route.graph {
+        "section-graph"
+    } else if route.paths {
+        "conductor-paths"
+    } else if has_card(|c| matches!(c, Card::Tl(_) | Card::Nt(_))) {
+        "networks"
+    } else if has_card(|c| matches!(c, Card::Ld(_))) || loads.iter().any(|l| l.norm() > 0.0) {
+        "loads"
+    } else {
+        "plain"
+    })
 }
 
 /// What the conductor-path decomposition says about a geometry.
@@ -1212,20 +1279,44 @@ fn section_layout(
 ///
 /// The returned currents are checked finite here, so a caller needs no guard of
 /// its own — see the body for why that is the seam's job and not the caller's.
+///
+/// `basis` is the Hallén basis asked for; one this release does not implement on
+/// the deck's route is refused before any solve (FND-504).
 pub fn solve_hallen_planewave_routed(
     deck: &NecDeck,
     segs: &[Segment],
     z_mat: &ZMatrix,
     freq_hz: f64,
     loads: &[Complex64],
+    basis: HallenBasis,
 ) -> Result<Vec<Complex64>, HallenSessionError> {
-    solve_hallen_planewave_planned(
-        deck,
+    planewave_routed(deck, segs, z_mat, freq_hz, loads, basis).map(|(currents, _)| currents)
+}
+
+/// [`solve_hallen_planewave_routed`] with the basis the plan solved in, for the
+/// session's [`HallenRouted`].
+fn planewave_routed(
+    deck: &NecDeck,
+    segs: &[Segment],
+    z_mat: &ZMatrix,
+    freq_hz: f64,
+    loads: &[Complex64],
+    basis: HallenBasis,
+) -> Result<(Vec<Complex64>, HallenBasis), HallenSessionError> {
+    if basis != HallenBasis::Pulse {
+        if let Some(route) = linear_unimplemented(deck, segs, loads) {
+            return Err(HallenSessionError::BasisUnimplemented { route });
+        }
+    }
+    let plan = plan_hallen_planewave(
         segs,
-        z_mat,
         freq_hz,
-        &plan_hallen_planewave(segs, freq_hz, &crate::ground_model_from_deck(deck), loads),
-    )
+        &crate::ground_model_from_deck(deck),
+        loads,
+        basis,
+    )?;
+    let currents = solve_hallen_planewave_planned(deck, segs, z_mat, freq_hz, &plan)?;
+    Ok((currents, plan.basis()))
 }
 
 /// The direction-independent part of a plane-wave solve: the conductor paths and
@@ -1266,6 +1357,17 @@ pub struct PlaneWavePlan {
     loaded_z: Option<std::sync::Arc<ZMatrix>>,
     /// A load list whose length is neither 0 nor the segment count.
     load_error: Option<String>,
+    /// The Hallén basis the plan's solve answers in: the basis of the matrices it
+    /// fills itself, and the one the caller's matrix must carry (FND-504).
+    basis: HallenBasis,
+}
+
+impl PlaneWavePlan {
+    /// The Hallén basis this plan solves in (FND-504). A frontend confirms it
+    /// against the basis it asked for before printing.
+    pub fn basis(&self) -> HallenBasis {
+        self.basis
+    }
 }
 
 /// The doubled, free-space receive problem of wires touching PEC ground: the
@@ -1364,7 +1466,28 @@ pub(crate) fn planewave_graph(
 
 /// Build the [`PlaneWavePlan`] for `segs` at `freq_hz` over `ground` — the ground
 /// the matrix was assembled with.
+///
+/// `basis` is the Hallén basis asked for. The receive solve is implemented in the
+/// pulse basis only, so [`HallenBasis::Linear`] is refused here with the
+/// `plane-wave` route (FND-504): the plan holds no deck, and every deck it is
+/// made for is a plane-wave deck.
 pub fn plan_hallen_planewave(
+    segs: &[Segment],
+    freq_hz: f64,
+    ground: &crate::GroundModel,
+    loads: &[Complex64],
+    basis: HallenBasis,
+) -> Result<PlaneWavePlan, HallenSessionError> {
+    if basis != HallenBasis::Pulse {
+        return Err(HallenSessionError::BasisUnimplemented {
+            route: "plane-wave",
+        });
+    }
+    Ok(plan_checked(segs, freq_hz, ground, loads))
+}
+
+/// [`plan_hallen_planewave`] once the basis is known to be implemented.
+fn plan_checked(
     segs: &[Segment],
     freq_hz: f64,
     ground: &crate::GroundModel,
@@ -1397,6 +1520,8 @@ pub fn plan_hallen_planewave(
             &crate::GroundModel::PerfectConductor,
             &image_loads,
         );
+        // The doubled problem is solved on its own matrix, `z`.
+        let inner_basis = z.basis();
         return PlaneWavePlan {
             paths: None,
             grouped: None,
@@ -1413,6 +1538,7 @@ pub fn plan_hallen_planewave(
             loads: loads.to_vec(),
             loaded_z: None,
             load_error: None,
+            basis: inner_basis,
         };
     }
     plan_on(segs, freq_hz, ground, ground, loads)
@@ -1461,6 +1587,10 @@ fn plan_on(
         loads: loads.to_vec(),
         loaded_z,
         load_error: None,
+        // Every matrix this plan fills (the loaded one, the graph's, the image
+        // problem's) comes from the pulse assemblers; the caller's is checked
+        // against this when it is solved.
+        basis: HallenBasis::Pulse,
     }
 }
 
@@ -1489,6 +1619,14 @@ pub fn solve_hallen_planewave_planned(
              per-segment load diagonal (FND-197)"
                 .to_string(),
         ));
+    }
+    // The caller's matrix is solved only off the image problem, and unloaded; it
+    // must carry the plan's basis (FND-504).
+    if plan.image.is_none() && plan.loaded_z.is_none() && z_mat.basis() != plan.basis {
+        return Err(HallenSessionError::Solve(SolveError::BasisMismatch {
+            matrix: z_mat.basis(),
+            solver: plan.basis,
+        }));
     }
     if let Some(img) = &plan.image {
         // `deck` carries this call's wave; the doubled segments and matrix are the
@@ -1519,6 +1657,7 @@ fn solve_planewave_on_plan(
         loads,
         loaded_z,
         load_error: _,
+        basis: _,
     } = plan;
     let z_mat: &ZMatrix = loaded_z.as_deref().unwrap_or(z_mat);
 
@@ -1619,21 +1758,27 @@ pub struct ResidualInputs {
     /// bent path `Z·I − h − rhs` is the corner correction itself, so the 3× U read
     /// `rel_res = 0.68` and the corpus split-V 0.96 (FND-302).
     pub corner: Vec<(usize, usize, Complex64)>,
+    /// The Hallén basis of the matrix the route solved ([`ZMatrix::basis`]): the
+    /// residual is refused over a matrix of any other (FND-504).
+    pub basis: HallenBasis,
 }
 
 impl ResidualInputs {
     /// Inputs for a route with no corner term: the merged-conductor grouping (the
-    /// GPU-resident solve and the sinusoidal basis use this).
+    /// GPU-resident solve and the sinusoidal basis use this). `basis` is the basis
+    /// of the matrix that was solved.
     pub fn plain(
         homogeneous: Vec<Complex64>,
         rhs: Vec<Complex64>,
         endpoints: Vec<(usize, usize)>,
+        basis: HallenBasis,
     ) -> Self {
         Self {
             homogeneous,
             rhs,
             grouping: Ok(endpoints),
             corner: Vec::new(),
+            basis,
         }
     }
 
@@ -1641,7 +1786,17 @@ impl ResidualInputs {
     /// rows: the residual of the system the route actually solved. `z` must be the
     /// matrix that was solved (loads stamped). One function for every caller, so the
     /// residual and the solve cannot describe different systems again (FND-302).
-    pub fn residual(&self, z: &ZMatrix, currents: &[Complex64]) -> (f64, f64) {
+    ///
+    /// [`SolveError::BasisMismatch`] when `z` carries another Hallén basis than the
+    /// one the route solved in ([`Self::basis`]): a residual over a matrix that was
+    /// not solved is an error, never a figure (FND-504).
+    pub fn residual(&self, z: &ZMatrix, currents: &[Complex64]) -> Result<(f64, f64), SolveError> {
+        if z.basis() != self.basis {
+            return Err(SolveError::BasisMismatch {
+                matrix: z.basis(),
+                solver: self.basis,
+            });
+        }
         let n = z.n;
         let mut r = vec![Complex64::new(0.0, 0.0); n];
         for (row, r_row) in r.iter_mut().enumerate() {
@@ -1663,7 +1818,7 @@ impl ResidualInputs {
         let res = norm(&r);
         let denom = norm(&self.rhs);
         let rel = if denom > 0.0 { res / denom } else { res };
-        (res, rel)
+        Ok((res, rel))
     }
 }
 
@@ -1691,6 +1846,11 @@ pub struct HallenRouted {
     /// `currents` stays the wire current, which is what radiates and what the
     /// current table prints (as nec2c does).
     pub network_branch: Vec<(usize, Complex64)>,
+    /// The Hallén basis the solve answered in: the tag of the matrix the arm
+    /// solved ([`ZMatrix::basis`]), never the requested basis copied through. A
+    /// frontend confirms it against the basis it asked for before printing
+    /// ([`HallenBasis::confirm`], FND-504).
+    pub basis: HallenBasis,
 }
 
 impl HallenRouted {
@@ -1729,6 +1889,11 @@ pub enum HallenSessionError {
     /// A `TL`/`NT` network could not be built or solved, or is combined with a
     /// drive the network solve does not support yet (FND-123).
     Network(String),
+    /// The basis asked for is not implemented on this deck's route yet; `route`
+    /// is the route's slug (FND-504, FND-505).
+    BasisUnimplemented {
+        route: &'static str,
+    },
 }
 
 impl std::fmt::Display for HallenSessionError {
@@ -1738,6 +1903,11 @@ impl std::fmt::Display for HallenSessionError {
             Self::CurrentSource(e) => write!(f, "{e}"),
             Self::Solve(e) => write!(f, "{e}"),
             Self::NonFiniteCurrents(e) => write!(f, "{e}"),
+            Self::BasisUnimplemented { route } => write!(
+                f,
+                "the linear Hallén basis is not implemented for this deck's route ({route}) \
+                 yet (FND-504, FND-505); solve it in the pulse basis"
+            ),
         }
     }
 }
@@ -1751,16 +1921,27 @@ impl std::error::Error for HallenSessionError {}
 /// GPU-resident delta-gap fill+solve) should ask [`hallen_route`] first and take
 /// its own path only for the route it actually supports, rather than repeating
 /// the routing decision.
+///
+/// `basis` is the Hallén basis asked for, a required argument (FND-504): a route
+/// this release does not implement in it is refused before any solve
+/// ([`HallenSessionError::BasisUnimplemented`]), and [`HallenRouted::basis`] says
+/// which basis the solve answered in.
 pub fn solve_hallen_routed(
     deck: &NecDeck,
     segs: &[Segment],
     z_mat: &mut ZMatrix,
     freq_hz: f64,
     loads: &[Complex64],
+    basis: HallenBasis,
 ) -> Result<HallenRouted, HallenSessionError> {
+    if basis == HallenBasis::Linear {
+        if let Some(route) = linear_unimplemented(deck, segs, loads) {
+            return Err(HallenSessionError::BasisUnimplemented { route });
+        }
+    }
     let mut routed = match image_problem(deck, segs)? {
-        Some(img) => solve_ground_contact(deck, segs, &img, z_mat, freq_hz, loads)?,
-        None => solve_hallen_routed_inner(deck, segs, z_mat, freq_hz, loads)?,
+        Some(img) => solve_ground_contact(deck, segs, &img, z_mat, freq_hz, loads, basis)?,
+        None => solve_hallen_routed_inner(deck, segs, z_mat, freq_hz, loads, basis)?,
     };
     // One exit, guarded once. The inner function returns from three arms, and a
     // check per arm is three chances to add a fourth arm without one (FND-126).
@@ -1773,7 +1954,9 @@ pub fn solve_hallen_routed(
     routed.residual = routed
         .residual_inputs
         .as_ref()
-        .map(|ri| ri.residual(z_mat, &routed.currents));
+        .map(|ri| ri.residual(z_mat, &routed.currents))
+        .transpose()
+        .map_err(HallenSessionError::Solve)?;
     Ok(routed)
 }
 
@@ -1809,6 +1992,7 @@ fn solve_ground_contact(
     z_mat: &ZMatrix,
     freq_hz: f64,
     loads: &[Complex64],
+    basis: HallenBasis,
 ) -> Result<HallenRouted, HallenSessionError> {
     let route = hallen_route(deck, segs);
     // A plane wave goes through the one receive seam, on the deck's own segments:
@@ -1816,7 +2000,7 @@ fn solve_ground_contact(
     // wave would take the image deck's ground — free space, its GN card stripped
     // — and the image half would see the direct wave alone (FND-170).
     if route.drive == HallenDrive::PlaneWave {
-        let currents = solve_hallen_planewave_routed(deck, segs, z_mat, freq_hz, loads)?;
+        let (currents, solved) = planewave_routed(deck, segs, z_mat, freq_hz, loads, basis)?;
         return Ok(HallenRouted {
             currents,
             port_voltage: None,
@@ -1824,6 +2008,7 @@ fn solve_ground_contact(
             residual_inputs: None,
             residual: None,
             network_branch: Vec::new(),
+            basis: solved,
         });
     }
     let has_networks = deck.cards.iter().any(|c| {
@@ -1853,8 +2038,9 @@ fn solve_ground_contact(
         freq_hz,
         &crate::geometry::GroundModel::FreeSpace,
     );
+    // The doubled problem's own matrix: the routed result carries its tag.
     let mut routed =
-        solve_hallen_routed_inner(&img.deck, &img.segs, &mut z, freq_hz, &image_loads)?;
+        solve_hallen_routed_inner(&img.deck, &img.segs, &mut z, freq_hz, &image_loads, basis)?;
     if route.drive == HallenDrive::CurrentSource {
         // The doubled problem was driven by the unit gap pair; scale it so the
         // source segment carries the impressed current. Originals come first, so
@@ -1900,6 +2086,7 @@ fn solve_hallen_routed_inner(
     z_mat: &mut ZMatrix,
     freq_hz: f64,
     loads: &[Complex64],
+    basis: HallenBasis,
 ) -> Result<HallenRouted, HallenSessionError> {
     let route = hallen_route(deck, segs);
     let ground = crate::ground_model_from_deck(deck);
@@ -1943,6 +2130,7 @@ fn solve_hallen_routed_inner(
                 residual_inputs: None,
                 residual: None,
                 network_branch: Vec::new(),
+                basis: z_mat.basis(),
             });
         }
         let driven: Vec<(usize, Complex64)> = graph_feeds(deck, segs)
@@ -1971,6 +2159,7 @@ fn solve_hallen_routed_inner(
             residual_inputs: None,
             residual: None,
             network_branch: net.driven_branch,
+            basis: z_mat.basis(),
         });
     }
     let paths = if route.paths {
@@ -2021,6 +2210,7 @@ fn solve_hallen_routed_inner(
             residual_inputs: None,
             residual: None,
             network_branch: Vec::new(),
+            basis: z_mat.basis(),
         });
     }
     crate::stamps::stamp_hallen_load_columns(z_mat, segs, freq_hz, loads, paths.as_deref());
@@ -2058,7 +2248,7 @@ fn solve_hallen_routed_inner(
         HallenDrive::PlaneWave => {
             // The arm itself lives in `solve_hallen_planewave_routed`, because
             // the receive sweep needs it without the load stamping above.
-            let currents = solve_hallen_planewave_routed(deck, segs, z_mat, freq_hz, loads)?;
+            let (currents, solved) = planewave_routed(deck, segs, z_mat, freq_hz, loads, basis)?;
             Ok(HallenRouted {
                 currents,
                 port_voltage: None,
@@ -2066,6 +2256,7 @@ fn solve_hallen_routed_inner(
                 residual_inputs: None,
                 residual: None,
                 network_branch: Vec::new(),
+                basis: solved,
             })
         }
         HallenDrive::CurrentSource => {
@@ -2151,6 +2342,7 @@ fn solve_delta_gap(
             .as_ref()
             .map(|(_, _, bends)| bends.corner.clone())
             .unwrap_or_default(),
+        basis: z_mat.basis(),
     };
     if networks.is_empty() {
         return Ok(HallenRouted {
@@ -2160,6 +2352,7 @@ fn solve_delta_gap(
             residual_inputs: Some(residual),
             residual: None,
             network_branch: Vec::new(),
+            basis: z_mat.basis(),
         });
     }
 
@@ -2206,6 +2399,7 @@ fn solve_delta_gap(
         residual_inputs: Some(residual),
         residual: None,
         network_branch: net.driven_branch,
+        basis: z_mat.basis(),
     })
 }
 
@@ -2277,6 +2471,7 @@ fn solve_current_source(
             residual_inputs: None,
             residual: None,
             network_branch: Vec::new(),
+            basis: z_mat.basis(),
         });
     };
 
@@ -2308,6 +2503,7 @@ fn solve_current_source(
         residual_inputs: None,
         residual: None,
         network_branch: Vec::new(),
+        basis: z_mat.basis(),
     })
 }
 
@@ -2376,7 +2572,8 @@ mod routing_tests {
         let (deck, segs, z) = setup(SPLIT_V);
 
         let mut z = z;
-        let routed = solve_hallen_routed(&deck, &segs, &mut z, 14.2e6, &[]).expect("routed solve");
+        let routed = solve_hallen_routed(&deck, &segs, &mut z, 14.2e6, &[], HallenBasis::Pulse)
+            .expect("routed solve");
         assert!(routed.route.paths, "this deck must take the path route");
         let z_paths = Complex64::new(1.0, 0.0) / feed_current(&deck, &segs, &routed.currents);
 
@@ -2493,8 +2690,15 @@ mod load_stamp_tests {
         let ground = ground_model_from_deck(&deck);
         let mut z = assemble_z_matrix_with_ground(&segs, F, &ground);
         let stamps = crate::stamps::build_deck_stamps(&deck, &segs, F);
-        let routed =
-            solve_hallen_routed(&deck, &segs, &mut z, F, &stamps.diagonal).expect("routed solve");
+        let routed = solve_hallen_routed(
+            &deck,
+            &segs,
+            &mut z,
+            F,
+            &stamps.diagonal,
+            HallenBasis::Pulse,
+        )
+        .expect("routed solve");
         let ex = crate::first_delta_gap_feedpoint(&deck).expect("feedpoint");
         let idx = crate::find_deck_segment(&segs, ex.tag, ex.segment).expect("feed segment");
         Complex64::new(ex.voltage_real, ex.voltage_imag) / routed.currents[idx]
@@ -2746,7 +2950,7 @@ mod multiply_fed_port_tests {
         let segs = build_geometry(&deck).expect("geometry");
         let mut z = assemble_z_matrix_with_ground(&segs, 29.9e6, &ground_model_from_deck(&deck));
         let loads = vec![Complex64::new(0.0, 0.0); segs.len()];
-        solve_hallen_routed(&deck, &segs, &mut z, 29.9e6, &loads)
+        solve_hallen_routed(&deck, &segs, &mut z, 29.9e6, &loads, HallenBasis::Pulse)
             .expect("routed solve")
             .currents
     }
@@ -2934,5 +3138,178 @@ mod corner_parallel_tests {
         assert!(shared > 0, "no cell had two contributions");
         assert!(running >= 6, "{running} sections took the running form");
         assert!(per_row >= 2, "{per_row} sections took the per-row form");
+    }
+}
+
+/// FND-504/505: the linear basis is refused at the session, by route, before any
+/// solve; and the residual refuses a matrix of another basis than the one solved.
+#[cfg(test)]
+mod basis_tests {
+    use super::*;
+    use crate::geometry::{build_deck_geometry, build_geometry, ground_model_from_deck};
+    use crate::matrix::assemble_z_matrix_with_ground;
+
+    const F: f64 = 14e6;
+    /// The route table's dipole (`hallen_basis_routes.rs`): 21 segments, 1 mm.
+    const R1: &str = "CE\nGW 1 21 0 0 -5.3534368 0 0 5.3534368 0.001\nGE 0\n\
+                      EX 0 1 11 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
+
+    fn r1_with(ex: Option<&str>, extra: &str) -> String {
+        let ex = ex.unwrap_or("EX 0 1 11 0 1 0");
+        format!(
+            "CE\nGW 1 21 0 0 -5.3534368 0 0 5.3534368 0.001\nGE 0\n{extra}{ex}\n\
+             FR 0 1 0 0 14 0\nEN\n"
+        )
+    }
+
+    /// R3/R4's three wires: lower arm tip → centre when `forward`.
+    fn three_wires(forward: bool, upper_r: &str) -> String {
+        let lower = if forward {
+            "GW 1 10 0 0 -5.3534368 0 0 -0.2549256 0.001"
+        } else {
+            "GW 1 10 0 0 -0.2549256 0 0 -5.3534368 0.001"
+        };
+        format!(
+            "CE\n{lower}\nGW 2 1 0 0 -0.2549256 0 0 0.2549256 0.001\n\
+             GW 3 10 0 0 0.2549256 0 0 5.3534368 {upper_r}\nGE 0\nEX 0 2 1 0 1 0\n\
+             FR 0 1 0 0 14 0\nEN\n"
+        )
+    }
+
+    fn slug(text: &str, loads: &[Complex64]) -> Option<&'static str> {
+        let deck = nec_parser::parse(text).expect("parses").deck;
+        let segs = build_geometry(&deck).expect("geometry");
+        let zero = vec![Complex64::new(0.0, 0.0); segs.len()];
+        linear_unimplemented(&deck, &segs, if loads.is_empty() { &zero } else { loads })
+    }
+
+    #[test]
+    fn each_route_is_refused_by_its_own_slug() {
+        let monopole = "CE\nGW 1 11 0 0 0 0 0 5.3534368 0.001\nGE 1\nGN 1\n\
+                        EX 0 1 1 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
+        let horizontal = "CE\nGW 1 21 -5.3534368 0 5.3534368 5.3534368 0 5.3534368 0.001\n\
+                          GE 0\nGN 1\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
+        let cases: [(&str, String); 9] = [
+            ("plane-wave", r1_with(Some("EX 1 1 1 0 90 0 0"), "")),
+            ("current-source", r1_with(Some("EX 4 1 11 0 1 0"), "")),
+            ("pec-contact", monopole.to_string()),
+            ("ground-image", horizontal.to_string()),
+            ("section-graph", three_wires(true, "0.001002")),
+            ("conductor-paths", three_wires(false, "0.001")),
+            ("networks", r1_with(None, "NT 1 11 1 11 0.002 0 0 0 0 0\n")),
+            ("loads", r1_with(None, "LD 0 1 6 6 50 0 0\n")),
+            ("plain", R1.to_string()),
+        ];
+        for (want, text) in &cases {
+            assert_eq!(slug(text, &[]), Some(*want), "{text}");
+        }
+        // A load given as the session's diagonal, not as a card.
+        let mut loads = vec![Complex64::new(0.0, 0.0); 21];
+        loads[5] = Complex64::new(50.0, 0.0);
+        assert_eq!(slug(R1, &loads), Some("loads"));
+        // The collinear and reversed spellings that stay on the plain basis.
+        assert_eq!(slug(&three_wires(true, "0.001"), &[]), Some("plain"));
+    }
+
+    /// Row 0: a topology the conductor paths and the graph both refuse gets no
+    /// slug, so the pulse basis's own handling speaks for it under either basis.
+    #[test]
+    fn an_unsupported_topology_has_no_slug() {
+        let tee_text = "CE\nGW 1 20 0 0 0 0 0 5 0.001\nGW 2 10 0 0 5 2.5 0 5 0.001\n\
+             GW 3 1 0 0 5 -0.5 0 5 0.001\nGW 4 5 -0.5 0 5 -0.5 0 6 0.001\nGE 0\n\
+             EX 0 1 10 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
+        let deck = nec_parser::parse(tee_text).expect("parses").deck;
+        let segs = build_deck_geometry(&deck).expect("geometry");
+        assert!(hallen_route(&deck, &segs).unsupported_topology);
+        let zero = vec![Complex64::new(0.0, 0.0); segs.len()];
+        assert_eq!(linear_unimplemented(&deck, &segs, &zero), None);
+    }
+
+    #[test]
+    fn the_routed_solve_refuses_linear_and_solves_pulse() {
+        let deck = nec_parser::parse(R1).expect("parses").deck;
+        let segs = build_geometry(&deck).expect("geometry");
+        let ground = ground_model_from_deck(&deck);
+        let zero = vec![Complex64::new(0.0, 0.0); segs.len()];
+        let mut z = assemble_z_matrix_with_ground(&segs, F, &ground);
+        let e = solve_hallen_routed(&deck, &segs, &mut z, F, &zero, HallenBasis::Linear)
+            .expect_err("linear is refused");
+        assert!(
+            matches!(e, HallenSessionError::BasisUnimplemented { route: "plain" }),
+            "{e:?}"
+        );
+        assert_eq!(
+            e.to_string(),
+            "the linear Hallén basis is not implemented for this deck's route (plain) yet \
+             (FND-504, FND-505); solve it in the pulse basis"
+        );
+        let routed = solve_hallen_routed(&deck, &segs, &mut z, F, &zero, HallenBasis::Pulse)
+            .expect("pulse solves");
+        assert_eq!(routed.basis, HallenBasis::Pulse);
+    }
+
+    #[test]
+    fn the_receive_plan_refuses_linear() {
+        let text = r1_with(Some("EX 1 1 1 0 90 0 0"), "");
+        let deck = nec_parser::parse(&text).expect("parses").deck;
+        let segs = build_geometry(&deck).expect("geometry");
+        let ground = ground_model_from_deck(&deck);
+        let e = plan_hallen_planewave(&segs, F, &ground, &[], HallenBasis::Linear)
+            .expect_err("linear is refused");
+        assert!(
+            matches!(
+                e,
+                HallenSessionError::BasisUnimplemented {
+                    route: "plane-wave"
+                }
+            ),
+            "{e:?}"
+        );
+        let plan =
+            plan_hallen_planewave(&segs, F, &ground, &[], HallenBasis::Pulse).expect("pulse plans");
+        assert_eq!(plan.basis(), HallenBasis::Pulse);
+        let z = assemble_z_matrix_with_ground(&segs, F, &ground);
+        let e = solve_hallen_planewave_routed(&deck, &segs, &z, F, &[], HallenBasis::Linear)
+            .expect_err("linear is refused");
+        assert!(
+            matches!(
+                e,
+                HallenSessionError::BasisUnimplemented {
+                    route: "plane-wave"
+                }
+            ),
+            "{e:?}"
+        );
+    }
+
+    /// §7.3: a residual over a matrix of another basis than the one the route
+    /// solved is an error, not a figure.
+    #[test]
+    fn the_residual_refuses_a_matrix_of_another_basis() {
+        let n = 3;
+        let mut z = ZMatrix::new(n);
+        for i in 0..n {
+            z.set_test(i, i, Complex64::new(1.0, 0.0));
+        }
+        let ones = vec![Complex64::new(1.0, 0.0); n];
+        let zero = vec![Complex64::new(0.0, 0.0); n];
+        let pulse = ResidualInputs::plain(
+            zero.clone(),
+            ones.clone(),
+            vec![(0, n - 1)],
+            HallenBasis::Pulse,
+        );
+        assert_eq!(pulse.residual(&z, &ones), Ok((0.0, 0.0)));
+        let z = z.retagged(HallenBasis::Linear);
+        assert_eq!(
+            pulse.residual(&z, &ones),
+            Err(SolveError::BasisMismatch {
+                matrix: HallenBasis::Linear,
+                solver: HallenBasis::Pulse,
+            })
+        );
+        let linear =
+            ResidualInputs::plain(zero, ones.clone(), vec![(0, n - 1)], HallenBasis::Linear);
+        assert_eq!(linear.residual(&z, &ones), Ok((0.0, 0.0)));
     }
 }

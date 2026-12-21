@@ -280,9 +280,9 @@ fn converge_calls_a_row_with_mixed_ground_models_not_comparable() {
     assert!(
         meshes.len() == 2
             && meshes[0].contains("SEGMENTS 63")
-            && meshes[0].ends_with("GSOLVER sommerfeld-declined-nonphysical")
+            && meshes[0].ends_with("GSOLVER sommerfeld-declined-nonphysical BASIS pulse")
             && meshes[1].contains("SEGMENTS 189")
-            && meshes[1].ends_with("GSOLVER sommerfeld-applied"),
+            && meshes[1].ends_with("GSOLVER sommerfeld-applied BASIS pulse"),
         "{out}"
     );
     assert!(

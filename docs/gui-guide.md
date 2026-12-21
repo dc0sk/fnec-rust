@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/gui-guide.md
 status: living
-last_updated: 2026-12-19
+last_updated: 2026-12-20
 ---
 
 # fnec-gui user guide
@@ -81,6 +81,11 @@ their range on the Sweep tab, or run `fnec` on the deck, which solves every poin
 >   junctions where three or more wires meet and closed loops — as does Hallén,
 >   on its section graph, for voltage-driven decks without loads, networks or
 >   perfect-ground contact.
+>
+>
+> A Hallén solve's Solve tab ends with `Basis      : pulse`, the Hallén current basis
+> it was solved in (FND-504); there is no control for the basis yet, and an MPIE
+> solve prints no such line.
 >
 > The choice applies to **every** tab — Solve, Sweep, Pattern and Currents — so
 > the impedance on screen and the pattern beside it always come from the same

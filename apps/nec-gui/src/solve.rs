@@ -13,7 +13,7 @@ use nec_parser::parse;
 use nec_solver::validate;
 use nec_solver::{
     assemble_z_matrix_with_ground, build_excitation, build_geometry, ground_model_from_deck,
-    FarFieldPoint, GroundModel, Segment,
+    FarFieldPoint, GroundModel, HallenBasis, Segment,
 };
 use num_complex::Complex64;
 
@@ -183,6 +183,9 @@ pub struct SolveResult {
     /// `Σ ½Re(V·I*)` over the feeds: the net power the driven ports accept, which
     /// is what passivity constrains (FND-330).
     pub net_power_w: f64,
+    /// The Hallén basis the solve answered in, confirmed against the one asked
+    /// for — `pulse` or `linear` (FND-504); `None` on the MPIE, which has none.
+    pub hallen_basis: Option<&'static str>,
 }
 
 /// One row in the sweep result table.
@@ -218,6 +221,16 @@ fn feed_rows(priced: &[nec_solver::PricedFeed]) -> Vec<FeedRow> {
 /// feed by its tag and segment and give the net input power, so a number is never
 /// shown without saying which port it belongs to (FND-336).
 pub fn impedance_lines(r: &SolveResult) -> Vec<String> {
+    let mut lines = impedance_value_lines(r);
+    // The Hallén basis the solve answered in, last (FND-504).
+    if let Some(basis) = r.hallen_basis {
+        lines.push(format!("Basis      : {basis}"));
+    }
+    lines
+}
+
+/// [`impedance_lines`] without the basis line.
+fn impedance_value_lines(r: &SolveResult) -> Vec<String> {
     let mut lines = vec![format!("Frequency  : {:.3} MHz", r.freq_mhz)];
     if r.feeds.len() > 1 {
         lines.push(format!(
@@ -632,6 +645,7 @@ pub(crate) fn solve_deck_str_at(
         source_currents,
         port_voltage,
         residual_rel,
+        hallen_basis,
         ..
     } = solve_currents(deck, &segs, &mut z_mat, freq_hz, &ground, solver)?;
 
@@ -688,8 +702,13 @@ pub(crate) fn solve_deck_str_at(
         feed_seg: seg,
         feeds,
         net_power_w,
+        hallen_basis: hallen_basis.map(nec_solver::ConfirmedBasis::label),
     })
 }
+
+/// The Hallén basis every GUI solve asks for (FND-504). The GUI has no control
+/// for it yet: the linear basis is refused on every route in this release.
+const GUI_HALLEN_BASIS: HallenBasis = nec_solver::DEFAULT_HALLEN_BASIS;
 
 /// The currents for a deck at one frequency, on whichever solver and drive it carries.
 ///
@@ -747,6 +766,7 @@ fn solve_currents(
             currents,
             port_voltage: None,
             residual_rel: None,
+            hallen_basis: None,
         });
     }
 
@@ -760,13 +780,19 @@ fn solve_currents(
     // (FND-122), so they arrive here as data and are stamped into the matrix that
     // is solved. Deltas, not assignments: this runs once per matrix.
     let loads = nec_solver::build_deck_stamps(deck, segs, freq_hz).diagonal;
-    let routed = nec_solver::solve_hallen_routed(deck, segs, z_mat, freq_hz, &loads)
-        .map_err(|e| e.to_string())?;
+    let routed =
+        nec_solver::solve_hallen_routed(deck, segs, z_mat, freq_hz, &loads, GUI_HALLEN_BASIS)
+            .map_err(|e| e.to_string())?;
+    // The output-layer check (FND-504): nothing is shown from a solve that
+    // answered in another basis than the one asked for.
+    let confirmed =
+        HallenBasis::confirm(GUI_HALLEN_BASIS, routed.basis).map_err(|e| e.to_string())?;
     Ok(SolvedCurrents {
         source_currents: routed.source_currents(),
         currents: routed.currents,
         port_voltage: routed.port_voltage,
         residual_rel: routed.residual.map(|(_, rel)| rel),
+        hallen_basis: Some(confirmed),
     })
 }
 
@@ -782,6 +808,9 @@ struct SolvedCurrents {
     /// The relative residual of the Hallén solve, `None` where the route computes
     /// none (FND-302/306).
     residual_rel: Option<f64>,
+    /// The Hallén basis the solve answered in, confirmed (FND-504); `None` on the
+    /// MPIE.
+    hallen_basis: Option<nec_solver::ConfirmedBasis>,
 }
 
 /// Price every driven segment, in deck order, through the shared seam the CLI, the
@@ -1358,6 +1387,27 @@ fn solve_for_currents(deck_text: &str, solver: SolverKind) -> Result<SolvedDeck,
 mod tests {
     use super::*;
 
+    /// FND-504: the Solve tab prints the Hallén basis the solve answered in,
+    /// last; an MPIE solve has none and prints no `Basis` line.
+    #[test]
+    fn the_impedance_lines_name_the_hallen_basis() {
+        let deck = "CE\nGW 1 21 0 0 -5.282 0 0 5.282 0.001\nGE 0\nEX 0 1 11 0 1 0\n\
+                    FR 0 1 0 0 14.2 0\nEN\n";
+        let hallen = solve_deck_str(deck, SolverKind::Hallen).expect("Hallén solves");
+        assert_eq!(hallen.hallen_basis, Some("pulse"));
+        let lines = impedance_lines(&hallen);
+        assert_eq!(lines.last().map(String::as_str), Some("Basis      : pulse"));
+        let mpie = solve_deck_str(deck, SolverKind::Mpie).expect("the MPIE solves");
+        assert_eq!(mpie.hallen_basis, None);
+        assert!(
+            !impedance_lines(&mpie)
+                .iter()
+                .any(|l| l.starts_with("Basis")),
+            "{:?}",
+            impedance_lines(&mpie)
+        );
+    }
+
     // A U whose middle run is one segment long: the Hallén solve models neither of
     // its bends (FND-162) and answers a negative feedpoint resistance, −2.12 −
     // j444.9 Ω at 14.2 MHz and below zero across 13.8–14.6 (nec2c is positive),
@@ -1549,8 +1599,10 @@ mod tests {
         let r = solve_deck_str(CLEAN_DIPOLE, SolverKind::Hallen).expect("solve");
         assert_eq!(r.feeds.len(), 1);
         let lines = impedance_lines(&r);
-        assert_eq!(lines.len(), 4, "{lines:?}");
+        // The four value lines, then the Hallén basis (FND-504).
+        assert_eq!(lines.len(), 5, "{lines:?}");
         assert!(lines[1].starts_with("Z_re       : "), "{lines:?}");
+        assert_eq!(lines[4], "Basis      : pulse", "{lines:?}");
         assert!(lines.iter().all(|l| !l.contains("feedpoints")), "{lines:?}");
         // Two cards on one segment are one feed (FND-305), not two.
         let two_cards = CLEAN_DIPOLE.replace(

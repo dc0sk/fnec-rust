@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/json-output-schema.md
 status: living
-last_updated: 2026-12-17
+last_updated: 2026-12-20
 ---
 
 # fnec JSON Output Schema (v1)
@@ -84,6 +84,7 @@ resolved list, not over the deck.
 | `feedpoints` | `object[]` | — | **Every** feedpoint of the point, in the text report's `FEEDPOINTS` order, each with `tag`, `seg`, `z_re`, `z_im`, `z_abs`, `z_arg_deg` as above — one element per driven segment: a segment two `EX` cards name is one element, driven as NEC-2 drives it, and the overridden card's warning is on stderr with the others (FND-305). Always present — one element for a one-source deck — so a consumer never branches on its presence. The top-level fields are its first element, digit for digit (FND-291). |
 | `caveat` | `string` | — | **Present only** when the point came from an unvalidated solver (`--solver pulse`/`continuity`, which need `--experimental-solver`; FND-080). Says why the numbers are not a result. Absent for every validated solver, so their records are unchanged. |
 | `gsolver` | `string` | — | **Present only** on a record of a point the Hallén surface-wave correction was requested for (`--ground-solver sommerfeld` over finite ground; FND-488): the `diag:` line's `gsolver` for that point. `sommerfeld-applied` and `sommerfeld-applied-below-band` (applied below the 0.01 λ it is measured accurate to: R 6–23 % low at 0.002–0.01 λ on a λ/2 dipole, FND-325, FND-497) — `z` includes the correction; `sommerfeld-declined` (bent or mixed wire directions, or more than one feed: the record then lists every feedpoint, and the value describes the solve), `sommerfeld-declined-resolution` (a segment longer than its height, FND-325), `sommerfeld-declined-nonphysical` (the correction would have made the resistance non-positive, FND-481) — `z` is the reflection-coefficient result. The set is open, and read by prefix: a value beginning `sommerfeld-applied` is an applied correction (a suffix qualifies it), one beginning `sommerfeld-declined` is a decline. `sommerfeld-declined-receive` cannot appear: a plane-wave receive deck has no feedpoint, so no record. **Absent** means the correction was not in play — the flag not given, `--solver mpie` (its own exact ground, `mpie-exact` on the `diag:` line), no finite ground, `--hosts`, or a binary older than the field. It says nothing about whether `z` includes the ground's surface wave: under `--solver mpie` it does. A sweep can decline at some points and apply at others, or apply below the band at some and inside it at others; each record says its own. `fnec converge`'s `meshes[].gsolver` is the same value, written `null` there because its mesh object is fixed-shape. |
+| `hallen_basis` | `string` | — | The Hallén basis the point was solved in, after `gsolver` and before `feedpoints` (FND-504): `"pulse"` or `"linear"`, checked against the one `--hallen-basis` asked for before the record is written. **Absent** for a solver with no Hallén basis (`--solver mpie`, `pulse`, `continuity`) and from a binary older than the field. `--solver sinusoidal` writes `"pulse"`: it solves on the Hallén pulse matrix. |
 | `input_impedance` | `object` | — | **Present only** when the text report would print its `INPUT_IMPEDANCE` table (FND-314): the last voltage-source `EX` card has I4's units digit 1, two or more points solved, and none failed. Then on **every** record, last in it. Its presence is the information: a sweep that lost a point carries it on no record and warns on stderr. See below. |
 
 All numeric fields are IEEE 754 double-precision floating-point values.
@@ -236,9 +237,9 @@ not contract) is `null`.
       "freq_mhz": 14.2, "tag": 1, "seg": 26,
       "refs": [{"card": "EX", "tag": 1, "seg": 26, "touches_end": false, "mapped": [26, 77, 230]}],
       "meshes": [
-        {"factor": 1, "segments": 51,  "z_re": 79.33145613209469, "z_im": 45.0368125202649,  "route": "plain", "gsolver": null},
-        {"factor": 3, "segments": 153, "z_re": 79.54313114171482, "z_im": 45.93478250751455, "route": "plain", "gsolver": null},
-        {"factor": 9, "segments": 459, "z_re": 79.64733213740355, "z_im": 46.36200675862539, "route": "plain", "gsolver": null}
+        {"factor": 1, "segments": 51,  "z_re": 79.33145613209469, "z_im": 45.0368125202649,  "route": "plain", "gsolver": null, "hallen_basis": "pulse"},
+        {"factor": 3, "segments": 153, "z_re": 79.54313114171482, "z_im": 45.93478250751455, "route": "plain", "gsolver": null, "hallen_basis": "pulse"},
+        {"factor": 9, "segments": 459, "z_re": 79.64733213740355, "z_im": 46.36200675862539, "route": "plain", "gsolver": null, "hallen_basis": "pulse"}
       ],
       "steps": {"r": [0.2116750096201372, 0.10420099568872843], "x": [0.8979699872496454, 0.42722425111084306]},
       "tail": {"r": 0.10102765408438183, "x": 0.387726423683216},
@@ -261,7 +262,7 @@ not contract) is `null`.
 | `rows[]` | `object[]` | One per (frequency, source) feedpoint row of the deck, in the main report's order. |
 | `rows[].freq_mhz`, `tag`, `seg` | `number`, `integer` | The row's frequency and the deck's own feedpoint segment. |
 | `rows[].refs[]` | `object[]` | Every segment reference the refinement mapped (`EX`, `LD`, `NT`, `TL`): the deck's `tag`/`seg`, whether it is a wire's first or last segment (`touches_end`), and its segment at each factor (`mapped`, in `factors` order). |
-| `rows[].meshes[]` | `object[]` | Per factor: the structure's segment count, the impedance, the `route=` the solve took (its `diag:` line): `plain`, `paths`, `graph` (the section graph, FND-363), `unsupported`, `mpie` or `pulse`, and `gsolver`: the `diag:` line's value under `--ground-solver sommerfeld` (`sommerfeld-applied`, `sommerfeld-applied-below-band`, `sommerfeld-declined-…`), `null` without it (FND-481, FND-497). The main command's record carries the same value as `gsolver`, absent rather than `null` (FND-488). |
+| `rows[].meshes[]` | `object[]` | Per factor: the structure's segment count, the impedance, the `route=` the solve took (its `diag:` line): `plain`, `paths`, `graph` (the section graph, FND-363), `unsupported`, `mpie` or `pulse`, and `gsolver`: the `diag:` line's value under `--ground-solver sommerfeld` (`sommerfeld-applied`, `sommerfeld-applied-below-band`, `sommerfeld-declined-…`), `null` without it (FND-481, FND-497). The main command's record carries the same value as `gsolver`, absent rather than `null` (FND-488). Last, `hallen_basis`: the basis the probe answered in (`"pulse"`), `null` for a solver with no Hallén basis (FND-504). |
 | `rows[].steps` | `object` | `r`, `x`: the absolute step between consecutive meshes. |
 | `rows[].tail` | `object \| null` | `r`, `x`: the geometric tail of the last two steps (`null` per axis when they do not contract). `null` with two meshes. |
 | `rows[].class` | `string \| null` | `"settling"`, `"diverging"` or `"log-drift"` (four meshes or more); `null` with two. |

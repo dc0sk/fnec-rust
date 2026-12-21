@@ -785,3 +785,39 @@ def test_the_residual_caveat_fires_when_the_threshold_is_crossed(monkeypatch):
         warnings.simplefilter("always")
         fnec_py.solve_deck_str(DIPOLE_14MHZ)
     assert not [w for w in caught if "FND-302" in str(w.message)]
+
+
+def test_the_linear_hallen_basis_is_refused_by_route():
+    """FND-504: ``hallen_basis="linear"`` reaches the Hallén session, which refuses
+    it on every route in this release, naming the route: ``plain`` for a dipole."""
+    with pytest.raises(RuntimeError, match=r"\(plain\)"):
+        fnec_py.solve_deck_str(DIPOLE_14MHZ, hallen_basis="linear")
+    with pytest.raises(RuntimeError, match=r"\(plain\)"):
+        fnec_py.sweep_deck_str(SWEEP_3FREQ, hallen_basis="linear")
+    with pytest.raises(RuntimeError, match=r"\(plain\)"):
+        fnec_py.solve_currents_deck_str(DIPOLE_14MHZ, hallen_basis="linear")
+
+
+def test_an_explicit_pulse_basis_is_the_default_exactly():
+    """FND-504: ``hallen_basis="pulse"`` equals the default result exactly, and the
+    result says which basis it answered in; the MPIE's says none."""
+    default = fnec_py.solve_deck_str(DIPOLE_14MHZ)
+    pulse = fnec_py.solve_deck_str(DIPOLE_14MHZ, hallen_basis="pulse")
+    assert pulse == default
+    assert pulse["hallen_basis"] == "pulse"
+    assert fnec_py.sweep_deck_str(SWEEP_3FREQ, hallen_basis="pulse") == fnec_py.sweep_deck_str(
+        SWEEP_3FREQ
+    )
+    currents = fnec_py.solve_currents_deck_str(DIPOLE_14MHZ, hallen_basis="pulse")
+    assert currents == fnec_py.solve_currents_deck_str(DIPOLE_14MHZ)
+    assert currents["hallen_basis"] == "pulse"
+    assert "hallen_basis" not in fnec_py.solve_deck_str(DIPOLE_14MHZ, solver="mpie")
+
+
+def test_the_hallen_basis_keyword_is_refused_where_it_does_not_apply():
+    """FND-504: the keyword belongs to ``solver="hallen"``, and takes ``pulse`` or
+    ``linear`` only."""
+    with pytest.raises(ValueError, match="applies to solver='hallen' only"):
+        fnec_py.solve_deck_str(DIPOLE_14MHZ, solver="mpie", hallen_basis="pulse")
+    with pytest.raises(ValueError, match=r"unknown hallen_basis 'sinusoidal' \(expected: pulse\|linear\)"):
+        fnec_py.solve_deck_str(DIPOLE_14MHZ, hallen_basis="sinusoidal")

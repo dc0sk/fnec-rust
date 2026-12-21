@@ -495,3 +495,97 @@ fn a_non_unicode_argument_is_a_usage_error_and_a_non_unicode_program_name_runs()
         "{stderr}"
     );
 }
+
+/// FND-504: `--hallen-basis`'s four usage errors, exit 2 with the usage line.
+#[test]
+fn the_hallen_basis_flag_has_four_usage_errors() {
+    let dipole = fixture_deck("dipole-freesp-51seg.nec");
+    let dipole = dipole.to_str().unwrap();
+    let ground = TempDeck::new(
+        "hallen-basis-sommerfeld.nec",
+        "CE\nGW 1 21 -5.35 0 5.35 5.35 0 5.35 0.001\nGE 0\nGN 2 0 0 0 13 0.005\n\
+         EX 0 1 11 0 1 0\nFR 0 1 0 0 14 0\nEN\n",
+    );
+    let ground = ground.path().to_str().unwrap().to_string();
+    let cases: [(&[&str], &str); 4] = [
+        (
+            &["--hallen-basis"],
+            "missing value after --hallen-basis (expected: pulse|linear)",
+        ),
+        (
+            &["--hallen-basis", "sinusoidal", dipole],
+            "invalid --hallen-basis value 'sinusoidal' (expected: pulse|linear)",
+        ),
+        (
+            &["--solver", "mpie", "--hallen-basis", "pulse", dipole],
+            "--hallen-basis applies to --solver hallen only (got --solver mpie)",
+        ),
+        (
+            &[
+                "--ground-solver",
+                "sommerfeld",
+                "--hallen-basis",
+                "linear",
+                &ground,
+            ],
+            "--hallen-basis linear is not implemented with --ground-solver sommerfeld (FND-504)",
+        ),
+    ];
+    for (args, text) in cases {
+        let output = run_fnec(args);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{args:?}:\n{stderr}");
+        assert!(
+            stderr.contains(text),
+            "{args:?}: '{text}' missing in\n{stderr}"
+        );
+        assert!(
+            stderr.contains("[--hallen-basis <pulse|linear>]"),
+            "{args:?}: the usage line is missing in\n{stderr}"
+        );
+        assert!(output.stdout.is_empty(), "{args:?}: stdout must be empty");
+    }
+}
+
+/// FND-504: the text report's `HALLEN_BASIS` section is the one before
+/// `FNEC_BUILD`, which stays the last; the `diag:` line's last key is
+/// `current_basis`, `n/a` for a solver with no Hallén basis.
+#[test]
+fn the_hallen_basis_is_printed_before_the_build_line_and_on_the_diag_line() {
+    let deck = fixture_deck("dipole-freesp-51seg.nec");
+    let output = run_fnec(&[deck.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let sections: Vec<&str> = stdout.trim_end().split("\n\n").collect();
+    let n = sections.len();
+    assert!(n >= 2, "{stdout}");
+    assert!(
+        sections[n - 1].starts_with("FNEC_BUILD ") && !sections[n - 1].contains('\n'),
+        "FNEC_BUILD is not the last section:\n{stdout}"
+    );
+    assert_eq!(
+        sections[n - 2],
+        "HALLEN_BASIS pulse",
+        "the section before FNEC_BUILD:\n{stdout}"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let diag = stderr
+        .lines()
+        .find(|l| l.starts_with("diag:"))
+        .unwrap_or_else(|| panic!("no diag line in\n{stderr}"));
+    assert!(diag.ends_with(" current_basis=pulse"), "{diag}");
+
+    let mpie = run_fnec(&["--solver", "mpie", deck.to_str().unwrap()]);
+    assert_eq!(mpie.status.code(), Some(0));
+    let stderr = String::from_utf8_lossy(&mpie.stderr);
+    assert_eq!(
+        common::diag_field(&stderr, "current_basis"),
+        Some("n/a"),
+        "{stderr}"
+    );
+    let stdout = String::from_utf8_lossy(&mpie.stdout);
+    assert!(
+        !stdout.contains("HALLEN_BASIS"),
+        "an MPIE report has no basis:\n{stdout}"
+    );
+}

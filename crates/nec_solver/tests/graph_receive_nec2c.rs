@@ -42,6 +42,7 @@ fn receive(geometry: &str, wave: &str) -> Vec<Complex64> {
         &z,
         FREQ,
         &nec_solver::build_deck_stamps(&deck, &segs, FREQ).diagonal,
+        nec_solver::HallenBasis::Pulse,
     )
     .expect("receive solve");
     // nec2c numbers the deck's segments: compare at those (FND-227).
@@ -124,7 +125,15 @@ fn routed(text: &str, loads: Option<Vec<Complex64>>) -> nec_solver::HallenRouted
     let segs = build_geometry(&deck).expect("geometry");
     let mut z = assemble_z_matrix_with_ground(&segs, FREQ, &ground_model_from_deck(&deck));
     let loads = loads.unwrap_or_else(|| nec_solver::build_deck_stamps(&deck, &segs, FREQ).diagonal);
-    nec_solver::solve_hallen_routed(&deck, &segs, &mut z, FREQ, &loads).expect("routed solve")
+    nec_solver::solve_hallen_routed(
+        &deck,
+        &segs,
+        &mut z,
+        FREQ,
+        &loads,
+        nec_solver::HallenBasis::Pulse,
+    )
+    .expect("routed solve")
 }
 
 /// The geometry `routed` solves `text` on.
@@ -421,8 +430,9 @@ fn a_loaded_receive_given_no_loads_refuses() {
     .deck;
     let segs = build_geometry(&deck).unwrap();
     let z = assemble_z_matrix_with_ground(&segs, FREQ, &ground_model_from_deck(&deck));
-    let e = solve_hallen_planewave_routed(&deck, &segs, &z, FREQ, &[])
-        .unwrap_err()
-        .to_string();
+    let e =
+        solve_hallen_planewave_routed(&deck, &segs, &z, FREQ, &[], nec_solver::HallenBasis::Pulse)
+            .unwrap_err()
+            .to_string();
     assert!(e.contains("LD loads") && e.contains("none"), "{e}");
 }

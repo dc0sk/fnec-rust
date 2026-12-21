@@ -27,8 +27,9 @@ use num_complex::Complex64;
 use nec_solver::lnetwork::{self, Element, MatchError, Solution};
 
 use crate::cli_args::{self, OutputFormat};
-use crate::solve_session::SommerfeldOutcome;
+use crate::solve_session::{SolverMode, SommerfeldOutcome};
 use crate::VERSION;
+use nec_solver::HallenBasis;
 
 pub const MATCH_USAGE: &str = "Usage: fnec match --z <R>[+-]j<X> --freq <MHz> [--target <R>[+-]j<X>] [--output-format <text|json>]\n\
        fnec match <deck.nec> [solve options: --solver, --vars, --sweep-config, ...] [--target <R>[+-]j<X>] [--output-format <text|json>]\n\
@@ -146,10 +147,23 @@ pub fn run(args: &[String]) -> ExitCode {
         // reaches a child run.
         let mut check = vec![args[0].clone()];
         check.extend(forwarded.iter().cloned());
-        if let Err(e) = cli_args::parse_args(&check) {
-            return usage_error(&e);
-        }
-        match solve_deck_feedpoints(&forwarded) {
+        let parsed = match cli_args::parse_args(&check) {
+            Ok(p) => p,
+            Err(e) => return usage_error(&e),
+        };
+        // The Hallén basis the child must answer in (FND-504): the forwarded
+        // flag, or the default, for the Hallén solver; the pulse basis for the
+        // sinusoidal one, which is pinned to it; none for the others.
+        let expected_basis = match parsed.solver_mode {
+            SolverMode::Hallen => Some(
+                parsed
+                    .hallen_basis
+                    .unwrap_or(nec_solver::DEFAULT_HALLEN_BASIS),
+            ),
+            SolverMode::Sinusoidal => Some(HallenBasis::Pulse),
+            SolverMode::Pulse | SolverMode::Continuity | SolverMode::Mpie => None,
+        };
+        match solve_deck_feedpoints(&forwarded, expected_basis) {
             Ok(points) => points,
             Err(DeckFailure::Exit(code)) => return code, // the solve said why on stderr
             Err(DeckFailure::Message(msg)) => {
@@ -254,6 +268,10 @@ struct FeedpointRecord {
     /// wherever no correction was requested, so absent is a legitimate value.
     #[serde(default)]
     gsolver: Option<String>,
+    /// The Hallén basis the child answered in (FND-504), checked against the one
+    /// the forwarded options ask for. Absent for a solver with no Hallén basis.
+    #[serde(default)]
+    hallen_basis: Option<String>,
 }
 
 /// The deck's feedpoint impedance at each frequency point, by the main command:
@@ -272,8 +290,13 @@ struct FeedpointRecord {
 /// Returns `(freq_mhz, z, notes)` per record. With several feedpoints this
 /// matches the first — the record's top-level fields — and a note says so (the
 /// record's `feedpoints` carries the others; matching each is not done here).
+///
+/// Every record's `hallen_basis` must be `expected_basis`: the child is checked,
+/// so a dropped `--hallen-basis` is an error here rather than a matched pulse
+/// impedance (FND-504).
 fn solve_deck_feedpoints(
     forwarded: &[String],
+    expected_basis: Option<HallenBasis>,
 ) -> Result<Vec<(f64, Complex64, Vec<String>)>, DeckFailure> {
     let exe = std::env::current_exe().map_err(|e| {
         DeckFailure::Message(format!(
@@ -309,6 +332,20 @@ fn solve_deck_feedpoints(
              there is nothing to match"
                 .to_string(),
         ));
+    }
+    for r in &records {
+        let got = r.hallen_basis.as_deref().and_then(HallenBasis::from_flag);
+        if got != expected_basis {
+            let want = match expected_basis {
+                Some(HallenBasis::Pulse) => "pulse",
+                Some(HallenBasis::Linear) => "linear",
+                None => "no",
+            };
+            return Err(DeckFailure::Message(format!(
+                "the solve answered in the {} Hallén basis and {want} was asked for (FND-504)",
+                r.hallen_basis.as_deref().unwrap_or("no")
+            )));
+        }
     }
     Ok(records
         .into_iter()

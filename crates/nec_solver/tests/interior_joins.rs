@@ -33,7 +33,15 @@ fn parse(body: &str) -> (nec_model::deck::NecDeck, Vec<nec_solver::Segment>) {
 fn z_in(body: &str, feed: (u32, u32)) -> Complex64 {
     let (deck, segs) = parse(body);
     let mut z = assemble_z_matrix_with_ground(&segs, FREQ, &ground_model_from_deck(&deck));
-    let routed = solve_hallen_routed(&deck, &segs, &mut z, FREQ, &[]).expect("solves");
+    let routed = solve_hallen_routed(
+        &deck,
+        &segs,
+        &mut z,
+        FREQ,
+        &[],
+        nec_solver::HallenBasis::Pulse,
+    )
+    .expect("solves");
     let idx = segs
         .iter()
         .position(|s| s.tag == feed.0 && s.tag_index == feed.1)
@@ -163,6 +171,7 @@ fn a_plane_wave_on_a_drawn_through_t_is_received_as_the_t() {
             &z,
             FREQ,
             &nec_solver::build_deck_stamps(&deck, &segs, FREQ).diagonal,
+            nec_solver::HallenBasis::Pulse,
         )
         .expect("receives")
     };

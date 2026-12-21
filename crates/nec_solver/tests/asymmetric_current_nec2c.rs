@@ -37,7 +37,8 @@ fn deck(text: &str) -> (nec_model::deck::NecDeck, Vec<nec_solver::Segment>, usiz
 fn z_hallen(text: &str) -> Complex64 {
     let (deck, segs, idx) = deck(text);
     let mut z = assemble_z_matrix_with_ground(&segs, F, &ground_model_from_deck(&deck));
-    let routed = solve_hallen_routed(&deck, &segs, &mut z, F, &[]).expect("solves");
+    let routed = solve_hallen_routed(&deck, &segs, &mut z, F, &[], nec_solver::HallenBasis::Pulse)
+        .expect("solves");
     Complex64::new(1.0, 0.0) / routed.source_current(idx)
 }
 
@@ -143,7 +144,8 @@ fn a_current_source_at_an_off_centre_feed_matches_the_voltage_drive() {
     let d = nec_parser::parse(&text).expect("parses").deck;
     let segs = build_geometry(&d).expect("geometry");
     let mut z = assemble_z_matrix_with_ground(&segs, F, &ground_model_from_deck(&d));
-    let routed = solve_hallen_routed(&d, &segs, &mut z, F, &[]).expect("solves");
+    let routed = solve_hallen_routed(&d, &segs, &mut z, F, &[], nec_solver::HallenBasis::Pulse)
+        .expect("solves");
     let port = routed
         .port_voltage
         .expect("a current source prices the port");

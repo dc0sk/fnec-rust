@@ -42,6 +42,7 @@ fn receive(geometry: &str, wave: &str) -> Vec<Complex64> {
         &z,
         FREQ,
         &nec_solver::build_deck_stamps(&d, &segs, FREQ).diagonal,
+        nec_solver::HallenBasis::Pulse,
     )
     .expect("receive solve");
     // nec2c numbers the deck's segments (FND-227).
@@ -173,7 +174,9 @@ fn a_planned_receive_solve_equals_the_one_shot_solve() {
         FREQ,
         &ground_model_from_deck(&plan_deck),
         &nec_solver::build_deck_stamps(&plan_deck, &segs, FREQ).diagonal,
-    );
+        nec_solver::HallenBasis::Pulse,
+    )
+    .expect("pulse plan");
     for wave in ["EX 1 1 1 0 30 0 0\n", "EX 1 1 1 0 75 40 90\n"] {
         let d = deck(&geo, wave);
         let planned = solve_hallen_planewave_planned(&d, &segs, &z, FREQ, &plan).unwrap();
@@ -183,6 +186,7 @@ fn a_planned_receive_solve_equals_the_one_shot_solve() {
             &z,
             FREQ,
             &nec_solver::build_deck_stamps(&d, &segs, FREQ).diagonal,
+            nec_solver::HallenBasis::Pulse,
         )
         .unwrap();
         assert_eq!(planned, one_shot, "{wave:?}");

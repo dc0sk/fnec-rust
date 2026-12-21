@@ -17,6 +17,7 @@ use num_complex::Complex64;
 use rayon::prelude::*;
 
 use crate::basis::{ContinuityTransform, SinusoidalTransform};
+use crate::hallen_basis::HallenBasis;
 use crate::matrix::ZMatrix;
 
 /// Error returned by the linear solver.
@@ -35,6 +36,12 @@ pub enum SolveError {
     /// The excitation lies wholly in the span of the homogeneous columns, so the
     /// constants absorb it and the currents solve to zero (FND-227).
     ExcitationInHomogeneousSpan,
+    /// A matrix integrated for one Hallén basis reached a solver of another
+    /// (FND-504): an internal error, never a silent solve.
+    BasisMismatch {
+        matrix: HallenBasis,
+        solver: HallenBasis,
+    },
 }
 
 impl std::fmt::Display for SolveError {
@@ -59,11 +66,29 @@ impl std::fmt::Display for SolveError {
                  wire end does this; move it one segment in, or make the end segment a \
                  short wire of its own (3 segments) and put it on the middle one"
             ),
+            SolveError::BasisMismatch { matrix, solver } => write!(
+                f,
+                "internal: a {}-basis Hallén matrix reached a {}-basis solver (FND-504)",
+                crate::hallen_basis::error_name(*matrix),
+                crate::hallen_basis::error_name(*solver)
+            ),
         }
     }
 }
 
 impl std::error::Error for SolveError {}
+
+/// The basis check every pulse-basis Hallén solver makes first: `z` must have
+/// been integrated for the pulse basis ([`ZMatrix::basis`], FND-504).
+pub(crate) fn require_pulse_matrix(z: &ZMatrix) -> Result<(), SolveError> {
+    match z.basis() {
+        HallenBasis::Pulse => Ok(()),
+        matrix => Err(SolveError::BasisMismatch {
+            matrix,
+            solver: HallenBasis::Pulse,
+        }),
+    }
+}
 
 /// Solve Z·I = V using LU factorisation with partial pivoting.
 ///
@@ -822,6 +847,7 @@ pub fn solve_hallen_sinusoidal_basis(
     wire_endpoints: &[(usize, usize)],
     junction_constraints: &[(usize, usize, f64)],
 ) -> Result<HallenSolution, SolveError> {
+    require_pulse_matrix(z)?;
     let n = z.n;
     if rhs.len() != n || cos_vec.len() != n || sin_vec.len() != n {
         return Err(SolveError::HallenDimensionMismatch {
@@ -1393,6 +1419,7 @@ pub fn solve_hallen(
     wire_endpoints: &[(usize, usize)],
     junction_constraints: &[(usize, usize, f64)],
 ) -> Result<HallenSolution, SolveError> {
+    require_pulse_matrix(z)?;
     let n = z.n;
     if rhs.len() != n || cos_vec.len() != n || sin_vec.len() != n {
         return Err(SolveError::HallenDimensionMismatch {
@@ -1498,6 +1525,7 @@ pub fn solve_hallen_paths(
     free_end_rows: &[ConstraintRow],
     bend_layout: &BendLayout,
 ) -> Result<HallenSolution, SolveError> {
+    require_pulse_matrix(z)?;
     let bends = &bend_layout.rows;
     let n = z.n;
     if rhs.len() != n || cos_vec.len() != n || sin_vec.len() != n || path_of_seg.len() != n {
@@ -1618,6 +1646,7 @@ pub fn solve_hallen_planewave(
     sin_vec: &[f64],
     wire_endpoints: &[(usize, usize)],
 ) -> Result<Vec<Complex64>, SolveError> {
+    require_pulse_matrix(z)?;
     let n = z.n;
     if rhs.len() != n || cos_vec.len() != n || sin_vec.len() != n {
         return Err(SolveError::HallenDimensionMismatch {
@@ -2743,6 +2772,112 @@ mod tests {
                 "k={k}: got={} expected={}",
                 result[k],
                 expected
+            );
+        }
+    }
+
+    /// FND-504: each pulse-basis Hallén solver refuses a matrix tagged for the
+    /// linear basis before it solves, with `BasisMismatch` naming both bases.
+    mod basis_tag {
+        use super::*;
+        use crate::hallen_basis::HallenBasis;
+
+        const N: usize = 4;
+
+        /// A well-conditioned 4×4 matrix tagged `basis`.
+        fn z(basis: HallenBasis) -> ZMatrix {
+            let mut z = ZMatrix::new(N);
+            for i in 0..N {
+                z.set_test(i, i, Complex64::new(1.0, 0.1));
+            }
+            z.retagged(basis)
+        }
+
+        fn vectors() -> (Vec<Complex64>, Vec<f64>, Vec<f64>) {
+            (
+                vec![Complex64::new(1.0, 0.0); N],
+                (0..N).map(|i| (i as f64).cos()).collect(),
+                (0..N).map(|i| (i as f64).sin()).collect(),
+            )
+        }
+
+        fn mismatch() -> SolveError {
+            SolveError::BasisMismatch {
+                matrix: HallenBasis::Linear,
+                solver: HallenBasis::Pulse,
+            }
+        }
+
+        #[test]
+        fn solve_hallen_refuses_a_linear_matrix() {
+            let (rhs, c, s) = vectors();
+            assert!(solve_hallen(&z(HallenBasis::Pulse), &rhs, &c, &s, &[], &[]).is_ok());
+            assert_eq!(
+                solve_hallen(&z(HallenBasis::Linear), &rhs, &c, &s, &[], &[]).err(),
+                Some(mismatch())
+            );
+        }
+
+        #[test]
+        fn solve_hallen_paths_refuses_a_linear_matrix() {
+            let (rhs, c, s) = vectors();
+            let path_of = vec![0usize; N];
+            let ends: Vec<ConstraintRow> = Vec::new();
+            let bends = BendLayout::default();
+            assert!(solve_hallen_paths(
+                &z(HallenBasis::Pulse),
+                &rhs,
+                &c,
+                &s,
+                &path_of,
+                &ends,
+                &bends
+            )
+            .is_ok());
+            assert_eq!(
+                solve_hallen_paths(
+                    &z(HallenBasis::Linear),
+                    &rhs,
+                    &c,
+                    &s,
+                    &path_of,
+                    &ends,
+                    &bends
+                )
+                .err(),
+                Some(mismatch())
+            );
+        }
+
+        #[test]
+        fn solve_hallen_planewave_refuses_a_linear_matrix() {
+            let (rhs, c, s) = vectors();
+            assert!(solve_hallen_planewave(&z(HallenBasis::Pulse), &rhs, &c, &s, &[]).is_ok());
+            assert_eq!(
+                solve_hallen_planewave(&z(HallenBasis::Linear), &rhs, &c, &s, &[]).err(),
+                Some(mismatch())
+            );
+        }
+
+        #[test]
+        fn solve_hallen_sinusoidal_basis_refuses_a_linear_matrix() {
+            let (rhs, c, s) = vectors();
+            assert!(
+                solve_hallen_sinusoidal_basis(&z(HallenBasis::Pulse), &rhs, &c, &s, &[], &[])
+                    .is_ok()
+            );
+            assert_eq!(
+                solve_hallen_sinusoidal_basis(&z(HallenBasis::Linear), &rhs, &c, &s, &[], &[])
+                    .err(),
+                Some(mismatch())
+            );
+        }
+
+        #[test]
+        fn the_mismatch_text_names_both_bases() {
+            assert_eq!(
+                mismatch().to_string(),
+                "internal: a linear-basis Hallén matrix reached a pulse-basis solver (FND-504)"
             );
         }
     }

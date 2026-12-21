@@ -60,6 +60,7 @@ fn receive_currents_paths(deck: &NecDeck, segs: &[Segment]) -> Vec<Complex64> {
         &z,
         FREQ,
         &nec_solver::build_deck_stamps(deck, segs, FREQ).diagonal,
+        nec_solver::HallenBasis::Pulse,
     )
     .expect("path receive solve")
 }
@@ -202,7 +203,15 @@ fn bent_inverted_v_receive_reciprocity() {
     // (FND-162). With the old direct calls NEITHER side did, and this gate passed at
     // 5 % while the receive currents were 55–120 % off nec2c at a bend.
     let mut z = assemble_z_matrix_with_ground(&segs, FREQ, &GroundModel::FreeSpace);
-    let tx = solve_hallen_routed(&driven, &segs, &mut z, FREQ, &[]).unwrap();
+    let tx = solve_hallen_routed(
+        &driven,
+        &segs,
+        &mut z,
+        FREQ,
+        &[],
+        nec_solver::HallenBasis::Pulse,
+    )
+    .unwrap();
     assert!(
         tx.route.paths,
         "a bent apex-fed V takes the conductor-path basis"

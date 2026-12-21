@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/cli-guide.md
 status: living
-last_updated: 2026-12-19
+last_updated: 2026-12-20
 ---
 
 # CLI Guide — fnec (v0.26.0)
@@ -15,9 +15,9 @@ Diagnostics are written to stderr.
 ## Synopsis
 
 ```
-fnec [--solver <hallen|pulse|continuity|sinusoidal|mpie>] [--ground-solver <rcm|sommerfeld>] [--pulse-rhs <raw|nec2>] [--exec <cpu|hybrid|gpu>] [--sin-fallback-rel-max <value>] [--hallen-residual-caveat <value>] [--experimental-solver] [--bench] [--bench-format <human|csv|json>] [--output-format <text|json|nec2d>] [--sweep-config <file.toml>] [--vars <vars.toml|vars.json>] [--loads-config <file.toml>] [--hosts <hosts.toml>] <deck.nec>
+fnec [--solver <hallen|pulse|continuity|sinusoidal|mpie>] [--hallen-basis <pulse|linear>] [--ground-solver <rcm|sommerfeld>] [--pulse-rhs <raw|nec2>] [--exec <cpu|hybrid|gpu>] [--sin-fallback-rel-max <value>] [--hallen-residual-caveat <value>] [--experimental-solver] [--bench] [--bench-format <human|csv|json>] [--output-format <text|json|nec2d>] [--sweep-config <file.toml>] [--vars <vars.toml|vars.json>] [--loads-config <file.toml>] [--hosts <hosts.toml>] <deck.nec>
 fnec sweep --resonance <file.nec.toml>
-fnec converge [--factors 1,3,9] [--ends keep|centre] [--tol-pct 1] [--tol-ohm 0.5] [--solver <hallen|sinusoidal|mpie>] [--ground-solver <rcm|sommerfeld>] [--exec <cpu|hybrid|gpu>] [--vars <file>] [--output-format <text|json>] <deck.nec>
+fnec converge [--factors 1,3,9] [--ends keep|centre] [--tol-pct 1] [--tol-ohm 0.5] [--solver <hallen|sinusoidal|mpie>] [--hallen-basis <pulse|linear>] [--ground-solver <rcm|sommerfeld>] [--exec <cpu|hybrid|gpu>] [--vars <file>] [--output-format <text|json>] <deck.nec>
 fnec taper --sections "<dia>,<len> ..."
 fnec match (--z <R>[+-]j<X> --freq <MHz> | <deck.nec> [solve options]) [--target <R>[+-]j<X>] [--output-format <text|json>]
 fnec project convert <in.toml|in.md> [out.md|out.toml]
@@ -42,6 +42,7 @@ is a usage error naming it; rename the file.
 | Option | Values | Default | Description |
 |--------|--------|---------|-------------|
 | `--solver` | `hallen` \| `pulse` \| `continuity` \| `sinusoidal` \| `mpie` | `hallen` | MoM solver to use (see below) |
+| `--hallen-basis` | `pulse` \| `linear` | `pulse` | The current basis of the Hallén solve (FND-504). `pulse` is the basis every release has solved in. `linear` is **refused for every deck in this release**: it prints `info: --hallen-basis linear is experimental (FND-504, FND-505)` and the solve stops with `error: the linear Hallén basis is not implemented for this deck's route (<route>) yet …`, naming the route (`plain`, `conductor-paths`, `section-graph`, `pec-contact`, `ground-image`, `current-source`, `plane-wave`, `networks`, `loads`). Applies to `--solver hallen` only: with any other solver it is a usage error (exit 2), and so is `linear` with `--ground-solver sommerfeld`. Not the same thing as `--solver pulse`, the Pocklington pulse solver, which has no Hallén basis (`current_basis=n/a`). The basis a run answered in is printed: `current_basis=` on the `diag:` line, `HALLEN_BASIS` in the text report, `hallen_basis` in JSON |
 | `--ground-solver` | `rcm` \| `sommerfeld` | `rcm` | Near-ground model for a `GN` finite ground. `rcm` uses the normal-incidence scalar reflection coefficient; `sommerfeld` uses the exact Sommerfeld–Norton surface wave (PH9-CHK-006), which is what matters below ~0.1 λ. Corrects the feedpoint impedance of a single **straight** wire — one line of collinear segments, horizontal, vertical or tilted — with **one feed and no TL/NT network**; bent, mixed or side-by-side parallel wires, several feeds, or a network are declined with a warning and keep the `rcm` result (FND-206, FND-208). A mesh with a segment longer than its own height above ground is declined too, naming `--solver mpie` — the correction's reaction sum is unresolved there and read 2× to 500× wrong (FND-325) — and below 0.01 λ an applied correction carries a caveat: it reads R 5–20 % low there. Currents and patterns are unaffected either way — for those, use `--solver mpie`. A run where the correction applies says so on an `info:` line, and `--output-format nec2d` refuses the flag over a finite ground (FND-286) |
 | `--pulse-rhs` | `raw` \| `nec2` | `nec2` | RHS scaling for pulse/continuity modes |
 | `--experimental-solver` | flag | off | Required to run `--solver pulse` or `continuity`, which are unvalidated (FND-080). Without it those modes are refused; with it every result carries a `CAVEAT` line (text) or `caveat` field (JSON) |
@@ -152,7 +153,7 @@ the series has **settled** — by the rule the corpus holds nec2c's own series t
 | `--factors` | `1,3,9` | Mesh factors: odd integers, strictly increasing, geometric (each the previous × an odd integer ≥ 3), two or more. `1` is the deck unchanged; `1,3,9,27` is allowed. `1,3,5` is refused: the settle rule prices a geometric tail. |
 | `--ends` | `keep` | A reference on a wire's first or last segment (a feed beside a junction, a base feed, a load beside a bend). `keep` holds it on the sub-segment touching the end, so the gap stays at the node; `centre` moves it to the centre sub-segment like any other reference, which is the rule `scripts/nec2c-fine-mesh.py` used for the corpus's converged references. |
 | `--tol-pct`, `--tol-ohm` | `1`, `0.5` | Settled when the remaining drift is ≤ max(tol-ohm, tol-pct % × \|Z\| at the finest mesh) on R and on X. |
-| `--solver`, `--ground-solver`, `--exec`, `--vars` | as the main command | `pulse`/`continuity` are refused here as there (FND-080). A probe solves one frequency at a time with no GPU lane, so `--exec hybrid` runs on the CPU: one `info:` line says so, and every point's `exec=` reads `cpu` (it read `hybrid`, FND-475). |
+| `--solver`, `--hallen-basis`, `--ground-solver`, `--exec`, `--vars` | as the main command | `pulse`/`continuity` are refused here as there (FND-080). A probe solves one frequency at a time with no GPU lane, so `--exec hybrid` runs on the CPU: one `info:` line says so, and every point's `exec=` reads `cpu` (it read `hybrid`, FND-475). |
 | `--output-format` | `text` | `text` or `json` ([schema](json-output-schema.md#fnec-converge-output)). |
 
 `--sweep-config` and `--loads-config` are not taken (exit 2): the frequencies
@@ -181,7 +182,10 @@ then `Z_EXTRAPOLATED` is the finest mesh plus the tail. `CLASS` is `settling`,
 line's), and a row whose meshes differ there — the correction applied on one and
 declined on another — is `SETTLED not-comparable`, with no tail, class or
 extrapolation, and a warning: its steps measure the change of model, not of mesh
-(FND-481; such a row was judged as a series before). `SETTLED`
+(FND-481; such a row was judged as a series before). A Hallén mesh's `MESH` line
+ends ` BASIS <pulse|linear>`, the basis the probe answered in (FND-504), after
+`GSOLVER` when that is present; a solver with no Hallén basis prints none, and the
+JSON mesh object's `hallen_basis` is `null` for it. `SETTLED`
 means the remaining drift is within the tolerance, not that a limit was reached:
 a delta-gap feed's reactance drifts slowly with the mesh in every code, nec2c's
 included (FND-232).
@@ -294,7 +298,9 @@ fnec match antenna.nec --solver mpie --vars dims.toml --target 75
 ```
 
 The deck route **is** the main command: the deck is solved by `fnec` itself with
-the forwarded options and `--output-format json`, so every refusal, caveat and
+the forwarded options and `--output-format json` (`--hallen-basis` among them: the
+child's records name the basis they answered in, and a record in another basis than
+the one asked for is an error, exit 1 — FND-504), so every refusal, caveat and
 warning of a plain `fnec <deck.nec>` run appears on stderr unchanged, and a deck
 the main command refuses (an unsupported `LD` type, a missing `FR`) is refused
 here with the same sentence and exit code. A deck with several feedpoints is
@@ -367,6 +373,14 @@ Augmented Hallén integral equation with 8-point Gauss-Legendre quadrature and
 analytic singularity subtraction.  Produces physically accurate feedpoint
 impedance for thin-wire antennas when all wires are collinear with the driven
 segment axis.
+
+The current is expanded in pulses, one per segment: the `pulse` Hallén basis,
+printed as `current_basis=pulse` on the `diag:` line and `HALLEN_BASIS pulse` in
+the report. A piecewise-linear basis is being built (FND-504, FND-505) and has its
+flag, `--hallen-basis linear`, already; in this release it is refused on every
+route, naming the route, so a script can be written against the flag before the
+basis exists. `--solver sinusoidal` solves on the same pulse matrix and prints
+`pulse` too, but takes no `--hallen-basis`.
 
 A tag addresses a segment and nothing else: which segments form a wire, a loop or
 a stepped element is decided by the cards that built them (one `GW`, `GA`, `GH` or
@@ -636,6 +650,8 @@ N_POINTS <n>
 FREQ_MHZ Z_RE Z_IM Z_ABS Z_PHASE_DEG ZN_RE ZN_IM ZN_ABS
 ...
 
+HALLEN_BASIS <pulse|linear>   (Hallén and sinusoidal solves; immediately before FNEC_BUILD)
+
 FNEC_BUILD <version> (<commit>)   (last in each point's report)
 ```
 
@@ -661,6 +677,7 @@ Formatting and ordering rules:
 - `LOADS` appears when one or more `LD` cards are present, with load definitions in deck/card order
 - `SWEEP_POINTS` is emitted once, after the last per-frequency report block, on every multi-frequency text run — one row per solved point, so a sweep can be read without parsing each block. It is pinned by `apps/nec-cli/tests/report_contract.rs`; this guide simply never mentioned it (FND-086).
 - `INPUT_IMPEDANCE` is NEC-2's INPUT IMPEDANCE DATA table (FND-309), emitted once after `SWEEP_POINTS` when the last voltage-source `EX` card (type 0 or 5) has I4's units digit 1 and the run solved two or more frequencies — nec2c prints no table for one, and the rule is on the solved points, so `--sweep-config` decides it as it decides the sweep. Each point's impedance (`Z_ABS`, and `Z_PHASE_DEG` in degrees) and the same impedance divided by `NORMALIZATION_OHMS` (`ZN_*`, in E notation; the phase is not normalized): that card's F3 when F3 > 0 (`NORMALIZED_TO F3`), otherwise the largest `|Z|` of the sweep (`NORMALIZED_TO MAX`). The source is nec2c's: the last `EX 5`, or else the last `EX 0` — found by the segment it resolves to, so an overridden card earlier in the deck does not shift it (FND-305) — not necessarily the card carrying the digit, and not necessarily `SWEEP_POINTS`'s row, which is always the first feedpoint (on a deck fed `EX 0 1 …` then `EX 0 2 …`, `SWEEP_POINTS` lists tag 1 and `INPUT_IMPEDANCE` tag 2). `SOURCE_SEGMENT` is the absolute segment number nec2c's header prints. A deck with several `FR` cards solves the last (see the superseded-FR warning), so fnec prints one table where nec2c prints one per `FR`. Omitted, with a warning naming the failed frequency, when a point fails. A units digit of 2–9, or units 1 with a negative F3, is refused: NEC-2 does not define them. `--output-format json` carries it as each record's `input_impedance` (FND-314, see `docs/json-output-schema.md`); `--output-format nec2d` refuses the deck; the GUI and `fnec_py` do not carry it
+- `HALLEN_BASIS` is the Hallén basis the point was solved in (FND-504): its own one-line section, after a blank line, immediately before `FNEC_BUILD`, which stays the last. Absent for `--solver mpie`, `pulse` and `continuity`, which have no Hallén basis. It is a section of its own rather than a header line so that no line of the `FORMAT_VERSION 1` layout moves
 - `RADIATION_PATTERN` appears only when at least one `RP` card is present in the deck
 - `RADIATION_PATTERN` gains (`GAIN_DB`, `GAIN_V_DB`, `GAIN_H_DB`) are **gain** in dBi, not directivity: the directivity scaled by the radiation efficiency η = P_radiated / P_input, so the power lost in lossy loads (`LD` or `--loads-config`), lossy networks and a lossy ground all count, over every ground (FND-200)
 - `NORMALIZED_PATTERN` appears when an `RP` card's `XNDA` field requests normalization (non-zero `N`, hundreds, digit, as nec2c splits XNDA; the `X` digit that every 4nec2 deck sets with `1000` picks only nec2c's column labels — fnec before 0.26 read it as normalize, FND-298); `GAIN_NORM_DB` is the total gain relative to the pattern peak (0 dB)
@@ -674,7 +691,7 @@ Formatting and ordering rules:
 A diagnostic line is always printed after the solve:
 
 ```
-diag: mode=hallen pulse_rhs=Nec2 exec=cpu freq_mhz=14.200000 abs_res=3.456789e-10 rel_res=2.345678e-08 diag_spread=1.000000e0 sin_rel_res=n/a sin_fallback_rel_max=1.000000e-02 route=plain contact=no drive=voltage ground=free gsolver=n/a loads=none fill_exec=cpu solve_exec=cpu rp_exec=none nf_exec=none
+diag: mode=hallen pulse_rhs=Nec2 exec=cpu freq_mhz=14.200000 abs_res=3.456789e-10 rel_res=2.345678e-08 diag_spread=1.000000e0 sin_rel_res=n/a sin_fallback_rel_max=1.000000e-02 route=plain contact=no drive=voltage ground=free gsolver=n/a loads=none fill_exec=cpu solve_exec=cpu rp_exec=none nf_exec=none current_basis=pulse
 ```
 
 | Field | Description |
@@ -695,6 +712,7 @@ diag: mode=hallen pulse_rhs=Nec2 exec=cpu freq_mhz=14.200000 abs_res=3.456789e-1
 | `gsolver` | Over a finite ground: `rcm`, or `sommerfeld-applied` / `-applied-below-band` (applied below the 0.01 λ it is measured accurate to, where the resistance reads low, FND-497) / `-declined` / `-declined-resolution` (a segment longer than its height, FND-325) / `-declined-receive` / `-declined-nonphysical` (the correction would have made the resistance non-positive, FND-481); `mpie-exact` under `--solver mpie`, which fills the exact Sommerfeld kernels itself; `n/a` otherwise. The values are read by prefix: one beginning `sommerfeld-applied` means the impedance includes the correction (a suffix qualifies it); one beginning `sommerfeld-declined` means it is the `rcm` one. With an applied value only the feedpoint impedance carries the surface-wave correction. The row's V and I, the current table and the pattern come from the reflection-coefficient solve, so I ≠ V/Z, and an `info:` line says so once per run (FND-286). Under `--output-format json` each record of a point the correction was requested for carries this value as `gsolver` (FND-488) |
 | `loads` | Where the run's loads came from: `none`, `deck` (`LD` cards), `config` (`--loads-config`), `deck+config` |
 | `fill_exec` | Where the host Z-matrix was filled: always `cpu` (in f64) since FND-307. On a resident point (`solve_exec=gpu`) the device fills its own f32 matrix for its solve, and this f64 one is what its currents are checked against (`rel_res`); a point the device declines — before the solve (a load, a bend, a ground; FND-293) or at run time (no adapter, a lost device, a rejected answer) — is solved from it in f64, as `--exec cpu` and a `--hosts` worker do. It read `gpu` at 128 segments or more until FND-307, when the host matrix was the device's f32 fill. The key stays for the parity sweep and the FND-293 record |
+| `current_basis` | The Hallén basis the point was solved in, last on the line (FND-504): `pulse` or `linear`, checked against the one asked for before anything is printed; `n/a` for a solver with no Hallén basis (`mpie`, `pulse`, `continuity`). A `--hosts` run's `diag: mode=distributed` line carries it after `worker=` |
 | `solve_exec`, `rp_exec`, `nf_exec` | The executor that produced the solve, the radiation pattern and the near field (`cpu`, `gpu`, `none` when the deck asked for no such stage, or `skipped` when the deck has an `RP`/`NE`/`NH` card and the run does not compute it: `--output-format json` prints feedpoint impedances only, and so does a probe — `fnec match`, `converge`, `sweep --resonance` — FND-359) |
 
 The decision fields (`route` onward) are what the parity sweep (`apps/nec-cli/tests/parity_sweep.rs`) classifies runs by: they record what the run did, read from the values it used.
@@ -931,8 +949,13 @@ run says so once before it dials any host (`warning: --hosts returns feedpoint i
 only; not computed: the deck's RP card (2701 points × 3 frequencies). Run without --hosts
 for them`; FND-360). The report is correspondingly shorter than a local run's for the same
 deck: a `FEEDPOINTS` block per frequency and the `SWEEP_POINTS` summary, with no `SOURCES`
-or `CURRENTS` section (a 3-frequency, 21-segment dipole: 24 lines against 129, FND-403). Field
-reference and deployment steps: `docs/worker-deployment.md`.
+or `CURRENTS` section (a 3-frequency, 21-segment dipole: 24 lines against 129, FND-403). Each
+point's block ends with `HALLEN_BASIS <basis>`, the basis the worker answered in; a worker
+answering in another basis than the task asked for fails that task (FND-504).
+`--hallen-basis linear` is refused by the workers, not by the controller, so the hosts are
+dialled before the refusal arrives as each task's error (a worker older than this release
+refuses it too, in its own words). Field reference and deployment steps:
+`docs/worker-deployment.md`.
 
 ### Frequency sweep via external config file
 

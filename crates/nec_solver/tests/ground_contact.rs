@@ -27,8 +27,15 @@ fn solve(text: &str, feed: (u32, u32)) -> Result<Complex64, String> {
     }
     let mut z = assemble_z_matrix_with_ground(&segs, F, &ground);
     let loads = build_deck_stamps(&deck, &segs, F).diagonal;
-    let routed = solve_hallen_routed(&deck, &segs, &mut z, F, &loads)
-        .map_err(|e: HallenSessionError| e.to_string())?;
+    let routed = solve_hallen_routed(
+        &deck,
+        &segs,
+        &mut z,
+        F,
+        &loads,
+        nec_solver::HallenBasis::Pulse,
+    )
+    .map_err(|e: HallenSessionError| e.to_string())?;
     let idx = segs
         .iter()
         .position(|s| s.tag == feed.0 && s.tag_index == feed.1)
@@ -197,8 +204,15 @@ fn feed_z(text: &str, feed: (u32, u32)) -> Result<Complex64, String> {
     let f = nec_solver::frequencies_hz(&deck)[0];
     let mut z = assemble_z_matrix_with_ground(&segs, f, &ground);
     let loads = build_deck_stamps(&deck, &segs, f).diagonal;
-    let routed = solve_hallen_routed(&deck, &segs, &mut z, f, &loads)
-        .map_err(|e: HallenSessionError| e.to_string())?;
+    let routed = solve_hallen_routed(
+        &deck,
+        &segs,
+        &mut z,
+        f,
+        &loads,
+        nec_solver::HallenBasis::Pulse,
+    )
+    .map_err(|e: HallenSessionError| e.to_string())?;
     let idx = segs
         .iter()
         .position(|s| s.tag == feed.0 && s.tag_index == feed.1)

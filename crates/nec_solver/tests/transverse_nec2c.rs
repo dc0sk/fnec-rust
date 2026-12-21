@@ -30,7 +30,15 @@ fn solve(body: &str) -> (Vec<nec_solver::Segment>, Vec<Complex64>) {
         .deck;
     let segs = build_geometry(&deck).expect("geometry");
     let mut z = assemble_z_matrix_with_ground(&segs, FREQ, &ground_model_from_deck(&deck));
-    let routed = solve_hallen_routed(&deck, &segs, &mut z, FREQ, &[]).expect("solves");
+    let routed = solve_hallen_routed(
+        &deck,
+        &segs,
+        &mut z,
+        FREQ,
+        &[],
+        nec_solver::HallenBasis::Pulse,
+    )
+    .expect("solves");
     (segs, routed.currents)
 }
 

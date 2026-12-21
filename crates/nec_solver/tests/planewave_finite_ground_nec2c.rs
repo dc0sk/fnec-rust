@@ -56,6 +56,7 @@ fn receive(geometry: &str, ground: &str, wave: &str) -> Vec<Complex64> {
         &z,
         FREQ,
         &nec_solver::build_deck_stamps(&d, &segs, FREQ).diagonal,
+        nec_solver::HallenBasis::Pulse,
     )
     .expect("receive solve")
 }

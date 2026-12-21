@@ -31,7 +31,15 @@ fn z_in(deck_text: &str) -> Complex64 {
     let deck = nec_parser::parse(deck_text).expect("deck parses").deck;
     let segs = build_geometry(&deck).expect("geometry builds");
     let mut z = assemble_z_matrix_with_ground(&segs, FREQ, &ground_model_from_deck(&deck));
-    let routed = solve_hallen_routed(&deck, &segs, &mut z, FREQ, &[]).expect("solves");
+    let routed = solve_hallen_routed(
+        &deck,
+        &segs,
+        &mut z,
+        FREQ,
+        &[],
+        nec_solver::HallenBasis::Pulse,
+    )
+    .expect("solves");
     let ex = first_delta_gap_feedpoint(&deck).expect("a delta gap");
     let idx = segs
         .iter()
@@ -124,7 +132,8 @@ fn a_mixed_length_merged_chain_tracks_nec2c() {
     let d = nec_parser::parse(deck).expect("deck parses").deck;
     let segs = build_geometry(&d).expect("geometry");
     let mut z = assemble_z_matrix_with_ground(&segs, FREQ, &ground_model_from_deck(&d));
-    let routed = solve_hallen_routed(&d, &segs, &mut z, FREQ, &[]).expect("solves");
+    let routed = solve_hallen_routed(&d, &segs, &mut z, FREQ, &[], nec_solver::HallenBasis::Pulse)
+        .expect("solves");
     let idx = segs
         .iter()
         .position(|s| s.tag == 2 && s.tag_index == 23)

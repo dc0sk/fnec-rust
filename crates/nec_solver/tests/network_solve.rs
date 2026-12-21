@@ -45,7 +45,14 @@ fn z_in(geometry: &str, cards: &str, feed: (u32, u32)) -> Result<Complex64, Hall
     let segs = build_geometry(&deck).expect("geometry");
     let mut z = assemble_z_matrix_with_ground(&segs, F, &ground_model_from_deck(&deck));
     let loads = build_deck_stamps(&deck, &segs, F).diagonal;
-    let routed = solve_hallen_routed(&deck, &segs, &mut z, F, &loads)?;
+    let routed = solve_hallen_routed(
+        &deck,
+        &segs,
+        &mut z,
+        F,
+        &loads,
+        nec_solver::HallenBasis::Pulse,
+    )?;
     let idx = segs
         .iter()
         .position(|s| s.tag == feed.0 && s.tag_index == feed.1)
@@ -148,7 +155,8 @@ fn networks_with_other_drives_are_refused_not_approximated() {
         let deck = nec_parser::parse(&text).expect("deck parses").deck;
         let segs = build_geometry(&deck).expect("geometry");
         let mut z = assemble_z_matrix_with_ground(&segs, F, &ground_model_from_deck(&deck));
-        let err = solve_hallen_routed(&deck, &segs, &mut z, F, &[]).expect_err("refused");
+        let err = solve_hallen_routed(&deck, &segs, &mut z, F, &[], nec_solver::HallenBasis::Pulse)
+            .expect_err("refused");
         assert!(err.to_string().contains("delta-gap"), "{err}");
     }
 }

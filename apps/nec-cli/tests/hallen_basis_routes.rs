@@ -11,6 +11,29 @@
 //! instead of passing on it), and land within `routes.toml`'s spread bounds of its
 //! reference. The spreads are printed: they are how far the routes are apart on the
 //! pulse basis today, the baseline the linear basis must not make worse (PR 4 on).
+//!
+//! The basis flag's half (PR 4 spec §8). Every case runs three times:
+//!
+//! 1. no flag — the assertions above, plus `current_basis=pulse` on the `diag:` line
+//!    and the basis in the record (`"hallen_basis":"pulse"`, or `HALLEN_BASIS pulse`
+//!    in a text report);
+//! 2. `--hallen-basis pulse` — exit 0, the same two, every number **bit-equal** to
+//!    run 1 and the same stderr class list;
+//! 3. `--hallen-basis linear` — a non-zero exit, empty stdout, the `info:` line, and
+//!    the session's refusal naming exactly the route slug `routes.toml` gives (a
+//!    usage row: exit 2 and its usage text).
+//!
+//! How a frontend that ignores the flag shows: if it drops the flag before the
+//! session, run 3 exits 0 with a number (red on the exit status); if it passes the
+//! flag to the output check but not to the session, run 3 fails with the
+//! `BasisMismatch` text, which is not the slug sentence (red on the text). **Run 2
+//! cannot see a dropped flag**: the default and an explicit `pulse` are the same
+//! value until the default flips (PR 11), so run 3 is the only detector in this PR.
+//! The PR that flips the default must make run 2 a detector by adding
+//! `current_basis=pulse` under an explicit `pulse` to its own acceptance.
+//!
+//! R12 and R13 ask for the device; where none is present the CLI's own fallback
+//! answers, and the pulse run asserts only exit 0 and `current_basis=pulse`.
 
 use num_complex::Complex64 as C;
 use std::collections::BTreeMap;
@@ -90,7 +113,16 @@ fn three_wires(forward: bool, upper_r: &str) -> String {
 fn spellings(id: &str) -> (String, Option<String>) {
     let plane = "EX 1 1 1 0 90 0 0";
     match id {
-        "R1" | "R14" | "R17" | "R18" => (r1(), None),
+        "R1" | "R11" | "R12" | "R13" | "R14" | "R17" | "R18" | "R21" => (r1(), None),
+        "R22" => (
+            deck(
+                &[gw(1, N, [-H, 0.0, H], [H, 0.0, H], "0.001")],
+                "GE 0\nGN 2 0 0 0 13 0.005",
+                "",
+                "EX 0 1 11 0 1 0",
+            ),
+            None,
+        ),
         "R2" => (
             deck(&one_segment_gws(), "GE 0", "", "EX 0 11 1 0 1 0"),
             None,
@@ -166,11 +198,19 @@ fn spellings(id: &str) -> (String, Option<String>) {
 }
 
 struct Out {
+    code: Option<i32>,
     stdout: String,
     stderr: String,
 }
 
-fn fnec(dir: &Path, args: &[&str], deck_name: &str, body: &str, path_env: Option<&str>) -> Out {
+/// Run `fnec <args> <deck>` and return its exit status and output.
+fn fnec_status(
+    dir: &Path,
+    args: &[&str],
+    deck_name: &str,
+    body: &str,
+    path_env: Option<&str>,
+) -> Out {
     let p = dir.join(deck_name);
     std::fs::write(&p, body).expect("write deck");
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_fnec"));
@@ -179,14 +219,20 @@ fn fnec(dir: &Path, args: &[&str], deck_name: &str, body: &str, path_env: Option
         cmd.env("PATH", path);
     }
     let out = cmd.output().expect("run fnec");
-    let o = Out {
+    Out {
+        code: out.status.code(),
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-    };
+    }
+}
+
+/// [`fnec_status`], which must exit 0.
+fn fnec(dir: &Path, args: &[&str], deck_name: &str, body: &str, path_env: Option<&str>) -> Out {
+    let o = fnec_status(dir, args, deck_name, body, path_env);
     assert!(
-        out.status.success(),
+        o.code == Some(0),
         "{deck_name} {args:?}: exit {:?}\n{}",
-        out.status.code(),
+        o.code,
         o.stderr
     );
     o
@@ -275,9 +321,281 @@ fn hosts_dir(dir: &Path) -> (PathBuf, String) {
     (hosts, path)
 }
 
+/// The `info:` line a valid `--hallen-basis linear` run prints before the solve.
+const LINEAR_INFO: &str = "info: --hallen-basis linear is experimental (FND-504, FND-505)";
+
+/// The nine route slugs of the session's refusal (PR 4 spec §4.1).
+const SLUGS: [&str; 9] = [
+    "plane-wave",
+    "current-source",
+    "pec-contact",
+    "ground-image",
+    "section-graph",
+    "conductor-paths",
+    "networks",
+    "loads",
+    "plain",
+];
+
+/// One `fnec` run of a case: its spelling or its twin, with the arguments that go
+/// before the deck (the basis flag is appended to them).
+struct Inv {
+    twin: bool,
+    args: Vec<String>,
+    name: String,
+    body: String,
+    path: Option<String>,
+}
+
+impl Inv {
+    fn run(&self, dir: &Path, flag: Option<&str>) -> Out {
+        let mut args: Vec<&str> = self.args.iter().map(String::as_str).collect();
+        if let Some(v) = flag {
+            args.extend(["--hallen-basis", v]);
+        }
+        fnec_status(dir, &args, &self.name, &self.body, self.path.as_deref())
+    }
+
+    fn role(&self) -> &'static str {
+        if self.twin {
+            "twin"
+        } else {
+            "spelling"
+        }
+    }
+}
+
+/// The runs of a case, spelling first.
+fn invocations(id: &str, r: &toml::Value, dir: &Path, hosts: &(String, String)) -> Vec<Inv> {
+    let (spelling, twin) = spellings(id);
+    let strings = |a: &[&str]| a.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let json: Vec<String> = match r.get("args").and_then(toml::Value::as_array) {
+        Some(a) => {
+            let mut v: Vec<String> = a
+                .iter()
+                .map(|s| s.as_str().expect("args are strings").to_string())
+                .collect();
+            v.extend(strings(&["--output-format", "json"]));
+            v
+        }
+        None => strings(&["--exec", "cpu", "--output-format", "json"]),
+    };
+    let one = |args: Vec<String>, path: Option<String>| Inv {
+        twin: false,
+        args,
+        name: format!("{id}.nec"),
+        body: spelling.clone(),
+        path,
+    };
+    let mut v = vec![match id {
+        "R8" => one(strings(&["--exec", "cpu"]), None),
+        "R14" => one(
+            strings(&["--hosts", &hosts.0, "--output-format", "json"]),
+            Some(hosts.1.clone()),
+        ),
+        "R17" => one(
+            strings(&["converge", "--factors", "1,3", "--output-format", "json"]),
+            None,
+        ),
+        "R18" => one(strings(&["match", "--output-format", "json"]), None),
+        _ => one(json.clone(), None),
+    }];
+    if let Some(t) = twin {
+        let args = match id {
+            "R8" => strings(&["--exec", "cpu"]),
+            "R10" => {
+                let cfg = dir.join("loads.toml");
+                std::fs::write(
+                    &cfg,
+                    "[[laplace_load]]\ntag = 1\nseg_first = 6\nnumerator = [50.0]\n\
+                     denominator = [1.0]\n",
+                )
+                .expect("write loads.toml");
+                let mut a = json.clone();
+                a.extend(strings(&["--loads-config", cfg.to_str().expect("utf-8")]));
+                a
+            }
+            _ => json.clone(),
+        };
+        v.push(Inv {
+            twin: true,
+            args,
+            name: format!("{id}t.nec"),
+            body: t,
+            path: None,
+        });
+    }
+    v
+}
+
+/// The numbers a run prints, compared by bits between run 1 and run 2.
+fn numbers(id: &str, o: &Out) -> Vec<f64> {
+    match id {
+        "R8" => {
+            let c = centre_current(o);
+            vec![c.re, c.im]
+        }
+        "R17" => {
+            let v: serde_json::Value = serde_json::from_str(&o.stdout).expect("json");
+            v["rows"][0]["meshes"]
+                .as_array()
+                .expect("meshes")
+                .iter()
+                .flat_map(|m| {
+                    [
+                        m["z_re"].as_f64().expect("z_re"),
+                        m["z_im"].as_f64().expect("z_im"),
+                    ]
+                })
+                .collect()
+        }
+        "R18" => {
+            let v: serde_json::Value = serde_json::from_str(&o.stdout).expect("json");
+            let zl = &v["blocks"][0]["z_load"];
+            vec![
+                zl["re"].as_f64().expect("re"),
+                zl["im"].as_f64().expect("im"),
+            ]
+        }
+        _ => feeds(o).iter().flat_map(|z| [z.re, z.im]).collect(),
+    }
+}
+
+/// The Z a run's first number pair is.
+fn first_z(id: &str, o: &Out) -> C {
+    let n = numbers(id, o);
+    C::new(n[0], n[1])
+}
+
+/// A run answered in the pulse basis and says so: `current_basis=pulse` on its
+/// `diag:` line, and the basis in its record — the JSON key, the text report's
+/// `HALLEN_BASIS` section, or `converge`'s mesh key. `match` prints no basis of its
+/// own (it checks its child's, PR 4 spec §5.5); its child's `diag:` line is on its
+/// stderr. `converge` prints no `diag:` line.
+fn assert_pulse_basis(id: &str, which: &str, o: &Out) {
+    if id != "R17" {
+        assert_eq!(
+            common::diag_field(&o.stderr, "current_basis"),
+            Some("pulse"),
+            "{id} ({which}): current_basis=pulse expected in\n{}",
+            o.stderr
+        );
+    }
+    match id {
+        "R8" => assert!(
+            o.stdout.lines().any(|l| l == "HALLEN_BASIS pulse"),
+            "{id} ({which}): no HALLEN_BASIS pulse line in\n{}",
+            o.stdout
+        ),
+        "R17" => {
+            let v: serde_json::Value = serde_json::from_str(&o.stdout).expect("json");
+            for m in v["rows"][0]["meshes"].as_array().expect("meshes") {
+                assert_eq!(m["hallen_basis"].as_str(), Some("pulse"), "{id}: {m}");
+            }
+        }
+        "R18" => {}
+        _ => {
+            let v: serde_json::Value = serde_json::from_str(&o.stdout).expect("json");
+            for rec in v.as_array().expect("records") {
+                assert_eq!(
+                    rec["hallen_basis"].as_str(),
+                    Some("pulse"),
+                    "{id} ({which}): {rec}"
+                );
+            }
+        }
+    }
+}
+
+/// One stderr line reduced to a class: every `diag:` line is one class (its fields
+/// carry timings), any other line is its text less digits.
+fn stderr_classes(stderr: &str) -> Vec<String> {
+    let mut v: Vec<String> = stderr
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| {
+            if l.starts_with("diag:") {
+                "diag".to_string()
+            } else {
+                l.chars().filter(|c| !c.is_ascii_digit()).collect()
+            }
+        })
+        .collect();
+    v.sort();
+    v
+}
+
+/// A refused run printed no result: stdout is empty, or — a JSON run, which
+/// writes its document of the points that solved even when one fails — the empty
+/// array.
+fn no_record(stdout: &str) -> bool {
+    let t = stdout.trim();
+    t.is_empty() || t == "[]"
+}
+
+/// A flag outcome (`usage` or, under `--hallen-basis pulse`, `solves`), checked;
+/// `Err` names what was wrong.
+fn check_flag_outcome(id: &str, which: &str, want: &toml::Value, o: &Out) -> Result<(), String> {
+    let outcome = want["outcome"].as_str().expect("outcome");
+    let fail = |what: &str| {
+        Err(format!(
+            "{id} ({which}): {what}; exit {:?}\nstdout:\n{}\nstderr:\n{}",
+            o.code, o.stdout, o.stderr
+        ))
+    };
+    match outcome {
+        "usage" => {
+            let text = want["text"].as_str().expect("a usage outcome has text");
+            if o.code != Some(2) {
+                return fail("a usage error must exit 2");
+            }
+            if !o.stderr.contains(text) {
+                return fail(&format!("the usage text '{text}' is missing"));
+            }
+            if !o.stdout.trim().is_empty() {
+                return fail("stdout must be empty");
+            }
+        }
+        "solves" => {
+            if o.code != Some(0) {
+                return fail("must solve");
+            }
+            if common::diag_field(&o.stderr, "current_basis") != Some("pulse") {
+                return fail("current_basis=pulse expected");
+            }
+        }
+        "refuse" => {
+            let key = if which == "twin" {
+                "twin_route"
+            } else {
+                "route"
+            };
+            let slug = want[key].as_str().expect("a refuse outcome has a route");
+            let sentence = format!(
+                "the linear Hallén basis is not implemented for this deck's route ({slug}) yet \
+                 (FND-504, FND-505); solve it in the pulse basis"
+            );
+            if o.code == Some(0) || o.code.is_none() {
+                return fail("must be refused with a non-zero exit");
+            }
+            if !o.stderr.contains(&sentence) {
+                return fail(&format!("the refusal naming ({slug}) is missing"));
+            }
+            if !o.stderr.contains(LINEAR_INFO) {
+                return fail("the info: line is missing");
+            }
+            if !no_record(&o.stdout) {
+                return fail("stdout must carry no record");
+            }
+        }
+        other => panic!("{id}: unknown outcome {other}"),
+    }
+    Ok(())
+}
+
 #[cfg(unix)]
 #[test]
-fn every_pulse_route_agrees_within_the_table() {
+fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
     let table: toml::Value = toml::from_str(
         &std::fs::read_to_string(
             Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/hallen-gate/routes.toml"),
@@ -286,7 +604,40 @@ fn every_pulse_route_agrees_within_the_table() {
     )
     .expect("routes.toml is TOML");
     let routes = table["route"].as_array().expect("[[route]]");
+
+    // Completeness first: every case has a `linear` outcome, and a refusal names one
+    // of the nine slugs — for its twin too, where it has one. A row without one fails
+    // here by name.
+    for r in routes {
+        let id = r["id"].as_str().expect("id");
+        let Some(lin) = r.get("linear") else {
+            panic!("{id}: no `linear` key");
+        };
+        match lin["outcome"].as_str() {
+            Some("refuse") => {
+                let slug = lin.get("route").and_then(toml::Value::as_str);
+                assert!(
+                    slug.is_some_and(|s| SLUGS.contains(&s)),
+                    "{id}: linear route {slug:?} is not one of {SLUGS:?}"
+                );
+                if spellings(id).1.is_some() {
+                    let t = lin.get("twin_route").and_then(toml::Value::as_str);
+                    assert!(
+                        t.is_some_and(|s| SLUGS.contains(&s)),
+                        "{id}: has a twin spelling and its twin_route {t:?} is not one of {SLUGS:?}"
+                    );
+                }
+            }
+            Some("usage") => assert!(lin.get("text").is_some(), "{id}: usage without text"),
+            other => panic!("{id}: linear outcome {other:?}"),
+        }
+    }
+
     let dir = common::TempDir::new("hallen-routes");
+    let hosts = {
+        let (h, p) = hosts_dir(&dir);
+        (h.to_str().expect("utf-8").to_string(), p)
+    };
     let json = ["--exec", "cpu", "--output-format", "json"];
     let r1_out = fnec(&dir, &json, "R1.nec", &r1(), None);
     let z1 = feeds(&r1_out)[0];
@@ -294,107 +645,134 @@ fn every_pulse_route_agrees_within_the_table() {
     let mut failures = Vec::new();
     for r in routes {
         let id = r["id"].as_str().expect("id");
-        let (spelling, twin) = spellings(id);
+        let invs = invocations(id, r, &dir, &hosts);
+        let linear = &r["linear"];
+
+        // Run 3: `--hallen-basis linear` on every spelling.
+        for inv in &invs {
+            let o = inv.run(&dir, Some("linear"));
+            if let Err(e) = check_flag_outcome(id, inv.role(), linear, &o) {
+                failures.push(format!("linear: {e}"));
+            }
+        }
+
+        // A flag-only case: `--hallen-basis pulse` has its own outcome; no spread.
+        if let Some(pf) = r.get("pulse_flag") {
+            for inv in &invs {
+                let o = inv.run(&dir, Some("pulse"));
+                if let Err(e) = check_flag_outcome(id, inv.role(), pf, &o) {
+                    failures.push(format!("pulse: {e}"));
+                }
+            }
+            continue;
+        }
+
         let pulse = &r["pulse"];
         assert_eq!(
             pulse["outcome"].as_str(),
             Some("agree"),
             "{id}: pulse outcome"
         );
-        let reference = r.get("ref").and_then(|v| v.as_str());
+
+        // Run 1: no flag.
+        let run1: Vec<Out> = invs
+            .iter()
+            .map(|inv| {
+                let o = inv.run(&dir, None);
+                assert_eq!(
+                    o.code,
+                    Some(0),
+                    "{id} ({}) {:?}: exit {:?}\n{}",
+                    inv.role(),
+                    inv.args,
+                    o.code,
+                    o.stderr
+                );
+                o
+            })
+            .collect();
+        for (inv, o) in invs.iter().zip(&run1) {
+            // R8's twin is the same route; every other twin has its own diag table.
+            let key = if inv.twin && id != "R8" {
+                "twin_diag"
+            } else {
+                "diag"
+            };
+            check_diag(id, inv.role(), &o.stderr, r.get(key));
+            assert_pulse_basis(id, inv.role(), o);
+        }
+
+        // Run 2: `--hallen-basis pulse` is run 1, bit for bit.
+        for (inv, o1) in invs.iter().zip(&run1) {
+            let o2 = inv.run(&dir, Some("pulse"));
+            assert_eq!(
+                o2.code,
+                Some(0),
+                "{id} ({}) --hallen-basis pulse: exit {:?}\n{}",
+                inv.role(),
+                o2.code,
+                o2.stderr
+            );
+            assert_pulse_basis(id, inv.role(), &o2);
+            let (a, b) = (numbers(id, o1), numbers(id, &o2));
+            let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+            if bits(&a) != bits(&b) {
+                failures.push(format!(
+                    "{id} ({}): --hallen-basis pulse printed {b:?}, no flag {a:?}",
+                    inv.role()
+                ));
+            }
+            assert_eq!(
+                stderr_classes(&o1.stderr),
+                stderr_classes(&o2.stderr),
+                "{id} ({}): the stderr class lists differ",
+                inv.role()
+            );
+        }
+
         let spread = match id {
             "R1" => {
-                check_diag(id, "spelling", &r1_out.stderr, r.get("diag"));
                 println!("R1   Z = {} + j{}", z1.re, z1.im);
                 continue;
             }
             "R8" => {
-                let a = fnec(&dir, &["--exec", "cpu"], "R8.nec", &spelling, None);
-                let b = fnec(
-                    &dir,
-                    &["--exec", "cpu"],
-                    "R8t.nec",
-                    twin.as_deref().expect("twin"),
-                    None,
-                );
-                check_diag(id, "spelling", &a.stderr, r.get("diag"));
-                check_diag(id, "twin", &b.stderr, r.get("diag"));
-                let (ia, ib) = (centre_current(&a), centre_current(&b));
+                let (ia, ib) = (centre_current(&run1[0]), centre_current(&run1[1]));
                 (ia - ib).norm() / ib.norm()
             }
-            "R14" => {
-                let (hosts, path) = hosts_dir(&dir);
-                let hosts = hosts.to_str().expect("utf-8").to_string();
-                let o = fnec(
-                    &dir,
-                    &["--hosts", &hosts, "--output-format", "json"],
-                    "R14.nec",
-                    &spelling,
-                    Some(&path),
-                );
-                check_diag(id, "spelling", &o.stderr, r.get("diag"));
-                (feeds(&o)[0] - z1).norm()
-            }
+            "R14" | "R18" => (first_z(id, &run1[0]) - z1).norm(),
             "R17" => {
-                let o = fnec(
-                    &dir,
-                    &["converge", "--factors", "1,3", "--output-format", "json"],
-                    "R17.nec",
-                    &spelling,
-                    None,
-                );
-                let v: serde_json::Value = serde_json::from_str(&o.stdout).expect("json");
+                let v: serde_json::Value = serde_json::from_str(&run1[0].stdout).expect("json");
                 let m = &v["rows"][0]["meshes"][0];
                 assert_eq!(m["route"].as_str(), Some("plain"), "R17: {m}");
                 assert_eq!(m["factor"].as_u64(), Some(1), "R17: {m}");
-                (C::new(
-                    m["z_re"].as_f64().expect("z_re"),
-                    m["z_im"].as_f64().expect("z_im"),
-                ) - z1)
-                    .norm()
-            }
-            "R18" => {
-                let o = fnec(
-                    &dir,
-                    &["match", "--output-format", "json"],
-                    "R18.nec",
-                    &spelling,
-                    None,
+                // The text form: every MESH line ends in the basis.
+                // The JSON run's arguments less `--output-format json`.
+                let args: Vec<&str> = invs[0]
+                    .args
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|a| *a != "--output-format" && *a != "json")
+                    .collect();
+                let text = fnec(&dir, &args, "R17.nec", &invs[0].body, None);
+                let mesh: Vec<&str> = text
+                    .stdout
+                    .lines()
+                    .filter(|l| l.starts_with("MESH "))
+                    .collect();
+                assert!(
+                    !mesh.is_empty() && mesh.iter().all(|l| l.ends_with(" BASIS pulse")),
+                    "R17: MESH lines must end in ' BASIS pulse':\n{}",
+                    text.stdout
                 );
-                let v: serde_json::Value = serde_json::from_str(&o.stdout).expect("json");
-                let zl = &v["blocks"][0]["z_load"];
-                (C::new(
-                    zl["re"].as_f64().expect("re"),
-                    zl["im"].as_f64().expect("im"),
-                ) - z1)
-                    .norm()
+                (first_z(id, &run1[0]) - z1).norm()
             }
             _ => {
-                let a = fnec(&dir, &json, &format!("{id}.nec"), &spelling, None);
-                check_diag(id, "spelling", &a.stderr, r.get("diag"));
-                let za = feeds(&a);
-                match reference {
+                let za = feeds(&run1[0]);
+                match r.get("ref").and_then(|v| v.as_str()) {
                     Some("R1") => (za[0] - z1).norm(),
                     Some("shunt") => (za[0] - 1.0 / (1.0 / z1 + 0.002)).norm(),
                     Some("twin") => {
-                        let t = twin.expect("a twin spelling");
-                        let b = if id == "R10" {
-                            let cfg = dir.join("loads.toml");
-                            std::fs::write(
-                                &cfg,
-                                "[[laplace_load]]\ntag = 1\nseg_first = 6\nnumerator = [50.0]\n\
-                                 denominator = [1.0]\n",
-                            )
-                            .expect("write loads.toml");
-                            let cfg = cfg.to_str().expect("utf-8").to_string();
-                            let mut args = json.to_vec();
-                            args.extend(["--loads-config", &cfg]);
-                            fnec(&dir, &args, "R10t.nec", &t, None)
-                        } else {
-                            fnec(&dir, &json, &format!("{id}t.nec"), &t, None)
-                        };
-                        check_diag(id, "twin", &b.stderr, r.get("twin_diag"));
-                        let zb = feeds(&b);
+                        let zb = feeds(&run1[1]);
                         // Every feed of the twin must equal the case (R5: both of them).
                         zb.iter().map(|z| (za[0] - z).norm()).fold(0.0, f64::max)
                     }
@@ -423,8 +801,8 @@ fn every_pulse_route_agrees_within_the_table() {
         }
     }
     let want: Vec<&str> = vec![
-        "R1", "R10", "R14", "R17", "R18", "R2", "R3", "R3c", "R4", "R4c", "R5", "R6", "R7", "R8",
-        "R9",
+        "R1", "R10", "R11", "R12", "R13", "R14", "R17", "R18", "R2", "R21", "R22", "R3", "R3c",
+        "R4", "R4c", "R5", "R6", "R7", "R8", "R9",
     ];
     let mut got: Vec<&str> = routes
         .iter()
