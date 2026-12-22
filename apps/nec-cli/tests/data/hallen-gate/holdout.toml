@@ -116,3 +116,14 @@ f9a = [
   "all four green, no waiver; the row most likely to miss is F9a.U.n45 under C3 (bound 2.90 ohm, 2.5 u above the estimate): a reading above 2.90 there is a miss even if linear is closer than pulse (5.18) and nec2c (6.79)",
   "C4' can fail only on a U row whose linear G error is definite and negative (below -2.05 % on F9a, -0.45 % on F9b); every linear U reading so far is positive",
 ]
+
+# The one run of the candidate on P7's rows (PR 7 spec sec. 6), PR 7b: hallen_gate
+# without HALLEN_GATE_HOLDOUT, from an emptied target directory at `result_commit`,
+# exceptions.toml as on main. Report and values were hashed before the baseline, this
+# table or any document was written.
+[registered.result]
+date = "2026-12-22"
+result_commit = "ec91d18af2b0037725a49199ab98a6d8869fb742"
+report_sha256 = "6cb0e6d8ed588c6e003e3691592d8d802cca7978ba5e0e6628dc73dce38ea5f7"
+values_sha256 = "b66103011e7e627e7b13b7c69ec2f6d541ab78233f6c83d14971483aa47fd70e"
+text = "The prediction holds. 12 rows JUDGED, all green on C1, C2, C3 and C4'; no waiver, no listing required. The four F10 rows equal their F1 twins' pinned linear Z within 1.6e-14 ohm. Smallest C3 margin F9a.U.n45, d_fix 1.806 < 2.900. The 168 rows pinned before are bit-equal. Against the reported-only forecast: F10 as forecast; F9b 0.904 / 0.664 / 0.584 / 0.417 against 0.94-1.09 / 0.62-0.66 / 0.47-0.85 / 0.34-0.42; F9a worse than its weak estimate on every row, 3.057 / 1.806 / 2.569 / 1.346 against 2.4 / 1.2 / 1.0-1.8 / 0.3-0.6."
