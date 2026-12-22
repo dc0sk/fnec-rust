@@ -63,7 +63,7 @@ fn tmp(name: &str) -> String {
 fn stable(text: &str) -> Vec<String> {
     text.replace('\r', "")
         .lines()
-        .filter(|l| !l.starts_with(" RUN TIME") && !l.contains("FILL="))
+        .filter(|l| !common::is_timing_line(l))
         .map(str::to_string)
         .collect()
 }
