@@ -802,12 +802,22 @@ EN
 def test_the_linear_hallen_basis_solves_one_conductor_and_refuses_others_by_route():
     """FND-504 (PR 6): ``hallen_basis="linear"`` reaches the Hallén session, which
     solves one straight conductor in free space and says so, with a number that is
-    not the pulse basis's; an array is refused naming its route."""
+    not the pulse basis's, its loads included (PR 7); an array is refused naming its
+    route."""
     lin = fnec_py.solve_deck_str(DIPOLE_14MHZ, hallen_basis="linear")
     pulse = fnec_py.solve_deck_str(DIPOLE_14MHZ)
     assert lin["hallen_basis"] == "linear"
     gap = abs(complex(lin["z_re"], lin["z_im"]) - complex(pulse["z_re"], pulse["z_im"]))
     assert gap > 0.1, f"linear {lin} against pulse {pulse}"
+    # A series load at the feed shifts Z by itself.
+    ex = next(line for line in DIPOLE_14MHZ.splitlines() if line.startswith("EX "))
+    _, _, tag, seg, *_ = ex.split()
+    loaded = fnec_py.solve_deck_str(
+        DIPOLE_14MHZ.replace(ex, f"LD 4 {tag} {seg} {seg} 50 20\n{ex}"),
+        hallen_basis="linear",
+    )
+    shift = complex(loaded["z_re"], loaded["z_im"]) - complex(lin["z_re"], lin["z_im"])
+    assert abs(shift - (50 + 20j)) < 1e-4, f"loaded {loaded} against {lin}"
     assert all(
         p["hallen_basis"] == "linear"
         for p in fnec_py.sweep_deck_str(SWEEP_3FREQ, hallen_basis="linear")
