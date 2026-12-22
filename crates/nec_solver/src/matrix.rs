@@ -36,15 +36,15 @@ use crate::constants::{C0, MU0};
 // ---------------------------------------------------------------------------
 
 const GL_N4: [f64; 4] = [
-    -0.861_136_311_594_953,
+    -0.861_136_311_594_053,
     -0.339_981_043_584_856,
     0.339_981_043_584_856,
-    0.861_136_311_594_953,
+    0.861_136_311_594_053,
 ];
 const GL_W4: [f64; 4] = [
     0.347_854_845_137_454,
-    0.652_145_154_862_626,
-    0.652_145_154_862_626,
+    0.652_145_154_862_546,
+    0.652_145_154_862_546,
     0.347_854_845_137_454,
 ];
 
@@ -534,10 +534,38 @@ pub(crate) fn mad3(base: [f64; 3], scale: f64, dir: [f64; 3]) -> [f64; 3] {
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::geometry::Segment;
     use proptest::prelude::*;
+
+    /// The largest error of an n-point Gauss–Legendre table over the monomials it
+    /// must integrate exactly, x^0 … x^(2n−1) on [−1, 1] (FND-507).
+    pub(crate) fn gauss_legendre_moment_error(nodes: &[f64], weights: &[f64]) -> f64 {
+        (0..2 * nodes.len() as i32)
+            .map(|k| {
+                let exact = if k % 2 == 0 {
+                    2.0 / f64::from(k + 1)
+                } else {
+                    0.0
+                };
+                let sum: f64 = nodes.iter().zip(weights).map(|(x, w)| w * x.powi(k)).sum();
+                (sum - exact).abs()
+            })
+            .fold(0.0, f64::max)
+    }
+
+    /// FND-507: the 4-point table read 0.861 136 311 594 953 for the outer node
+    /// (exact 0.861 136 311 594 052 6) and 0.652 145 154 862 626 for the inner
+    /// weight (exact 1/2 + √30/36 = 0.652 145 154 862 546 1): 2e-12 and 2e-13 off
+    /// on x^6 and x^0. A table that is exact to f64 is within a few ulp.
+    #[test]
+    fn the_gauss_legendre_tables_integrate_their_monomials_exactly() {
+        let e4 = gauss_legendre_moment_error(&GL_N4, &GL_W4);
+        assert!(e4 < 4e-15, "GL4: {e4:e}");
+        let e8 = gauss_legendre_moment_error(&GL_N8, &GL_W8);
+        assert!(e8 < 4e-15, "GL8: {e8:e}");
+    }
 
     fn make_seg(
         tag: u32,

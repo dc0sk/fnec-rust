@@ -1124,6 +1124,13 @@ mod tests {
 
     const FREQ: f64 = 14.2e6;
 
+    /// FND-507's check on the MPIE's 6-point table.
+    #[test]
+    fn the_mpie_gauss_legendre_table_integrates_its_monomials_exactly() {
+        let e = crate::matrix::tests::gauss_legendre_moment_error(&GL_NODES, &GL_WEIGHTS);
+        assert!(e < 4e-15, "GL6: {e:e}");
+    }
+
     fn half_wave_dipole(nseg: usize) -> MpieWire {
         let lam = C0 / FREQ;
         let half = lam / 4.0;

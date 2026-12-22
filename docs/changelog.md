@@ -162,6 +162,17 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The 4-point Gauss–Legendre table had two wrong digits** (FND-507). The outer
+  node read 0.861 136 311 594 953 (exact 0.861 136 311 594 052 6) and the inner
+  weight 0.652 145 154 862 626 (exact 1/2 + √30/36 = 0.652 145 154 862 546), errors
+  of 9e-13 and 8e-14 in the self term of the Hallén and Pocklington fills. Results
+  move in the last digits only: no corpus value or Hallén gate pin moved (both at
+  their 1e-6 Ω tolerances). The sinusoidal card-order test now compares to 1e-7
+  of |Z| instead of printed digits, which the solve's rounding noise can flip
+  (FND-509). A test now checks every Gauss–Legendre table in the
+  solver by the monomials it must integrate exactly. The same digits are corrected
+  in four study scripts under `studies/`; the GPU shader's f32 table was right.
+
 - **A deck saved with a UTF-8 byte-order mark is refused naming the mark**
   (FND-502). It was refused as `unknown card 'CM'` (the mark is invisible in a
   terminal); the message now names the bytes EF BB BF and how to remove them, in
