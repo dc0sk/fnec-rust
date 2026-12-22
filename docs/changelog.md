@@ -179,6 +179,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A deck saved with a UTF-8 byte-order mark is refused naming the mark**
+  (FND-502). It was refused as `unknown card 'CM'` (the mark is invisible in a
+  terminal); the message now names the bytes EF BB BF and how to remove them, in
+  every frontend and as 4nec2's kernel (`--deck-bytes`). The deck is still refused,
+  as nec2c refuses it.
+
 - **A deck that is not UTF-8 is refused naming the line and byte of its first
   bad byte, and how to convert it** (FND-498, #794). `fnec deck.nec`,
   `fnec converge` and `fnec match` said only "stream did not contain valid
@@ -1597,6 +1603,10 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   The CLI also checks each point's frequency against the one it asked for.
 
 ### Docs
+
+- **The card-support matrix documents a `CM` after `CE`** (FND-503): fnec reads
+  it as a comment and solves, where nec2c and 4nec2's kernel refuse the deck — a
+  deliberate leniency, like the `'` comment.
 
 - **The Sommerfeld remainder's perfect-ground floor is explained and bounded**
   (FND-430, #775; rejected as a defect). Toward a perfect ground the correction

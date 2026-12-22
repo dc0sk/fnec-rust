@@ -425,9 +425,7 @@ fn a_device_nec2d_report_is_the_cpu_reports_within_f32_bounds() {
     let untimed = |t: &str| -> Vec<String> {
         lines(t)
             .into_iter()
-            .filter(|l| {
-                !l.contains("TIME") && !l.contains("SEC.") && !l.contains("SOLVED ON THE GPU")
-            })
+            .filter(|l| !common::is_timing_line(l) && !l.contains("SOLVED ON THE GPU"))
             .collect()
     };
     let mut printed = 0;

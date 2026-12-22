@@ -1,5 +1,15 @@
 #![allow(dead_code)]
 
+/// A report line that carries a clock and so differs between two runs of one
+/// deck: ` RUN TIME =` in every report, and under `--output-format nec2d` the
+/// matrix timing's `FILL= … SEC.,  FACTOR= … SEC.`. Every test that compares two
+/// reports drops these and nothing else (FND-508: four copies had three
+/// predicates, and the narrowest kept the `FILL=` line and flaked in CI).
+pub fn is_timing_line(line: &str) -> bool {
+    let t = line.trim_start();
+    t.starts_with("RUN TIME") || t.starts_with("FILL=")
+}
+
 pub fn diag_field<'a>(stderr: &'a str, key: &str) -> Option<&'a str> {
     let prefix = format!("{key}=");
     for line in stderr.lines() {

@@ -36,11 +36,12 @@ fn run(name: &str, text: &str, kernel: bool) -> Output {
     out
 }
 
-/// The report with any run-time line dropped, which no two runs need share.
+/// The report with its timing lines dropped, which no two runs need share
+/// (`common::is_timing_line`, FND-508).
 fn report(out: &Output) -> String {
     String::from_utf8_lossy(&out.stdout)
         .lines()
-        .filter(|l| !l.contains("RUN TIME"))
+        .filter(|l| !common::is_timing_line(l))
         .map(|l| format!("{l}\n"))
         .collect()
 }
@@ -79,4 +80,33 @@ fn a_comment_with_no_blank_is_in_the_comments_block_as_nec2c() {
         .take_while(|l| !l.contains("STRUCTURE SPECIFICATION"))
         .collect();
     assert_eq!(block, ["no blank here"], "{report}");
+}
+
+/// FND-508: the shared timing filter drops the two clock lines of a NEC-2D report
+/// and nothing else — the `MATRIX TIMING` header and a line that merely mentions
+/// seconds stay, so two reports that differ there still differ.
+#[test]
+fn the_timing_filter_drops_the_two_clock_lines_and_nothing_else() {
+    let run = |fill: &str, run: &str, header: &str| -> Vec<String> {
+        format!(
+            "{header}\n\n                        FILL=    {fill} SEC.,  FACTOR=    0.000 SEC.\n \
+             RUN TIME =     {run}\n 2 SEC. DELAY\n"
+        )
+        .lines()
+        .filter(|l| !common::is_timing_line(l))
+        .map(str::to_string)
+        .collect()
+    };
+    let header = "                               - - - MATRIX TIMING - - -";
+    assert_eq!(run("0.002", "0.010", header), run("0.004", "0.020", header));
+    assert_ne!(
+        run("0.002", "0.010", header),
+        run("0.002", "0.010", " - - - OTHER - - -")
+    );
+    assert_eq!(
+        run("0.002", "0.010", header).len(),
+        3,
+        "{:?}",
+        run("0.002", "0.010", header)
+    );
 }
