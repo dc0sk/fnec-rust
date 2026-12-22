@@ -4072,4 +4072,85 @@ mod linear_port_tests {
             assert!(p.r.residual.is_none() && p.r.residual_inputs.is_none());
         }
     }
+
+    /// PR 7 spec §8.3, user decision D2: `LD 5` as the product lumps it, `Z = z′·h` at
+    /// each piece's node (A), against the per-metre load integrated over the hats (B),
+    /// `∫ z′·φ_j(s′)·sin(k·|s − s′|) ds′` on the midpoint rows and the tip rows.
+    ///
+    /// The control is (B)'s own rule at one point per piece: every hat but the
+    /// piece's own is 0 at its midpoint, so it is (A) exactly, and the two paths must
+    /// then agree. Neither a limit nor a reference is read, and no Z is printed.
+    ///
+    /// **Not the spec's meshes.** Its two decks, 15 and 31 segments at 1e6 S/m, are
+    /// the gate's F9b.U.n15 and F9b.U.n31 card for card, whose first linear solve is
+    /// registration P7's one run (`holdout.toml`). 11, 21 and 41 enclose them.
+    #[test]
+    fn a_per_piece_ld5_is_near_the_load_integrated_over_the_hats() {
+        let k = 2.0 * std::f64::consts::PI * F / crate::constants::C0;
+        let scale = 2.0 * std::f64::consts::PI / crate::constants::ETA0;
+        let mut found = Vec::new();
+        for n in [11_u32, 21, 41] {
+            let feed = (1, n.div_ceil(2));
+            let text = format!(
+                "CE\nGW 1 {n} 0 0 -5.3534368 0 0 5.3534368 0.001\nGE 0\nLD 5 1 0 0 1.0e6\n\
+                 EX 0 1 {} 0 1 0\nFR 0 1 0 0 14 0\nEN\n",
+                feed.1
+            );
+            let a = solve(&text, HallenBasis::Linear);
+            let (segs, sources) = (&a.segs, [(a.at(feed), ONE)]);
+            let cols = crate::hallen_linear::hat_columns(segs);
+            let b_with = |points: u32| -> Complex64 {
+                // Entry j of the load's share of a row at `z`.
+                let share = |z: f64, j: usize| -> Complex64 {
+                    let mut sum = Complex64::new(0.0, 0.0);
+                    for &(p, w) in &cols[j] {
+                        let piece = &segs[p];
+                        let per_metre = a.loads[p] / piece.length;
+                        let ds = piece.length / f64::from(points);
+                        for q in 0..points {
+                            // 0 at the piece's start, 1 at its midpoint, 2 at its end.
+                            let u = (2.0 * f64::from(q) + 1.0) / f64::from(points);
+                            let phi = if u <= 1.0 {
+                                w[0] + (w[1] - w[0]) * u
+                            } else {
+                                w[1] + (w[2] - w[1]) * (u - 1.0)
+                            };
+                            let at = piece.start[2] + 0.5 * u * piece.length;
+                            sum += per_metre * (phi * ds * (k * (z - at).abs()).sin());
+                        }
+                    }
+                    Complex64::new(0.0, -scale) * sum
+                };
+                let mut z = crate::hallen_linear::assemble_linear_matrix(segs, F);
+                let mut tips = PlainLinear::new(segs, F, &[]).tip_rows(&sources);
+                for j in 0..segs.len() {
+                    for (m, s) in segs.iter().enumerate() {
+                        z.add_to_entry(m, j, share(s.midpoint[2], j));
+                    }
+                    tips[0].row[j] += share(segs[0].start[2], j);
+                    tips[1].row[j] += share(segs[segs.len() - 1].end[2], j);
+                }
+                let r = crate::excitation::build_hallen_rhs_from_sources(segs, F, &sources);
+                let sol =
+                    crate::linear::solve_hallen_linear(&z, &r.rhs, &r.cos_vec, &r.sin_vec, &tips)
+                        .expect("solves");
+                ONE / sol.currents[sources[0].0]
+            };
+            let za = a.z_in(feed);
+            let control = (b_with(1) - za).norm();
+            assert!(
+                control < 1e-6,
+                "{n}: one point per piece is (A): {control:e} Ω"
+            );
+            let gap = (b_with(400) - za).norm();
+            println!("B3 {n} segments: |Z_A − Z_B| = {gap:.4} Ω (one point: {control:.1e})");
+            found.push(gap);
+        }
+        // u(F9b)/2, the spec's threshold for its own meshes.
+        assert!(found.iter().all(|g| *g < 0.098), "{found:?}");
+        assert!(
+            found.windows(2).all(|w| w[1] < w[0]),
+            "falls with the mesh: {found:?}"
+        );
+    }
 }
