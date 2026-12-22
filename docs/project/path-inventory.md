@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/project/path-inventory.md
 status: living
-last_updated: 2026-12-20
+last_updated: 2026-12-22
 ---
 
 # Path inventory for cross-cutting concerns
@@ -299,9 +299,11 @@ pulse basis every route agrees to 1.9e-7 Ω or better except the section graph (
 FND-506). The flag's half (PR 4): every case also runs under `--hallen-basis pulse`, which
 must print run 1's numbers bit for bit and `current_basis=pulse`, and under
 `--hallen-basis linear`, which must solve where the table says `solve` (R1 pinned 2.5–2.9 Ω
-from its pulse Z, the aliases within 1e-5 Ω of R1's linear Z, R4c within 0.01; PR 6) and
+from its pulse Z, the aliases and `EX 4` within 1e-5 Ω of R1's linear Z, R4c within 0.01;
+the feed's `NT` against R1 shunted, R9u and R10 against their twins, and R10's load 29–30 Ω
+from R1; PR 6, PR 7) and
 otherwise be refused naming the route slug the table gives, R2p (two parallel wires on the
-plain route) refused as `several-conductors`;
+plain route) and R9w (a `TL` between them) refused as `several-conductors`;
 five flag-only cases (R11 `--solver sinusoidal`, R12 `--exec gpu`, R13 `--exec hybrid`,
 R21 `--solver mpie`, R22 `--ground-solver sommerfeld`) pin the usage refusals and the
 device's decline. Which basis is asked for and answered in is concern C9.
@@ -311,8 +313,10 @@ device's decline. Which basis is asked for and answered in is concern C9.
 The Hallén current basis (FND-504, FND-505): `--hallen-basis pulse|linear`, default
 `DEFAULT_HALLEN_BASIS` (pulse). Two halves, both per path. The basis asked for must
 reach the session (`solve_hallen_routed`, `plan_hallen_planewave`), which solves
-`linear` on one straight free-space conductor with voltage feeds and refuses it on every
-other route (`linear_unimplemented`, one of ten slugs; PR 6);
+`linear` on one straight free-space conductor with voltage or current feeds, loads and
+networks and refuses it on every other route (`linear_unimplemented`, one of seven slugs;
+PR 6, PR 7). Every solve of that route — the deck's gaps, a network port's unit gap, an
+`EX 4` source's — goes through `hallen_linear::PlainLinear::solve` with its own source list;
 and the basis the session answered in must be checked against the one asked for
 (`HallenBasis::confirm`) before the frontend prints anything — the only way to get the
 printable label, `ConfirmedBasis`. A frontend that passes the flag to its check but not

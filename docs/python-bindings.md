@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/python-bindings.md
 status: living
-last_updated: 2026-12-20
+last_updated: 2026-12-22
 ---
 
 # fnec Python Bindings (`fnec_py`)
@@ -93,9 +93,10 @@ outside that scope.
 
 `hallen_basis` selects the Hallén current basis (FND-504): `None` (the default) is
 `"pulse"`, the basis every release has solved in; `"linear"` (experimental) solves one
-straight conductor in free space fed by voltage sources, with no loads or networks, and
-the result's `hallen_basis` reads `"linear"`; its numbers differ from the default. Any
-other deck raises `RuntimeError` naming the deck's route, e.g. `the linear Hallén basis
+straight conductor in free space fed by voltage sources or a current source (`EX 4`), with
+any loads and with `TL`/`NT` between segments of that wire, and the result's
+`hallen_basis` reads `"linear"`; its numbers differ from the default. Any other deck, a
+`TL` between two wires included, raises `RuntimeError` naming the deck's route, e.g. `the linear Hallén basis
 is not implemented for this deck's route (several-conductors) yet …` for two wires. Any other
 string raises `ValueError("unknown hallen_basis '<s>' (expected: pulse|linear)")`, and
 a string given with `solver="mpie"` raises `ValueError("hallen_basis applies to
