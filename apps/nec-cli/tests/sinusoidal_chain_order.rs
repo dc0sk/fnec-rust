@@ -39,6 +39,15 @@ fn deck(wires: &[&str], order: &[usize], tail: &str) -> String {
 
 const ORDERS: [[usize; 3]; 3] = [[0, 1, 2], [1, 2, 0], [2, 0, 1]];
 
+/// How close two orders' answers must be, relative to |Z| (and to the largest
+/// current). Card order changes the deck only at rounding level (`snap_junctions`
+/// keeps a junction node from its earliest card, one ulp apart here), and the
+/// sinusoidal solve's normal equations amplify that to about 1e-9 of |Z| (1.3e-7
+/// ohm under a row permutation of the same system; FND-509). A load stamped one
+/// segment off moves this deck's Z by 5.5 to 6.5 ohm (6e-2 of |Z|). Compared as
+/// printed digits, the FND-507 correction of the GL4 table flipped one (FND-507).
+const SAME_REL: f64 = 1e-7;
+
 /// A λ/2 dipole at 29.9 MHz split over three collinear cards of unequal segment
 /// lengths, fed on the middle card and loaded on the top one. Unequal lengths and
 /// the load are load-bearing: the free-end rows weight by the end segments'
@@ -122,11 +131,32 @@ fn every_order_of_a_split_dipole_solves_the_same() {
         match &first {
             None => first = Some((z, table)),
             Some((z0, t0)) => {
-                assert_eq!(z, *z0, "order {order:?}: Z moved with card order");
-                assert_eq!(
-                    &table, t0,
-                    "order {order:?}: a current moved with card order"
+                let dz = (z.0 - z0.0).hypot(z.1 - z0.1);
+                assert!(
+                    dz <= SAME_REL * z0.0.hypot(z0.1),
+                    "order {order:?}: Z moved with card order: {z:?} against {z0:?}"
                 );
+                let i = |t: &CurrentsTable| -> Vec<(f64, f64)> {
+                    t.iter()
+                        .map(|(_, row)| {
+                            let c: Vec<f64> = row
+                                .split_whitespace()
+                                .filter_map(|x| x.parse().ok())
+                                .collect();
+                            (c[2], c[3])
+                        })
+                        .collect()
+                };
+                let (i, i0) = (i(&table), i(t0));
+                let peak = i0.iter().map(|c| c.0.hypot(c.1)).fold(0.0, f64::max);
+                for (k, (a, b)) in i.iter().zip(&i0).enumerate() {
+                    assert!(
+                        (a.0 - b.0).hypot(a.1 - b.1) <= SAME_REL * peak,
+                        "order {order:?}: the current on {:?} moved with card order: \
+                         {a:?} against {b:?}",
+                        table[k].0
+                    );
+                }
             }
         }
     }
