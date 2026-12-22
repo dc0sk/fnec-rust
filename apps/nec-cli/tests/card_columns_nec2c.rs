@@ -36,11 +36,14 @@ fn run(name: &str, text: &str, kernel: bool) -> Output {
     out
 }
 
-/// The report with any run-time line dropped, which no two runs need share.
+/// The report with every timing line dropped, which no two runs need share: the
+/// run time, and under `--kernel` the matrix timing's `FILL= … SEC.,  FACTOR= …
+/// SEC.` line (FND-508; the filter `exec_auto.rs` and `par011_nec2d_layout.rs`
+/// use).
 fn report(out: &Output) -> String {
     String::from_utf8_lossy(&out.stdout)
         .lines()
-        .filter(|l| !l.contains("RUN TIME"))
+        .filter(|l| !l.contains("TIME") && !l.contains("SEC."))
         .map(|l| format!("{l}\n"))
         .collect()
 }
