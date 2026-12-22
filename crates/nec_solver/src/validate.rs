@@ -1544,6 +1544,10 @@ pub fn low_finite_ground_warning(
 /// `laplace` is the run's `--loads-config` loads (`&[]` for a frontend that has
 /// none): a caveat about loads is about the loads the run solves with, not the
 /// deck's cards alone (FND-288).
+///
+/// `basis` is the Hallén basis the run solves in: FND-505's short-tip caveat is
+/// the pulse basis's and is left out under `linear` (FND-504, PR 6 decision D7).
+#[allow(clippy::too_many_arguments)]
 pub fn hallen_geometry_caveats(
     deck: &NecDeck,
     segs: &[Segment],
@@ -2210,6 +2214,10 @@ pub fn unpriceable_feedpoint_error(deck: &NecDeck, remedy: &str) -> String {
 /// answer for every other point. The low-ground check trips below 0.1 λ, so the
 /// **lowest** swept frequency is the worst case — if it does not trip there it
 /// trips nowhere.
+///
+/// `basis` is the Hallén basis the run solves in: FND-505's short-tip caveat is
+/// the pulse basis's and is left out under `linear` (FND-504, PR 6 decision D7).
+#[allow(clippy::too_many_arguments)]
 pub fn hallen_geometry_caveats_swept(
     deck: &NecDeck,
     segs: &[Segment],

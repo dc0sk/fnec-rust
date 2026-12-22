@@ -603,8 +603,10 @@ fn check_flag_outcome(id: &str, which: &str, want: &toml::Value, o: &Out) -> Res
             }
             basis_label(id, which, o, "linear")?;
             // The residual covers the tip rows and is printed (PR 6 spec §4.5 test 3).
-            // `converge` prints no diag line.
+            // `converge` prints no diag line, and `--hosts` prints the controller's,
+            // which carries no residual.
             if id != "R17"
+                && id != "R14"
                 && !common::diag_field(&o.stderr, "rel_res")
                     .and_then(|v| v.parse::<f64>().ok())
                     .is_some_and(|r| r.is_finite() && r < 1e-6)
@@ -758,7 +760,7 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
                 let zr = z1_lin.expect("R1 is the table's first row and solves in linear");
                 let d = (zl - zr).norm();
                 println!("{id:<4} linear spread {d:.3e} Ω (max {max})");
-                if !(d <= max) {
+                if d.is_nan() || d > max {
                     failures.push(format!(
                         "{id}: linear Z {zl} is {d:.3e} Ω from R1's linear {zr}, above {max}"
                     ));

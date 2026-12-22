@@ -528,7 +528,7 @@ fn row_args(g: &Gate, row: &Row, extra: &[&str]) -> Vec<String> {
         args.extend(["--output-format".into(), "json".into()]);
     }
     args.extend(row.args.iter().cloned());
-    args.extend(extra.iter().map(|a| a.to_string()));
+    args.extend(extra.iter().map(ToString::to_string));
     args
 }
 

@@ -3412,7 +3412,12 @@ mod basis_tests {
             res.push(zi - x.homogeneous - t.rhs);
             b.push(t.rhs);
         }
-        let norm = |v: &[Complex64]| v.iter().map(|c| c.norm_sqr()).sum::<f64>().sqrt();
+        let norm = |v: &[Complex64]| {
+            v.iter()
+                .map(num_complex::Complex::norm_sqr)
+                .sum::<f64>()
+                .sqrt()
+        };
         assert!(
             (abs - norm(&res)).abs() < 1e-12,
             "{abs} against {}",
