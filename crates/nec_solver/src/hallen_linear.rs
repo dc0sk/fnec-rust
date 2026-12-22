@@ -459,6 +459,47 @@ mod tests {
         );
     }
 
+    /// The linear solve refuses an excitation its two homogeneous columns absorb
+    /// whole (the span check, FND-227), tip rows included, and solves one they
+    /// do not.
+    #[test]
+    fn the_linear_solve_refuses_an_excitation_in_the_homogeneous_span() {
+        use crate::linear::{solve_hallen_linear, SolveError};
+        let segs = chain(-3.0, &[0.6; 10]);
+        let n = segs.len();
+        let k = 2.0 * std::f64::consts::PI * FREQ / C0;
+        let z = assemble_linear_matrix(&segs, FREQ);
+        let cols = hat_columns(&segs);
+        let s_of = |zz: f64| k * zz;
+        let cos_vec: Vec<f64> = segs.iter().map(|s| s_of(s.midpoint[2]).cos()).collect();
+        let sin_vec: Vec<f64> = segs.iter().map(|s| s_of(s.midpoint[2]).sin()).collect();
+        let mut tips = tip_rows(&segs, FREQ, &cols, &[]);
+        for (t, zz) in [(0, segs[0].start[2]), (1, segs[n - 1].end[2])] {
+            tips[t].cos = s_of(zz).cos();
+            tips[t].sin = s_of(zz).sin();
+        }
+        let hom = |c: f64, d: f64, cs: f64, sn: f64| Complex64::new(c * cs + d * sn, 0.0);
+        let mut in_span = tips.clone();
+        for t in &mut in_span {
+            t.rhs = hom(1.0, 2.0, t.cos, t.sin);
+        }
+        let rhs: Vec<Complex64> = cos_vec
+            .iter()
+            .zip(&sin_vec)
+            .map(|(&c, &s)| hom(1.0, 2.0, c, s))
+            .collect();
+        let err = solve_hallen_linear(&z, &rhs, &cos_vec, &sin_vec, &in_span);
+        assert!(
+            matches!(err, Err(SolveError::ExcitationInHomogeneousSpan)),
+            "{:?}",
+            err.map(|s| s.currents)
+        );
+        // A gap at the centre is not in the span: it solves.
+        let mut gap = vec![Complex64::new(0.0, 0.0); n];
+        gap[n / 2] = Complex64::new(1.0, 0.0);
+        assert!(solve_hallen_linear(&z, &gap, &cos_vec, &sin_vec, &tips).is_ok());
+    }
+
     trait Bits {
         fn to_bits_pair(&self) -> (u64, u64);
     }
