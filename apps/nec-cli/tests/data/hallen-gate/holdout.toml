@@ -56,3 +56,63 @@ result_commit = "07fe1485121d7983904c92045897bca25191f4cd"
 report_sha256 = "0232640cd41ab63284032267e7b8de949168a8ec5a4d770e5b8aee3b52296e9d"
 values_sha256 = "3bee8a5d5aae291df34ee08b3399693977d3b02b6b053f7ca30b122ce027d4e7"
 text = "16 rows JUDGED. C1 green on all 16 (H1.T9.n11 0.9098 <= 0.9949), C3 green on the 12 claimed, C4' green. One red: C2 on H1.E27.n11 (LOW-POWER), d 0.6852 > 0.6841. Listings required: H1.T9.n11 worse-than-nec2c, H1.T27.n11 worse-than-nec2c, H1.E27.n11 both kinds. Every red and listing is of a kind the prediction allows; the 12 bracketed d_fix lie between F2's and F1's. The prediction holds if the user approves those entries from this print."
+
+# ---------------------------------------------------------------------------
+# Registration P7 (PR 7a; FND-504/505 PR 7 spec fnd504-505-pr7-loads-ex4-networks.md
+# sec. 6; user decisions D1-D10 of 2026-12-22): the twelve loaded and current-driven
+# rows, F9a (lumped load), F9b (LD 5, conductivity) and F10 (EX 4, F1's limit), for
+# the linear route PR 7b implements.
+#
+# Committed in PR 7a, whose parent is `made_at`, BEFORE any candidate basis was solved
+# on these decks: no hat candidate has produced a number on them, in the product or a
+# model (measurement M and M' did not apply to them; PR 6 refuses them; the spec made
+# none). Only main's pulse basis has been solved on them (baseline.json, and from PR 7a
+# expected-red.toml's nine C1 rows on them and claimed.toml's twelve claims).
+#
+# The guards H1 has hold for these rows too (hallen_gate.rs): an exceptions.toml entry
+# approved before `date` (or without a leading ISO date) is refused; `waives_c2` only on
+# a LOW-POWER row, and none of the twelve is LOW-POWER; HALLEN_GATE_HOLDOUT=defer skips
+# the linear pass on them and fails the run. PR 7b runs them once without `defer`, from
+# a clean build, exceptions.toml as on main; that run's report sha256 goes in a
+# [registered.result] table here before any entry or baseline is written.
+[[registered]]
+id = "P7"
+date = "2026-12-22"
+made_at = "c511157eb337b3c3e6fdcce958a9b678efb00e2b"
+decision = "user decisions D1-D10 of 2026-12-22 (fnd504-505-pr7-loads-ex4-networks.md, end): D2 (A), D3 + D4 judge and claim all twelve, D5 the wording below"
+candidate = "PR 6's P4c with every load as a dependent gap at its piece's midpoint node, stamped on the midpoint rows and both tip rows; LD 5 as the per-piece lump; EX 4 as the scaled unit-gap solve"
+prediction = "All twelve rows pass C1, C2, C3 and C4' with no `waives_c1` and no `waives_c2`. Corner-definite listings are allowed. The four F10 rows equal their F1 twins' committed linear Z (baseline-linear.json) within 1e-6 ohm. Anything else sends the design back to review."
+rows = [
+  "F9a.U.n15", "F9a.U.n45", "F9a.T27.n15", "F9a.T27.n45",
+  "F9b.U.n15", "F9b.U.n31", "F9b.T27.n15", "F9b.T27.n31",
+  "F10.U.n15", "F10.U.n31", "F10.T27.n15", "F10.T27.n31",
+]
+
+# The secondary forecast (PR 7 spec sec. 4.4). REPORTED ONLY: not part of the
+# prediction, not read by the harness; a reading outside it is not a miss by itself.
+# d_fix = abs(Z_linear - Z_limit) in ohm; bounds from committed numbers.
+[registered.forecast]
+status = "reported-only"
+f10 = [
+  "F10.U.n15: Z = F1.U.n15's linear 78.990121 + j44.822452, d_fix 1.0110, G error +1.28 %, C1-C4' pass",
+  "F10.U.n31: Z = F1.U.n31's linear 79.301721 + j45.097913, d_fix 0.6182, G error +0.78 %, C1-C4' pass",
+  "F10.T27.n15: Z = F1.T27.n15's linear 79.018224 + j45.143326, d_fix 0.7446, G error +0.91 %, C1-C4' pass (C4' flip onto nec2c's side)",
+  "F10.T27.n31: Z = F1.T27.n31's linear 79.346740 + j45.396449, d_fix 0.3363, G error +0.42 %, C1-C4' pass (fix indefinite)",
+]
+f9b = [
+  "estimate: F1's linear error at the same mesh plus the load shift's mesh dependence taken three ways (zero / pulse's / nec2c's); add up to 0.1 ohm at n15 and 0.03 at n31 for (A) against (B)",
+  "F9b.U.n15: d_fix 1.011 / 0.937 / 1.087 against C1 1.928, C3 4.052",
+  "F9b.U.n31: d_fix 0.618 / 0.662 / 0.646 against C1 1.393, C3 2.201",
+  "F9b.T27.n15: d_fix 0.745 / 0.472 / 0.846 against C1 1.379, C3 12.317",
+  "F9b.T27.n31: d_fix 0.336 / 0.424 / 0.383 against C1 0.976, C3 6.430",
+  "all four green on C1-C4', no waiver; smallest margin C1 on the T27 rows, about 0.5 ohm (2.5 u)",
+]
+f9a = [
+  "weak estimate: the unloaded wire's linear error scaled by pulse's F9a/F1 ratio at n15 (2.4 on U, 1.3 on T27), n45 from n15 by linear's F7 ratio (0.50 on U, 0.32 on T27)",
+  "F9a.U.n15: d_fix 2.4 against C1 16.967, C2 12.949, C3 8.392",
+  "F9a.U.n45: d_fix 1.2 against C1 9.069, C2 7.457, C3 2.900",
+  "F9a.T27.n15: d_fix 1.0 - 1.8 against C1 15.837, C2 19.075, C3 14.519",
+  "F9a.T27.n45: d_fix 0.3 - 0.6 against C1 8.283, C2 8.400, C3 3.844",
+  "all four green, no waiver; the row most likely to miss is F9a.U.n45 under C3 (bound 2.90 ohm, 2.5 u above the estimate): a reading above 2.90 there is a miss even if linear is closer than pulse (5.18) and nec2c (6.79)",
+  "C4' can fail only on a U row whose linear G error is definite and negative (below -2.05 % on F9a, -0.45 % on F9b); every linear U reading so far is positive",
+]

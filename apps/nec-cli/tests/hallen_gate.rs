@@ -45,9 +45,18 @@
 //! with its route's slug. The solved rows' values are pinned in
 //! `baseline-linear.json` (bless `HALLEN_GATE_BLESS=baseline-linear`, from a clean
 //! build of the commit it names) to the pulse baseline's tolerance.
-//! `HALLEN_GATE_HOLDOUT=defer` skips the linear pass on the holdout rows and fails the
-//! test at its end: it is for developing before the holdout's one run (PR 6 spec
-//! §4.4), and cannot pass a gate.
+//! `HALLEN_GATE_HOLDOUT=defer` skips the linear pass on the registered rows and fails
+//! the test at its end: it is for developing before a registration's one run (PR 6
+//! spec §4.4, PR 7 spec §6), and cannot pass a gate.
+//!
+//! **Registrations** (PR 7a; PR 7 spec §4.2, §4.3, §6). `holdout.toml` holds a list
+//! of predictions, each committed before any candidate solve of its rows: H1 (the
+//! holdout family, its top-level keys) and P7 (`[[registered]]`: the twelve rows of
+//! the classes in [`P7_CLASSES`], loaded and current-driven, judged from PR 7a on in
+//! both passes). Every registered row has H1's guards: an exception approved before
+//! its registration's date is refused, `waives_c2` only on a LOW-POWER row, and
+//! `defer` skips it. A claimed row the linear pass must solve and has no value for is
+//! a failure, not a silent skip.
 
 use num_complex::Complex64 as C;
 use std::collections::{BTreeMap, BTreeSet};
@@ -67,9 +76,20 @@ const PIN_TOL_REL: f64 = 6e-6;
 const SCOPE_OUT_CONTROL: &str = "F1.U.n9";
 const SCOPE_IN_CONTROL: &str = "F1.U.n11";
 const CLAIMABLE: [&str; 6] = ["U", "T9", "T27", "T100", "O9", "O27"];
-const CLAIMABLE_FAMILIES: [&str; 2] = ["F1", "F2"];
+/// F9a, F9b and F10 from PR 7a (PR 7 spec §4.3, user decision D4 of 2026-12-22),
+/// before any linear solve of their rows.
+const CLAIMABLE_FAMILIES: [&str; 5] = ["F1", "F2", "F9a", "F9b", "F10"];
 /// The row class of the holdout family: judged like `straight`.
 const HOLDOUT: &str = "holdout";
+/// The row classes of registration P7 (`holdout.toml`): judged like `straight` from
+/// PR 7a on (PR 7 spec §4.2 item 1, user decision D3 of 2026-12-22).
+const P7_CLASSES: [&str; 3] = ["load-lumped", "load-distributed", "current-source"];
+
+/// Whether a row is under a registered prediction (H1 or P7), by its class; test 13
+/// pins that `holdout.toml`'s registrations list exactly these rows.
+fn registered(row: &Row) -> bool {
+    row.class == HOLDOUT || P7_CLASSES.contains(&row.class.as_str())
+}
 
 fn data_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/hallen-gate")
@@ -157,17 +177,29 @@ struct Gate {
     expected: Option<(String, Vec<Red>)>,
     claimed: Option<BTreeMap<String, String>>,
     exceptions: Vec<Entry>,
-    holdout: Option<Holdout>,
+    /// `holdout.toml`'s registrations: H1 first (its top-level keys), then each
+    /// `[[registered]]`.
+    registrations: Vec<Registration>,
 }
 
-/// `holdout.toml`: the holdout family's prediction record.
+/// One pre-registered prediction of `holdout.toml`.
 #[derive(Clone, Debug)]
-struct Holdout {
-    family: String,
+struct Registration {
+    /// `H1` for the top-level registration (its family), else the entry's `id`.
+    id: String,
+    /// The holdout family, for H1 only.
+    family: Option<String>,
     /// The prediction's date, `YYYY-MM-DD`.
     date: String,
     prediction: String,
     rows: Vec<String>,
+}
+
+/// The registration that lists a row.
+fn registration_of<'a>(g: &'a Gate, id: &str) -> Option<&'a Registration> {
+    g.registrations
+        .iter()
+        .find(|r| r.rows.iter().any(|x| x == id))
 }
 
 fn read(path: &Path) -> String {
@@ -396,8 +428,9 @@ fn load() -> Gate {
                 .to_string(),
         })
         .collect();
-    let holdout = toml_file(&dir.join("holdout.toml")).map(|t| Holdout {
-        family: t["family"].as_str().expect("family").to_string(),
+    let reg = |t: &toml::Value, id: String, family: Option<String>| Registration {
+        id,
+        family,
         date: t["date"].as_str().expect("date").to_string(),
         prediction: t["prediction"].as_str().expect("prediction").to_string(),
         rows: t["rows"]
@@ -406,7 +439,21 @@ fn load() -> Gate {
             .iter()
             .map(|r| r.as_str().expect("a row id").to_string())
             .collect(),
-    });
+    };
+    let mut registrations = Vec::new();
+    if let Some(t) = toml_file(&dir.join("holdout.toml")) {
+        let family = t["family"].as_str().expect("family").to_string();
+        registrations.push(reg(&t, family.clone(), Some(family)));
+        for r in t
+            .get("registered")
+            .and_then(toml::Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let id = r["id"].as_str().expect("a registration's id").to_string();
+            registrations.push(reg(r, id, None));
+        }
+    }
     Gate {
         rows,
         fams,
@@ -416,7 +463,7 @@ fn load() -> Gate {
         expected,
         claimed,
         exceptions,
-        holdout,
+        registrations,
     }
 }
 
@@ -655,13 +702,13 @@ fn linear_outcome(id: &str, expect: Expect, json_out: bool, run: &Run) -> Result
 
 /// The linear pass: every row with `--hallen-basis linear`. Returns the solved rows'
 /// observations and every row whose outcome is not `linear_expect`'s. `defer` skips
-/// the holdout rows.
+/// the registered rows.
 fn solve_linear(g: &Gate, defer: bool) -> (BTreeMap<String, Obs>, Vec<String>) {
     let dir = data_dir();
     let mut out = BTreeMap::new();
     let mut errs = Vec::new();
     for row in &g.rows {
-        if defer && row.class == HOLDOUT {
+        if defer && registered(row) {
             continue;
         }
         let expect = linear_expect(row);
@@ -677,6 +724,16 @@ fn solve_linear(g: &Gate, defer: bool) -> (BTreeMap<String, Obs>, Vec<String>) {
         }
     }
     (out, errs)
+}
+
+/// The rows the linear pass must return a value for: its outcome table says `Solve`,
+/// and `defer` has not skipped them (registered rows under `defer`).
+fn linear_must_solve(g: &Gate, defer: bool) -> BTreeSet<String> {
+    g.rows
+        .iter()
+        .filter(|r| linear_expect(r) == Expect::Solve && !(defer && registered(r)))
+        .map(|r| r.id.clone())
+        .collect()
 }
 
 /// `HALLEN_GATE_VALUES=<path>`: both passes' Z at full precision, as JSON.
@@ -781,7 +838,7 @@ fn class_of(row_class: &str, fam_status: &str, has_nec: bool, scope_out: bool) -
         Class::OutOfScope
     } else if fam_status == "unsettled" {
         Class::Unsettled
-    } else if row_class != "straight" && row_class != HOLDOUT {
+    } else if row_class != "straight" && row_class != HOLDOUT && !P7_CLASSES.contains(&row_class) {
         Class::Reported(row_class.to_string())
     } else {
         Class::Judged
@@ -880,6 +937,9 @@ struct Judgement {
 struct Subject<'a> {
     values: &'a BTreeMap<String, C>,
     is_fix: bool,
+    /// The rows a fix subject must carry a value for ([`linear_must_solve`]); a claimed
+    /// one without a value is a failure (PR 7 spec §4.2 item 5). `None`: no such rows.
+    must_have: Option<&'a BTreeSet<String>>,
 }
 
 /// G's error against the limit, e = Re(1/Z) / Re(1/Z∞) − 1.
@@ -973,6 +1033,18 @@ fn judge(
             None
         };
         let fix = subj.values.get(&row.id).copied();
+        // Without a value every clause below is skipped, C3 included (PR 7 spec §4.2
+        // item 5): a claimed row the subject must solve is failed here instead.
+        if subj.is_fix
+            && fix.is_none()
+            && claimed.contains(&row.id)
+            && subj.must_have.is_some_and(|m| m.contains(&row.id))
+        {
+            failures.push(format!(
+                "claimed {}: the linear pass must solve it and has no value for it",
+                row.id
+            ));
+        }
         let d_fix = if has_limit {
             fix.map(|x| dist(x, fam.z))
         } else {
@@ -982,18 +1054,19 @@ fn judge(
         let low_power = matches!(d_main, Some(dm) if two_u > dm / 2.0);
         if row.class == HOLDOUT {
             flags.push("HOLDOUT".to_string());
-            // The prediction allows `waives_c2` on LOW-POWER rows only (PR 6 spec §3).
-            if subj.is_fix && !low_power {
-                for e in g
-                    .exceptions
-                    .iter()
-                    .filter(|e| e.deck == row.id && e.waives_c2)
-                {
-                    failures.push(format!(
-                        "{}: waives_c2 on a holdout row that is not LOW-POWER",
-                        e.deck
-                    ));
-                }
+        }
+        // Every registration allows `waives_c2` on LOW-POWER rows only (PR 6 spec §3,
+        // PR 7 spec §6 item 3).
+        if registered(row) && subj.is_fix && !low_power {
+            for e in g
+                .exceptions
+                .iter()
+                .filter(|e| e.deck == row.id && e.waives_c2)
+            {
+                failures.push(format!(
+                    "{}: waives_c2 on a registered row that is not LOW-POWER",
+                    e.deck
+                ));
             }
         }
         if class == Class::Judged {
@@ -1182,9 +1255,10 @@ fn judge(
                     e.deck
                 ));
             }
-            let on_holdout = g.rows.iter().any(|r| r.id == e.deck && r.class == HOLDOUT);
-            if on_holdout {
-                if let Err(m) = holdout_entry_date(&e.deck, &e.approved, g.holdout.as_ref()) {
+            if g.rows.iter().any(|r| r.id == e.deck && registered(r)) {
+                if let Err(m) =
+                    registered_entry_date(&e.deck, &e.approved, registration_of(g, &e.deck))
+                {
                     failures.push(m);
                 }
             }
@@ -1197,13 +1271,13 @@ fn judge(
     }
 }
 
-/// An exception on a holdout row must be approved on or after the prediction's
-/// date: `approved` starts with an ISO date `YYYY-MM-DD` not earlier than
-/// `holdout.toml`'s `date` (day granularity; see that file).
-fn holdout_entry_date(id: &str, approved: &str, h: Option<&Holdout>) -> Result<(), String> {
+/// An exception on a registered row must be approved on or after its registration's
+/// date: `approved` starts with an ISO date `YYYY-MM-DD` not earlier than the
+/// registration's `date` in `holdout.toml` (day granularity; see that file).
+fn registered_entry_date(id: &str, approved: &str, h: Option<&Registration>) -> Result<(), String> {
     let Some(h) = h else {
         return Err(format!(
-            "{id}: an exception on a holdout row and no holdout.toml"
+            "{id}: an exception on a registered row and no registration in holdout.toml"
         ));
     };
     let day = approved.get(..10).unwrap_or_default();
@@ -1217,12 +1291,12 @@ fn holdout_entry_date(id: &str, approved: &str, h: Option<&Holdout>) -> Result<(
         });
     if !iso {
         Err(format!(
-            "{id}: an exception on a holdout row needs `approved` to start with its date, got {approved:?}"
+            "{id}: an exception on a registered row needs `approved` to start with its date, got {approved:?}"
         ))
     } else if day < h.date.as_str() {
         Err(format!(
-            "{id}: an exception on a holdout row approved {day}, before the prediction of {}",
-            h.date
+            "{id}: an exception on a registered row approved {day}, before the prediction {} of {}",
+            h.id, h.date
         ))
     } else {
         Ok(())
@@ -1555,8 +1629,9 @@ fn report(g: &Gate, j: &Judgement, subject: &str) -> String {
                 .iter()
                 .filter(|r| ho.iter().any(|v| v.id == r.deck))
                 .count(),
-            g.holdout
-                .as_ref()
+            g.registrations
+                .iter()
+                .find(|h| h.family.is_some())
                 .map(|h| format!("prediction of {} in holdout.toml", h.date))
                 .unwrap_or_else(|| "NO holdout.toml".into())
         );
@@ -1653,9 +1728,9 @@ fn write_expected_red(commit: &str, red: &[Red]) {
 fn write_claimed(claimed: &BTreeMap<String, String>, g: &Gate) {
     let mut s = String::from(
         "# The pre-registered claimed-fix list (design v2.1 sec. 3; PR 3 spec sec. 7.2): variants\n\
-         # U, T9, T27, T100, O9, O27 of F1, F2 and the holdout (class holdout) that are\n\
-         # JUDGED and not LOW-POWER on the pulse baseline. C3 (d_main - d_fix > 2u) is\n\
-         # evaluated on them for a fix subject.\n\
+         # U, T9, T27, T100, O9, O27 of F1, F2, F9a, F9b, F10 (from PR 7a, PR 7 spec sec. 4.3)\n\
+         # and the holdout (class holdout) that are JUDGED and not LOW-POWER on the pulse\n\
+         # baseline. C3 (d_main - d_fix > 2u) is evaluated on them for a fix subject.\n\
          # Written by HALLEN_GATE_BLESS=claimed.\n",
     );
     let _ = writeln!(s, "schema = 1");
@@ -1713,6 +1788,7 @@ fn pulse_judgement(g: &Gate) -> Judgement {
         &Subject {
             values: &main,
             is_fix: false,
+            must_have: None,
         },
         &claimed_set(g),
     )
@@ -1757,6 +1833,7 @@ fn pulse_red_set_equals_expected_red() {
         &Subject {
             values: &pulse,
             is_fix: false,
+            must_have: None,
         },
         &claimed,
     );
@@ -1804,11 +1881,8 @@ fn pulse_red_set_equals_expected_red() {
         write_baseline(&g, &lin, "baseline-linear.json");
         panic!("baseline-linear.json written; re-run without HALLEN_GATE_BLESS");
     }
-    let solved: Vec<&Row> = g
-        .rows
-        .iter()
-        .filter(|r| linear_expect(r) == Expect::Solve && !(defer && r.class == HOLDOUT))
-        .collect();
+    let must = linear_must_solve(&g, defer);
+    let solved: Vec<&Row> = g.rows.iter().filter(|r| must.contains(&r.id)).collect();
     // A missing pin is a failure, not a panic: the run still prints its report (the
     // holdout's one run comes before the pin is blessed, PR 6 spec §4.4).
     match g.baseline_linear.as_ref() {
@@ -1839,6 +1913,7 @@ fn pulse_red_set_equals_expected_red() {
         &Subject {
             values: &values,
             is_fix: true,
+            must_have: Some(&must),
         },
         &claimed,
     );
@@ -1858,7 +1933,7 @@ fn pulse_red_set_equals_expected_red() {
     assert!(
         !defer,
         "holdout deferred (HALLEN_GATE_HOLDOUT=defer): the linear pass skipped the \
-         holdout rows, so this run cannot pass"
+         registered rows (H1, P7), so this run cannot pass"
     );
     println!(
         "hallen_gate: {} rows solved in {solve_s:.2} s, {:.2} s in all",
@@ -1888,6 +1963,7 @@ fn nec2c_as_subject_is_all_green() {
         &Subject {
             values: &nec,
             is_fix: false,
+            must_have: None,
         },
         &claimed_set(&g),
     );
@@ -1936,6 +2012,7 @@ fn the_ladder_top_as_subject_is_all_green() {
         &Subject {
             values: &top,
             is_fix: false,
+            must_have: None,
         },
         &claimed_set(&g),
     );
@@ -1965,6 +2042,7 @@ fn the_ladder_top_as_subject_is_all_green() {
             &Subject {
                 values: &edge,
                 is_fix: false,
+                must_have: None,
             },
             &claimed_set(&g),
         );
@@ -2044,6 +2122,27 @@ fn classes_follow_the_table() {
     );
     assert_eq!(class_of("straight", "settled", true, false), Class::Judged);
     assert_eq!(class_of("straight", "short", true, false), Class::Judged);
+    // The classes of registration P7 are judged from PR 7a on (PR 7 spec §4.2 item 1).
+    assert_eq!(
+        class_of("load-lumped", "settled", true, false),
+        Class::Judged
+    );
+    assert_eq!(
+        class_of("load-distributed", "settled", true, false),
+        Class::Judged
+    );
+    assert_eq!(
+        class_of("current-source", "settled", true, false),
+        Class::Judged
+    );
+    assert_eq!(
+        class_of("current-source", "settled", true, true),
+        Class::OutOfScope
+    );
+    assert_eq!(
+        class_of("plane-wave", "settled", true, false),
+        Class::Reported("plane-wave".into())
+    );
     // Out of scope and no reference: NO-REFERENCE.
     assert_eq!(
         class_of("straight", "settled", false, true),
@@ -2105,6 +2204,7 @@ fn the_listing_table() {
         &Subject {
             values: &fix,
             is_fix: true,
+            must_have: None,
         },
         &BTreeSet::new(),
     );
@@ -2126,6 +2226,7 @@ fn the_listing_table() {
         &Subject {
             values: &fix,
             is_fix: true,
+            must_have: None,
         },
         &BTreeSet::new(),
     );
@@ -2176,7 +2277,7 @@ fn port_gate() -> (Gate, BTreeMap<String, C>, BTreeMap<String, C>) {
         expected: None,
         claimed: None,
         exceptions: Vec::new(),
-        holdout: None,
+        registrations: Vec::new(),
     };
     (g, main, fix)
 }
@@ -2241,6 +2342,7 @@ fn the_port_forecast_reproduces() {
         &Subject {
             values: &fix,
             is_fix: true,
+            must_have: None,
         },
         &BTreeSet::new(),
     );
@@ -2352,6 +2454,7 @@ fn the_port_forecast_reproduces() {
         &Subject {
             values: &fix,
             is_fix: true,
+            must_have: None,
         },
         &BTreeSet::new(),
     );
@@ -2376,6 +2479,7 @@ fn the_port_forecast_reproduces() {
             &Subject {
                 values: &fix,
                 is_fix: true,
+                must_have: None,
             },
             &BTreeSet::new(),
         );
@@ -2398,6 +2502,7 @@ fn the_port_forecast_reproduces() {
         &Subject {
             values: &fix,
             is_fix: true,
+            must_have: None,
         },
         &BTreeSet::new(),
     );
@@ -2506,6 +2611,7 @@ fn c4_fails_only_opposite_a_definite_nec2c() {
         &Subject {
             values: &fix,
             is_fix: false,
+            must_have: None,
         },
         &BTreeSet::new(),
     );
@@ -2557,6 +2663,7 @@ fn waive_c1(
         &Subject {
             values: &fix,
             is_fix: true,
+            must_have: None,
         },
         &BTreeSet::new(),
     );
@@ -2602,32 +2709,62 @@ fn waives_c1_is_guarded() {
     assert_eq!(c1, Some(true));
 }
 
-/// Test 13: the holdout (user decision 4, 2026-12-20). `holdout.toml` names exactly
-/// the rows of class `holdout`, all of its family; they are judged like F1/F2 and
-/// their claimable rows are claimed; an exception on one approved before the
-/// prediction's date, or without a date, is refused.
+/// Test 13: the registrations (H1: user decision 4, 2026-12-20; P7: user decisions
+/// D3-D5, 2026-12-22). `holdout.toml`'s H1 names exactly the rows of class `holdout`,
+/// all of its family, and P7 exactly the rows of [`P7_CLASSES`]; no row is in two.
+/// Both are judged and their claimable rows claimed (P7: all twelve). An exception on
+/// a registered row approved before its registration's date, or without a date, is
+/// refused.
 #[test]
-fn the_holdout_is_registered_and_guarded() {
+fn the_registrations_are_listed_and_guarded() {
     let g = load();
-    let h = g.holdout.clone().expect("holdout.toml is committed");
-    assert!(!h.prediction.trim().is_empty());
-    let classed: BTreeSet<String> = g
-        .rows
-        .iter()
-        .filter(|r| r.class == HOLDOUT)
-        .map(|r| r.id.clone())
-        .collect();
-    let listed: BTreeSet<String> = h.rows.iter().cloned().collect();
+    let ids = |f: &dyn Fn(&Row) -> bool| -> BTreeSet<String> {
+        g.rows
+            .iter()
+            .filter(|r| f(r))
+            .map(|r| r.id.clone())
+            .collect()
+    };
+    let by_id = |id: &str| {
+        g.registrations
+            .iter()
+            .find(|r| r.id == id)
+            .unwrap_or_else(|| panic!("registration {id} in holdout.toml"))
+            .clone()
+    };
+    let h = by_id("H1");
+    let p7 = by_id("P7");
+    assert_eq!(h.family.as_deref(), Some("H1"));
+    assert_eq!(p7.family, None);
+    let mut seen = BTreeSet::new();
+    for r in &g.registrations {
+        assert!(!r.prediction.trim().is_empty(), "{}: no prediction", r.id);
+        for id in &r.rows {
+            assert!(seen.insert(id.clone()), "{id} is listed twice");
+        }
+    }
+    let listed = |r: &Registration| r.rows.iter().cloned().collect::<BTreeSet<String>>();
     assert_eq!(
-        classed, listed,
-        "holdout.toml's rows against rows.json's class"
+        ids(&|r: &Row| r.class == HOLDOUT),
+        listed(&h),
+        "H1's rows against rows.json's class"
     );
-    assert_eq!(listed.len(), h.rows.len(), "a row listed twice");
+    assert_eq!(
+        ids(&|r: &Row| P7_CLASSES.contains(&r.class.as_str())),
+        listed(&p7),
+        "P7's rows against rows.json's classes"
+    );
+    assert_eq!(listed(&p7).len(), 12, "P7 registers the twelve rows");
+    assert_eq!(
+        seen,
+        ids(&|r: &Row| registered(r)),
+        "registered() against the lists"
+    );
     assert!(g
         .rows
         .iter()
         .filter(|r| r.class == HOLDOUT)
-        .all(|r| r.family == h.family));
+        .all(|r| Some(&r.family) == h.family.as_ref()));
     assert_eq!(
         class_of(HOLDOUT, "settled", true, false),
         Class::Judged,
@@ -2636,9 +2773,11 @@ fn the_holdout_is_registered_and_guarded() {
     assert_eq!(class_of(HOLDOUT, "settled", true, true), Class::OutOfScope);
     let j = pulse_judgement(&g);
     let rule = claimed_by_rule(&g, &j);
-    for v in j.rows.iter().filter(|v| classed.contains(&v.id)) {
-        assert!(v.flags.iter().any(|f| f == "HOLDOUT"), "{}", v.id);
+    for v in j.rows.iter().filter(|v| seen.contains(&v.id)) {
         let r = g.rows.iter().find(|r| r.id == v.id).expect("row");
+        if r.class == HOLDOUT {
+            assert!(v.flags.iter().any(|f| f == "HOLDOUT"), "{}", v.id);
+        }
         let want =
             v.class == Class::Judged && !v.low_power && CLAIMABLE.contains(&r.variant.as_str());
         assert_eq!(
@@ -2648,23 +2787,28 @@ fn the_holdout_is_registered_and_guarded() {
             v.id
         );
     }
+    // PR 7 spec §4.3: all twelve of P7 are JUDGED, not LOW-POWER, and claimed.
+    for id in &p7.rows {
+        let v = j.rows.iter().find(|v| &v.id == id).expect("row");
+        assert_eq!(v.class, Class::Judged, "{id}");
+        assert!(!v.low_power, "{id} is LOW-POWER");
+        assert!(rule.contains_key(id), "{id} is not claimed by the rule");
+    }
     assert!(report(&g, &j, "pulse").contains(" HO "));
-    // The date guard, through the judge on a fix subject.
-    let id = h.rows[0].clone();
+    // The date guard, through the judge on a fix subject, on a row of each.
     let (main, scope) = base_values(&g);
-    let entry = |approved: &str| Entry {
-        deck: id.clone(),
-        kind: "worse-than-main".into(),
-        measured_ohm: 1.0,
-        ceiling_ohm: 1.0,
-        u_ohm: 0.0,
-        ledger: "FND-505".into(),
-        approved: approved.into(),
-        ..Entry::default()
-    };
-    let date_fail = |approved: &str| {
+    let date_fail = |id: &str, approved: &str| {
         let mut gg = load();
-        gg.exceptions = vec![entry(approved)];
+        gg.exceptions = vec![Entry {
+            deck: id.into(),
+            kind: "worse-than-main".into(),
+            measured_ohm: 1.0,
+            ceiling_ohm: 1.0,
+            u_ohm: 0.0,
+            ledger: "FND-505".into(),
+            approved: approved.into(),
+            ..Entry::default()
+        }];
         judge(
             &gg,
             &scope,
@@ -2672,24 +2816,27 @@ fn the_holdout_is_registered_and_guarded() {
             &Subject {
                 values: &main,
                 is_fix: true,
+                must_have: None,
             },
             &BTreeSet::new(),
         )
         .failures
         .into_iter()
-        .any(|m| m.contains("an exception on a holdout row"))
+        .any(|m| m.contains("an exception on a registered row"))
     };
-    assert!(
-        date_fail("2026-12-19 user"),
-        "approved before the prediction"
-    );
-    assert!(date_fail("user, 2026-12-21"), "no leading date");
-    assert!(
-        !date_fail(&format!("{} user", h.date)),
-        "on the prediction's date"
-    );
-    assert!(!date_fail("2027-01-05 user"), "after the prediction");
-    assert!(holdout_entry_date(&id, "2027-01-05 user", None).is_err());
+    for (reg, before) in [(&h, "2026-12-19 user"), (&p7, "2026-12-21 user")] {
+        let id = &reg.rows[0];
+        assert!(before < reg.date.as_str());
+        assert!(date_fail(id, before), "{id}: approved before {}", reg.id);
+        assert!(date_fail(id, "user, 2026-12-23"), "{id}: no leading date");
+        assert!(
+            !date_fail(id, &format!("{} user", reg.date)),
+            "{id}: on {}'s date",
+            reg.id
+        );
+        assert!(!date_fail(id, "2027-01-05 user"), "{id}: after {}", reg.id);
+    }
+    assert!(registered_entry_date(&h.rows[0], "2027-01-05 user", None).is_err());
 }
 
 /// Test 14: the linear pass's outcome table (PR 6 spec §3) places every row's class,
@@ -2795,8 +2942,9 @@ fn the_linear_outcome_table_and_its_checker() {
     assert!(linear_outcome("r", Expect::Usage, true, &run(false, 1, "", usage)).is_err());
 }
 
-/// Test 15: on a holdout row, `waives_c2` is allowed only where the row is LOW-POWER
-/// (the registered prediction's kinds; PR 6 spec §3).
+/// Test 15: on a registered row (H1 or P7), `waives_c2` is allowed only where the row
+/// is LOW-POWER (PR 6 spec §3, PR 7 spec §6 item 3); an unregistered row is not
+/// guarded by this rule.
 #[test]
 fn waives_c2_on_the_holdout_only_where_low_power() {
     let g = load();
@@ -2832,15 +2980,26 @@ fn waives_c2_on_the_holdout_only_where_low_power() {
             &Subject {
                 values: &main,
                 is_fix: true,
+                must_have: None,
             },
             &BTreeSet::new(),
         )
         .failures
         .into_iter()
-        .any(|m| m.contains("waives_c2 on a holdout row that is not LOW-POWER"))
+        .any(|m| m.contains("waives_c2 on a registered row that is not LOW-POWER"))
     };
     assert!(fails(&ho(false)), "not LOW-POWER: refused");
     assert!(!fails(&ho(true)), "LOW-POWER: allowed");
+    // P7: no row is LOW-POWER, so the guard refuses it on each of the twelve.
+    for r in g
+        .rows
+        .iter()
+        .filter(|r| P7_CLASSES.contains(&r.class.as_str()))
+    {
+        assert!(fails(&r.id), "{}: waives_c2 on a P7 row", r.id);
+    }
+    // F1.U.n11 is JUDGED, not LOW-POWER and registered nowhere: not this guard's.
+    assert!(!fails("F1.U.n11"), "an unregistered row");
 }
 
 /// Test 16: FND-505's short-tip caveat is printed under pulse and never under linear
@@ -2861,4 +3020,87 @@ fn the_short_tip_caveat_is_not_printed_under_linear() {
     let printed: Vec<&String> = lin.iter().filter(|(_, o)| tip(o)).map(|(k, _)| k).collect();
     assert!(printed.is_empty(), "linear printed it on {printed:?}");
     assert!(pulse.values().filter(|o| tip(o)).count() > 50);
+}
+
+/// Test 17: a claimed row the linear pass must solve and has no value for fails the
+/// judge, where before PR 7a every clause skipped it (PR 7 spec §4.2 item 5).
+/// `linear_must_solve` is the outcome table's `Solve` rows, less the registered rows
+/// under `defer`.
+#[test]
+fn a_claimed_row_without_a_linear_value_fails() {
+    let g = load();
+    let (main, scope) = base_values(&g);
+    let claimed = claimed_set(&g);
+    let must = linear_must_solve(&g, false);
+    let deferred = linear_must_solve(&g, true);
+    for r in &g.rows {
+        let solve = linear_expect(r) == Expect::Solve;
+        assert_eq!(must.contains(&r.id), solve, "{}", r.id);
+        assert_eq!(
+            deferred.contains(&r.id),
+            solve && !registered(r),
+            "{} under defer",
+            r.id
+        );
+    }
+    let missing = |values: &BTreeMap<String, C>, must: &BTreeSet<String>| -> Vec<String> {
+        judge(
+            &g,
+            &scope,
+            &main,
+            &Subject {
+                values,
+                is_fix: true,
+                must_have: Some(must),
+            },
+            &claimed,
+        )
+        .failures
+        .into_iter()
+        .filter(|f| f.contains("has no value"))
+        .collect()
+    };
+    // Main's values on exactly the rows the pass must solve: nothing missing.
+    let solved: BTreeMap<String, C> = main
+        .iter()
+        .filter(|(k, _)| must.contains(*k))
+        .map(|(k, v)| (k.clone(), *v))
+        .collect();
+    assert!(missing(&solved, &must).is_empty());
+    // One claimed row's value gone: named.
+    let mut one = solved.clone();
+    one.remove("F1.U.n11");
+    assert_eq!(
+        missing(&one, &must),
+        vec!["claimed F1.U.n11: the linear pass must solve it and has no value for it"]
+    );
+    // An unclaimed row's value gone is not this check's (F1.U.n9 is out of scope).
+    assert!(!claimed.contains("F1.U.n9"));
+    let mut unclaimed = solved.clone();
+    unclaimed.remove("F1.U.n9");
+    assert!(missing(&unclaimed, &must).is_empty());
+    // The registered rows gone: a failure on each claimed one, unless deferred.
+    let mut reg_gone = solved.clone();
+    reg_gone.retain(|k, _| !g.rows.iter().any(|r| &r.id == k && registered(r)));
+    let want = g
+        .rows
+        .iter()
+        .filter(|r| registered(r) && claimed.contains(&r.id) && must.contains(&r.id))
+        .count();
+    assert!(want > 0, "a claimed registered row the pass must solve");
+    assert_eq!(missing(&reg_gone, &must).len(), want);
+    assert!(missing(&reg_gone, &deferred).is_empty(), "deferred");
+    // A pulse subject is never asked for a value.
+    let pulse = judge(
+        &g,
+        &scope,
+        &main,
+        &Subject {
+            values: &one,
+            is_fix: false,
+            must_have: Some(&must),
+        },
+        &claimed,
+    );
+    assert!(!pulse.failures.iter().any(|f| f.contains("has no value")));
 }
