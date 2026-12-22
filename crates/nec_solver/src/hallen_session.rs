@@ -4173,7 +4173,7 @@ mod linear_port_tests {
     fn power_budget(n: u32, load: f64, basis: HallenBasis) -> (f64, f64, f64) {
         use crate::constants::{C0, ETA0};
         use std::f64::consts::PI;
-        let (feed, q) = ((1, n.div_ceil(2)), (n + 3) / 4);
+        let (feed, q) = ((1, n.div_ceil(2)), n.div_ceil(4));
         let s = solve(
             &format!(
                 "CE\nGW 1 {n} 0 0 -5.3534368 0 0 5.3534368 0.001\nGE 0\nLD 4 1 {q} {q} {load} 0\n\
@@ -4200,11 +4200,9 @@ mod linear_port_tests {
     /// 50 Ω on (1, 6) it does. The mismatch is `(input − loss − radiated)/input`.
     ///
     /// This pins the finding, not a pass: below the spec's bound it is red too, so a
-    /// far field that closes the budget must come here and say so. The load is not the
-    /// source: the input less the loss stands to the radiated power as the whole input
-    /// does with no load on the wire.
+    /// far field that closes the budget must come here and say so.
     #[test]
-    fn fnd_511_the_linear_power_budget_misses_the_specs_bound_and_the_load_is_not_why() {
+    fn fnd_511_the_linear_power_budget_misses_the_specs_bound() {
         let mismatch = |n: u32, basis: HallenBasis| {
             let (input, loss, radiated) = power_budget(n, 50.0, basis);
             assert!(loss > 0.1 * input, "the load dissipates: {loss} of {input}");
@@ -4227,6 +4225,13 @@ mod linear_port_tests {
             finer < linear / 3.0,
             "{finer:e} at 41 segments against {linear:e} at 21: not converging"
         );
+    }
+
+    /// FND-511: the load is not its source. The input less the structure loss stands
+    /// to the radiated power as the whole input does with no load on the wire. A test
+    /// of its own: a mis-priced loss moves the bound above too, and would stop there.
+    #[test]
+    fn fnd_511_the_load_is_not_why_the_power_budget_misses() {
         for basis in [HallenBasis::Pulse, HallenBasis::Linear] {
             let (input, loss, radiated) = power_budget(21, 50.0, basis);
             let (input0, loss0, radiated0) = power_budget(21, 0.0, basis);
