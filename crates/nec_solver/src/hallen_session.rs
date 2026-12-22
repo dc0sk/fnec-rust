@@ -4080,22 +4080,22 @@ mod linear_port_tests {
     /// The control is (B)'s own rule at one point per piece: every hat but the
     /// piece's own is 0 at its midpoint, so it is (A) exactly, and the two paths must
     /// then agree. (B) is converged in its own points: 200 per piece answer as 400 do.
-    /// Neither a limit nor a reference is read, and no Z is printed.
+    /// Neither a limit nor a reference is read.
     ///
     /// `z′` is the piece's load over its length: `build_loads` gives an `LD 5` piece,
     /// a refined end's outer thirds included, `wire_internal_impedance` of its own
     /// length, which is linear in it.
     ///
-    /// **Not the spec's meshes.** Its two decks, 15 and 31 segments at 1e6 S/m, are
-    /// the gate's F9b.U.n15 and F9b.U.n31 card for card, whose first linear solve is
-    /// registration P7's one run (`holdout.toml`). 13 and 17 enclose the first, 29
-    /// and 33 the second. Never print a Z here: it would interpolate those rows.
+    /// 15 and 31 segments are the spec's meshes, and the gate's F9b.U.n15 and F9b.U.n31
+    /// card for card. They were added after registration P7's one run (`holdout.toml`,
+    /// 2026-12-22), which had to be those rows' first linear solve; the other seven
+    /// were checked before it (user decision, amending D9).
     #[test]
     fn a_per_piece_ld5_is_near_the_load_integrated_over_the_hats() {
         let k = 2.0 * std::f64::consts::PI * F / crate::constants::C0;
         let scale = 2.0 * std::f64::consts::PI / crate::constants::ETA0;
         let mut found = Vec::new();
-        for n in [11_u32, 13, 17, 21, 29, 33, 41] {
+        for n in [11_u32, 13, 15, 17, 21, 29, 31, 33, 41] {
             let feed = (1, n.div_ceil(2));
             let text = format!(
                 "CE\nGW 1 {n} 0 0 -5.3534368 0 0 5.3534368 0.001\nGE 0\nLD 5 1 0 0 1.0e6\n\
