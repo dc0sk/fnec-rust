@@ -593,7 +593,7 @@ fn main() -> ExitCode {
     // print maps back; everywhere else UTF-8, and anything else refused.
     let read = if deck_bytes {
         std::fs::read(&path)
-            .map(|b| deck_bytes::bytes_to_text(&b))
+            .map(|b| deck_bytes::deck_file_text(&b))
             .map_err(|e| e.to_string())
     } else {
         // FND-498: a deck that is not UTF-8 is refused naming its line and byte.
