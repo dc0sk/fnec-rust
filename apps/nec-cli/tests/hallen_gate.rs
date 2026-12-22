@@ -1038,7 +1038,9 @@ fn judge(
                 let closer = pts.iter().all(|z| dist(xf, *z) < dist(xm, *z));
                 c1_waiver(&row.id, e, in_red, closer, df)
             });
-            let c1_waived = matches!(c1_check, Some(Ok(())));
+            // An exception is approved for the fix subject: it judges no other one (the
+            // pulse pass, nec2c or the ladder top as subject).
+            let c1_waived = subj.is_fix && matches!(c1_check, Some(Ok(())));
             clauses.push(("C1", !c1_plain && !c1_waived));
             if class == Class::Judged && subj.is_fix {
                 if let Some(Err(m)) = &c1_check {
@@ -1055,7 +1057,7 @@ fn judge(
                 .iter()
                 .find(|e| e.kind == "worse-than-main" && e.waives_c2);
             let c2_plain = df <= dm + two_u;
-            let c2 = c2_plain || waiver.is_some_and(|w| df <= w.ceiling_ohm);
+            let c2 = c2_plain || (subj.is_fix && waiver.is_some_and(|w| df <= w.ceiling_ohm));
             clauses.push(("C2", !c2));
             if subj.is_fix && claimed.contains(&row.id) {
                 clauses.push(("C3", dm - df <= two_u));

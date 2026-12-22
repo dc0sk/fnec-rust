@@ -1,0 +1,2239 @@
+{
+  "captured_utc": "2026-12-22T08:39:05Z",
+  "commit": "9abcbe0931a90f3a73980411432b73f22859be56",
+  "fnec_version": "fnec 0.26.0 (9abcbe0931a9)",
+  "rows": {
+    "F1.E27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.83710085728346,
+        45.3869625719152
+      ]
+    },
+    "F1.E27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.10539450802456,
+        45.45229017435667
+      ]
+    },
+    "F1.E27.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.27453781567333,
+        45.509957391882715
+      ]
+    },
+    "F1.E27.n3": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        77.92673234540572,
+        45.194793826961295
+      ]
+    },
+    "F1.E27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.3820666811063,
+        45.56168380126893
+      ]
+    },
+    "F1.E27.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        77.24992795452012,
+        45.2103064710432
+      ]
+    },
+    "F1.E27.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.57524036796289,
+        45.34014634065634
+      ]
+    },
+    "F1.E9.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.81120024654112,
+        45.24527167820018
+      ]
+    },
+    "F1.E9.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.08295473337147,
+        45.32443148857275
+      ]
+    },
+    "F1.E9.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.2544778786956,
+        45.393392132629465
+      ]
+    },
+    "F1.E9.n3": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        77.60581639952565,
+        44.93076387616533
+      ]
+    },
+    "F1.E9.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.36384451676565,
+        45.45477640577008
+      ]
+    },
+    "F1.E9.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        77.18993638964795,
+        45.01125951201534
+      ]
+    },
+    "F1.E9.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.5458179439267,
+        45.18720732526177
+      ]
+    },
+    "F1.G.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.76588662622075,
+        45.15913593254929
+      ]
+    },
+    "F1.G.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.05904290633804,
+        45.26619496728683
+      ]
+    },
+    "F1.G.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.24115569487454,
+        45.35301307320486
+      ]
+    },
+    "F1.G.n3": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        74.51526100662771,
+        44.43455458468
+      ]
+    },
+    "F1.G.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.35634679954774,
+        45.42704457982845
+      ]
+    },
+    "F1.G.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        76.79018435583562,
+        44.73748032785692
+      ]
+    },
+    "F1.G.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.47284814605749,
+        45.07274936680348
+      ]
+    },
+    "F1.O27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.6941729757798,
+        44.81138060582882
+      ]
+    },
+    "F1.O27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.00417203365153,
+        44.98288595582072
+      ]
+    },
+    "F1.O27.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.19889080413294,
+        45.12441995796916
+      ]
+    },
+    "F1.O27.n3": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        74.07199184711686,
+        43.478951125093545
+      ]
+    },
+    "F1.O27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.32422832909499,
+        45.247178125518424
+      ]
+    },
+    "F1.O27.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        76.61444098389863,
+        44.120320983241754
+      ]
+    },
+    "F1.O27.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.38593898105103,
+        44.67379241750086
+      ]
+    },
+    "F1.O9.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.70898856522867,
+        44.84872225572977
+      ]
+    },
+    "F1.O9.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.01190933687727,
+        45.00273710983205
+      ]
+    },
+    "F1.O9.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.20203314691877,
+        45.129998074671576
+      ]
+    },
+    "F1.O9.n3": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        74.47257872336696,
+        43.721042163983675
+      ]
+    },
+    "F1.O9.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.32405004552928,
+        45.24018376032589
+      ]
+    },
+    "F1.O9.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        76.69644375933763,
+        44.242365485284445
+      ]
+    },
+    "F1.O9.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.4081191590346,
+        44.72579958568272
+      ]
+    },
+    "F1.T100.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.65908852871094,
+        44.82867485052014
+      ]
+    },
+    "F1.T100.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.99775931389075,
+        45.05508223472069
+      ]
+    },
+    "F1.T100.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.2092827174527,
+        45.23910392571817
+      ]
+    },
+    "F1.T100.n3": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        71.61369583123633,
+        42.8092726417174
+      ]
+    },
+    "F1.T100.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.3457715134999,
+        45.39793963504196
+      ]
+    },
+    "F1.T100.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        76.22524578473822,
+        43.84161390743398
+      ]
+    },
+    "F1.T100.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.31807632180383,
+        44.64249723976741
+      ]
+    },
+    "F1.T27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.69374313448921,
+        44.97145591776744
+      ]
+    },
+    "F1.T27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.01822428005607,
+        45.143325862242186
+      ]
+    },
+    "F1.T27.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.21902127796963,
+        45.28020959799633
+      ]
+    },
+    "F1.T27.n3": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        72.02128548245418,
+        43.43079729984041
+      ]
+    },
+    "F1.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.34673968187066,
+        45.39644850451994
+      ]
+    },
+    "F1.T27.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        76.35024688139185,
+        44.2027378095008
+      ]
+    },
+    "F1.T27.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.3655331544131,
+        44.82793251240682
+      ]
+    },
+    "F1.T3.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.73761817267173,
+        44.97480730032481
+      ]
+    },
+    "F1.T3.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.03289962705057,
+        45.10261868848983
+      ]
+    },
+    "F1.T3.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.2173652591879,
+        45.20783144783133
+      ]
+    },
+    "F1.T3.n3": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        74.54322277868823,
+        44.152012022906945
+      ]
+    },
+    "F1.T3.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.33493464631317,
+        45.298432025211774
+      ]
+    },
+    "F1.T3.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        76.76574965488558,
+        44.487157095310685
+      ]
+    },
+    "F1.T3.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.44354543837623,
+        44.87301970551749
+      ]
+    },
+    "F1.T9.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.72337665015141,
+        45.04614312903273
+      ]
+    },
+    "F1.T9.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.03370082343197,
+        45.18302986050926
+      ]
+    },
+    "F1.T9.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.22530680826719,
+        45.291366241057105
+      ]
+    },
+    "F1.T9.n3": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        72.79863617765747,
+        43.91523901348724
+      ]
+    },
+    "F1.T9.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.34638300255017,
+        45.38245928929111
+      ]
+    },
+    "F1.T9.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        76.5140846734688,
+        44.44689762040704
+      ]
+    },
+    "F1.T9.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.40989372475019,
+        44.93195364850379
+      ]
+    },
+    "F1.U.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.69460159510386,
+        44.65130905687812
+      ]
+    },
+    "F1.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.99012126746722,
+        44.82245155352051
+      ]
+    },
+    "F1.U.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.17876329667924,
+        44.96863584597398
+      ]
+    },
+    "F1.U.n3": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        76.2120376276347,
+        43.51934899373624
+      ]
+    },
+    "F1.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        79.30172052400498,
+        45.09791291131182
+      ]
+    },
+    "F1.U.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        76.87888859231929,
+        44.03770422565877
+      ]
+    },
+    "F1.U.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.40634232637602,
+        44.519651424555256
+      ]
+    },
+    "F2.E27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        77.0784596024325,
+        44.39406396521038
+      ]
+    },
+    "F2.E27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        77.32236735587587,
+        44.44522021100328
+      ]
+    },
+    "F2.E27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        77.56242215172321,
+        44.518436260255584
+      ]
+    },
+    "F2.E27.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        76.83789528168715,
+        44.35652378255144
+      ]
+    },
+    "F2.T100.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        76.93775907157868,
+        43.87983651626466
+      ]
+    },
+    "F2.T100.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        77.23889322239792,
+        44.06746790278098
+      ]
+    },
+    "F2.T100.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        77.52979114288271,
+        44.31962411788951
+      ]
+    },
+    "F2.T27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        76.96732213588623,
+        44.045662680161946
+      ]
+    },
+    "F2.T27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        77.25947186373854,
+        44.19464586856926
+      ]
+    },
+    "F2.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        77.53944026901664,
+        44.38766151409286
+      ]
+    },
+    "F2.T27.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        76.66644143275232,
+        43.91429859940165
+      ]
+    },
+    "F2.T9.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        76.99573496958878,
+        44.15674479527625
+      ]
+    },
+    "F2.T9.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        77.2770258778002,
+        44.276000605525184
+      ]
+    },
+    "F2.T9.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        77.54617933055425,
+        44.42787844432345
+      ]
+    },
+    "F2.T9.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        76.70684631850735,
+        44.05170396486672
+      ]
+    },
+    "F2.U.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        77.01202921273173,
+        44.004445596945104
+      ]
+    },
+    "F2.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        77.27501810308159,
+        44.134356341766214
+      ]
+    },
+    "F2.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        77.5365451884944,
+        44.326440841462336
+      ]
+    },
+    "F2.U.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        76.75109123771267,
+        43.90165760020862
+      ]
+    },
+    "F3.E27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        83.07296770579215,
+        48.25900381387563
+      ]
+    },
+    "F3.E27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        83.4482064934078,
+        48.421225128754614
+      ]
+    },
+    "F3.E27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        83.92984617764002,
+        48.75731599011391
+      ]
+    },
+    "F3.E27.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        82.72927263442612,
+        48.14917120442268
+      ]
+    },
+    "F3.T27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        82.90335385343343,
+        47.87915671031201
+      ]
+    },
+    "F3.T27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        83.34939558331148,
+        48.1676328082536
+      ]
+    },
+    "F3.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        83.90118201881187,
+        48.66939770882061
+      ]
+    },
+    "F3.T27.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        82.48321137333771,
+        47.66358864208922
+      ]
+    },
+    "F3.T9.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        82.80861282643147,
+        47.44559885724684
+      ]
+    },
+    "F3.T9.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        83.23361468442812,
+        47.69135182925207
+      ]
+    },
+    "F3.T9.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        83.76663366984401,
+        48.155082659604616
+      ]
+    },
+    "F3.T9.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        82.40938626827173,
+        47.26663473298652
+      ]
+    },
+    "F3.U.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        82.46344449492166,
+        45.96234600673049
+      ]
+    },
+    "F3.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        82.879902715715,
+        46.26386617859488
+      ]
+    },
+    "F3.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        83.42338346784075,
+        46.83775996580165
+      ]
+    },
+    "F3.U.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        82.08391996673123,
+        45.745443422871624
+      ]
+    },
+    "F4.E27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        28.992886654194056,
+        -416.5150069324844
+      ]
+    },
+    "F4.E27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        28.970682757239786,
+        -416.44153460669895
+      ]
+    },
+    "F4.E27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        28.91521234917245,
+        -416.0890152183934
+      ]
+    },
+    "F4.E27.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        29.03424927657415,
+        -415.9360067900532
+      ]
+    },
+    "F4.T27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        28.951281875043655,
+        -416.82910722436225
+      ]
+    },
+    "F4.T27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        28.944264750123008,
+        -416.68287519698174
+      ]
+    },
+    "F4.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        28.904432563798103,
+        -416.2200351668115
+      ]
+    },
+    "F4.T27.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        28.837779810994306,
+        -416.5784078944762
+      ]
+    },
+    "F4.U.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        28.945100617667507,
+        -417.1823822242271
+      ]
+    },
+    "F4.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        28.931105529590745,
+        -417.02272526531306
+      ]
+    },
+    "F4.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        28.88662124484383,
+        -416.53227618449966
+      ]
+    },
+    "F4.U.n5": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        28.93155555765695,
+        -416.9420136645477
+      ]
+    },
+    "F5.E27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        153.49511349160312,
+        377.3265944446438
+      ]
+    },
+    "F5.E27.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        154.2483977053828,
+        377.9653212076087
+      ]
+    },
+    "F5.E27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        154.7907370395993,
+        378.4733740103622
+      ]
+    },
+    "F5.E27.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        151.37576996857217,
+        375.7426783912667
+      ]
+    },
+    "F5.T27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        153.29284141101593,
+        376.8941228156493
+      ]
+    },
+    "F5.T27.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        154.11974891880325,
+        377.6449118999874
+      ]
+    },
+    "F5.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        154.70804129866565,
+        378.2424848054339
+      ]
+    },
+    "F5.T27.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        150.8708041506753,
+        375.0187961145648
+      ]
+    },
+    "F5.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        153.2358210776165,
+        376.4991730979688
+      ]
+    },
+    "F5.U.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        154.03398913140862,
+        377.2590615746298
+      ]
+    },
+    "F5.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        154.61190097948767,
+        377.8732512904245
+      ]
+    },
+    "F5.U.n9": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        150.99014251567283,
+        374.65477856035955
+      ]
+    },
+    "F6.E27.n15": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        2707.960272243006,
+        -2664.117013146814
+      ]
+    },
+    "F6.E27.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        2660.642264149419,
+        -2651.973970925009
+      ]
+    },
+    "F6.E27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        2620.132894365021,
+        -2644.910686631498
+      ]
+    },
+    "F6.E27.n51": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        2581.6515393609966,
+        -2640.77848117728
+      ]
+    },
+    "F6.T27.n15": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        2717.559729658771,
+        -2666.1587090825947
+      ]
+    },
+    "F6.T27.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        2666.980822312925,
+        -2652.6251354417086
+      ]
+    },
+    "F6.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        2624.352664617784,
+        -2645.086498522977
+      ]
+    },
+    "F6.T27.n51": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        2584.323634012233,
+        -2640.7977887643324
+      ]
+    },
+    "F6.U.n15": {
+      "route": "plain",
+      "scope": "out",
+      "stderr": [
+        "coarse",
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        2721.3468906694716,
+        -2663.6995806019286
+      ]
+    },
+    "F6.U.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        2671.3690647450776,
+        -2651.485148542671
+      ]
+    },
+    "F6.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        2628.7532819832236,
+        -2644.507782034419
+      ]
+    },
+    "F6.U.n51": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        2588.468278025759,
+        -2640.498698454776
+      ]
+    },
+    "F7.T27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        185.88339434155603,
+        83.91148329526769
+      ]
+    },
+    "F7.T27.n45": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        186.99674583753904,
+        84.43375232647158
+      ]
+    },
+    "F7.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        185.7422838602405,
+        83.2104485803152
+      ]
+    },
+    "F7.U.n45": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        186.81597825521663,
+        83.81094621043742
+      ]
+    },
+    "F8.T27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        76.01155076554274,
+        43.60555439072926
+      ]
+    },
+    "F8.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        76.54846712219926,
+        43.920112832445255
+      ]
+    },
+    "F8.U.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        76.06057545096158,
+        43.63855195207136
+      ]
+    },
+    "F8.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        76.55130795302894,
+        43.90732180992373
+      ]
+    },
+    "H1.E27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.17348299634097,
+        44.99423614515087
+      ]
+    },
+    "H1.E27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.4314108442591,
+        45.051873481525675
+      ]
+    },
+    "H1.E27.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.59197051692489,
+        45.10075435360418
+      ]
+    },
+    "H1.E27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.69156237384732,
+        45.141800868301694
+      ]
+    },
+    "H1.T27.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.04158046713445,
+        44.59974672090327
+      ]
+    },
+    "H1.T27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.35288644322377,
+        44.76081918795193
+      ]
+    },
+    "H1.T27.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.5427211123157,
+        44.88475642144648
+      ]
+    },
+    "H1.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.66042991696435,
+        44.98543550279038
+      ]
+    },
+    "H1.T9.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.07302310621773,
+        44.699386154663614
+      ]
+    },
+    "H1.T9.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.37146128325195,
+        44.827817581554065
+      ]
+    },
+    "H1.T9.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.5532052777027,
+        44.92591887068394
+      ]
+    },
+    "H1.T9.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.66528259579285,
+        45.0045356152332
+      ]
+    },
+    "H1.U.n11": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.06608395004992,
+        44.41108645480376
+      ]
+    },
+    "H1.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.34820516161604,
+        44.56548068897547
+      ]
+    },
+    "H1.U.n21": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.52561495983926,
+        44.69481438518174
+      ]
+    },
+    "H1.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        78.63829127020212,
+        44.80615569053048
+      ]
+    },
+    "S.U.n3": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        1.922361997279494,
+        -2189.8990817812582
+      ]
+    },
+    "S.U.n5": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        1.9151927272154332,
+        -2187.2117996960214
+      ]
+    },
+    "S.U.n9": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        1.8781097909963735,
+        -2177.132086621053
+      ]
+    }
+  },
+  "schema": 1
+}
