@@ -33,6 +33,18 @@ pub(crate) fn bytes_to_text(raw: &[u8]) -> String {
         .collect()
 }
 
+/// A deck file's bytes as the kernel reads them: [`bytes_to_text`], except that a
+/// leading UTF-8 byte-order mark (EF BB BF) becomes the one character U+FEFF, so
+/// the parser names the mark in its refusal as it does for a UTF-8 read (FND-502)
+/// instead of quoting three private-use characters glued to the first card's
+/// name. Still lossless: [`text_to_bytes`] writes U+FEFF back as EF BB BF.
+pub(crate) fn deck_file_text(raw: &[u8]) -> String {
+    match raw.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+        Some(rest) => format!("\u{FEFF}{}", bytes_to_text(rest)),
+        None => bytes_to_text(raw),
+    }
+}
+
 /// Text back to bytes: a character in `U+EF80..=U+EFFF` as its byte, any
 /// other character as its UTF-8.
 pub(crate) fn text_to_bytes(text: &str) -> Vec<u8> {
@@ -52,6 +64,22 @@ pub(crate) fn text_to_bytes(text: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// FND-502: a byte-order mark reaches the parser as U+FEFF, which names it,
+    /// and the text still maps back to the file's bytes.
+    #[test]
+    fn a_byte_order_mark_is_one_character_and_round_trips() {
+        let raw = b"\xEF\xBB\xBFCM f\xFCr\nEN\n";
+        let text = deck_file_text(raw);
+        assert!(text.starts_with("\u{FEFF}CM "), "{text:?}");
+        assert_eq!(text_to_bytes(&text), raw.to_vec());
+        let err = nec_parser::parse(&text).err().expect("refused").to_string();
+        assert!(
+            err.contains("a UTF-8 byte-order mark (the bytes EF BB BF"),
+            "{err}"
+        );
+        assert_eq!(deck_file_text(b"CM x\n"), bytes_to_text(b"CM x\n"));
+    }
 
     #[test]
     fn every_byte_round_trips() {
