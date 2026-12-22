@@ -37,6 +37,17 @@ program cards and the `CM`/`CE` block alike:
 - A line starting with `'` (after any indent) is a comment: 4nec2's convention,
   which nec2c refuses (exit 255, a data card error). fnec accepts it on purpose, a
   documented superset like `$NAME` templates — not a finding.
+- A `CM` card **after** `CE` is read as a comment wherever it stands, and the deck
+  solves. nec2c 1.3.1 refuses it — among geometry cards with "GEOMETRY DATA CARD
+  ERROR", after `GE` with "FAULTY DATA CARD LABEL" — and so does 4nec2's V5.9.3
+  kernel ("CARD ERROR - INVALID NUMBER AT INTEGER POSITION 1"), measured
+  2026-12-17. A comment cannot change the antenna, so fnec accepts it on purpose,
+  a documented leniency like the `'` comment (FND-503).
+- A deck saved with a **UTF-8 byte-order mark** (EF BB BF before the first card)
+  is refused, as nec2c refuses it, and the message names the mark — it is
+  invisible in a terminal, so "unknown card 'CM'" would name a card that looks
+  right (FND-502). Save the deck without it (`sed -i '1s/^\xEF\xBB\xBF//'
+  deck.nec`). A UTF-16 mark is refused by the deck reader as not UTF-8.
 - A comment or blank line between a tapered `GW` (radius 0) and its `GC` is no
   card between them; a `CM` there still is.
 - A card's name is **columns 1–2**, as NEC-2 reads it (FND-500): `CMno blank

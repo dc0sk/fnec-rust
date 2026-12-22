@@ -151,6 +151,23 @@ impl std::fmt::Display for ParseError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ParseError::UnknownCard { line, mnemonic } => {
+                // FND-502: a UTF-8 byte-order mark is valid UTF-8, so it reaches the
+                // parser glued to the first card's name, and U+FEFF is invisible in
+                // a terminal: "unknown card 'CM'" would name a card that looks right.
+                if let Some(rest) = mnemonic.strip_prefix('\u{FEFF}') {
+                    let card = if rest.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" before the card '{rest}'")
+                    };
+                    return write!(
+                        f,
+                        "line {line}: a UTF-8 byte-order mark (the bytes EF BB BF, invisible in \
+                         a terminal){card}; NEC-2 does not read one (nec2c refuses this deck \
+                         too), so the deck is refused — save it without the mark, e.g. \
+                         sed -i '1s/^\\xEF\\xBB\\xBF//' deck.nec"
+                    );
+                }
                 write!(
                     f,
                     "line {line}: unknown card '{mnemonic}'; fnec cannot tell whether skipping \
@@ -2449,6 +2466,41 @@ EN
         assert!(
             matches!(&err, ParseError::UnknownCard { line: 2, mnemonic } if mnemonic == "XX"),
             "{err:?}"
+        );
+    }
+
+    /// FND-502: a deck saved with a UTF-8 byte-order mark is refused, as nec2c
+    /// refuses it, and the message names the mark instead of an "unknown card
+    /// 'CM'" whose name looks right.
+    #[test]
+    fn a_byte_order_mark_is_named_in_the_refusal() {
+        let err = parse("\u{FEFF}CM bom dipole\nCE\nGW 1 21 0 0 -5 0 0 5 0.001\nGE 0\nEN\n")
+            .err()
+            .expect("a deck with a byte-order mark is refused");
+        assert!(
+            matches!(&err, ParseError::UnknownCard { line: 1, mnemonic } if mnemonic == "\u{FEFF}CM"),
+            "{err:?}"
+        );
+        let text = err.to_string();
+        assert!(
+            text.starts_with("line 1: a UTF-8 byte-order mark (the bytes EF BB BF"),
+            "{text}"
+        );
+        assert!(text.contains("before the card 'CM'"), "{text}");
+        assert!(
+            text.contains("sed -i '1s/^\\xEF\\xBB\\xBF//' deck.nec"),
+            "{text}"
+        );
+        assert!(!text.contains("unknown card"), "{text}");
+        let bare = parse("\u{FEFF} CM x\nEN\n")
+            .err()
+            .expect("refused")
+            .to_string();
+        assert!(
+            bare.starts_with(
+                "line 1: a UTF-8 byte-order mark (the bytes EF BB BF, invisible in a terminal);"
+            ),
+            "{bare}"
         );
     }
 
