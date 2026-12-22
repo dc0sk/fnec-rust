@@ -10,8 +10,8 @@
 //!
 //! | Clause | Rule |
 //! |---|---|
-//! | C1 | d_fix ≤ d_nec + 2u, or a valid `waives_c1` listing and d_fix ≤ its ceiling |
-//! | C2 | d_fix ≤ d_main + 2u, or a `waives_c2` listing and d_fix ≤ its ceiling |
+//! | C1 | d_fix ≤ d_nec + 2u, or (fix subject only) a valid `waives_c1` listing and d_fix ≤ its ceiling |
+//! | C2 | d_fix ≤ d_main + 2u, or (fix subject only) a `waives_c2` listing and d_fix ≤ its ceiling |
 //! | C3 | claimed rows only: d_main − d_fix > 2u |
 //! | C4′ | no definite sign flip of G's error onto the side opposite nec2c's definite error |
 //!
@@ -1974,6 +1974,99 @@ fn the_ladder_top_as_subject_is_all_green() {
                 Some(want_red),
                 "{} at {scale} of the bound",
                 v.id
+            );
+        }
+    }
+}
+
+/// An exception is approved for the fix subject and judges no other (PR 6; Fable's
+/// review of the departure, 2026-12-22): a valid `waives_c1` and a valid
+/// `waives_c2`, injected here so the pin does not depend on what
+/// `exceptions.toml` holds, lift their clause when the subject is the fix and
+/// leave it red when the same values are judged as any other subject.
+#[test]
+fn an_exception_lifts_its_clause_for_the_fix_subject_only() {
+    let mut g = load();
+    let (main, scope) = base_values(&g);
+    g.exceptions.clear();
+    let reds = g.expected.as_ref().expect("expected-red.toml").1.clone();
+    let pulse = judge(
+        &g,
+        &scope,
+        &main,
+        &Subject {
+            values: &main,
+            is_fix: false,
+        },
+        &BTreeSet::new(),
+    );
+    // A JUDGED row of a plain family that main fails on C1, far enough out that a
+    // value between it and the limit can fail C1 and still be closer than main.
+    let v = pulse
+        .rows
+        .iter()
+        .find(|v| {
+            v.class == Class::Judged
+                && !g.fams[&v.lf].current
+                && reds.iter().any(|r| r.deck == v.id && r.clause == "C1")
+                && v.d_main
+                    .zip(v.d_nec)
+                    .is_some_and(|(dm, dn)| dm > 2.0 * (dn + v.two_u))
+        })
+        .expect("a C1-red row of a plain family");
+    let fam = &g.fams[&v.lf];
+    let (z, xm) = (fam.z, main[&v.id]);
+    let dm = (xm - z).norm();
+    let entry = |kind: &str, c1: bool, c2: bool, ceiling: f64| Entry {
+        deck: v.id.clone(),
+        kind: kind.to_string(),
+        waives_c2: c2,
+        waives_c1: c1,
+        main_ohm: None,
+        nec_ohm: None,
+        measured_ohm: ceiling - fam.u,
+        ceiling_ohm: ceiling,
+        u_ohm: fam.u,
+        ledger: "test".to_string(),
+        approved: "test".to_string(),
+    };
+    // C1: on the line from the limit to main, 1.25 × 2u past C1's bound.
+    let c1_fix = z + (xm - z) * ((v.d_nec.expect("d_nec") + 1.25 * v.two_u) / dm);
+    // C2: main moved 1.5 × 2u further from the limit.
+    let c2_fix = xm + (xm - z) * (1.5 * v.two_u / dm);
+    for (clause, x, e) in [
+        (
+            "C1",
+            c1_fix,
+            entry("worse-than-nec2c", true, false, (c1_fix - z).norm() + fam.u),
+        ),
+        (
+            "C2",
+            c2_fix,
+            entry("worse-than-main", false, true, (c2_fix - z).norm() + fam.u),
+        ),
+    ] {
+        let mut gw = load();
+        gw.exceptions = vec![e];
+        let values: BTreeMap<String, C> = [(v.id.clone(), x)].into();
+        for (is_fix, want_red) in [(false, true), (true, false)] {
+            let j = judge(
+                &gw,
+                &scope,
+                &main,
+                &Subject {
+                    values: &values,
+                    is_fix,
+                },
+                &BTreeSet::new(),
+            );
+            let got = j.rows.iter().find(|r| r.id == v.id).expect("row");
+            assert_eq!(
+                got.fails(clause),
+                Some(want_red),
+                "{} {clause}, is_fix {is_fix}: {:?}",
+                v.id,
+                got.clauses
             );
         }
     }
