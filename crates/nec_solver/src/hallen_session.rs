@@ -4079,17 +4079,23 @@ mod linear_port_tests {
     ///
     /// The control is (B)'s own rule at one point per piece: every hat but the
     /// piece's own is 0 at its midpoint, so it is (A) exactly, and the two paths must
-    /// then agree. Neither a limit nor a reference is read, and no Z is printed.
+    /// then agree. (B) is converged in its own points: 200 per piece answer as 400 do.
+    /// Neither a limit nor a reference is read, and no Z is printed.
+    ///
+    /// `z′` is the piece's load over its length: `build_loads` gives an `LD 5` piece,
+    /// a refined end's outer thirds included, `wire_internal_impedance` of its own
+    /// length, which is linear in it.
     ///
     /// **Not the spec's meshes.** Its two decks, 15 and 31 segments at 1e6 S/m, are
     /// the gate's F9b.U.n15 and F9b.U.n31 card for card, whose first linear solve is
-    /// registration P7's one run (`holdout.toml`). 11, 21 and 41 enclose them.
+    /// registration P7's one run (`holdout.toml`). 13 and 17 enclose the first, 29
+    /// and 33 the second. Never print a Z here: it would interpolate those rows.
     #[test]
     fn a_per_piece_ld5_is_near_the_load_integrated_over_the_hats() {
         let k = 2.0 * std::f64::consts::PI * F / crate::constants::C0;
         let scale = 2.0 * std::f64::consts::PI / crate::constants::ETA0;
         let mut found = Vec::new();
-        for n in [11_u32, 21, 41] {
+        for n in [11_u32, 13, 17, 21, 29, 33, 41] {
             let feed = (1, n.div_ceil(2));
             let text = format!(
                 "CE\nGW 1 {n} 0 0 -5.3534368 0 0 5.3534368 0.001\nGE 0\nLD 5 1 0 0 1.0e6\n\
@@ -4142,7 +4148,13 @@ mod linear_port_tests {
                 control < 1e-6,
                 "{n}: one point per piece is (A): {control:e} Ω"
             );
-            let gap = (b_with(400) - za).norm();
+            let b400 = b_with(400);
+            if n == 21 {
+                let coarser = (b_with(200) - b400).norm();
+                println!("B3 {n} segments: (B) at 200 against 400 points {coarser:.1e} Ω");
+                assert!(coarser < 1e-6, "(B) is not converged: {coarser:e} Ω");
+            }
+            let gap = (b400 - za).norm();
             println!("B3 {n} segments: |Z_A − Z_B| = {gap:.4} Ω (one point: {control:.1e})");
             found.push(gap);
         }
@@ -4152,5 +4164,79 @@ mod linear_port_tests {
             found.windows(2).all(|w| w[1] < w[0]),
             "falls with the mesh: {found:?}"
         );
+    }
+
+    /// The power budget of R1's wire at `n` segments: input, structure loss, and what
+    /// the far field carries, `(k²·η₀/32π²)·∮|F|²dΩ` unclamped (`radiation_efficiency`
+    /// clamps its ratio to the input at 1). `load` is ohms in series a quarter of the
+    /// way along the wire, (1, 6) at 21 segments.
+    fn power_budget(n: u32, load: f64, basis: HallenBasis) -> (f64, f64, f64) {
+        use crate::constants::{C0, ETA0};
+        use std::f64::consts::PI;
+        let (feed, q) = ((1, n.div_ceil(2)), (n + 3) / 4);
+        let s = solve(
+            &format!(
+                "CE\nGW 1 {n} 0 0 -5.3534368 0 0 5.3534368 0.001\nGE 0\nLD 4 1 {q} {q} {load} 0\n\
+                 EX 0 1 {} 0 1 0\nFR 0 1 0 0 14 0\nEN\n",
+                feed.1
+            ),
+            basis,
+        );
+        let input = 0.5 * s.r.source_current(s.at(feed)).re;
+        let loss = crate::farfield::structure_loss_w(&s.r.currents, &s.loads);
+        let k = 2.0 * PI * F / C0;
+        let radiated = k * k * ETA0 / (32.0 * PI * PI)
+            * crate::farfield::integrate_power(
+                &s.segs,
+                &s.r.currents,
+                F,
+                &crate::GroundModel::FreeSpace,
+            );
+        (input, loss, radiated)
+    }
+
+    /// PR 7 spec §8.4, and the known finding FND-511. The spec's rule: "A finding if
+    /// the linear mismatch exceeds twice the pulse one plus 1e-3 relative". On R1 with
+    /// 50 Ω on (1, 6) it does. The mismatch is `(input − loss − radiated)/input`.
+    ///
+    /// This pins the finding, not a pass: below the spec's bound it is red too, so a
+    /// far field that closes the budget must come here and say so. The load is not the
+    /// source: the input less the loss stands to the radiated power as the whole input
+    /// does with no load on the wire.
+    #[test]
+    fn fnd_511_the_linear_power_budget_misses_the_specs_bound_and_the_load_is_not_why() {
+        let mismatch = |n: u32, basis: HallenBasis| {
+            let (input, loss, radiated) = power_budget(n, 50.0, basis);
+            assert!(loss > 0.1 * input, "the load dissipates: {loss} of {input}");
+            (input - loss - radiated) / input
+        };
+        let pulse = mismatch(21, HallenBasis::Pulse).abs();
+        let linear = mismatch(21, HallenBasis::Linear).abs();
+        let finer = mismatch(41, HallenBasis::Linear).abs();
+        println!("§8.4 |mismatch|: pulse {pulse:.3e}, linear {linear:.3e}, at 41 {finer:.3e}");
+        let spec_bound = 2.0 * pulse + 1e-3;
+        assert!(
+            linear > spec_bound,
+            "linear {linear:e} is within the spec's bound {spec_bound:e}: FND-511 is fixed?"
+        );
+        assert!(
+            linear < 3.0e-3,
+            "linear {linear:e}: worse than FND-511 records"
+        );
+        assert!(
+            finer < linear / 3.0,
+            "{finer:e} at 41 segments against {linear:e} at 21: not converging"
+        );
+        for basis in [HallenBasis::Pulse, HallenBasis::Linear] {
+            let (input, loss, radiated) = power_budget(21, 50.0, basis);
+            let (input0, loss0, radiated0) = power_budget(21, 0.0, basis);
+            assert_eq!(loss0, 0.0);
+            let rel = ((input - loss) / radiated) / (input0 / radiated0) - 1.0;
+            println!("§8.4 {basis:?}: loaded against unloaded budget ratio {rel:.3e}");
+            assert!(
+                rel.abs() < 1e-4,
+                "{basis:?}: the loaded budget is {rel:e} from the unloaded one"
+            );
+        }
     }
 }
