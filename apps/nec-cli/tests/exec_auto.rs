@@ -433,7 +433,7 @@ fn run_status(
 fn without_timing(stdout: &[u8]) -> String {
     String::from_utf8_lossy(stdout)
         .lines()
-        .filter(|l| !l.contains("TIME") && !l.contains("SEC."))
+        .filter(|l| !common::is_timing_line(l))
         .collect::<Vec<_>>()
         .join("\n")
 }
