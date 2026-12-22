@@ -93,7 +93,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `apps/nec-cli/tests/ld_loads.rs` | 6 | `LD` types 1/2/4 change impedance; an unsupported type and a negative one (`LD -1`, FND-292) are refused by name | PRT-002, PH2-CHK-003 |
 | `apps/nec-cli/tests/ld_loads_per_basis.rs` | 2 | `LD` on sinusoidal/pulse/continuity: feed load shifts Z by exactly Z_L on every basis and pulse-RHS mode; off-feed sinusoidal load vs nec2c (FND-124) | PRT-002 |
 | `apps/nec-cli/tests/line_comments_nec2c.rs` | 8 | FND-329 — a deck line's first byte decides whether it is a card, as nec2c 1.3.1's `load_line`: an indented `LD` loads nothing and an indented `GW` builds no wire (each within (2, 8) Ω of nec2c and far from the unfixed reading, with the indent warning naming the line); `#LD` and a `#` note between two loads or between a tapered `GW` and its `GC` are silent comments; a tab-led line is refused naming the tab, the line and both remedies, in either section; the NEC-2D COMMENTS block skips a `#` line and a space-led `CM` as nec2c's does; controls: the same cards at column 1 are cards | FND-329 |
-| `apps/nec-cli/tests/card_columns_nec2c.rs` | 2 | FND-500 — a card's name is columns 1–2, as nec2c 1.3.1 and 4nec2's V5.9.3 kernel read it: the dipole deck with `GW1 …`, `GE0`, `EX0 …`, `FR0 …` reports byte for byte as the spaced deck (run-time line aside), in the default report and as 4nec2's kernel (`--output-format nec2d --deck-bytes`), with the same stderr; the kernel's COMMENTS line for `CMno blank here` is `no blank here` | FND-500 |
+| `apps/nec-cli/tests/card_columns_nec2c.rs` | 3 | FND-500 — a card's name is columns 1–2, as nec2c 1.3.1 and 4nec2's V5.9.3 kernel read it: the dipole deck with `GW1 …`, `GE0`, `EX0 …`, `FR0 …` reports byte for byte as the spaced deck (timing lines aside: the shared `common::is_timing_line`, whose own test pins that it drops the `RUN TIME` and `FILL=` lines and nothing else, FND-508), in the default report and as 4nec2's kernel (`--output-format nec2d --deck-bytes`), with the same stderr; the kernel's COMMENTS line for `CMno blank here` is `no blank here` | FND-500 |
 | `apps/nec-cli/tests/card_groups_nec2c.rs` | 9 | FND-327 — a group of `LD`, `EX` or `TL`/`NT` cards that another card interrupts is discarded when the family's next card arrives, as nec2c 1.3.1 `main.c` (`iflow`): `LD 5 / EX / LD 17` and `LD 5 / GD / LD 17` 83.549 − j58.430, the pair `EX 1 / LD / EX 2` tag 2 alone (one FEEDPOINTS row, INPUT POWER 1.7607e-3 W, the echo still lists three cards), `EX 1 / FR / EX 2`, `TL 50 / EX / TL 300`, one load on a segment loaded around a source; negative controls `LD / PT / LD`, `LD / LD / EX`, `LD 50 / LD 50`, an indented `EX` (FND-329), and the composition with FND-328 |
 | `apps/nec-cli/tests/ex_default_voltage_nec2c.rs` | 5 | FND-328 — an `EX` 0 or 5 written with no voltage (blank, `0 0`, or below nec2c's 1e-20) is driven at 1 + j0 V with a warning naming the line, as nec2c 1.3.1 `main.c:561-563`/`586-588`: the lone dipole within (2, 8) Ω and 3 % of nec2c's 1 V deck in FEEDPOINTS, SOURCES, CURRENTS and NEC-2D INPUT POWER, the card echo as written; EX 5 within 10 %; a blank second source beside a driven one, both rows V = 1 within band of nec2c; the 1e-19 V negative control driven as written; fnec's 0 A `EX 4` refused by name, not blamed on the frequency | FND-328 |
 | `apps/nec-cli/tests/loaded_case_tracking.rs` | 2 | Loaded non-collinear topology solves; `--allow-noncollinear` no-op | DEC-010 |
@@ -223,7 +223,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/interior_joins.rs` | 4 | FND-192: a T drawn with its stem on a bar joint is the T (equal to the T drawn as halves, against nec2c), an X crossing at a shared joint is four arms, the merged wire list sees the junction, a plane wave on it is received exactly as on the T drawn as halves | FND-192 |
 | `crates/nec_worker/tests/gpu_exec.rs` | 2 | Worker-level GPU execution vs CPU parity | PH7-CHK-004 |
 
-Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1242 --> **1242** test
+Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1243 --> **1243** test
 functions across the `tests/` binaries listed above.
 
 ## Unit tests (in `src/`)
@@ -248,7 +248,7 @@ Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=1069 --> **1069** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=2318 --> **2318** = 1069 unit + 1242 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=2319 --> **2319** = 1069 unit + 1243 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 
