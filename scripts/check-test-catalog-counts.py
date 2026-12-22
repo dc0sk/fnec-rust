@@ -17,6 +17,12 @@ lib tests that a bare `cargo test -p nec_accel` does not build at all.
 Usage:
     python3 scripts/check-test-catalog-counts.py           # check, exit 1 on drift
     python3 scripts/check-test-catalog-counts.py --list-only  # print measured counts
+    python3 scripts/check-test-catalog-counts.py --rows-only  # table shape only, no cargo
+    … --catalog FILE                                          # another file (self-test)
+
+Every table row must have its header's cell count (FND-510): GitHub drops the
+cells past the header's and leaves a short row's last column blank, and this
+script reads its counts by cell position.
 """
 
 from __future__ import annotations
@@ -44,6 +50,30 @@ UNIT_ROWS = {
     "nec-gui": "nec_gui",
     "apps/nec-cli": "fnec",
 }
+
+
+def row_shape_problems(text: str) -> list[str]:
+    """Table rows whose cell count is not their header's (FND-510).
+
+    Cells are split on every unescaped `|`, inside a code span too: GitHub's
+    tables do not let a code span protect one.
+    """
+    problems: list[str] = []
+    want: int | None = None
+    for n, line in enumerate(text.splitlines(), 1):
+        row = line.strip()
+        if not row.startswith("|"):
+            want = None
+            continue
+        cells = len(re.split(r"(?<!\\)\|", row.removesuffix("|"))) - 1
+        if want is None:
+            want = cells
+        elif cells != want:
+            problems.append(
+                f"line {n}: {cells} cells under a {want}-column header "
+                f"(a literal `|` in a cell must be escaped or avoided): {row[:70]}…"
+            )
+    return problems
 
 
 def executable_sources() -> dict[str, str]:
@@ -170,6 +200,21 @@ def parity_cells() -> int:
 
 
 def main() -> int:
+    catalog = CATALOG
+    if "--catalog" in sys.argv:
+        catalog = Path(sys.argv[sys.argv.index("--catalog") + 1])
+    if "--list-only" not in sys.argv:
+        # Before the cargo step: a misshapen row makes the counts below unreadable.
+        shape = row_shape_problems(catalog.read_text(encoding="utf-8"))
+        if shape:
+            print(f"{catalog.name}: table rows with the wrong number of cells:")
+            for p in shape:
+                print(f"  - {p}")
+            return 1
+        if "--rows-only" in sys.argv:
+            print(f"{catalog.name}: every table row has its header's cell count")
+            return 0
+
     unit, integration, doctests = measured()
     total = sum(unit.values()) + sum(integration.values()) + doctests
 
@@ -188,7 +233,7 @@ def main() -> int:
               f"+ doctests {doctests} = {total}")
         return 0
 
-    text = CATALOG.read_text(encoding="utf-8")
+    text = catalog.read_text(encoding="utf-8")
     problems: list[str] = []
 
     for label, crate in UNIT_ROWS.items():
