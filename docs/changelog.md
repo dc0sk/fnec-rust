@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-12-20
+last_updated: 2026-12-22
 ---
 
 # Changelog
@@ -17,18 +17,31 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Added
 
+- **`--hallen-basis linear` takes loads, current sources and networks on its one
+  wire** (FND-504, FND-505, #812; experimental). `LD` cards and `--loads-config`,
+  an `EX 4` source in place of `EX 0`, and `TL`/`NT` cards between segments of the
+  same straight free-space wire now solve in the linear basis; its results differ
+  from the default. A load at the feed shifts Z by itself to 2e-7 Ω, a current
+  source reads the voltage source's Z to 1e-12 Ω, and a shunt on an undriven
+  segment reads its series load to 5e-8 Ω. The refusals `loads`, `networks` and
+  `current-source` are gone; seven routes remain refused, among them
+  `several-conductors`: **a `TL` between two wires, the card's common use, is still
+  refused**, and `EX 4` with a network is refused in both bases as before. An `EX 4`
+  solve prints a residual under `linear` (`n/a` under `pulse`). An `LD 5` load is
+  lumped per piece, as in `pulse`. Pulse results are unchanged.
+
 - **`--hallen-basis linear` solves one straight conductor** (FND-504, FND-505;
   experimental). A single wire in free space — one `GW`, or several joined end to
-  end into one straight conductor — fed by voltage sources (`EX 0`/`EX 5`), with
-  no loads and no networks, is solved with piecewise-linear current (hats, zero at
+  end into one straight conductor — fed by voltage sources (`EX 0`/`EX 5`) (loads,
+  networks and `EX 4`: the entry above) is solved with piecewise-linear current (hats, zero at
   both tips) and Hallén's equation matched at both tips as well as at every
   segment midpoint. **Its results differ from the default**: a 21-segment λ/2
   dipole at 14 MHz reads 79.18 + j44.97 Ω where `pulse` reads 78.75 + j42.33.
-  Every other deck is refused naming its route, now one of ten:
+  Every other deck is refused naming its route:
   `unsupported-topology` (new: a geometry the routes do not name),
   `several-conductors` (new, replacing `plain`: an array of separate wires),
   `conductor-paths`, `section-graph`, `pec-contact`, `ground-image`,
-  `current-source`, `plane-wave`, `networks`, `loads`. Through every frontend that
+  `plane-wave`. Through every frontend that
   takes the flag: the main command, `--hosts` (the workers solve it), `fnec
   converge`, `fnec match` and `fnec_py`; `--exec gpu`/`hybrid` solve it on the
   CPU. Its residual covers the two tip rows, and FND-505's short-tip caveat (a
@@ -121,8 +134,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   run), and a claimed row the linear pass must solve and has no value for now
   fails instead of skipping every clause. The route table gains R9u (a shunt `NT`
   on an undriven segment against `LD 4` of its 1/y: 3.53e-6 Ω apart on pulse) and
-  R9w (a `TL` between two wires). `--hallen-basis linear` still refuses loads,
-  `EX 4` and networks. Developer tooling; no result changes.
+  R9w (a `TL` between two wires). Developer tooling; no result changes.
 
 - **A warning for a mesh coarser than λ/20** (FND-504): fnec's Hallén and MPIE
   solvers converge slowly on a coarse mesh — on a λ/2 dipole at 18 segments per

@@ -709,7 +709,7 @@ pub(crate) fn solve_deck_str_at(
 }
 
 /// The Hallén basis every GUI solve asks for (FND-504). The GUI has no control
-/// for it yet: the linear basis is refused on every route in this release.
+/// for it yet (PR 6 decision D6): it solves in pulse.
 const GUI_HALLEN_BASIS: HallenBasis = nec_solver::DEFAULT_HALLEN_BASIS;
 
 /// The currents for a deck at one frequency, on whichever solver and drive it carries.

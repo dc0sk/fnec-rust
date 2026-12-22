@@ -542,8 +542,7 @@ pub(crate) fn merged_components(segs: &[Segment]) -> (Vec<(usize, usize)>, Vec<u
 ///
 /// The one copy of that arithmetic: [`build_hallen_rhs_from_sources`] samples it
 /// at every segment midpoint and the linear basis's tip rows at a free tip
-/// (FND-504). `sources` must be non-empty: a deck with no gap has all-zero
-/// columns, which the caller writes itself.
+/// (FND-504). `cos` and `sin` do not depend on `sources`; with none, `b` is 0.
 pub(crate) fn hallen_sample_at(
     segs: &[Segment],
     components: &[(usize, usize)],
@@ -583,6 +582,36 @@ pub(crate) fn hallen_sample_at(
         rhs += Complex64::new(0.0, -scale * (k * s.abs()).sin()) * vsrc;
     }
     ((k * s_local).cos(), (k * s_local).sin(), rhs)
+}
+
+/// The entry a lumped series load `z_load` on segment `p` adds to column `p` in
+/// Hallén's equation at `point` on merged conductor `comp`: the source term of a gap
+/// of `z_load` volts there, `−j·(2π/η₀)·Z_p·sin(k·|s − s_p|)` (FND-122).
+///
+/// The one copy of that arithmetic: [`hallen_load_columns`]' merged arm samples it at
+/// the segment midpoints and the linear basis's tip rows at a free tip (FND-504), so
+/// the two kinds of row cannot integrate a load two ways.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn hallen_load_entry_at(
+    segs: &[Segment],
+    components: &[(usize, usize)],
+    comp_of_seg: &[usize],
+    comp: usize,
+    point: [f64; 3],
+    k: f64,
+    p: usize,
+    z_load: Complex64,
+) -> Complex64 {
+    hallen_sample_at(
+        segs,
+        components,
+        comp_of_seg,
+        comp,
+        point,
+        k,
+        &[(p, z_load)],
+    )
+    .2
 }
 
 /// Build Hallén RHS data over **conductor paths** — the general-junction delta-gap
@@ -855,29 +884,26 @@ pub fn hallen_load_columns(
         // Merged-conductor basis: the straight-axis coordinate the plain source
         // term uses, measured from the loaded segment along its own direction.
         None => {
-            let components = crate::geometry::merge_collinear_wire_endpoints(segs);
-            let mut comp_of = vec![0usize; n];
-            for (ci, &(first, last)) in components.iter().enumerate() {
-                for slot in comp_of.iter_mut().take(last + 1).skip(first) {
-                    *slot = ci;
-                }
-            }
+            let (components, comp_of) = merged_components(segs);
             for (p_idx, &z_load) in loads.iter().enumerate().take(n) {
                 if z_load == zero {
                     continue;
                 }
                 let mut col = vec![zero; n];
-                let (cf, cl) = components[comp_of[p_idx]];
-                let src_mid = segs[p_idx].midpoint;
-                let src_dir = segs[p_idx].direction;
+                let comp = comp_of[p_idx];
+                let (cf, cl) = components[comp];
                 for m in cf..=cl {
-                    let d = [
-                        segs[m].midpoint[0] - src_mid[0],
-                        segs[m].midpoint[1] - src_mid[1],
-                        segs[m].midpoint[2] - src_mid[2],
-                    ];
-                    let s = d[0] * src_dir[0] + d[1] * src_dir[1] + d[2] * src_dir[2];
-                    col[m] = Complex64::new(0.0, -scale * (k * s.abs()).sin()) * z_load;
+                    let at = segs[m].midpoint;
+                    col[m] = hallen_load_entry_at(
+                        segs,
+                        &components,
+                        &comp_of,
+                        comp,
+                        at,
+                        k,
+                        p_idx,
+                        z_load,
+                    );
                 }
                 out.push((p_idx, col));
             }

@@ -14,10 +14,11 @@
 # key. `refuse` names the route slug the session's refusal must print for the spelling
 # (`route`) and, where the entry has a twin spelling, for the twin (`twin_route`); `usage`
 # is a usage error, exit 2, whose text must contain `text`; `solve` is exit 0, the info:
-# line, the linear label on the diag line and in the record, and either `pulse_gap`
-# (R1: [min, max] ohm from the pulse Z of the same deck) or `ref = "R1"` with `max_ohm`
-# (from R1's linear Z). `twin_linear`, where present, is the twin's own outcome. The slugs
-# are written by hand from the specs' tables (PR 4 sec. 4.1, PR 6 sec. 1.2), not blessed
+# line, the linear label on the diag line and in the record, a rel_res number, and either
+# `pulse_gap` (R1: [min, max] ohm from the pulse Z of the same deck) or a `ref` with
+# `max_ohm`: "R1" (R1's linear Z), "shunt" (it in parallel with 0.002 S) or "twin" (the
+# twin's linear Z). `r1_gap` (R10) is a bracket on abs(Z - Z_R1), both linear. `twin_linear`, where present, is the twin's own outcome. The slugs
+# are written by hand from the specs' tables (PR 4 sec. 4.1, PR 6 sec. 1.2, PR 7 sec. 1.2), not blessed
 # from output. R11..R22 have only flag outcomes: no pulse
 # spread, and `pulse_flag` is what `--hallen-basis pulse` must do (`solves`: exit 0 and
 # current_basis=pulse; `usage`: as above). `args` replaces `--exec cpu` for them.
@@ -97,7 +98,7 @@ spelling = "R1 with EX 4 1 11 0 1 0"
 ref = "R1"
 diag = { drive = "current" }
 pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 7.1e-15 }
-linear = { outcome = "refuse", route = "current-source" }
+linear = { outcome = "solve", ref = "R1", max_ohm = 1e-5 }
 
 [[route]]
 id = "R8"
@@ -109,15 +110,14 @@ linear = { outcome = "refuse", route = "plane-wave", twin_route = "plane-wave" }
 
 [[route]]
 id = "R9"
-spelling = "R1 with NT 1 11 1 11 0.002 0 0 0 0 0 (a shunt on the feed segment)"
+spelling = "R1 with NT 1 11 1 11 0.002 0 0 0 0 0 (a shunt on the feed segment: no undriven port, so no unit-gap solve; R9u has one)"
 ref = "shunt"
 pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 7.1e-15 }
-linear = { outcome = "refuse", route = "networks" }
+linear = { outcome = "solve", ref = "shunt", max_ohm = 1e-5 }
 
 # R9u (PR 7a; PR 7 spec sec. 5, user decision D7 of 2026-12-22): the NT identity on an
 # undriven segment, which R9 cannot see (R9's two ports are the feed: no unit-gap
-# solve). A shunt y across an undriven gap is a series load of 1/y there. The linear
-# half below is main's refusal, as PR 7a leaves it; PR 7b makes it `solve` (spec sec. 5).
+# solve). A shunt y across an undriven gap is a series load of 1/y there.
 # recorded_ohm printed 2026-12-22 by PR 7a's binary (product code = main c511157); the
 # spec's probe on a scratch binary (e2399bf) read 3.53e-6 too. The tolerance is the spec's.
 [[route]]
@@ -127,8 +127,11 @@ ref = "twin"
 diag = { route = "plain", drive = "voltage" }
 twin_diag = { route = "plain", loads = "deck" }
 pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 3.53e-6 }
-linear = { outcome = "refuse", route = "networks", twin_route = "loads" }
+linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5 }
 
+# R10's r1_gap (PR 7b): set around the one value its first linear run printed, 29.5187 ohm
+# (2026-12-22; pulse reads 29.326), as R4's bracket was. A load dropped from both
+# spellings agrees with its twin and reads 0 here.
 [[route]]
 id = "R10"
 spelling = "R1 with LD 0 1 6 6 50 0 0; twin: R1 with 50 ohm on (1, 6) through --loads-config"
@@ -136,7 +139,7 @@ ref = "twin"
 diag = { loads = "deck" }
 twin_diag = { loads = "config" }
 pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 0.0 }
-linear = { outcome = "refuse", route = "loads", twin_route = "loads" }
+linear = { outcome = "solve", ref = "twin", max_ohm = 1e-9, r1_gap = [29.0, 30.0], recorded_r1_gap = 29.5187 }
 
 [[route]]
 id = "R14"
@@ -204,13 +207,12 @@ pulse_flag = { outcome = "solves" }
 linear = { outcome = "refuse", route = "several-conductors" }
 
 # R9w (PR 7a; PR 7 spec sec. 5, D7): R2p's two wires with a TL between their centres, a
-# network on two conductors (the card's common use), which the linear route keeps
-# refused after PR 7. The linear half below is main's slug, as PR 7a leaves it; PR 7b,
-# testing several-conductors before the network arm, makes it `several-conductors`.
+# network on two conductors (the card's common use), which the linear route refuses as
+# two conductors.
 [[route]]
 id = "R9w"
 spelling = "R2p's two wires with TL 1 11 2 11 50.0 2.0 0 0 0 0 between their centres, the first fed"
 args = ["--exec", "cpu"]
 diag = { route = "plain" }
 pulse_flag = { outcome = "solves" }
-linear = { outcome = "refuse", route = "networks" }
+linear = { outcome = "refuse", route = "several-conductors" }

@@ -314,7 +314,8 @@ mod tests {
 
     /// FND-504: `"hallen"` is the pulse basis and says so; `"hallen-linear"`
     /// reaches the session, which solves one straight conductor in the linear basis
-    /// (PR 6) and refuses an array by route, its sentence verbatim; any other string
+    /// (PR 6), its loads included (PR 7), and refuses an array by route, its sentence
+    /// verbatim; any other string
     /// is refused before the deck is read.
     #[test]
     fn the_basis_string_is_parsed_and_linear_is_decided_by_route() {
@@ -324,6 +325,18 @@ mod tests {
         assert_eq!(lin.hallen_basis, "linear");
         let gap = (lin.impedance_re - fp.impedance_re).hypot(lin.impedance_im - fp.impedance_im);
         assert!(gap > 0.1, "linear is not pulse: {gap}");
+        // A series load at the feed shifts Z by itself, so the worker's load path
+        // reaches the linear solve.
+        let ex = DIPOLE
+            .lines()
+            .find(|l| l.starts_with("EX "))
+            .expect("DIPOLE has a source");
+        let f: Vec<&str> = ex.split_whitespace().collect();
+        let loaded = DIPOLE.replace(ex, &format!("LD 4 {} {} {} 50 20\n{ex}", f[2], f[3], f[3]));
+        let l = solve_deck_at_frequency(&loaded, 14.0e6, "hallen-linear").expect("solves");
+        let off = (l.impedance_re - lin.impedance_re - 50.0)
+            .hypot(l.impedance_im - lin.impedance_im - 20.0);
+        assert!(off < 1e-4, "the load shifts Z by itself: {off} Ω off");
         let pair = "CE\nGW 1 21 0 0 -5.282 0 0 5.282 0.001\nGW 2 21 2 0 -5.282 2 0 5.282 0.001\n\
                     GE\nEX 0 1 11 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nEN\n";
         match solve_deck_at_frequency(pair, 14.0e6, "hallen-linear") {

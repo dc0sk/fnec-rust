@@ -640,8 +640,8 @@ fn linear_expect(row: &Row) -> Expect {
     }
     match row.class.as_str() {
         "straight" | "short-conductor" | HOLDOUT => Expect::Solve,
-        "load-lumped" | "load-distributed" => Expect::Refuse("loads"),
-        "current-source" => Expect::Refuse("current-source"),
+        // PR 7 (spec §4.2 item 3): loads and current sources on one conductor.
+        "load-lumped" | "load-distributed" | "current-source" => Expect::Solve,
         "plane-wave" => Expect::Refuse("plane-wave"),
         "ground-contact" => Expect::Refuse("pec-contact"),
         "ground-image" | "ground-finite" => Expect::Refuse("ground-image"),
@@ -2954,9 +2954,7 @@ fn the_linear_outcome_table_and_its_checker() {
         *count.entry(key).or_default() += 1;
     }
     let want: BTreeMap<String, usize> = [
-        ("solve", 168),
-        ("loads", 8),
-        ("current-source", 4),
+        ("solve", 180),
         ("plane-wave", 4),
         ("pec-contact", 4),
         ("ground-image", 6),
@@ -3008,10 +3006,10 @@ fn the_linear_outcome_table_and_its_checker() {
     )
     .is_err());
     let refusal = "error: the linear Hallén basis is not implemented for this deck's route \
-                   (loads) yet (FND-504, FND-505); solve it in the pulse basis\n";
+                   (several-conductors) yet (FND-504, FND-505); solve it in the pulse basis\n";
     assert!(linear_outcome(
         "r",
-        Expect::Refuse("loads"),
+        Expect::Refuse("several-conductors"),
         true,
         &run(false, 1, "", refusal)
     )
@@ -3029,7 +3027,7 @@ fn the_linear_outcome_table_and_its_checker() {
     assert!(
         linear_outcome(
             "r",
-            Expect::Refuse("loads"),
+            Expect::Refuse("several-conductors"),
             true,
             &run(true, 0, json, &diag("linear"))
         )
@@ -3104,7 +3102,9 @@ fn waives_c2_on_the_holdout_only_where_low_power() {
 
 /// Test 16: FND-505's short-tip caveat is printed under pulse and never under linear
 /// (PR 6 decision D7), as the binary printed it into the two committed baselines,
-/// which every run of test 1 checks its stderr against.
+/// which every run of test 1 checks its stderr against. A loaded deck is run here
+/// (PR 7 spec §8.4): the gate's own loaded short-tip rows are registered ones, so this
+/// is F1.T27's construction at 21 segments, which no row has.
 #[test]
 fn the_short_tip_caveat_is_not_printed_under_linear() {
     let g = load();
@@ -3120,6 +3120,32 @@ fn the_short_tip_caveat_is_not_printed_under_linear() {
     let printed: Vec<&String> = lin.iter().filter(|(_, o)| tip(o)).map(|(k, _)| k).collect();
     assert!(printed.is_empty(), "linear printed it on {printed:?}");
     assert!(pulse.values().filter(|o| tip(o)).count() > 50);
+
+    let dir = common::TempDir::new("hallen-gate-short-tip");
+    let deck = dir.join("loaded-t27-n21.nec");
+    std::fs::write(
+        &deck,
+        "CE\nGW 1 1 0 0 -5.3534368 0 0 -5.3345534 0.001\n\
+         GW 2 1 0 0 -5.3345534 0 0 -4.8435857 0.001\n\
+         GW 3 19 0 0 -4.8435857 0 0 4.8435857 0.001\n\
+         GW 4 1 0 0 4.8435857 0 0 5.3345534 0.001\n\
+         GW 5 1 0 0 5.3345534 0 0 5.3534368 0.001\nGE 0\n\
+         LD 0 3 5 5 50 0 0\nEX 0 3 10 0 1 0\nFR 0 1 0 0 14 0\nEN\n",
+    )
+    .expect("write the deck");
+    let classes = |basis: &str| {
+        let args = ["--exec", "cpu", "--hallen-basis", basis].map(String::from);
+        let run = run_fnec("loaded-t27-n21", &args, &deck, &[]);
+        assert!(run.ok, "{basis}: {}", run.stderr);
+        assert_eq!(
+            common::diag_field(&run.stderr, "current_basis"),
+            Some(basis)
+        );
+        stderr_classes(&run.stderr)
+    };
+    let printed = |basis: &str| classes(basis).iter().any(|c| c == "short-tip");
+    assert!(printed("pulse"), "pulse prints it on the loaded deck");
+    assert!(!printed("linear"), "linear does not");
 }
 
 /// Test 17: a claimed row the linear pass must solve and has no value for fails the

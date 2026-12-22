@@ -15,15 +15,18 @@
 //! rows. The system is solved by [`crate::linear::solve_hallen_linear`].
 //!
 //! Every entry is [`crate::hat_elem::hat_elem`]: the matrix ([`assemble_linear_matrix`])
-//! and the tip rows ([`tip_rows`]) both go through [`row_at`], so a tip row and
-//! a midpoint row cannot be integrated two ways. The excitation and homogeneous
-//! samples come from [`crate::excitation::hallen_sample_at`], the function the
-//! midpoint rows' vectors are built by.
+//! and the tip rows both go through [`row_at`], so a tip row and a midpoint row
+//! cannot be integrated two ways. The excitation and homogeneous samples come from
+//! [`crate::excitation::hallen_sample_at`], the function the midpoint rows' vectors
+//! are built by, and a load's entries from [`crate::excitation::hallen_load_entry_at`],
+//! which is that function too: a load, an `EX 4` source and a network port are each a
+//! gap at a piece's midpoint, a node of this basis ([`PlainLinear`], PR 7).
 
 use num_complex::Complex64;
 
 use crate::constants::C0;
 use crate::geometry::Segment;
+use crate::hallen_session::{HallenSessionError, ResidualRow};
 use crate::hat_elem::{hat_elem, Observer};
 use crate::matrix::ZMatrix;
 
@@ -110,47 +113,174 @@ pub(crate) struct TipRow {
     pub(crate) rhs: Complex64,
 }
 
-/// The two tip rows of the one conductor `segs`, start tip first.
+/// A tip row less its source term: its entries, loads included, and its
+/// homogeneous samples. The same for every excitation of one frequency.
+#[derive(Debug, Clone)]
+struct TipGeometry {
+    point: [f64; 3],
+    row: Vec<Complex64>,
+    cos: f64,
+    sin: f64,
+}
+
+/// The plain linear route at one frequency: every solve of it — the deck's own
+/// response, each network port's unit-gap response, an `EX 4` deck's unit solve —
+/// goes through [`PlainLinear::solve`] with its own list of gaps (FND-504, PR 7).
 ///
-/// The observer is the tip on the end piece's axis, at its radius. `sources`
-/// are the deck's delta gaps (`delta_gap_sources`); with none, the samples are
-/// zero, as the midpoint rows' are.
-pub(crate) fn tip_rows(
-    segs: &[Segment],
+/// The two tip rows are built once, with the loads in them; only their source
+/// terms belong to one excitation, and `solve` takes those from the list it is given.
+pub(crate) struct PlainLinear<'a> {
+    segs: &'a [Segment],
     freq_hz: f64,
-    cols: &[HatColumn],
-    sources: &[(usize, Complex64)],
-) -> [TipRow; 2] {
-    let n = segs.len();
-    let k = 2.0 * std::f64::consts::PI * freq_hz / C0;
-    let (components, comp_of_seg) = crate::excitation::merged_components(segs);
-    let tip = |point: [f64; 3], piece: usize| {
-        let obs = Observer {
-            point,
-            dir: segs[piece].direction,
-            radius: segs[piece].radius,
-        };
-        let (cos, sin, rhs) = if sources.is_empty() {
-            (0.0, 0.0, Complex64::new(0.0, 0.0))
-        } else {
-            crate::excitation::hallen_sample_at(
+    k: f64,
+    components: Vec<(usize, usize)>,
+    comp_of_seg: Vec<usize>,
+    tips: [TipGeometry; 2],
+}
+
+impl<'a> PlainLinear<'a> {
+    /// The route for the one conductor `segs` with the per-segment series
+    /// impedances `loads` (ohms; the diagonal every frontend builds, `LD` and
+    /// `--loads-config` alike).
+    ///
+    /// The matrix it is solved with is [`assemble_linear_matrix`]'s, its midpoint
+    /// rows stamped by the call every Hallén matrix takes
+    /// ([`crate::stamps::stamp_hallen_load_columns`]). The tip rows are not rows of
+    /// that matrix, so their share is added here: a load is a gap of `−Z_p·I_p` at
+    /// piece `p`'s midpoint, where the current is the unknown `I_p` itself, and it
+    /// enters every row at that piece's column.
+    pub(crate) fn new(segs: &'a [Segment], freq_hz: f64, loads: &[Complex64]) -> Self {
+        let n = segs.len();
+        let k = 2.0 * std::f64::consts::PI * freq_hz / C0;
+        let cols = hat_columns(segs);
+        let (components, comp_of_seg) = crate::excitation::merged_components(segs);
+        let tip = |point: [f64; 3], piece: usize| {
+            // The observer is the tip on the end piece's axis, at its radius.
+            let obs = Observer {
+                point,
+                dir: segs[piece].direction,
+                radius: segs[piece].radius,
+            };
+            let comp = comp_of_seg[piece];
+            let mut row = row_at(&obs, segs, &cols, k);
+            for (p, &z_load) in loads.iter().enumerate().take(n) {
+                if z_load != Complex64::new(0.0, 0.0) {
+                    row[p] += crate::excitation::hallen_load_entry_at(
+                        segs,
+                        &components,
+                        &comp_of_seg,
+                        comp,
+                        point,
+                        k,
+                        p,
+                        z_load,
+                    );
+                }
+            }
+            let (cos, sin, _) = crate::excitation::hallen_sample_at(
                 segs,
                 &components,
                 &comp_of_seg,
-                comp_of_seg[piece],
+                comp,
                 point,
                 k,
-                sources,
-            )
+                &[],
+            );
+            TipGeometry {
+                point,
+                row,
+                cos,
+                sin,
+            }
         };
-        TipRow {
-            row: row_at(&obs, segs, cols, k),
-            cos,
-            sin,
-            rhs,
+        let tips = [tip(segs[0].start, 0), tip(segs[n - 1].end, n - 1)];
+        Self {
+            segs,
+            freq_hz,
+            k,
+            components,
+            comp_of_seg,
+            tips,
         }
-    };
-    [tip(segs[0].start, 0), tip(segs[n - 1].end, n - 1)]
+    }
+
+    /// The two tip rows for the delta gaps `sources`, start tip first.
+    pub(crate) fn tip_rows(&self, sources: &[(usize, Complex64)]) -> [TipRow; 2] {
+        let comp = [0, self.segs.len() - 1].map(|piece| self.comp_of_seg[piece]);
+        [0, 1].map(|t| {
+            let g = &self.tips[t];
+            let (_, _, rhs) = crate::excitation::hallen_sample_at(
+                self.segs,
+                &self.components,
+                &self.comp_of_seg,
+                comp[t],
+                g.point,
+                self.k,
+                sources,
+            );
+            TipRow {
+                row: g.row.clone(),
+                cos: g.cos,
+                sin: g.sin,
+                rhs,
+            }
+        })
+    }
+
+    /// The response to the delta gaps `sources` (segment, volts); `z` is the linear
+    /// matrix with the same loads stamped.
+    ///
+    /// An empty list is an error, not a zero answer: a current-driven deck has no
+    /// delta gap, so a caller that read the deck's gaps there would solve nothing.
+    pub(crate) fn solve(
+        &self,
+        z: &ZMatrix,
+        sources: &[(usize, Complex64)],
+    ) -> Result<LinearResponse, HallenSessionError> {
+        if sources.is_empty() {
+            return Err(HallenSessionError::Excitation(
+                "the linear Hallén route was asked for the response to no source".into(),
+            ));
+        }
+        let rhs =
+            crate::excitation::build_hallen_rhs_from_sources(self.segs, self.freq_hz, sources);
+        let tips = self.tip_rows(sources);
+        let sol =
+            crate::linear::solve_hallen_linear(z, &rhs.rhs, &rhs.cos_vec, &rhs.sin_vec, &tips)
+                .map_err(HallenSessionError::Solve)?;
+        let (c, d) = (sol.c_hom_per_wire[0], sol.c_hom_per_wire[1]);
+        Ok(LinearResponse {
+            homogeneous: crate::linear::hallen_homogeneous(
+                &rhs.cos_vec,
+                &rhs.sin_vec,
+                &sol.c_hom_per_wire,
+                &[(0, self.segs.len() - 1)],
+                &[],
+            ),
+            rhs: rhs.rhs,
+            tips: tips
+                .into_iter()
+                .map(|t| ResidualRow {
+                    homogeneous: c * t.cos + d * t.sin,
+                    entries: t.row,
+                    rhs: t.rhs,
+                })
+                .collect(),
+            currents: sol.currents,
+        })
+    }
+}
+
+/// What one solve of the plain linear route returns: the currents, and what the
+/// residual needs of the system they solve.
+pub(crate) struct LinearResponse {
+    pub(crate) currents: Vec<Complex64>,
+    /// `cos(k·s)·C + sin(k·s)·D` at each midpoint.
+    pub(crate) homogeneous: Vec<Complex64>,
+    /// The source term at each midpoint.
+    pub(crate) rhs: Vec<Complex64>,
+    /// The two tip rows as solved.
+    pub(crate) tips: Vec<ResidualRow>,
 }
 
 #[cfg(test)]
@@ -331,6 +461,52 @@ mod tests {
         }
     }
 
+    /// I6 (PR 7 spec §8.1): the load entry a tip row takes, sampled at a midpoint, is
+    /// that midpoint's entry of the stamped column, `==`; and a tip row differs from
+    /// its unloaded self by that entry at the tip and nowhere else.
+    #[test]
+    fn a_load_entry_at_a_midpoint_is_the_stamped_columns_and_the_tips_take_it() {
+        let segs = t27_chain();
+        let k = 2.0 * std::f64::consts::PI * FREQ / C0;
+        let (components, comp_of_seg) = crate::excitation::merged_components(&segs);
+        let zero = Complex64::new(0.0, 0.0);
+        let mut loads = vec![zero; segs.len()];
+        loads[1] = Complex64::new(50.0, 0.0);
+        loads[7] = Complex64::new(2.0, 176.0);
+        let entry = |point: [f64; 3], p: usize| {
+            crate::excitation::hallen_load_entry_at(
+                &segs,
+                &components,
+                &comp_of_seg,
+                0,
+                point,
+                k,
+                p,
+                loads[p],
+            )
+        };
+        let columns = crate::excitation::hallen_load_columns(&segs, FREQ, &loads, None);
+        assert_eq!(columns.iter().map(|(p, _)| *p).collect::<Vec<_>>(), [1, 7]);
+        for (p, column) in &columns {
+            for (m, s) in segs.iter().enumerate() {
+                assert_eq!(entry(s.midpoint, *p), column[m], "row {m}, load {p}");
+            }
+        }
+        let bare = PlainLinear::new(&segs, FREQ, &[]);
+        let loaded = PlainLinear::new(&segs, FREQ, &loads);
+        for (t, point) in [segs[0].start, segs[segs.len() - 1].end].iter().enumerate() {
+            for (j, load) in loads.iter().enumerate() {
+                let want = if *load == zero {
+                    bare.tips[t].row[j]
+                } else {
+                    assert!(entry(*point, j).norm() > 0.0);
+                    bare.tips[t].row[j] + entry(*point, j)
+                };
+                assert_eq!(loaded.tips[t].row[j], want, "tip {t}, column {j}");
+            }
+        }
+    }
+
     #[test]
     fn serial_and_parallel_fills_are_bit_equal_and_tagged_linear() {
         let segs = t27_chain();
@@ -356,7 +532,7 @@ mod tests {
         let cols = hat_columns(&segs);
         let k = 2.0 * std::f64::consts::PI * FREQ / C0;
         let sources = vec![(6, Complex64::new(1.0, 0.0))];
-        let tips = tip_rows(&segs, FREQ, &cols, &sources);
+        let tips = PlainLinear::new(&segs, FREQ, &[]).tip_rows(&sources);
         let n = segs.len();
         for (t, (point, piece)) in [(segs[0].start, 0), (segs[n - 1].end, n - 1)]
             .iter()
@@ -469,11 +645,10 @@ mod tests {
         let n = segs.len();
         let k = 2.0 * std::f64::consts::PI * FREQ / C0;
         let z = assemble_linear_matrix(&segs, FREQ);
-        let cols = hat_columns(&segs);
         let s_of = |zz: f64| k * zz;
         let cos_vec: Vec<f64> = segs.iter().map(|s| s_of(s.midpoint[2]).cos()).collect();
         let sin_vec: Vec<f64> = segs.iter().map(|s| s_of(s.midpoint[2]).sin()).collect();
-        let mut tips = tip_rows(&segs, FREQ, &cols, &[]);
+        let mut tips = PlainLinear::new(&segs, FREQ, &[]).tip_rows(&[]);
         for (t, zz) in [(0, segs[0].start[2]), (1, segs[n - 1].end[2])] {
             tips[t].cos = s_of(zz).cos();
             tips[t].sin = s_of(zz).sin();
