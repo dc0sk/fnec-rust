@@ -23,9 +23,10 @@
 //! 3. `--hallen-basis linear` — on a `refuse` row a non-zero exit, empty stdout, the
 //!    `info:` line, and the session's refusal naming exactly the route slug
 //!    `routes.toml` gives (a usage row: exit 2 and its usage text); on a `solve` row
-//!    (PR 6) exit 0, the `info:` line, `current_basis=linear` and the basis in the
-//!    record, and the Z pinned: R1's at a distance from its pulse Z, the others
-//!    within `max_ohm` of R1's linear Z.
+//!    (PR 6) exit 0, the `info:` line, `current_basis=linear`, a `rel_res` number and
+//!    the basis in the record, and the Z pinned: R1's at a distance from its pulse Z,
+//!    the others within `max_ohm` of R1's linear Z, of it shunted (R9) or of the
+//!    twin's (R9u, R10), and R10's load at a distance from R1.
 //!
 //! How a frontend that ignores the flag shows: on a `refuse` row, if it drops the
 //! flag before the session, run 3 exits 0 with a number (red on the exit status); if
@@ -369,18 +370,15 @@ fn hosts_dir(dir: &Path) -> (PathBuf, String) {
 /// The `info:` line a valid `--hallen-basis linear` run prints before the solve.
 const LINEAR_INFO: &str = "info: --hallen-basis linear is experimental (FND-504, FND-505)";
 
-/// The ten route slugs of the session's refusal (PR 4 spec §4.1, PR 6 spec §1.2:
-/// `plain` became `several-conductors`, and `unsupported-topology` is new).
-const SLUGS: [&str; 10] = [
+/// The seven route slugs of the session's refusal (PR 7 spec §1.2: `current-source`,
+/// `networks` and `loads` went when the plain route gained them).
+const SLUGS: [&str; 7] = [
     "unsupported-topology",
     "plane-wave",
-    "current-source",
     "pec-contact",
     "ground-image",
     "section-graph",
     "conductor-paths",
-    "networks",
-    "loads",
     "several-conductors",
 ];
 
@@ -692,7 +690,7 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
     let routes = table["route"].as_array().expect("[[route]]");
 
     // Completeness first: every case has a `linear` outcome, and a refusal names one
-    // of the nine slugs — for its twin too, where it has one. A row without one fails
+    // of the seven slugs — for its twin too, where it has one. A row without one fails
     // here by name.
     for r in routes {
         let id = r["id"].as_str().expect("id");
@@ -710,10 +708,17 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
             }
         }
         match lin["outcome"].as_str() {
-            Some("solve") => assert!(
-                lin.get("pulse_gap").is_some() || lin.get("max_ohm").is_some(),
-                "{id}: a solve row pins its Z"
-            ),
+            Some("solve") => {
+                assert!(
+                    lin.get("pulse_gap").is_some() || lin.get("max_ohm").is_some(),
+                    "{id}: a solve row pins its Z"
+                );
+                let twin = lin.get("ref").and_then(toml::Value::as_str) == Some("twin");
+                assert!(
+                    !twin || spellings(id).1.is_some(),
+                    "{id}: a twin reference and no twin"
+                );
+            }
             Some("refuse") => {
                 let slug = lin.get("route").and_then(toml::Value::as_str);
                 assert!(
@@ -749,7 +754,9 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
         let invs = invocations(id, r, &dir, &hosts);
         let linear = &r["linear"];
 
-        // Run 3: `--hallen-basis linear` on every spelling.
+        // Run 3: `--hallen-basis linear` on every spelling. `zl_case` is the
+        // spelling's Z, which a twin reference compares when the twin has run.
+        let mut zl_case: Option<C> = None;
         for inv in &invs {
             let want = match (inv.twin, r.get("twin_linear")) {
                 (true, Some(t)) => t,
@@ -760,10 +767,34 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
                 failures.push(format!("linear: {e}"));
                 continue;
             }
-            if want["outcome"].as_str() != Some("solve") || inv.twin {
+            if want["outcome"].as_str() != Some("solve") {
+                continue;
+            }
+            let twin_ref = want.get("ref").and_then(toml::Value::as_str) == Some("twin");
+            if inv.twin && !twin_ref {
                 continue;
             }
             let zl = first_z(id, &o);
+            if !inv.twin {
+                zl_case = Some(zl);
+                // R10: the load is there, which a twin that dropped it too would not show.
+                if let Some(b) = want.get("r1_gap").and_then(toml::Value::as_array) {
+                    let (lo, hi) = (
+                        b[0].as_float().expect("r1_gap"),
+                        b[1].as_float().expect("r1_gap"),
+                    );
+                    let d = (zl - z1_lin.expect("R1 solves first")).norm();
+                    println!("{id:<4} linear |Z − Z_R1| = {d:.4} Ω (in [{lo}, {hi}])");
+                    if !(d >= lo && d <= hi) {
+                        failures.push(format!(
+                            "{id}: linear Z {zl} is {d:.4} Ω from R1's linear Z, outside [{lo}, {hi}]"
+                        ));
+                    }
+                }
+                if twin_ref {
+                    continue;
+                }
+            }
             if let Some(gap) = want.get("pulse_gap").and_then(toml::Value::as_array) {
                 let (lo, hi) = (
                     gap[0].as_float().expect("gap"),
@@ -784,12 +815,24 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
                 }
             }
             if let Some(max) = want.get("max_ohm").and_then(toml::Value::as_float) {
-                let zr = z1_lin.expect("R1 is the table's first row and solves in linear");
+                let zr1 = z1_lin.expect("R1 is the table's first row and solves in linear");
+                let (zr, name) = match want["ref"].as_str() {
+                    Some("R1") => (zr1, "R1's linear"),
+                    Some("shunt") => (1.0 / (1.0 / zr1 + 0.002), "R1's linear shunted"),
+                    Some("twin") => {
+                        let Some(z) = zl_case else {
+                            failures.push(format!("{id}: the twin solved, its spelling did not"));
+                            continue;
+                        };
+                        (z, "the spelling's")
+                    }
+                    other => panic!("{id}: unknown linear ref {other:?}"),
+                };
                 let d = (zl - zr).norm();
                 println!("{id:<4} linear spread {d:.3e} Ω (max {max})");
                 if d.is_nan() || d > max {
                     failures.push(format!(
-                        "{id}: linear Z {zl} is {d:.3e} Ω from R1's linear {zr}, above {max}"
+                        "{id}: linear Z {zl} is {d:.3e} Ω from {name} {zr}, above {max}"
                     ));
                 }
             }
