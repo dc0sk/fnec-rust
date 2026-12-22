@@ -5,7 +5,8 @@
 //!
 //! One physical wire — the F1 dipole at 21 segments, 14 MHz, 1 mm — spelled once
 //! per route the CLI can take (plain, paths, graph, PEC contact, ground image,
-//! current drive, plane wave, NT, loads by card and by config, `--hosts`,
+//! current drive, plane wave, NT (on the feed, R9, and on an undriven segment
+//! against its series-load twin, R9u), loads by card and by config, `--hosts`,
 //! `converge`, `match`). Each case must exit 0, show the `diag:` fields that prove
 //! its route was forced (a deck that falls back to the plain route fails here
 //! instead of passing on it), and land within `routes.toml`'s spread bounds of its
@@ -198,6 +199,32 @@ fn spellings(id: &str) -> (String, Option<String>) {
                 &[gw(1, N, z(-H), z(H), "0.001")],
                 "GE 0",
                 "NT 1 11 1 11 0.002 0 0 0 0 0\n",
+                "EX 0 1 11 0 1 0",
+            ),
+            None,
+        ),
+        "R9u" => (
+            deck(
+                &[gw(1, N, z(-H), z(H), "0.001")],
+                "GE 0",
+                "NT 1 6 1 6 0.02 0 0 0 0 0\n",
+                "EX 0 1 11 0 1 0",
+            ),
+            Some(deck(
+                &[gw(1, N, z(-H), z(H), "0.001")],
+                "GE 0",
+                "LD 4 1 6 6 50 0\n",
+                "EX 0 1 11 0 1 0",
+            )),
+        ),
+        "R9w" => (
+            deck(
+                &[
+                    gw(1, N, z(-H), z(H), "0.001"),
+                    gw(2, N, [2.0, 0.0, -H], [2.0, 0.0, H], "0.001"),
+                ],
+                "GE 0",
+                "TL 1 11 2 11 50.0 2.0 0 0 0 0\n",
                 "EX 0 1 11 0 1 0",
             ),
             None,
@@ -916,7 +943,7 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
     }
     let want: Vec<&str> = vec![
         "R1", "R10", "R11", "R12", "R13", "R14", "R17", "R18", "R2", "R21", "R22", "R2p", "R3",
-        "R3c", "R4", "R4c", "R5", "R6", "R7", "R8", "R9",
+        "R3c", "R4", "R4c", "R5", "R6", "R7", "R8", "R9", "R9u", "R9w",
     ];
     let mut got: Vec<&str> = routes
         .iter()

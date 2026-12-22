@@ -240,6 +240,60 @@ d_ohm = 11.12
 bound_ohm = 2.55
 
 [[red]]
+deck = "F9a.T27.n15"
+clause = "C1"
+d_ohm = 16.80
+bound_ohm = 15.84
+
+[[red]]
+deck = "F9b.U.n15"
+clause = "C1"
+d_ohm = 4.44
+bound_ohm = 1.93
+
+[[red]]
+deck = "F9b.U.n31"
+clause = "C1"
+d_ohm = 2.59
+bound_ohm = 1.39
+
+[[red]]
+deck = "F9b.T27.n15"
+clause = "C1"
+d_ohm = 12.71
+bound_ohm = 1.38
+
+[[red]]
+deck = "F9b.T27.n31"
+clause = "C1"
+d_ohm = 6.82
+bound_ohm = 0.98
+
+[[red]]
+deck = "F10.U.n15"
+clause = "C1"
+d_ohm = 4.44
+bound_ohm = 1.85
+
+[[red]]
+deck = "F10.U.n31"
+clause = "C1"
+d_ohm = 2.58
+bound_ohm = 1.35
+
+[[red]]
+deck = "F10.T27.n15"
+clause = "C1"
+d_ohm = 12.56
+bound_ohm = 1.25
+
+[[red]]
+deck = "F10.T27.n31"
+clause = "C1"
+d_ohm = 6.73
+bound_ohm = 0.90
+
+[[red]]
 deck = "H1.U.n11"
 clause = "C1"
 d_ohm = 5.31
