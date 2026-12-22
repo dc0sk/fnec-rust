@@ -10,11 +10,15 @@
 # The tolerances were set after the probes (user decision 6, 2026-12-20): 1e-5 ohm on the
 # identity routes; R4 bracketed 0.03 .. 0.10 ohm around its one measured value.
 #
-# The basis flag's half (PR 4 spec sec. 8): every entry has a `linear` key. `refuse` names
-# the route slug the session's refusal must print for the spelling (`route`) and, where
-# the entry has a twin spelling, for the twin (`twin_route`); `usage` is a usage error,
-# exit 2, whose text must contain `text`. The slugs are written by hand from the spec's
-# sec. 4.1 table, not blessed from output. R11..R22 have only flag outcomes: no pulse
+# The basis flag's half (PR 4 spec sec. 8; PR 6 spec sec. 3): every entry has a `linear`
+# key. `refuse` names the route slug the session's refusal must print for the spelling
+# (`route`) and, where the entry has a twin spelling, for the twin (`twin_route`); `usage`
+# is a usage error, exit 2, whose text must contain `text`; `solve` is exit 0, the info:
+# line, the linear label on the diag line and in the record, and either `pulse_gap`
+# (R1: [min, max] ohm from the pulse Z of the same deck) or `ref = "R1"` with `max_ohm`
+# (from R1's linear Z). `twin_linear`, where present, is the twin's own outcome. The slugs
+# are written by hand from the specs' tables (PR 4 sec. 4.1, PR 6 sec. 1.2), not blessed
+# from output. R11..R22 have only flag outcomes: no pulse
 # spread, and `pulse_flag` is what `--hallen-basis pulse` must do (`solves`: exit 0 and
 # current_basis=pulse; `usage`: as above). `args` replaces `--exec cpu` for them.
 
@@ -25,7 +29,7 @@ id = "R1"
 spelling = "one GW of 21, EX 0 1 11"
 diag = { route = "plain", drive = "voltage" }
 pulse = { outcome = "agree", recorded_z = [78.75180352513135, 42.33237993081454] }
-linear = { outcome = "refuse", route = "plain" }
+linear = { outcome = "solve", pulse_gap = [2.5, 2.9], recorded_z = [79.17876329667924, 44.96863584597398] }
 
 [[route]]
 id = "R2"
@@ -33,7 +37,7 @@ spelling = "21 one-segment GWs, EX 0 11 1"
 ref = "R1"
 diag = { route = "plain" }
 pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 1.85e-7 }
-linear = { outcome = "refuse", route = "plain" }
+linear = { outcome = "solve", ref = "R1", max_ohm = 1e-5 }
 
 [[route]]
 id = "R3"
@@ -49,7 +53,7 @@ spelling = "R3 with the lower arm written tip to centre"
 ref = "R1"
 diag = { route = "plain" }
 pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 4.17e-8 }
-linear = { outcome = "refuse", route = "plain" }
+linear = { outcome = "solve", ref = "R1", max_ohm = 1e-5 }
 
 [[route]]
 id = "R4"
@@ -65,7 +69,7 @@ spelling = "R3c with the upper arm's radius 0.0010005 (under JUNCTION_TOL_M)"
 ref = "R1"
 diag = { route = "plain" }
 pulse = { outcome = "agree", max_ohm = 0.01, recorded_ohm = 0.00373 }
-linear = { outcome = "refuse", route = "plain" }
+linear = { outcome = "solve", ref = "R1", max_ohm = 0.01 }
 
 [[route]]
 id = "R5"
@@ -74,7 +78,8 @@ ref = "twin"
 diag = { route = "paths", contact = "yes" }
 twin_diag = { route = "plain" }
 pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 3.0e-10 }
-linear = { outcome = "refuse", route = "pec-contact", twin_route = "plain" }
+linear = { outcome = "refuse", route = "pec-contact" }
+twin_linear = { outcome = "solve" }
 
 [[route]]
 id = "R6"
@@ -83,7 +88,8 @@ ref = "twin"
 diag = { ground = "pec" }
 twin_diag = { ground = "free" }
 pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 4.88e-8 }
-linear = { outcome = "refuse", route = "ground-image", twin_route = "plain" }
+linear = { outcome = "refuse", route = "ground-image" }
+twin_linear = { outcome = "refuse", route = "several-conductors" }
 
 [[route]]
 id = "R7"
@@ -123,21 +129,21 @@ spelling = "R1 through --hosts and a local fnec worker --stdio (fake ssh)"
 ref = "R1"
 diag = { mode = "distributed" }
 pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 0.0 }
-linear = { outcome = "refuse", route = "plain" }
+linear = { outcome = "solve", ref = "R1", max_ohm = 1e-5 }
 
 [[route]]
 id = "R17"
 spelling = "fnec converge --factors 1,3 on R1: rows[0].meshes[0]"
 ref = "R1"
 pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 0.0 }
-linear = { outcome = "refuse", route = "plain" }
+linear = { outcome = "solve", ref = "R1", max_ohm = 1e-5 }
 
 [[route]]
 id = "R18"
 spelling = "fnec match on R1: the load impedance in its JSON"
 ref = "R1"
 pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 0.0 }
-linear = { outcome = "refuse", route = "plain" }
+linear = { outcome = "solve", ref = "R1", max_ohm = 1e-5 }
 
 [[route]]
 id = "R11"
@@ -151,14 +157,14 @@ id = "R12"
 spelling = "R1 with --exec gpu (the device may be absent: the pulse run asserts only exit 0 and current_basis=pulse)"
 args = ["--exec", "gpu"]
 pulse_flag = { outcome = "solves" }
-linear = { outcome = "refuse", route = "plain" }
+linear = { outcome = "solve", ref = "R1", max_ohm = 1e-9, diag = { solve_exec = "cpu" } }
 
 [[route]]
 id = "R13"
 spelling = "R1 with --exec hybrid (as R12)"
 args = ["--exec", "hybrid"]
 pulse_flag = { outcome = "solves" }
-linear = { outcome = "refuse", route = "plain" }
+linear = { outcome = "solve", ref = "R1", max_ohm = 1e-9, diag = { solve_exec = "cpu" } }
 
 [[route]]
 id = "R21"
@@ -173,3 +179,11 @@ spelling = "R6's wire over a finite GN 2 0 0 0 13 0.005, --ground-solver sommerf
 args = ["--exec", "cpu", "--ground-solver", "sommerfeld"]
 pulse_flag = { outcome = "solves" }
 linear = { outcome = "usage", text = "--hallen-basis linear is not implemented with --ground-solver sommerfeld (FND-504)" }
+
+[[route]]
+id = "R2p"
+spelling = "two parallel wires of 21, R1's and its copy 2 m away, the first fed: the plain route on two conductors"
+args = ["--exec", "cpu"]
+diag = { route = "plain" }
+pulse_flag = { outcome = "solves" }
+linear = { outcome = "refuse", route = "several-conductors" }

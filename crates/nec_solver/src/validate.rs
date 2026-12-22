@@ -424,6 +424,10 @@ pub struct SolverContext<'a> {
     pub sommerfeld_remedy: Option<&'a str>,
     /// What the run's RESOLVED loads are, which the deck alone cannot say.
     pub loads: RunLoads,
+    /// The Hallén basis the run solves in (FND-504): a caveat about one basis's
+    /// error is not printed over a solve in the other (FND-505's short-tip
+    /// caveat under `linear`, PR 6 decision D7). `Pulse` on the MPIE.
+    pub hallen_basis: crate::HallenBasis,
 }
 
 /// The remedies a frontend can offer, as the geometry caveats name them.
@@ -529,6 +533,7 @@ impl SolverContext<'static> {
             mpie_remedy: "re-run with `--solver mpie`",
             sommerfeld_remedy: None,
             loads: RunLoads::NONE,
+            hallen_basis: crate::HallenBasis::Pulse,
         }
     }
 }
@@ -1539,6 +1544,10 @@ pub fn low_finite_ground_warning(
 /// `laplace` is the run's `--loads-config` loads (`&[]` for a frontend that has
 /// none): a caveat about loads is about the loads the run solves with, not the
 /// deck's cards alone (FND-288).
+///
+/// `basis` is the Hallén basis the run solves in: FND-505's short-tip caveat is
+/// the pulse basis's and is left out under `linear` (FND-504, PR 6 decision D7).
+#[allow(clippy::too_many_arguments)]
 pub fn hallen_geometry_caveats(
     deck: &NecDeck,
     segs: &[Segment],
@@ -1547,6 +1556,7 @@ pub fn hallen_geometry_caveats(
     freq_hz: f64,
     surface_wave_modelled: bool,
     remedies: Remedies<'_>,
+    basis: crate::HallenBasis,
 ) -> Vec<String> {
     let mut out = frequency_independent_caveats(deck, segs, ground, remedies.mpie);
     out.extend(joined_gaps_at_a_bend_warning(
@@ -1556,7 +1566,12 @@ pub fn hallen_geometry_caveats(
         freq_hz,
         remedies.mpie,
     ));
-    out.extend(short_free_end_warnings(deck, freq_hz, remedies.mpie));
+    // FND-505's short-tip caveat is about the pulse basis: under `linear` it would
+    // say the conductance reads low where the linear basis reads it on nec2c's
+    // side (PR 6 decision D7).
+    if basis == crate::HallenBasis::Pulse {
+        out.extend(short_free_end_warnings(deck, freq_hz, remedies.mpie));
+    }
     if let Some(w) = low_finite_ground_warning(segs, ground, freq_hz, surface_wave_modelled) {
         out.push(with_low_ground_remedies(w, deck, segs, freq_hz, remedies));
     }
@@ -2199,6 +2214,10 @@ pub fn unpriceable_feedpoint_error(deck: &NecDeck, remedy: &str) -> String {
 /// answer for every other point. The low-ground check trips below 0.1 λ, so the
 /// **lowest** swept frequency is the worst case — if it does not trip there it
 /// trips nowhere.
+///
+/// `basis` is the Hallén basis the run solves in: FND-505's short-tip caveat is
+/// the pulse basis's and is left out under `linear` (FND-504, PR 6 decision D7).
+#[allow(clippy::too_many_arguments)]
 pub fn hallen_geometry_caveats_swept(
     deck: &NecDeck,
     segs: &[Segment],
@@ -2207,6 +2226,7 @@ pub fn hallen_geometry_caveats_swept(
     freqs_hz: &[f64],
     surface_wave_modelled: bool,
     remedies: Remedies<'_>,
+    basis: crate::HallenBasis,
 ) -> Vec<String> {
     let mut out = frequency_independent_caveats(deck, segs, ground, remedies.mpie);
     // The gaps are the run's loads at a frequency; a load's step is the same at
@@ -2221,8 +2241,11 @@ pub fn hallen_geometry_caveats_swept(
             remedies.mpie,
         ));
     }
-    // FND-505's floor grows with frequency: judged once, at the highest.
-    if let Some(f) = crate::frequency::highest_usable_hz(freqs_hz) {
+    // FND-505's floor grows with frequency: judged once, at the highest. Pulse
+    // basis only, as in `hallen_geometry_caveats` (D7).
+    if let Some(f) =
+        crate::frequency::highest_usable_hz(freqs_hz).filter(|_| basis == crate::HallenBasis::Pulse)
+    {
         out.extend(short_free_end_warnings(deck, f, remedies.mpie));
     }
     if let Some(w) = low_ground_caveat_swept(
@@ -3029,6 +3052,7 @@ fn diagnose_run(
                     deck_freq_hz,
                     false,
                     ctx.remedies(),
+                    ctx.hallen_basis,
                 ),
                 RunFrequencies::Given { hz, .. } => hallen_geometry_caveats_swept(
                     deck,
@@ -3038,6 +3062,7 @@ fn diagnose_run(
                     hz,
                     false,
                     ctx.remedies(),
+                    ctx.hallen_basis,
                 ),
             };
             for w in caveats {
@@ -4588,6 +4613,7 @@ mod tests {
             mpie_remedy: "unused on the MPIE arm",
             sommerfeld_remedy: None,
             loads: RunLoads::NONE,
+            hallen_basis: crate::HallenBasis::Pulse,
         };
         let diags = diagnose(&deck, &segs, &GroundModel::FreeSpace, 14.2e6, ctx);
         assert!(
@@ -4729,6 +4755,7 @@ mod tests {
             &[30e6, 28.4e6, 29e6],
             false,
             SolverContext::cli_hallen().remedies(),
+            crate::HallenBasis::Pulse,
         );
         assert_eq!(
             swept.iter().filter(|w| w.contains("FND-278")).count(),
@@ -4813,6 +4840,7 @@ mod tests {
             mpie_remedy: "unused on the MPIE arm",
             sommerfeld_remedy: None,
             loads: RunLoads::NONE,
+            hallen_basis: crate::HallenBasis::Pulse,
         };
         let diags = diagnose(&parsed.deck, &segs, &GroundModel::FreeSpace, 28.4e6, ctx);
         assert!(
@@ -4894,6 +4922,7 @@ mod run_loads_tests {
                 mpie_remedy: "re-run with `--solver mpie`",
                 sommerfeld_remedy: None,
                 loads,
+                hallen_basis: crate::HallenBasis::Pulse,
             };
             let cause = negative_resistance_cause(&deck, &segs, ctx);
             assert!(
@@ -5156,5 +5185,89 @@ mod coarse_mesh_tests {
         let w = coarse_mesh_warning(&deck(&dipole(9, "FR 0 1 0 0 14 0\n")), RunFrequencies::Deck)
             .expect("coarse");
         assert!(w.ends_with("use at least 10 segments on tag 1"), "{w}");
+    }
+}
+
+#[cfg(test)]
+mod short_tip_basis_tests {
+    use super::{diagnose, hallen_geometry_caveats, hallen_geometry_caveats_swept, SolverContext};
+    use crate::{GroundModel, Segment};
+    use nec_model::deck::NecDeck;
+
+    fn deck_and_segs(src: &str) -> (NecDeck, Vec<Segment>) {
+        let parsed = nec_parser::parse(src).expect("deck parses");
+        let segs = crate::build_geometry(&parsed.deck).expect("geometry builds");
+        (parsed.deck, segs)
+    }
+
+    /// FND-505's short-tip caveat describes the pulse basis's error at a short end
+    /// piece; under `linear` it is not printed, by either producer, while the other
+    /// caveats are (PR 6 decision D7). The deck is the gate's F1.T27.n11.
+    #[test]
+    fn the_short_tip_caveat_is_the_pulse_basis_only() {
+        let (deck, segs) = deck_and_segs(
+            "GW 1 1 0 0 -5.3534368 0 0 -5.3173867 0.001\n\
+             GW 2 1 0 0 -5.3173867 0 0 -4.3800847 0.001\n\
+             GW 3 9 0 0 -4.3800847 0 0 4.3800847 0.001\n\
+             GW 4 1 0 0 4.3800847 0 0 5.3173867 0.001\n\
+             GW 5 1 0 0 5.3173867 0 0 5.3534368 0.001\n\
+             GE 0\nEX 0 3 5 0 1 0\nFR 0 1 0 0 14 0\nEN\n",
+        );
+        let remedies = SolverContext::cli_hallen().remedies();
+        let short = |w: &Vec<String>| w.iter().filter(|w| w.contains("FND-505")).count();
+        let at = |basis| {
+            hallen_geometry_caveats(
+                &deck,
+                &segs,
+                &[],
+                &GroundModel::FreeSpace,
+                14e6,
+                false,
+                remedies,
+                basis,
+            )
+        };
+        let swept = |basis| {
+            hallen_geometry_caveats_swept(
+                &deck,
+                &segs,
+                &[],
+                &GroundModel::FreeSpace,
+                &[13e6, 14e6],
+                false,
+                remedies,
+                basis,
+            )
+        };
+        let (p, l) = (
+            at(crate::HallenBasis::Pulse),
+            at(crate::HallenBasis::Linear),
+        );
+        assert_eq!(short(&p), 2, "both tips under pulse: {p:?}");
+        assert_eq!(short(&l), 0, "{l:?}");
+        assert_eq!(
+            p.len() - l.len(),
+            2,
+            "only the short-tip caveats go: {p:?} {l:?}"
+        );
+        let (p, l) = (
+            swept(crate::HallenBasis::Pulse),
+            swept(crate::HallenBasis::Linear),
+        );
+        assert!(short(&p) > 0, "{p:?}");
+        assert_eq!(short(&l), 0, "{l:?}");
+        // Through `diagnose`, the path the Python bindings take.
+        let diag = |basis| {
+            let ctx = SolverContext {
+                hallen_basis: basis,
+                ..SolverContext::cli_hallen()
+            };
+            diagnose(&deck, &segs, &GroundModel::FreeSpace, 14e6, ctx)
+                .into_iter()
+                .filter(|d| d.message.contains("FND-505"))
+                .count()
+        };
+        assert!(diag(crate::HallenBasis::Pulse) > 0);
+        assert_eq!(diag(crate::HallenBasis::Linear), 0);
     }
 }

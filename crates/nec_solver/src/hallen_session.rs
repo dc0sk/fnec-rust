@@ -409,7 +409,7 @@ pub fn hallen_route(deck: &NecDeck, segs: &[Segment]) -> HallenRoute {
 ///
 /// | # | Slug | Condition |
 /// |---|---|---|
-/// | 0 | `None` | an unsupported topology: the pulse basis's own handling speaks |
+/// | 0 | `unsupported-topology` | a topology neither basis solves (degree-3+ junction, closed loop, off the section graph) |
 /// | 1 | `plane-wave` | an incident plane wave |
 /// | 2 | `current-source` | a current source |
 /// | 3 | `pec-contact` | wires touching PEC ground (the image problem) |
@@ -418,7 +418,13 @@ pub fn hallen_route(deck: &NecDeck, segs: &[Segment]) -> HallenRoute {
 /// | 6 | `conductor-paths` | the conductor-path basis |
 /// | 7 | `networks` | a `TL` or `NT` card |
 /// | 8 | `loads` | an `LD` card, or a non-zero entry in `loads` |
-/// | 9 | `plain` | otherwise |
+/// | 9 | `several-conductors` | the plain route, but not one conductor of two or more pieces without junction rows |
+/// | — | `None`: solve | one straight conductor in free space, delta gaps, no loads or networks |
+///
+/// Row 0 was `None` before the linear route existed, "so the pulse basis's own
+/// handling speaks"; inside the session that handling is a pulse solve, so a
+/// linear request would have been answered in the pulse basis. It is refused by
+/// name instead (FND-504, PR 6).
 ///
 /// `loads` is the per-segment load diagonal the session is given: all zeros,
 /// not empty, on an unloaded deck, so a load is a non-zero entry.
@@ -430,10 +436,9 @@ fn linear_unimplemented(
     let route = hallen_route(deck, segs);
     let ground = crate::ground_model_from_deck(deck);
     let has_card = |f: fn(&Card) -> bool| deck.cards.iter().any(f);
-    if route.unsupported_topology {
-        return None;
-    }
-    Some(if route.drive == HallenDrive::PlaneWave {
+    Some(if route.unsupported_topology {
+        "unsupported-topology"
+    } else if route.drive == HallenDrive::PlaneWave {
         "plane-wave"
     } else if route.drive == HallenDrive::CurrentSource {
         "current-source"
@@ -452,9 +457,20 @@ fn linear_unimplemented(
         "networks"
     } else if has_card(|c| matches!(c, Card::Ld(_))) || loads.iter().any(|l| l.norm() > 0.0) {
         "loads"
+    } else if !is_one_conductor(segs) {
+        "several-conductors"
     } else {
-        "plain"
+        return None;
     })
+}
+
+/// Whether the plain route's merged grouping is exactly one conductor of two or
+/// more pieces, in index order, with no junction row: the class the linear basis
+/// solves (design PR 6 §1.1, user decision D1 of 2026-12-21). A parallel array is
+/// several conductors and is refused until an array family gates it.
+fn is_one_conductor(segs: &[Segment]) -> bool {
+    let (endpoints, junctions) = merged_grouping(segs);
+    segs.len() >= 2 && endpoints.as_slice() == [(0, segs.len() - 1)] && junctions.is_empty()
 }
 
 /// What the conductor-path decomposition says about a geometry.
@@ -1761,6 +1777,19 @@ pub struct ResidualInputs {
     /// The Hallén basis of the matrix the route solved ([`ZMatrix::basis`]): the
     /// residual is refused over a matrix of any other (FND-504).
     pub basis: HallenBasis,
+    /// Rows the route solved beyond the matrix's `n`: the linear basis's two tip
+    /// rows (FND-504). Empty on every pulse route, so their figures do not move.
+    pub extra_rows: Vec<ResidualRow>,
+}
+
+/// One row of a solved Hallén system that is not a row of its matrix: its
+/// entries against the currents, its solved homogeneous value and its
+/// right-hand side. The residual is `entries·I − homogeneous − rhs`.
+#[derive(Debug, Clone)]
+pub struct ResidualRow {
+    pub entries: Vec<Complex64>,
+    pub homogeneous: Complex64,
+    pub rhs: Complex64,
 }
 
 impl ResidualInputs {
@@ -1779,11 +1808,13 @@ impl ResidualInputs {
             grouping: Ok(endpoints),
             corner: Vec::new(),
             basis,
+            extra_rows: Vec::new(),
         }
     }
 
     /// `(‖r‖, ‖r‖ / ‖rhs‖)` for `r = (Z + corner)·I − h − rhs` over the N Hallén
-    /// rows: the residual of the system the route actually solved. `z` must be the
+    /// rows and [`Self::extra_rows`]: the residual of the system the route
+    /// actually solved, the norms over the same rows. `z` must be the
     /// matrix that was solved (loads stamped). One function for every caller, so the
     /// residual and the solve cannot describe different systems again (FND-302).
     ///
@@ -1809,6 +1840,12 @@ impl ResidualInputs {
         for &(row, col, v) in &self.corner {
             r[row] += v * currents[col];
         }
+        let mut rhs = self.rhs.clone();
+        for extra in &self.extra_rows {
+            let zi: Complex64 = extra.entries.iter().zip(currents).map(|(a, b)| a * b).sum();
+            r.push(zi - extra.homogeneous - extra.rhs);
+            rhs.push(extra.rhs);
+        }
         let norm = |v: &[Complex64]| {
             v.iter()
                 .map(num_complex::Complex::norm_sqr)
@@ -1816,7 +1853,7 @@ impl ResidualInputs {
                 .sqrt()
         };
         let res = norm(&r);
-        let denom = norm(&self.rhs);
+        let denom = norm(&rhs);
         let rel = if denom > 0.0 { res / denom } else { res };
         Ok((res, rel))
     }
@@ -2244,6 +2281,13 @@ fn solve_hallen_routed_inner(
         )));
     }
 
+    if basis == HallenBasis::Linear {
+        // `linear_unimplemented` let only one conductor in free space through,
+        // delta gaps, no loads and no networks (FND-504). Its matrix replaces the
+        // caller's in place, so the residual at the single exit and any frontend
+        // read after the solve see the matrix that was solved, tagged `Linear`.
+        *z_mat = crate::hallen_linear::assemble_linear_matrix(segs, freq_hz);
+    }
     match route.drive {
         HallenDrive::PlaneWave => {
             // The arm itself lives in `solve_hallen_planewave_routed`, because
@@ -2296,10 +2340,39 @@ fn solve_delta_gap(
     } else {
         Some(merged_grouping(segs))
     };
+    // The linear basis's two tip rows (FND-504), built from the deck's own gaps.
+    // Only the one-conductor plain route reaches here in that basis; the guards
+    // name the route rather than trust that, because the tip rows below are built
+    // for the deck's sources and a network's unit-gap solves would reuse them.
+    let linear_tips = if z_mat.basis() == HallenBasis::Linear {
+        if grouped.is_some() {
+            return Err(HallenSessionError::BasisUnimplemented {
+                route: "conductor-paths",
+            });
+        }
+        if !networks.is_empty() {
+            return Err(HallenSessionError::BasisUnimplemented { route: "networks" });
+        }
+        let sources = crate::excitation::delta_gap_sources(deck, segs)
+            .map_err(|e| HallenSessionError::Excitation(e.to_string()))?;
+        let cols = crate::hallen_linear::hat_columns(segs);
+        Some(crate::hallen_linear::tip_rows(
+            segs, freq_hz, &cols, &sources,
+        ))
+    } else {
+        None
+    };
     let solve = |r: &crate::excitation::HallenRhs| {
         match (grouped, &endpoints_and_junctions) {
             (Some((path_of, free_ends, bends)), _) => solve_hallen_paths(
                 z_mat, &r.rhs, &r.cos_vec, &r.sin_vec, path_of, free_ends, bends,
+            ),
+            (None, Some(_)) if linear_tips.is_some() => crate::linear::solve_hallen_linear(
+                z_mat,
+                &r.rhs,
+                &r.cos_vec,
+                &r.sin_vec,
+                linear_tips.as_ref().map_or(&[][..], |t| &t[..]),
             ),
             (None, Some((endpoints, junctions))) => {
                 solve_hallen(z_mat, &r.rhs, &r.cos_vec, &r.sin_vec, endpoints, junctions)
@@ -2343,6 +2416,16 @@ fn solve_delta_gap(
             .map(|(_, _, bends)| bends.corner.clone())
             .unwrap_or_default(),
         basis: z_mat.basis(),
+        // The tip rows the linear solve matched, with its constants `[C, D]`.
+        extra_rows: linear_tips
+            .iter()
+            .flatten()
+            .map(|t| ResidualRow {
+                entries: t.row.clone(),
+                homogeneous: sol.c_hom_per_wire[0] * t.cos + sol.c_hom_per_wire[1] * t.sin,
+                rhs: t.rhs,
+            })
+            .collect(),
     };
     if networks.is_empty() {
         return Ok(HallenRouted {
@@ -3189,6 +3272,10 @@ mod basis_tests {
                         EX 0 1 1 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
         let horizontal = "CE\nGW 1 21 -5.3534368 0 5.3534368 5.3534368 0 5.3534368 0.001\n\
                           GE 0\nGN 1\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
+        // R2p: two parallel wires, the plain route, several conductors.
+        let array = "CE\nGW 1 21 0 0 -5.3534368 0 0 5.3534368 0.001\n\
+                     GW 2 21 3.2120621 0 -5.6211086 3.2120621 0 5.6211086 0.001\nGE 0\n\
+                     EX 0 1 11 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
         let cases: [(&str, String); 9] = [
             ("plane-wave", r1_with(Some("EX 1 1 1 0 90 0 0"), "")),
             ("current-source", r1_with(Some("EX 4 1 11 0 1 0"), "")),
@@ -3198,8 +3285,10 @@ mod basis_tests {
             ("conductor-paths", three_wires(false, "0.001")),
             ("networks", r1_with(None, "NT 1 11 1 11 0.002 0 0 0 0 0\n")),
             ("loads", r1_with(None, "LD 0 1 6 6 50 0 0\n")),
-            ("plain", R1.to_string()),
+            ("several-conductors", array.to_string()),
         ];
+        // `unsupported-topology` (row 0) is `an_unsupported_topology_is_refused_by_name`:
+        // its deck needs `build_deck_geometry`.
         for (want, text) in &cases {
             assert_eq!(slug(text, &[]), Some(*want), "{text}");
         }
@@ -3207,45 +3296,217 @@ mod basis_tests {
         let mut loads = vec![Complex64::new(0.0, 0.0); 21];
         loads[5] = Complex64::new(50.0, 0.0);
         assert_eq!(slug(R1, &loads), Some("loads"));
-        // The collinear and reversed spellings that stay on the plain basis.
-        assert_eq!(slug(&three_wires(true, "0.001"), &[]), Some("plain"));
+        // The one class that solves: one conductor, also when written as three
+        // collinear same-sense cards.
+        assert_eq!(slug(R1, &[]), None);
+        assert_eq!(slug(&three_wires(true, "0.001"), &[]), None);
     }
 
-    /// Row 0: a topology the conductor paths and the graph both refuse gets no
-    /// slug, so the pulse basis's own handling speaks for it under either basis.
+    /// A topology the conductor paths and the graph both refuse.
+    const TEE: &str = "CE\nGW 1 20 0 0 0 0 0 5 0.001\nGW 2 10 0 0 5 2.5 0 5 0.001\n\
+         GW 3 1 0 0 5 -0.5 0 5 0.001\nGW 4 5 -0.5 0 5 -0.5 0 6 0.001\nGE 0\n\
+         EX 0 1 10 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
+
+    /// Row 0: a topology the conductor paths and the graph both refuse is refused
+    /// by name. It was `None` "so the pulse basis's own handling speaks", and in
+    /// the session that handling is a pulse solve: a linear request answered in
+    /// the pulse basis, caught only by a frontend's `confirm` (PR 6 §1.2).
     #[test]
-    fn an_unsupported_topology_has_no_slug() {
-        let tee_text = "CE\nGW 1 20 0 0 0 0 0 5 0.001\nGW 2 10 0 0 5 2.5 0 5 0.001\n\
-             GW 3 1 0 0 5 -0.5 0 5 0.001\nGW 4 5 -0.5 0 5 -0.5 0 6 0.001\nGE 0\n\
-             EX 0 1 10 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
-        let deck = nec_parser::parse(tee_text).expect("parses").deck;
+    fn an_unsupported_topology_is_refused_by_name() {
+        let deck = nec_parser::parse(TEE).expect("parses").deck;
         let segs = build_deck_geometry(&deck).expect("geometry");
         assert!(hallen_route(&deck, &segs).unsupported_topology);
         let zero = vec![Complex64::new(0.0, 0.0); segs.len()];
-        assert_eq!(linear_unimplemented(&deck, &segs, &zero), None);
+        assert_eq!(
+            linear_unimplemented(&deck, &segs, &zero),
+            Some("unsupported-topology")
+        );
+        let mut z = assemble_z_matrix_with_ground(&segs, 14.2e6, &ground_model_from_deck(&deck));
+        let e = solve_hallen_routed(&deck, &segs, &mut z, 14.2e6, &zero, HallenBasis::Linear)
+            .expect_err("refused");
+        assert!(
+            matches!(
+                e,
+                HallenSessionError::BasisUnimplemented {
+                    route: "unsupported-topology"
+                }
+            ),
+            "{e:?}"
+        );
     }
 
-    #[test]
-    fn the_routed_solve_refuses_linear_and_solves_pulse() {
-        let deck = nec_parser::parse(R1).expect("parses").deck;
+    /// `(routed, matrix as solved)` of `text` in `basis`, from a pulse fill as
+    /// every frontend hands the session.
+    fn routed(text: &str, basis: HallenBasis) -> (HallenRouted, ZMatrix, Vec<Segment>, NecDeck) {
+        let deck = nec_parser::parse(text).expect("parses").deck;
         let segs = build_geometry(&deck).expect("geometry");
         let ground = ground_model_from_deck(&deck);
         let zero = vec![Complex64::new(0.0, 0.0); segs.len()];
         let mut z = assemble_z_matrix_with_ground(&segs, F, &ground);
-        let e = solve_hallen_routed(&deck, &segs, &mut z, F, &zero, HallenBasis::Linear)
-            .expect_err("linear is refused");
-        assert!(
-            matches!(e, HallenSessionError::BasisUnimplemented { route: "plain" }),
-            "{e:?}"
-        );
+        let r = solve_hallen_routed(&deck, &segs, &mut z, F, &zero, basis).expect("solves");
+        (r, z, segs, deck)
+    }
+
+    /// The solve index of deck segment `tag`/`seg`.
+    fn at(segs: &[Segment], tag: u32, seg: u32) -> usize {
+        crate::find_deck_segment(segs, tag, seg).expect("a deck segment")
+    }
+
+    /// The 1 V feed impedance at deck segment `tag`/`seg`.
+    fn z_at(r: &HallenRouted, segs: &[Segment], tag: u32, seg: u32) -> Complex64 {
+        Complex64::new(1.0, 0.0) / r.currents[at(segs, tag, seg)]
+    }
+
+    /// R1 in the linear basis (PR 6): the session replaces the caller's pulse
+    /// matrix by the linear one in place, reports the basis from that matrix's
+    /// tag, and answers M′'s number (`~/wt/measM-runs3/P4c.json`, PR 5's element
+    /// through the scratch route), 2.67 Ω from the pulse basis's.
+    #[test]
+    fn the_routed_solve_answers_r1_in_both_bases() {
+        let (lin, z_lin, segs, _) = routed(R1, HallenBasis::Linear);
+        let z_feed = |r: &HallenRouted| z_at(r, &segs, 1, 11);
+        assert_eq!(lin.basis, HallenBasis::Linear);
         assert_eq!(
-            e.to_string(),
-            "the linear Hallén basis is not implemented for this deck's route (plain) yet \
-             (FND-504, FND-505); solve it in the pulse basis"
+            z_lin.basis(),
+            HallenBasis::Linear,
+            "the caller's matrix is the solved one"
         );
-        let routed = solve_hallen_routed(&deck, &segs, &mut z, F, &zero, HallenBasis::Pulse)
-            .expect("pulse solves");
-        assert_eq!(routed.basis, HallenBasis::Pulse);
+        let m_prime = Complex64::new(79.178_763, 44.968_636);
+        assert!((z_feed(&lin) - m_prime).norm() < 1e-5, "{}", z_feed(&lin));
+        let (pulse, z_pulse, _, _) = routed(R1, HallenBasis::Pulse);
+        assert_eq!(pulse.basis, HallenBasis::Pulse);
+        assert_eq!(z_pulse.basis(), HallenBasis::Pulse);
+        let gap = (z_feed(&lin) - z_feed(&pulse)).norm();
+        assert!((2.5..2.9).contains(&gap), "|Z_linear − Z_pulse| = {gap}");
+    }
+
+    /// §4.5: the session's residual is the residual of all `n + 2` rows the
+    /// linear solve matched, recomputed here from a fresh fill, fresh tip rows,
+    /// the returned currents and the solved constants; and a 1 % error in the
+    /// feed current reads above 1e-3.
+    #[test]
+    fn the_linear_residual_covers_the_tip_rows() {
+        let (r, z, segs, deck) = routed(R1, HallenBasis::Linear);
+        let ri = r
+            .residual_inputs
+            .as_ref()
+            .expect("a delta-gap solve has inputs");
+        assert_eq!(ri.extra_rows.len(), 2, "both tip rows");
+        let (abs, rel) = r.residual.expect("computed");
+        // Recomputed independently of `ResidualInputs::residual`.
+        let fresh = crate::hallen_linear::assemble_linear_matrix(&segs, F);
+        let sources = crate::excitation::delta_gap_sources(&deck, &segs).expect("gaps");
+        let rhs = crate::excitation::build_hallen_rhs_from_sources(&segs, F, &sources);
+        let cols = crate::hallen_linear::hat_columns(&segs);
+        let tips = crate::hallen_linear::tip_rows(&segs, F, &cols, &sources);
+        let n = segs.len();
+        let mut res = Vec::new();
+        let mut b = Vec::new();
+        for i in 0..n {
+            let zi: Complex64 = (0..n).map(|j| fresh.get(i, j) * r.currents[j]).sum();
+            res.push(zi - ri.homogeneous[i] - rhs.rhs[i]);
+            b.push(rhs.rhs[i]);
+        }
+        for (t, x) in tips.iter().zip(&ri.extra_rows) {
+            let zi: Complex64 = t.row.iter().zip(&r.currents).map(|(a, c)| a * c).sum();
+            res.push(zi - x.homogeneous - t.rhs);
+            b.push(t.rhs);
+        }
+        let norm = |v: &[Complex64]| {
+            v.iter()
+                .map(num_complex::Complex::norm_sqr)
+                .sum::<f64>()
+                .sqrt()
+        };
+        assert!(
+            (abs - norm(&res)).abs() < 1e-12,
+            "{abs} against {}",
+            norm(&res)
+        );
+        assert!((rel - norm(&res) / norm(&b)).abs() < 1e-12);
+        assert!(rel < 1e-6, "rel {rel}");
+        let mut bent = r.currents.clone();
+        bent[at(&segs, 1, 11)] *= 1.01;
+        let (_, rel_bent) = ri.residual(&z, &bent).expect("same basis");
+        assert!(rel_bent > 1e-3, "1 % at the feed reads {rel_bent}");
+    }
+
+    /// §4.7: the same conductor written from the other end answers the same
+    /// impedance. The only check of the tip rows' left/right conventions that
+    /// does not come from the model. F1.O9.n11, the gate's deck.
+    #[test]
+    fn a_conductor_written_from_the_other_end_answers_the_same() {
+        let fwd = "CE\nGW 1 1 0 0 -5.3534368 0 0 -5.2452866 0.001\n\
+                   GW 2 1 0 0 -5.2452866 0 0 -4.3800847 0.001\n\
+                   GW 3 10 0 0 -4.3800847 0 0 5.3534368 0.001\nGE 0\n\
+                   EX 0 3 5 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
+        let rev = "CE\nGW 3 10 0 0 5.3534368 0 0 -4.3800847 0.001\n\
+                   GW 2 1 0 0 -4.3800847 0 0 -5.2452866 0.001\n\
+                   GW 1 1 0 0 -5.2452866 0 0 -5.3534368 0.001\nGE 0\n\
+                   EX 0 3 6 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
+        let feed = |text: &str, tag: u32, seg: u32| {
+            let (r, _, segs, _) = routed(text, HallenBasis::Linear);
+            z_at(&r, &segs, tag, seg)
+        };
+        let a = feed(fwd, 3, 5);
+        let b = feed(rev, 3, 6);
+        assert!((a - b).norm() < 1e-9, "{a} against {b}");
+    }
+
+    /// PR 6 §7 (user decision D5, 2026-12-21): how much of a parallel pair's
+    /// impedance is the pulse fill's 8-point rule between the two wires. The pulse
+    /// matrix is filled as shipped and again with every entry between different
+    /// wires taken from PR 5's converged element at flat weights; both are solved
+    /// on the same rows. Outside FND-274's warning (spacing above one segment)
+    /// the two must agree to 1e-3 Ω, or the error is a finding of its own: one
+    /// no warning names. Inside it (5 cm) the move is reported and bracketed,
+    /// and recorded under FND-274.
+    #[test]
+    fn the_cross_wire_rule_matters_only_inside_the_close_parallel_warning() {
+        let f = 21.2e6;
+        let k = 2.0 * std::f64::consts::PI * f / crate::constants::C0;
+        let pair = |d: f64| {
+            format!(
+                "CE\nGW 1 21 0 0 -5.3534368 0 0 5.3534368 0.001\n\
+                 GW 2 15 {d} 0 -3.5352885 {d} 0 3.5352885 0.001\nGE 0\n\
+                 EX 0 1 11 0 1 0\nFR 0 1 0 0 21.2 0\nEN\n"
+            )
+        };
+        let moved = |text: &str| {
+            let deck = nec_parser::parse(text).expect("parses").deck;
+            let segs = build_geometry(&deck).expect("geometry");
+            let shipped = assemble_z_matrix_with_ground(&segs, f, &crate::GroundModel::FreeSpace);
+            let mut converged =
+                assemble_z_matrix_with_ground(&segs, f, &crate::GroundModel::FreeSpace);
+            for (i, obs) in segs.iter().enumerate() {
+                for (j, src) in segs.iter().enumerate() {
+                    if obs.wire != src.wire {
+                        let o = crate::hat_elem::Observer::midpoint_of(obs);
+                        converged.set_test(i, j, crate::hat_elem::hat_elem(&o, src, k, [1.0; 3]));
+                    }
+                }
+            }
+            let rhs = build_hallen_rhs(&deck, &segs, f).expect("rhs");
+            let (ends, junctions) = merged_grouping(&segs);
+            let feed = at(&segs, 1, 11);
+            let z = |m: &ZMatrix| {
+                let sol = solve_hallen(m, &rhs.rhs, &rhs.cos_vec, &rhs.sin_vec, &ends, &junctions)
+                    .expect("solves");
+                Complex64::new(1.0, 0.0) / sol.currents[feed]
+            };
+            (z(&shipped) - z(&converged)).norm()
+        };
+        let outside = moved(&pair(0.535));
+        assert!(
+            outside <= 1e-3,
+            "outside the warning the fill moves Z by {outside} Ω"
+        );
+        let inside = moved(&pair(0.05));
+        assert!(
+            (1.5..3.0).contains(&inside),
+            "inside the warning: {inside} Ω"
+        );
+        eprintln!("D5: |ΔZ| {outside:e} Ω at 0.535 m, {inside:.4} Ω at 5 cm");
     }
 
     #[test]

@@ -8,10 +8,8 @@
 //! integrates a current that is linear on each half of the piece and may kink at
 //! the midpoint: the weight is `w[0]` at the start, `w[1]` at the midpoint and
 //! `w[2]` at the end. A hat basis function spans parts of two or three pieces; the
-//! basis builder (PR 6) splits it into those pieces and calls this once per piece.
-//!
-//! Nothing outside this module's tests calls it yet. It is routed in PR 6, and
-//! `--hallen-basis linear` stays refused until then.
+//! basis builder ([`crate::hallen_linear`]) splits it into those pieces and calls
+//! this once per piece, for every row of the linear matrix and its two tip rows.
 
 use num_complex::Complex64;
 
@@ -27,14 +25,12 @@ use crate::matrix::{dot3, mad3, sub3, GL_N8, GL_W8};
 /// falls like `ρ⁻¹⁶` with `ρ = z + sqrt(z² − 1)`. At `z = 4`, `ρ = 7.87` and
 /// `ρ⁻¹⁶ = 4.6e-15`. The switch exists because the closed form cancels like
 /// `(R/h)²` with a sloped weight: 2e-8 off at 30 m from a 12 mm piece, 3e-5 at 1 km.
-#[cfg_attr(not(test), expect(dead_code, reason = "routed in PR 6 (FND-504)"))]
 pub(crate) const FAR_PANEL_RATIO: f64 = 4.0;
 
 /// Where the vector potential is sampled: a point on a wire axis, the wire's
-/// tangent there, and the wire's radius there. A piece midpoint today; a free tip
-/// in PR 6.
+/// tangent there, and the wire's radius there: a piece midpoint, or a free tip
+/// (the linear basis's tip rows).
 #[derive(Clone, Copy, Debug)]
-#[cfg_attr(not(test), expect(dead_code, reason = "routed in PR 6 (FND-504)"))]
 pub(crate) struct Observer {
     pub point: [f64; 3],
     pub dir: [f64; 3],
@@ -43,7 +39,6 @@ pub(crate) struct Observer {
 
 impl Observer {
     /// The observer at a segment's midpoint, on its axis, at its radius.
-    #[cfg_attr(not(test), expect(dead_code, reason = "routed in PR 6 (FND-504)"))]
     pub(crate) fn midpoint_of(s: &Segment) -> Self {
         Self {
             point: s.midpoint,
@@ -64,7 +59,6 @@ impl Observer {
 /// Reads `src.midpoint`, `src.direction` and `src.length`, never `src.radius`: the
 /// observer's radius goes into `R` (FND-362, the rule `elem` follows).
 /// Preconditions as `elem`'s self term: `obs.radius > 0`, `src.length > 0`.
-#[cfg_attr(not(test), expect(dead_code, reason = "routed in PR 6 (FND-504)"))]
 pub(crate) fn hat_elem(obs: &Observer, src: &Segment, k: f64, w: [f64; 3]) -> Complex64 {
     let h = src.length * 0.5;
     let rel = sub3(obs.point, src.midpoint);

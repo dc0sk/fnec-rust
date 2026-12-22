@@ -13,6 +13,7 @@ pub mod frequency;
 pub mod geometry;
 pub mod ground_contact;
 mod hallen_basis;
+mod hallen_linear;
 pub mod hallen_session;
 mod hat_elem;
 pub mod linear;
@@ -77,7 +78,7 @@ pub use hallen_session::{
     hallen_leaves_a_bend_unmodelled, hallen_route, merged_grouping, path_end_rows,
     plan_hallen_planewave, solve_hallen_planewave_planned, solve_hallen_planewave_routed,
     solve_hallen_routed, HallenDrive, HallenRoute, HallenRouted, HallenSessionError, PlaneWavePlan,
-    ResidualInputs, JUNCTION_TOL_M,
+    ResidualInputs, ResidualRow, JUNCTION_TOL_M,
 };
 pub use linear::{
     free_end_row, hallen_constraint_rows, hallen_homogeneous, hallen_homogeneous_paths,

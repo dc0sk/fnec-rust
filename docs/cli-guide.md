@@ -42,7 +42,7 @@ is a usage error naming it; rename the file.
 | Option | Values | Default | Description |
 |--------|--------|---------|-------------|
 | `--solver` | `hallen` \| `pulse` \| `continuity` \| `sinusoidal` \| `mpie` | `hallen` | MoM solver to use (see below) |
-| `--hallen-basis` | `pulse` \| `linear` | `pulse` | The current basis of the Hallén solve (FND-504). `pulse` is the basis every release has solved in. `linear` is **refused for every deck in this release**: it prints `info: --hallen-basis linear is experimental (FND-504, FND-505)` and the solve stops with `error: the linear Hallén basis is not implemented for this deck's route (<route>) yet …`, naming the route (`plain`, `conductor-paths`, `section-graph`, `pec-contact`, `ground-image`, `current-source`, `plane-wave`, `networks`, `loads`). Applies to `--solver hallen` only: with any other solver it is a usage error (exit 2), and so is `linear` with `--ground-solver sommerfeld`. Not the same thing as `--solver pulse`, the Pocklington pulse solver, which has no Hallén basis (`current_basis=n/a`). The basis a run answered in is printed: `current_basis=` on the `diag:` line, `HALLEN_BASIS` in the text report, `hallen_basis` in JSON |
+| `--hallen-basis` | `pulse` \| `linear` | `pulse` | The current basis of the Hallén solve (FND-504). `pulse` is the basis every release has solved in. `linear` (**experimental**, FND-504, FND-505) solves **one straight conductor in free space fed by voltage sources (`EX 0`/`EX 5`), with no loads and no networks** — one wire, or several `GW` cards that join end to end into one — and prints `info: --hallen-basis linear is experimental (FND-504, FND-505)`. Its results differ from the default: on a 21-segment λ/2 dipole at 14 MHz it reads 79.18 + j44.97 Ω where `pulse` reads 78.75 + j42.33. Every other deck is refused with `error: the linear Hallén basis is not implemented for this deck's route (<route>) yet …`, naming the route: `unsupported-topology`, `several-conductors`, `conductor-paths`, `section-graph`, `pec-contact`, `ground-image`, `current-source`, `plane-wave`, `networks`, `loads`. FND-505's short-tip caveat is a pulse-basis caveat and is not printed under `linear`. Applies to `--solver hallen` only: with any other solver it is a usage error (exit 2), and so is `linear` with `--ground-solver sommerfeld`. Not the same thing as `--solver pulse`, the Pocklington pulse solver, which has no Hallén basis (`current_basis=n/a`). The basis a run answered in is printed: `current_basis=` on the `diag:` line, `HALLEN_BASIS` in the text report, `hallen_basis` in JSON |
 | `--ground-solver` | `rcm` \| `sommerfeld` | `rcm` | Near-ground model for a `GN` finite ground. `rcm` uses the normal-incidence scalar reflection coefficient; `sommerfeld` uses the exact Sommerfeld–Norton surface wave (PH9-CHK-006), which is what matters below ~0.1 λ. Corrects the feedpoint impedance of a single **straight** wire — one line of collinear segments, horizontal, vertical or tilted — with **one feed and no TL/NT network**; bent, mixed or side-by-side parallel wires, several feeds, or a network are declined with a warning and keep the `rcm` result (FND-206, FND-208). A mesh with a segment longer than its own height above ground is declined too, naming `--solver mpie` — the correction's reaction sum is unresolved there and read 2× to 500× wrong (FND-325) — and below 0.01 λ an applied correction carries a caveat: it reads R 5–20 % low there. Currents and patterns are unaffected either way — for those, use `--solver mpie`. A run where the correction applies says so on an `info:` line, and `--output-format nec2d` refuses the flag over a finite ground (FND-286) |
 | `--pulse-rhs` | `raw` \| `nec2` | `nec2` | RHS scaling for pulse/continuity modes |
 | `--experimental-solver` | flag | off | Required to run `--solver pulse` or `continuity`, which are unvalidated (FND-080). Without it those modes are refused; with it every result carries a `CAVEAT` line (text) or `caveat` field (JSON) |
@@ -376,11 +376,11 @@ segment axis.
 
 The current is expanded in pulses, one per segment: the `pulse` Hallén basis,
 printed as `current_basis=pulse` on the `diag:` line and `HALLEN_BASIS pulse` in
-the report. A piecewise-linear basis is being built (FND-504, FND-505) and has its
-flag, `--hallen-basis linear`, already; in this release it is refused on every
-route, naming the route, so a script can be written against the flag before the
-basis exists. `--solver sinusoidal` solves on the same pulse matrix and prints
-`pulse` too, but takes no `--hallen-basis`.
+the report. A piecewise-linear basis is being built (FND-504, FND-505):
+`--hallen-basis linear` solves one straight conductor in free space with voltage
+feeds (experimental; its numbers differ from the default) and refuses every other
+deck, naming its route. `--solver sinusoidal` solves on the same pulse matrix and
+prints `pulse` too, but takes no `--hallen-basis`.
 
 A tag addresses a segment and nothing else: which segments form a wire, a loop or
 a stepped element is decided by the cards that built them (one `GW`, `GA`, `GH` or
@@ -952,9 +952,10 @@ deck: a `FEEDPOINTS` block per frequency and the `SWEEP_POINTS` summary, with no
 or `CURRENTS` section (a 3-frequency, 21-segment dipole: 24 lines against 129, FND-403). Each
 point's block ends with `HALLEN_BASIS <basis>`, the basis the worker answered in; a worker
 answering in another basis than the task asked for fails that task (FND-504).
-`--hallen-basis linear` is refused by the workers, not by the controller, so the hosts are
-dialled before the refusal arrives as each task's error (a worker older than this release
-refuses it too, in its own words). Field reference and deployment steps:
+`--hallen-basis linear` is decided by the workers, not by the controller: a deck the
+linear basis solves (one straight conductor in free space, voltage feeds) is solved there,
+and any other is refused by each worker as that task's error, after the hosts are dialled
+(a worker older than this release refuses `linear` on every deck, in its own words). Field reference and deployment steps:
 `docs/worker-deployment.md`.
 
 ### Frequency sweep via external config file

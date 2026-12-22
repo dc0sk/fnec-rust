@@ -61,6 +61,8 @@ fn py_solver_context(
         // The bindings' loads are the deck's own; the negative-resistance sites
         // describe them with `with_loads` (FND-209).
         loads: nec_solver::validate::RunLoads::NONE,
+        // Set per solve where the basis is known (`solve_structure`).
+        hallen_basis: nec_solver::HallenBasis::Pulse,
     }
 }
 
@@ -110,7 +112,11 @@ fn solve_structure(
     // the excitation is built, so a deck with two faults names the same one on
     // every frontend (FND-180).
     let mut warnings = Vec::new();
-    for d in validate::diagnose(deck, &segs, &ground, freq_hz, py_solver_context(solver)) {
+    let ctx = validate::SolverContext {
+        hallen_basis: basis,
+        ..py_solver_context(solver)
+    };
+    for d in validate::diagnose(deck, &segs, &ground, freq_hz, ctx) {
         match d.level {
             nec_model::DiagnosticLevel::Error => return Err(d.message),
             nec_model::DiagnosticLevel::Warning => warnings.push(d.message),

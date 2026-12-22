@@ -871,6 +871,7 @@ fn solver_ctx(solver_mode: SolverMode) -> Option<nec_solver::validate::SolverCon
             mpie_remedy: CLI_MPIE_REMEDY,
             sommerfeld_remedy: None,
             loads: nec_solver::validate::RunLoads::NONE,
+            hallen_basis: nec_solver::HallenBasis::Pulse,
         }),
         // FND-081: sinusoidal is Hallén's matrix in a projected basis and as
         // accurate, so it takes Hallén's wording.
@@ -1687,6 +1688,7 @@ pub(crate) fn probe_feedpoints(
                 freqs[0],
                 false,
                 cfg.remedies,
+                cfg.hallen_basis,
             ),
             // The low-ground caveat is the list's last, and waits for the solve:
             // whether it may name the correction is priced on the solved
@@ -1700,6 +1702,7 @@ pub(crate) fn probe_feedpoints(
                     &freqs,
                     false,
                     cfg.remedies,
+                    cfg.hallen_basis,
                 );
                 if low_ground_after_solve.is_some() {
                     all.pop();
@@ -2217,7 +2220,7 @@ pub(super) fn solve_frequency_point(
             &mut pulse_current_sources,
         );
     }
-    let diag_spread = matrix_diagonal_spread(&z_mat);
+    let mut diag_spread = matrix_diagonal_spread(&z_mat);
     // `None` unless the sinusoidal basis ran: its pre-fallback residual. A 0 for
     // every other route read as a perfect sinusoidal solve that never happened, the
     // FND-306 class, so it prints `n/a` too (D8).
@@ -2317,6 +2320,11 @@ pub(super) fn solve_frequency_point(
                 )
                 .map_err(|e| e.to_string())?;
                 solved_basis = Some(routed.basis);
+                // Under `linear` the session replaced the pulse fill by the matrix it
+                // solved (FND-504): the diag line describes that one.
+                if z_mat.basis() != nec_solver::HallenBasis::Pulse {
+                    diag_spread = matrix_diagonal_spread(&z_mat);
+                }
                 current_source_port = routed.port_voltage;
                 network_branch.clone_from(&routed.network_branch);
                 // Computed by the session against the system it solved, corner term
@@ -2588,6 +2596,7 @@ pub(super) fn solve_frequency_point(
                     // refuses, to a correction that printed negative R (FND-481).
                     sommerfeld: sommerfeld_would_apply.then_some(CLI_SOMMERFELD_REMEDY),
                 },
+                hallen_basis,
             ),
             GeometryCaveats::ShownByCaller => Vec::new(),
         };
