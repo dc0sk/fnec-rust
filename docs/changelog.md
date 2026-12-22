@@ -17,6 +17,28 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Added
 
+- **`--hallen-basis linear` solves one straight conductor** (FND-504, FND-505;
+  experimental). A single wire in free space — one `GW`, or several joined end to
+  end into one straight conductor — fed by voltage sources (`EX 0`/`EX 5`), with
+  no loads and no networks, is solved with piecewise-linear current (hats, zero at
+  both tips) and Hallén's equation matched at both tips as well as at every
+  segment midpoint. **Its results differ from the default**: a 21-segment λ/2
+  dipole at 14 MHz reads 79.18 + j44.97 Ω where `pulse` reads 78.75 + j42.33.
+  Every other deck is refused naming its route, now one of ten:
+  `unsupported-topology` (new: a geometry the routes do not name),
+  `several-conductors` (new, replacing `plain`: an array of separate wires),
+  `conductor-paths`, `section-graph`, `pec-contact`, `ground-image`,
+  `current-source`, `plane-wave`, `networks`, `loads`. Through every frontend that
+  takes the flag: the main command, `--hosts` (the workers solve it), `fnec
+  converge`, `fnec match` and `fnec_py`; `--exec gpu`/`hybrid` solve it on the
+  CPU. Its residual covers the two tip rows, and FND-505's short-tip caveat (a
+  pulse-basis caveat) is not printed under it. On the Hallén gate it passes with
+  24 user-approved exceptions, and on the holdout family H1, solved once before
+  any of them was written, every red row and listing is of a kind its committed
+  prediction allows; the gate now judges `linear` on every run and pins its
+  values (`baseline-linear.json`). The default stays `pulse`, and pulse results
+  are unchanged.
+
 - **`GpuSolveDeclined::is_transient()`** (FND-424, #727): whether a GPU solve's
   decline is a fault of the moment (no adapter, a failed device) that one re-run
   may clear, rather than one of its input. The GPU tests decide their re-run
@@ -58,7 +80,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   independent reference on self, tip, adjacent, near, far and off-axis pairs at
   0.1 and 10 mm, the reference pinned by QUADPACK values from
   `scripts/hat-element-anchors.py`. Nothing calls it yet and
-  `--hallen-basis linear` stays refused. Developer code; no result changes.
+  `--hallen-basis linear` was refused until the entry above. Developer code; no
+  result changes.
 
 - **The Hallén gate, report-only** (FND-504/505): `apps/nec-cli/tests/hallen_gate.rs`
   solves 216 pre-registered rows (214 decks: λ/2 dipoles at four radii, other
@@ -101,7 +124,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 - **`--hallen-basis <pulse|linear>`, the Hallén current basis, and the basis
   printed wherever a Hallén result is** (FND-504, FND-505). `pulse` is the basis
   every release has solved in, and the default. `linear`, the piecewise-linear
-  basis being built, is **refused on every deck in this release**: the run prints
+  basis being built, was refused on every deck when the flag came in (it now
+  solves one straight conductor, the first entry above): the run prints
   `info: --hallen-basis linear is experimental (FND-504, FND-505)` and stops with
   `the linear Hallén basis is not implemented for this deck's route (<route>) yet
   …`, naming the deck's route (`plain`, `conductor-paths`, `section-graph`,
@@ -121,16 +145,18 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 - **The worker protocol carries the basis** (FND-504). A task's `basis` is
   `"hallen"` (pulse) or `"hallen-linear"`, which the worker refuses by route as
-  `unsupported_config`; an `ok` reply names the basis it solved in
+  `unsupported_config` where the session does; an `ok` reply names the basis it solved in
   (`hallen_basis`, read as `"pulse"` when absent, so an older worker's replies are
   accepted), and the controller fails a task whose reply names another basis than
   the task's, as it does a reply on another mesh. A `--hosts` run prints the basis
   in each point's block and on its `diag: mode=distributed` line. The controller
-  does not refuse `linear` itself: the hosts are dialled first.
+  does not refuse `linear` itself: the hosts are dialled first, and the worker
+  solves or refuses it as the session does (the first entry above).
 
 - **`fnec_py` takes `hallen_basis=`** (FND-504) on `solve_deck_str`,
   `sweep_deck_str` and `solve_currents_deck_str`: `None` (the default, `"pulse"`)
-  or `"linear"` (refused by route with `RuntimeError`); another string, or the
+  or `"linear"` (solved on one straight conductor, otherwise refused by route with
+  `RuntimeError`); another string, or the
   keyword with `solver="mpie"`, raises `ValueError`. Each result dict of a Hallén
   solve carries `hallen_basis`.
 

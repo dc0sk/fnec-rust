@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Simon Keimer (DC0SK)
 
-//! The Hallén gate, report-only (FND-504/505; design v2.1 §1, §3, §4; PR 3 spec).
+//! The Hallén gate (FND-504/505; design v2.1 §1, §3, §4; PR 3 spec; PR 6 spec §3).
 //!
 //! Every pre-registered row (`data/hallen-gate/rows.json`, 216 rows on 214 committed
 //! decks) is solved by the binary under test, serially, and judged against nec2c's

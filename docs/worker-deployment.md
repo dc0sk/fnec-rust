@@ -351,7 +351,7 @@ one.
 | Feature | Status |
 |---|---|
 | Hallén basis (`"hallen"`: the pulse basis) | ✓ Supported |
-| Linear Hallén basis (`"hallen-linear"`, `fnec --hallen-basis linear`) | ✗ Returns `unsupported_config` with the session's sentence naming the deck's route: `the linear Hallén basis is not implemented for this deck's route (<route>) yet (FND-504, FND-505); solve it in the pulse basis` |
+| Linear Hallén basis (`"hallen-linear"`, `fnec --hallen-basis linear`) | Experimental. ✓ Solves one straight conductor in free space fed by voltage sources, with no loads or networks; the reply's `hallen_basis` is `"linear"`. ✗ Any other deck returns `unsupported_config` with the session's sentence naming the deck's route: `the linear Hallén basis is not implemented for this deck's route (<route>) yet (FND-504, FND-505); solve it in the pulse basis` |
 | Other basis strings | ✗ Returns `unsupported_config`: `basis '<s>' not supported in worker; only 'hallen' and 'hallen-linear' are known` |
 | `EX 0` / `EX 5` voltage source | ✓ Supported — both are delta gaps |
 | `EX 4` current source | ✓ Supported — priced from the solved port voltage |

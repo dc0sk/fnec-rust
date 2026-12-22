@@ -80,7 +80,7 @@ print(result)
 | `z_abs` | float | Ω | Impedance magnitude. |
 | `z_arg_deg` | float | ° | Impedance phase angle. |
 | `feedpoints` | list[dict] | — | Every feedpoint, in deck order, each a dict of `tag` … `z_arg_deg` as above (no `freq_mhz`). The keys above are its first element (FND-308). |
-| `hallen_basis` | str | — | The Hallén basis the solve answered in, `"pulse"` (FND-504). Present for `solver="hallen"` only: the MPIE has no Hallén basis. |
+| `hallen_basis` | str | — | The Hallén basis the solve answered in, `"pulse"` or `"linear"` (FND-504). Present for `solver="hallen"` only: the MPIE has no Hallén basis. |
 
 `solver` selects the integral-equation formulation: `"hallen"` (default) or
 `"mpie"`. Any other value raises `ValueError`. The MPIE solver is the one to
@@ -92,9 +92,11 @@ an alternative there, and the one the warning names for a junction or loop deck
 outside that scope.
 
 `hallen_basis` selects the Hallén current basis (FND-504): `None` (the default) is
-`"pulse"`, the basis every release has solved in; `"linear"` is accepted and **refused
-on every deck in this release** with `RuntimeError` naming the deck's route, e.g. `the
-linear Hallén basis is not implemented for this deck's route (plain) yet …`. Any other
+`"pulse"`, the basis every release has solved in; `"linear"` (experimental) solves one
+straight conductor in free space fed by voltage sources, with no loads or networks, and
+the result's `hallen_basis` reads `"linear"`; its numbers differ from the default. Any
+other deck raises `RuntimeError` naming the deck's route, e.g. `the linear Hallén basis
+is not implemented for this deck's route (several-conductors) yet …` for two wires. Any other
 string raises `ValueError("unknown hallen_basis '<s>' (expected: pulse|linear)")`, and
 a string given with `solver="mpie"` raises `ValueError("hallen_basis applies to
 solver='hallen' only")`. The same keyword, with the same rules, is on `sweep_deck_str`

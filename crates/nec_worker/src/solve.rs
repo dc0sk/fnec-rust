@@ -313,17 +313,24 @@ mod tests {
     }
 
     /// FND-504: `"hallen"` is the pulse basis and says so; `"hallen-linear"`
-    /// reaches the session, which refuses it by route, its sentence verbatim; any
-    /// other string is refused before the deck is read.
+    /// reaches the session, which solves one straight conductor in the linear basis
+    /// (PR 6) and refuses an array by route, its sentence verbatim; any other string
+    /// is refused before the deck is read.
     #[test]
-    fn the_basis_string_is_parsed_and_linear_is_refused_by_route() {
+    fn the_basis_string_is_parsed_and_linear_is_decided_by_route() {
         let fp = solve_deck_at_frequency(DIPOLE, 14.0e6, "hallen").expect("pulse solves");
         assert_eq!(fp.hallen_basis, "pulse");
-        match solve_deck_at_frequency(DIPOLE, 14.0e6, "hallen-linear") {
+        let lin = solve_deck_at_frequency(DIPOLE, 14.0e6, "hallen-linear").expect("linear solves");
+        assert_eq!(lin.hallen_basis, "linear");
+        let gap = (lin.impedance_re - fp.impedance_re).hypot(lin.impedance_im - fp.impedance_im);
+        assert!(gap > 0.1, "linear is not pulse: {gap}");
+        let pair = "CE\nGW 1 21 0 0 -5.282 0 0 5.282 0.001\nGW 2 21 2 0 -5.282 2 0 5.282 0.001\n\
+                    GE\nEX 0 1 11 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nEN\n";
+        match solve_deck_at_frequency(pair, 14.0e6, "hallen-linear") {
             Err(SolveError::UnsupportedConfig(m)) => assert_eq!(
                 m,
-                "the linear Hallén basis is not implemented for this deck's route (plain) yet \
-                 (FND-504, FND-505); solve it in the pulse basis"
+                "the linear Hallén basis is not implemented for this deck's route \
+                 (several-conductors) yet (FND-504, FND-505); solve it in the pulse basis"
             ),
             other => panic!("expected the session's refusal, got {other:?}"),
         }
