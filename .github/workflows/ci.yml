@@ -86,7 +86,9 @@ jobs:
       # test binaries: the counts come from what the harness will actually run,
       # not from grepping for `#[test]`. The build is already warm here.
       - name: Test-catalog counts match the test binaries
-        run: python3 scripts/check-test-catalog-counts.py
+        run: |
+          python3 scripts/test-check-test-catalog-rows.py
+          python3 scripts/check-test-catalog-counts.py
 
   audit:
     name: cargo-audit
