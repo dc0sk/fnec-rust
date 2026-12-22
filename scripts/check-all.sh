@@ -202,6 +202,7 @@ run "unreleased-empty self-test" python3 scripts/test-check-changelog-unreleased
 run "mint-resolve self-test" python3 scripts/test-mint-resolve.py
 run "mint-ci-verdict self-test" python3 scripts/test-mint-ci-verdict.py
 run "physical-constants self-test" python3 scripts/test-check-physical-constants.py
+run "test-catalog rows self-test" python3 scripts/test-check-test-catalog-rows.py
 # Ran only in benchmark-dashboard.yml, where nobody read it fail open (FND-351).
 run "benchmark-gate self-test" bash scripts/test-benchmark-gate.sh
 # The Pi benchmark scripts read and write CSV quote-aware (FND-443).

@@ -1627,6 +1627,11 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Docs
 
+- **Eleven test-catalog rows show their requirement ids and full text again**
+  (FND-510, #811). They had a missing cell, a pipe inside a code span, or text after
+  the closing pipe, which GitHub renders blank or not at all; the catalog checker
+  now refuses a row whose cell count is not its header's.
+
 - **The card-support matrix documents a `CM` after `CE`** (FND-503): fnec reads
   it as a comment and solves, where nec2c and 4nec2's kernel refuse the deck — a
   deliberate leniency, like the `'` comment.
