@@ -43,7 +43,8 @@ const ORDERS: [[usize; 3]; 3] = [[0, 1, 2], [1, 2, 0], [2, 0, 1]];
 /// current). Card order changes the deck only at rounding level (`snap_junctions`
 /// keeps a junction node from its earliest card, one ulp apart here), and the
 /// sinusoidal solve's normal equations amplify that to about 1e-9 of |Z| (1.3e-7
-/// ohm under a row permutation of the same system; FND-509). A load stamped one
+/// ohm under a row permutation of the same system; FND-509): 1e-7 of |Z| is
+/// about 1e-5 ohm, some 75 times that. Tighten it when FND-509 is fixed. A load stamped one
 /// segment off moves this deck's Z by 5.5 to 6.5 ohm (6e-2 of |Z|). Compared as
 /// printed digits, the FND-507 correction of the GL4 table flipped one (FND-507).
 const SAME_REL: f64 = 1e-7;
@@ -139,10 +140,16 @@ fn every_order_of_a_split_dipole_solves_the_same() {
                 let i = |t: &CurrentsTable| -> Vec<(f64, f64)> {
                     t.iter()
                         .map(|(_, row)| {
+                            // TAG SEG I_RE I_IM I_MAG I_PHASE: every field must parse,
+                            // so a column cannot shift under a dropped one.
                             let c: Vec<f64> = row
                                 .split_whitespace()
-                                .filter_map(|x| x.parse().ok())
+                                .map(|x| {
+                                    x.parse()
+                                        .unwrap_or_else(|_| panic!("field {x:?} in {row:?}"))
+                                })
                                 .collect();
+                            assert_eq!(c.len(), 6, "{row:?}");
                             (c[2], c[3])
                         })
                         .collect()
