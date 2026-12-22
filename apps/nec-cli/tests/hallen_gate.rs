@@ -707,10 +707,7 @@ fn solve_linear(g: &Gate, defer: bool) -> (BTreeMap<String, Obs>, Vec<String>) {
     let dir = data_dir();
     let mut out = BTreeMap::new();
     let mut errs = Vec::new();
-    for row in &g.rows {
-        if defer && registered(row) {
-            continue;
-        }
+    for row in linear_pass_rows(g, defer) {
         let expect = linear_expect(row);
         let args = row_args(g, row, &["--hallen-basis", "linear"]);
         let run = run_fnec(&row.id, &args, &dir.join(&row.deck), &[]);
@@ -726,12 +723,20 @@ fn solve_linear(g: &Gate, defer: bool) -> (BTreeMap<String, Obs>, Vec<String>) {
     (out, errs)
 }
 
-/// The rows the linear pass must return a value for: its outcome table says `Solve`,
-/// and `defer` has not skipped them (registered rows under `defer`).
-fn linear_must_solve(g: &Gate, defer: bool) -> BTreeSet<String> {
+/// The rows the linear pass runs: every row, less the registered rows under `defer`.
+fn linear_pass_rows(g: &Gate, defer: bool) -> Vec<&Row> {
     g.rows
         .iter()
-        .filter(|r| linear_expect(r) == Expect::Solve && !(defer && registered(r)))
+        .filter(|r| !(defer && registered(r)))
+        .collect()
+}
+
+/// The rows the linear pass must return a value for: those it runs whose outcome
+/// table says `Solve`.
+fn linear_must_solve(g: &Gate, defer: bool) -> BTreeSet<String> {
+    linear_pass_rows(g, defer)
+        .into_iter()
+        .filter(|r| linear_expect(r) == Expect::Solve)
         .map(|r| r.id.clone())
         .collect()
 }
@@ -3024,8 +3029,8 @@ fn the_short_tip_caveat_is_not_printed_under_linear() {
 
 /// Test 17: a claimed row the linear pass must solve and has no value for fails the
 /// judge, where before PR 7a every clause skipped it (PR 7 spec §4.2 item 5).
-/// `linear_must_solve` is the outcome table's `Solve` rows, less the registered rows
-/// under `defer`.
+/// `defer` skips exactly the registered rows (H1 and P7), and `linear_must_solve` is
+/// the outcome table's `Solve` rows among those run.
 #[test]
 fn a_claimed_row_without_a_linear_value_fails() {
     let g = load();
@@ -3033,7 +3038,21 @@ fn a_claimed_row_without_a_linear_value_fails() {
     let claimed = claimed_set(&g);
     let must = linear_must_solve(&g, false);
     let deferred = linear_must_solve(&g, true);
+    let ran = |defer: bool| -> BTreeSet<String> {
+        linear_pass_rows(&g, defer)
+            .iter()
+            .map(|r| r.id.clone())
+            .collect()
+    };
+    let (all, ran_deferred) = (ran(false), ran(true));
     for r in &g.rows {
+        assert!(all.contains(&r.id), "{}: the pass skips it", r.id);
+        assert_eq!(
+            ran_deferred.contains(&r.id),
+            !registered(r),
+            "{}: run under defer",
+            r.id
+        );
         let solve = linear_expect(r) == Expect::Solve;
         assert_eq!(must.contains(&r.id), solve, "{}", r.id);
         assert_eq!(
