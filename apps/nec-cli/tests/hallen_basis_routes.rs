@@ -19,14 +19,20 @@
 //!    in a text report);
 //! 2. `--hallen-basis pulse` — exit 0, the same two, every number **bit-equal** to
 //!    run 1 and the same stderr class list;
-//! 3. `--hallen-basis linear` — a non-zero exit, empty stdout, the `info:` line, and
-//!    the session's refusal naming exactly the route slug `routes.toml` gives (a
-//!    usage row: exit 2 and its usage text).
+//! 3. `--hallen-basis linear` — on a `refuse` row a non-zero exit, empty stdout, the
+//!    `info:` line, and the session's refusal naming exactly the route slug
+//!    `routes.toml` gives (a usage row: exit 2 and its usage text); on a `solve` row
+//!    (PR 6) exit 0, the `info:` line, `current_basis=linear` and the basis in the
+//!    record, and the Z pinned: R1's at a distance from its pulse Z, the others
+//!    within `max_ohm` of R1's linear Z.
 //!
-//! How a frontend that ignores the flag shows: if it drops the flag before the
-//! session, run 3 exits 0 with a number (red on the exit status); if it passes the
-//! flag to the output check but not to the session, run 3 fails with the
-//! `BasisMismatch` text, which is not the slug sentence (red on the text). **Run 2
+//! How a frontend that ignores the flag shows: on a `refuse` row, if it drops the
+//! flag before the session, run 3 exits 0 with a number (red on the exit status); if
+//! it passes the flag to the output check but not to the session, run 3 fails with
+//! the `BasisMismatch` text, which is not the slug sentence (red on the text). On a
+//! `solve` row a dropped flag prints the pulse Z labelled pulse (red on the label and
+//! on R1's pulse gap), and a mislabelled one prints the pulse Z labelled linear (red
+//! on the gap and on the distance from R1). **Run 2
 //! cannot see a dropped flag**: the default and an explicit `pulse` are the same
 //! value until the default flips (PR 11), so run 3 is the only detector in this PR.
 //! The PR that flips the default must make run 2 a detector by adding
@@ -114,6 +120,18 @@ fn spellings(id: &str) -> (String, Option<String>) {
     let plane = "EX 1 1 1 0 90 0 0";
     match id {
         "R1" | "R11" | "R12" | "R13" | "R14" | "R17" | "R18" | "R21" => (r1(), None),
+        "R2p" => (
+            deck(
+                &[
+                    gw(1, N, z(-H), z(H), "0.001"),
+                    gw(2, N, [2.0, 0.0, -H], [2.0, 0.0, H], "0.001"),
+                ],
+                "GE 0",
+                "",
+                "EX 0 1 11 0 1 0",
+            ),
+            None,
+        ),
         "R22" => (
             deck(
                 &[gw(1, N, [-H, 0.0, H], [H, 0.0, H], "0.001")],
@@ -324,8 +342,10 @@ fn hosts_dir(dir: &Path) -> (PathBuf, String) {
 /// The `info:` line a valid `--hallen-basis linear` run prints before the solve.
 const LINEAR_INFO: &str = "info: --hallen-basis linear is experimental (FND-504, FND-505)";
 
-/// The nine route slugs of the session's refusal (PR 4 spec §4.1).
-const SLUGS: [&str; 9] = [
+/// The ten route slugs of the session's refusal (PR 4 spec §4.1, PR 6 spec §1.2:
+/// `plain` became `several-conductors`, and `unsupported-topology` is new).
+const SLUGS: [&str; 10] = [
+    "unsupported-topology",
     "plane-wave",
     "current-source",
     "pec-contact",
@@ -334,7 +354,7 @@ const SLUGS: [&str; 9] = [
     "conductor-paths",
     "networks",
     "loads",
-    "plain",
+    "several-conductors",
 ];
 
 /// One `fnec` run of a case: its spelling or its twin, with the arguments that go
@@ -473,38 +493,47 @@ fn first_z(id: &str, o: &Out) -> C {
 /// own (it checks its child's, PR 4 spec §5.5); its child's `diag:` line is on its
 /// stderr. `converge` prints no `diag:` line.
 fn assert_pulse_basis(id: &str, which: &str, o: &Out) {
-    if id != "R17" {
-        assert_eq!(
-            common::diag_field(&o.stderr, "current_basis"),
-            Some("pulse"),
-            "{id} ({which}): current_basis=pulse expected in\n{}",
-            o.stderr
-        );
+    if let Err(e) = basis_label(id, which, o, "pulse") {
+        panic!("{e}");
     }
+}
+
+/// Whether a run says it answered in `basis`, by the same reading as
+/// [`assert_pulse_basis`]; `Err` names what was missing.
+fn basis_label(id: &str, which: &str, o: &Out, basis: &str) -> Result<(), String> {
+    if id != "R17" && common::diag_field(&o.stderr, "current_basis") != Some(basis) {
+        return Err(format!(
+            "{id} ({which}): current_basis={basis} expected in\n{}",
+            o.stderr
+        ));
+    }
+    let json = || -> Result<serde_json::Value, String> {
+        serde_json::from_str(&o.stdout).map_err(|e| format!("{id} ({which}): json: {e}"))
+    };
     match id {
-        "R8" => assert!(
-            o.stdout.lines().any(|l| l == "HALLEN_BASIS pulse"),
-            "{id} ({which}): no HALLEN_BASIS pulse line in\n{}",
-            o.stdout
-        ),
+        "R8" => {
+            let line = format!("HALLEN_BASIS {basis}");
+            if !o.stdout.lines().any(|l| l == line) {
+                return Err(format!("{id} ({which}): no {line} line in\n{}", o.stdout));
+            }
+        }
         "R17" => {
-            let v: serde_json::Value = serde_json::from_str(&o.stdout).expect("json");
-            for m in v["rows"][0]["meshes"].as_array().expect("meshes") {
-                assert_eq!(m["hallen_basis"].as_str(), Some("pulse"), "{id}: {m}");
+            for m in json()?["rows"][0]["meshes"].as_array().expect("meshes") {
+                if m["hallen_basis"].as_str() != Some(basis) {
+                    return Err(format!("{id}: {m}"));
+                }
             }
         }
         "R18" => {}
         _ => {
-            let v: serde_json::Value = serde_json::from_str(&o.stdout).expect("json");
-            for rec in v.as_array().expect("records") {
-                assert_eq!(
-                    rec["hallen_basis"].as_str(),
-                    Some("pulse"),
-                    "{id} ({which}): {rec}"
-                );
+            for rec in json()?.as_array().expect("records") {
+                if rec["hallen_basis"].as_str() != Some(basis) {
+                    return Err(format!("{id} ({which}): {rec}"));
+                }
             }
         }
     }
+    Ok(())
 }
 
 /// One stderr line reduced to a class: every `diag:` line is one class (its fields
@@ -564,8 +593,36 @@ fn check_flag_outcome(id: &str, which: &str, want: &toml::Value, o: &Out) -> Res
                 return fail("current_basis=pulse expected");
             }
         }
+        // The linear basis solves (PR 6). The numbers are the caller's to check.
+        "solve" => {
+            if o.code != Some(0) {
+                return fail("must solve in the linear basis");
+            }
+            if !o.stderr.contains(LINEAR_INFO) {
+                return fail("the info: line is missing");
+            }
+            basis_label(id, which, o, "linear")?;
+            // The residual covers the tip rows and is printed (PR 6 spec §4.5 test 3).
+            // `converge` prints no diag line.
+            if id != "R17"
+                && !common::diag_field(&o.stderr, "rel_res")
+                    .and_then(|v| v.parse::<f64>().ok())
+                    .is_some_and(|r| r.is_finite() && r < 1e-6)
+            {
+                return fail("rel_res must be a number below 1e-6");
+            }
+            if let Some(t) = want.get("diag").and_then(toml::Value::as_table) {
+                for (k, v) in t {
+                    let v = v.as_str().expect("diag values are strings");
+                    if common::diag_field(&o.stderr, k) != Some(v) {
+                        return fail(&format!("diag {k}={v} expected"));
+                    }
+                }
+            }
+        }
         "refuse" => {
-            let key = if which == "twin" {
+            // A `twin_linear` table is the twin's own outcome: its slug is `route`.
+            let key = if which == "twin" && want.get("twin_route").is_some() {
                 "twin_route"
             } else {
                 "route"
@@ -613,14 +670,28 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
         let Some(lin) = r.get("linear") else {
             panic!("{id}: no `linear` key");
         };
+        if let Some(tl) = r.get("twin_linear") {
+            assert!(spellings(id).1.is_some(), "{id}: twin_linear and no twin");
+            if tl["outcome"].as_str() == Some("refuse") {
+                let t = tl.get("route").and_then(toml::Value::as_str);
+                assert!(
+                    t.is_some_and(|s| SLUGS.contains(&s)),
+                    "{id}: twin_linear route {t:?} is not one of {SLUGS:?}"
+                );
+            }
+        }
         match lin["outcome"].as_str() {
+            Some("solve") => assert!(
+                lin.get("pulse_gap").is_some() || lin.get("max_ohm").is_some(),
+                "{id}: a solve row pins its Z"
+            ),
             Some("refuse") => {
                 let slug = lin.get("route").and_then(toml::Value::as_str);
                 assert!(
                     slug.is_some_and(|s| SLUGS.contains(&s)),
                     "{id}: linear route {slug:?} is not one of {SLUGS:?}"
                 );
-                if spellings(id).1.is_some() {
+                if spellings(id).1.is_some() && r.get("twin_linear").is_none() {
                     let t = lin.get("twin_route").and_then(toml::Value::as_str);
                     assert!(
                         t.is_some_and(|s| SLUGS.contains(&s)),
@@ -643,6 +714,7 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
     let z1 = feeds(&r1_out)[0];
     let mut spreads: BTreeMap<String, f64> = BTreeMap::new();
     let mut failures = Vec::new();
+    let mut z1_lin: Option<C> = None;
     for r in routes {
         let id = r["id"].as_str().expect("id");
         let invs = invocations(id, r, &dir, &hosts);
@@ -650,9 +722,47 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
 
         // Run 3: `--hallen-basis linear` on every spelling.
         for inv in &invs {
+            let want = match (inv.twin, r.get("twin_linear")) {
+                (true, Some(t)) => t,
+                _ => linear,
+            };
             let o = inv.run(&dir, Some("linear"));
-            if let Err(e) = check_flag_outcome(id, inv.role(), linear, &o) {
+            if let Err(e) = check_flag_outcome(id, inv.role(), want, &o) {
                 failures.push(format!("linear: {e}"));
+                continue;
+            }
+            if want["outcome"].as_str() != Some("solve") || inv.twin {
+                continue;
+            }
+            let zl = first_z(id, &o);
+            if let Some(gap) = want.get("pulse_gap").and_then(toml::Value::as_array) {
+                let (lo, hi) = (
+                    gap[0].as_float().expect("gap"),
+                    gap[1].as_float().expect("gap"),
+                );
+                let d = (zl - z1).norm();
+                println!(
+                    "{id:<4} linear Z = {} + j{}, {d:.4} Ω from pulse",
+                    zl.re, zl.im
+                );
+                if !(d >= lo && d <= hi) {
+                    failures.push(format!(
+                        "{id}: linear Z {zl} is {d:.4} Ω from the pulse Z, outside [{lo}, {hi}]"
+                    ));
+                }
+                if id == "R1" {
+                    z1_lin = Some(zl);
+                }
+            }
+            if let Some(max) = want.get("max_ohm").and_then(toml::Value::as_float) {
+                let zr = z1_lin.expect("R1 is the table's first row and solves in linear");
+                let d = (zl - zr).norm();
+                println!("{id:<4} linear spread {d:.3e} Ω (max {max})");
+                if !(d <= max) {
+                    failures.push(format!(
+                        "{id}: linear Z {zl} is {d:.3e} Ω from R1's linear {zr}, above {max}"
+                    ));
+                }
             }
         }
 
@@ -663,6 +773,8 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
                 if let Err(e) = check_flag_outcome(id, inv.role(), pf, &o) {
                     failures.push(format!("pulse: {e}"));
                 }
+                // R2p: the route it must reach, which a geometry change would leave.
+                check_diag(id, inv.role(), &o.stderr, r.get("diag"));
             }
             continue;
         }
@@ -801,8 +913,8 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
         }
     }
     let want: Vec<&str> = vec![
-        "R1", "R10", "R11", "R12", "R13", "R14", "R17", "R18", "R2", "R21", "R22", "R3", "R3c",
-        "R4", "R4c", "R5", "R6", "R7", "R8", "R9",
+        "R1", "R10", "R11", "R12", "R13", "R14", "R17", "R18", "R2", "R21", "R22", "R2p", "R3",
+        "R3c", "R4", "R4c", "R5", "R6", "R7", "R8", "R9",
     ];
     let mut got: Vec<&str> = routes
         .iter()

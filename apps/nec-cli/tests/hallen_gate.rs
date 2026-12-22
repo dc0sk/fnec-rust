@@ -2842,3 +2842,23 @@ fn waives_c2_on_the_holdout_only_where_low_power() {
     assert!(fails(&ho(false)), "not LOW-POWER: refused");
     assert!(!fails(&ho(true)), "LOW-POWER: allowed");
 }
+
+/// Test 16: FND-505's short-tip caveat is printed under pulse and never under linear
+/// (PR 6 decision D7), as the binary printed it into the two committed baselines,
+/// which every run of test 1 checks its stderr against.
+#[test]
+fn the_short_tip_caveat_is_not_printed_under_linear() {
+    let g = load();
+    let pulse = &g.baseline.as_ref().expect("baseline.json").rows;
+    let lin = &g
+        .baseline_linear
+        .as_ref()
+        .expect("baseline-linear.json")
+        .rows;
+    let tip = |o: &Obs| o.stderr.iter().any(|c| c == "short-tip");
+    assert!(tip(&pulse["F1.T27.n11"]), "pulse prints it on F1.T27.n11");
+    assert!(!tip(&lin["F1.T27.n11"]), "linear does not");
+    let printed: Vec<&String> = lin.iter().filter(|(_, o)| tip(o)).map(|(k, _)| k).collect();
+    assert!(printed.is_empty(), "linear printed it on {printed:?}");
+    assert!(pulse.values().filter(|o| tip(o)).count() > 50);
+}

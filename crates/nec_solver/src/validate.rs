@@ -5179,3 +5179,87 @@ mod coarse_mesh_tests {
         assert!(w.ends_with("use at least 10 segments on tag 1"), "{w}");
     }
 }
+
+#[cfg(test)]
+mod short_tip_basis_tests {
+    use super::{diagnose, hallen_geometry_caveats, hallen_geometry_caveats_swept, SolverContext};
+    use crate::{GroundModel, Segment};
+    use nec_model::deck::NecDeck;
+
+    fn deck_and_segs(src: &str) -> (NecDeck, Vec<Segment>) {
+        let parsed = nec_parser::parse(src).expect("deck parses");
+        let segs = crate::build_geometry(&parsed.deck).expect("geometry builds");
+        (parsed.deck, segs)
+    }
+
+    /// FND-505's short-tip caveat describes the pulse basis's error at a short end
+    /// piece; under `linear` it is not printed, by either producer, while the other
+    /// caveats are (PR 6 decision D7). The deck is the gate's F1.T27.n11.
+    #[test]
+    fn the_short_tip_caveat_is_the_pulse_basis_only() {
+        let (deck, segs) = deck_and_segs(
+            "GW 1 1 0 0 -5.3534368 0 0 -5.3173867 0.001\n\
+             GW 2 1 0 0 -5.3173867 0 0 -4.3800847 0.001\n\
+             GW 3 9 0 0 -4.3800847 0 0 4.3800847 0.001\n\
+             GW 4 1 0 0 4.3800847 0 0 5.3173867 0.001\n\
+             GW 5 1 0 0 5.3173867 0 0 5.3534368 0.001\n\
+             GE 0\nEX 0 3 5 0 1 0\nFR 0 1 0 0 14 0\nEN\n",
+        );
+        let remedies = SolverContext::cli_hallen().remedies();
+        let short = |w: &Vec<String>| w.iter().filter(|w| w.contains("FND-505")).count();
+        let at = |basis| {
+            hallen_geometry_caveats(
+                &deck,
+                &segs,
+                &[],
+                &GroundModel::FreeSpace,
+                14e6,
+                false,
+                remedies,
+                basis,
+            )
+        };
+        let swept = |basis| {
+            hallen_geometry_caveats_swept(
+                &deck,
+                &segs,
+                &[],
+                &GroundModel::FreeSpace,
+                &[13e6, 14e6],
+                false,
+                remedies,
+                basis,
+            )
+        };
+        let (p, l) = (
+            at(crate::HallenBasis::Pulse),
+            at(crate::HallenBasis::Linear),
+        );
+        assert_eq!(short(&p), 2, "both tips under pulse: {p:?}");
+        assert_eq!(short(&l), 0, "{l:?}");
+        assert_eq!(
+            p.len() - l.len(),
+            2,
+            "only the short-tip caveats go: {p:?} {l:?}"
+        );
+        let (p, l) = (
+            swept(crate::HallenBasis::Pulse),
+            swept(crate::HallenBasis::Linear),
+        );
+        assert!(short(&p) > 0, "{p:?}");
+        assert_eq!(short(&l), 0, "{l:?}");
+        // Through `diagnose`, the path the Python bindings take.
+        let diag = |basis| {
+            let ctx = SolverContext {
+                hallen_basis: basis,
+                ..SolverContext::cli_hallen()
+            };
+            diagnose(&deck, &segs, &GroundModel::FreeSpace, 14e6, ctx)
+                .into_iter()
+                .filter(|d| d.message.contains("FND-505"))
+                .count()
+        };
+        assert!(diag(crate::HallenBasis::Pulse) > 0);
+        assert_eq!(diag(crate::HallenBasis::Linear), 0);
+    }
+}

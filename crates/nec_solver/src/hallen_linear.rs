@@ -376,6 +376,89 @@ mod tests {
         assert!((tips[0].sin + tips[1].sin).abs() < 1e-15);
     }
 
+    /// A10 (v2.1 §5.3; PR 6 spec §4.8): the far field reads the currents as pulses
+    /// (`farfield.rs`: `Σ Iₙ·Lₙ·e^{jk r̂·mₙ}`). On F1.U.n11's linear currents, the
+    /// broadside directivity that integration gives against the one from the
+    /// currents integrated along the hats themselves; above 0.01 dB is a finding.
+    /// The pattern is normalised by its own integral, so an error common to every
+    /// angle cancels: this sees the pattern's shape only.
+    #[test]
+    fn the_pulse_read_far_field_of_linear_currents_is_within_0p01_db() {
+        let deck = nec_parser::parse(
+            "GW 1 11 0 0 -5.3534368 0 0 5.3534368 0.001\nGE 0\nEX 0 1 6 0 1 0\n\
+             FR 0 1 0 0 14 0\nEN\n",
+        )
+        .expect("parses")
+        .deck;
+        let segs = crate::build_geometry(&deck).expect("geometry");
+        let zero = vec![Complex64::new(0.0, 0.0); segs.len()];
+        let mut z = crate::assemble_z_matrix(&segs, FREQ);
+        let r = crate::solve_hallen_routed(
+            &deck,
+            &segs,
+            &mut z,
+            FREQ,
+            &zero,
+            crate::HallenBasis::Linear,
+        )
+        .expect("solves");
+        let i = &r.currents;
+        let k = 2.0 * std::f64::consts::PI * FREQ / crate::constants::C0;
+        let cols = hat_columns(&segs);
+        let current_at = |zz: f64| -> Complex64 {
+            cols.iter()
+                .zip(i)
+                .map(|(c, ij)| ij * phi(&segs, c, zz))
+                .sum()
+        };
+        // |F(θ)|² for a z-directed wire, both ways.
+        let pulse = |th: f64| -> f64 {
+            let f: Complex64 = segs
+                .iter()
+                .zip(i)
+                .map(|(s, ij)| {
+                    ij * s.length * Complex64::from_polar(1.0, k * s.midpoint[2] * th.cos())
+                })
+                .sum();
+            (f * th.sin()).norm_sqr()
+        };
+        let hats = |th: f64| -> f64 {
+            let mut f = Complex64::new(0.0, 0.0);
+            for s in &segs {
+                let q = 400;
+                let h = s.length / f64::from(q);
+                for m in 0..q {
+                    let zz = s.start[2] + (f64::from(m) + 0.5) * h;
+                    f += current_at(zz) * h * Complex64::from_polar(1.0, k * zz * th.cos());
+                }
+            }
+            (f * th.sin()).norm_sqr()
+        };
+        let directivity_db = |p: &dyn Fn(f64) -> f64| {
+            let n = 720;
+            let dth = std::f64::consts::PI / f64::from(n);
+            let total: f64 = (0..n)
+                .map(|m| {
+                    let th = (f64::from(m) + 0.5) * dth;
+                    p(th) * th.sin() * dth
+                })
+                .sum();
+            10.0 * (2.0 * p(std::f64::consts::FRAC_PI_2) / total).log10()
+        };
+        let (dp, dh) = (directivity_db(&pulse), directivity_db(&hats));
+        println!(
+            "F1.U.n11 linear currents, broadside: pulse-read {dp:.4} dBi, hat-read {dh:.4} dBi"
+        );
+        assert!(
+            (dp - dh).abs() < 0.01,
+            "{dp} against {dh}: a finding (v2.1 §5.3)"
+        );
+        assert!(
+            (dp - 2.16).abs() < 0.05,
+            "a half-wave dipole's directivity: {dp}"
+        );
+    }
+
     trait Bits {
         fn to_bits_pair(&self) -> (u64, u64);
     }
