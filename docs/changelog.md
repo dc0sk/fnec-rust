@@ -107,6 +107,23 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   refused. Its 0.3 mm first form was replaced before any fnec solve because nec2c's
   ladder at that radius did not settle. Developer tooling; no result changes.
 
+- **The Hallén gate judges its loaded and `EX 4` rows, and registers the linear
+  basis's prediction for them** (FND-504/505, #810). The rows of classes
+  `load-lumped`, `load-distributed` and `current-source` (families F9a, F9b, F10;
+  twelve rows) are judged like the straight ones in both passes: the pulse red
+  set gains their nine C1-red rows (60 in all), and all twelve are claimed under
+  C3 (53 claimed). Before any linear solve of them, `holdout.toml` gains a second
+  registration, P7: all twelve pass C1–C4′ with no `waives_c1` and no
+  `waives_c2`, listings allowed, and the four `EX 4` rows equal their one-wire
+  twins' linear Z within 1e-6 Ω. The holdout's guards cover every registered row
+  (an exception approved before its registration's date is refused, `waives_c2`
+  only on a LOW-POWER row, `HALLEN_GATE_HOLDOUT=defer` skips them and fails the
+  run), and a claimed row the linear pass must solve and has no value for now
+  fails instead of skipping every clause. The route table gains R9u (a shunt `NT`
+  on an undriven segment against `LD 4` of its 1/y: 3.53e-6 Ω apart on pulse) and
+  R9w (a `TL` between two wires). `--hallen-basis linear` still refuses loads,
+  `EX 4` and networks. Developer tooling; no result changes.
+
 - **A warning for a mesh coarser than λ/20** (FND-504): fnec's Hallén and MPIE
   solvers converge slowly on a coarse mesh — on a λ/2 dipole at 18 segments per
   wavelength both read the conductance 8 % high, and 26 to 32 % high at 6. A run

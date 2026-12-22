@@ -1,7 +1,7 @@
 # The pre-registered claimed-fix list (design v2.1 sec. 3; PR 3 spec sec. 7.2): variants
-# U, T9, T27, T100, O9, O27 of F1, F2 and the holdout (class holdout) that are
-# JUDGED and not LOW-POWER on the pulse baseline. C3 (d_main - d_fix > 2u) is
-# evaluated on them for a fix subject.
+# U, T9, T27, T100, O9, O27 of F1, F2, F9a, F9b, F10 (from PR 7a, PR 7 spec sec. 4.3)
+# and the holdout (class holdout) that are JUDGED and not LOW-POWER on the pulse
+# baseline. C3 (d_main - d_fix > 2u) is evaluated on them for a fix subject.
 # Written by HALLEN_GATE_BLESS=claimed.
 schema = 1
 
@@ -119,6 +119,54 @@ ledger = "FND-505"
 
 [[claimed]]
 deck = "F2.T100.n31"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F9a.U.n15"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F9a.U.n45"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F9a.T27.n15"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F9a.T27.n45"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F9b.U.n15"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F9b.U.n31"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F9b.T27.n15"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F9b.T27.n31"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F10.U.n15"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F10.U.n31"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F10.T27.n15"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F10.T27.n31"
 ledger = "FND-505"
 
 [[claimed]]
