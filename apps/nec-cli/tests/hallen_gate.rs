@@ -41,7 +41,7 @@
 //! **The linear pass** (PR 6; FND-504/505). Every row is solved a second time with
 //! `--hallen-basis linear`, subject `linear`, judged as a fix and always enforced: no
 //! red pair, no failure. A row's class says what the pass must see (`linear_expect`):
-//! the plain route's classes solve, labelled linear; every other class is refused
+//! the classes of one conductor, straight or bent, solve, labelled linear; every other is refused
 //! with its route's slug. The solved rows' values are pinned in
 //! `baseline-linear.json` (bless `HALLEN_GATE_BLESS=baseline-linear`, from a clean
 //! build of the commit it names) to the pulse baseline's tolerance.
@@ -671,7 +671,9 @@ fn linear_expect(row: &Row) -> Expect {
         "plane-wave" => Expect::Refuse("plane-wave"),
         "ground-contact" => Expect::Refuse("pec-contact"),
         "ground-image" | "ground-finite" => Expect::Refuse("ground-image"),
-        P8_CLASS => Expect::Refuse("conductor-paths"),
+        // PR 8b (PR 8 spec §8.2): one bent conductor. Until the one run of registration
+        // P8 is recorded, `linear_pass_rows` starts none of these.
+        P8_CLASS => Expect::Solve,
         "junction" | "radius-step" => Expect::Refuse("section-graph"),
         other => panic!("{}: class {other:?} has no linear expectation", row.id),
     }
@@ -3147,12 +3149,11 @@ fn the_linear_outcome_table_and_its_checker() {
         *count.entry(key).or_default() += 1;
     }
     let want: BTreeMap<String, usize> = [
-        ("solve", 180),
+        ("solve", 196),
         ("plane-wave", 4),
         ("pec-contact", 4),
         ("ground-image", 6),
         ("usage", 2),
-        ("conductor-paths", 16),
         ("section-graph", 4),
     ]
     .into_iter()
