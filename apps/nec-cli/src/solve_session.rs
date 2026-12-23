@@ -2285,7 +2285,6 @@ pub(super) fn solve_frequency_point(
                 let res = nec_solver::ResidualInputs::plain(
                     h,
                     hallen_rhs.rhs.clone(),
-                    merged_endpoints.clone(),
                     nec_solver::GPU_RESIDENT_BASIS,
                 )
                 .residual(&z_mat, &sol.currents)
@@ -2435,14 +2434,10 @@ pub(super) fn solve_frequency_point(
                     wire_endpoints,
                     &junction_tuples,
                 );
-                let (a, r) = nec_solver::ResidualInputs::plain(
-                    h,
-                    hallen_rhs.rhs.clone(),
-                    sin_endpoints.clone(),
-                    z_mat.basis(),
-                )
-                .residual(&z_mat, &sol.currents)
-                .map_err(|e| e.to_string())?;
+                let (a, r) =
+                    nec_solver::ResidualInputs::plain(h, hallen_rhs.rhs.clone(), z_mat.basis())
+                        .residual(&z_mat, &sol.currents)
+                        .map_err(|e| e.to_string())?;
                 // The sinusoidal solver projects the Hallén matrix it was handed,
                 // and so does its fallback below.
                 solved_basis = Some(z_mat.basis());
@@ -2480,7 +2475,6 @@ pub(super) fn solve_frequency_point(
                     let res2 = nec_solver::ResidualInputs::plain(
                         h2,
                         hallen_rhs.rhs.clone(),
-                        sin_endpoints.clone(),
                         z_mat.basis(),
                     )
                     .residual(&z_mat, &hallen_sol.currents)

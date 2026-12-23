@@ -835,22 +835,91 @@ pub(crate) fn group_sections(
     }
 }
 
-/// Where each straight section of `p` starts, as indices into `p.segs`, closed by
-/// `p.segs.len()`: a new section begins wherever the traversal tangent turns.
+/// Whether the tangent `b` has turned against `a` by more than the solver calls
+/// straight: 4.47e-5 rad, the tolerance of [`crate::corner::parallel`].
+pub(crate) fn turned(a: [f64; 3], b: [f64; 3]) -> bool {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2] < 1.0 - 1e-9
+}
+
+/// Where each straight section of a chain of `n` pieces starts, closed by `n`;
+/// `tangent(i)` is piece `i`'s direction along the walk. The one rule, read by the
+/// path route in both bases ([`section_starts`]) and by the section graph
+/// (FND-515).
+///
+/// A section starts at a bend, where the tangent has [`turned`] against the piece
+/// before, and where it has turned against the section's own first tangent: a wire of
+/// many pieces that turns by less than the tolerance at each join is not straight
+/// once the turns add up. Read against the piece before alone, such a curve was one
+/// section however far it turned, and up to 42 Ω wrong on a λ/2 dipole.
+///
+/// A cut of the second kind is not made where it would leave a section of one piece,
+/// whose one row cannot fix two constants: that piece joins the section before it.
+/// Only the last section before a bend or the end can be that short, since the piece
+/// after a section's first is either within the tolerance of it or a bend. A single
+/// piece between two bends stays a section.
+pub(crate) fn straight_runs(n: usize, tangent: impl Fn(usize) -> [f64; 3]) -> Vec<usize> {
+    let mut starts = vec![0usize];
+    // The start of the open section, and whether a bend made it.
+    let (mut open, mut at_bend) = (0, true);
+    for i in 1..n {
+        let t = tangent(i);
+        let bend = turned(tangent(i - 1), t);
+        if !bend && !turned(tangent(open), t) {
+            continue;
+        }
+        if bend && !at_bend && i - open == 1 {
+            starts.pop();
+        }
+        starts.push(i);
+        (open, at_bend) = (i, bend);
+    }
+    if !at_bend && n - open == 1 {
+        starts.pop();
+    }
+    starts.push(n);
+    starts
+}
+
+/// [`straight_runs`] of the conductor path `p`, as indices into `p.segs`.
 pub(crate) fn section_starts(segs: &[Segment], p: &ConductorPath) -> Vec<usize> {
-    let tangent = |i: usize| {
+    straight_runs(p.segs.len(), |i| {
         let d = segs[p.segs[i]].direction;
         [d[0] * p.signs[i], d[1] * p.signs[i], d[2] * p.signs[i]]
-    };
-    let mut starts = vec![0usize];
-    for i in 1..p.segs.len() {
-        let (a, b) = (tangent(i - 1), tangent(i));
-        if a[0] * b[0] + a[1] * b[1] + a[2] * b[2] < 1.0 - 1e-9 {
-            starts.push(i);
-        }
+    })
+}
+
+/// How far a section's end node may lie off the line of its first tangent before the
+/// section's frame is turned to meet it, as a share of the section's smallest radius
+/// ([`section_tangent`]). The line's error grows as the square of that share: measured
+/// on a U in the linear basis, 7.4 Ω × (offset / radius)², under 1e-9 of `|Z|` here. By
+/// that measurement it could be 1.6e-4; it is not smaller, so that a straight wire whose
+/// cards are rounded to 1e-7 m keeps its result to the bit.
+const FRAME_OFFSET_TOL_RADII: f64 = 1e-4;
+
+/// The direction of a section's frame: the line its transverse term is integrated
+/// along, from its `start` node to its `end` node (FND-515).
+///
+/// That line has to meet both nodes, because the sources of the next section are
+/// singular there. The `first` piece's tangent misses the far one by up to 4.47e-5 of
+/// the section's length where there is an unseen turn in it: 0.13 mm of 3 m, 7.5 Ω on a U
+/// of 0.1 mm wire. It is kept, to the bit, where the end node lies on its line to
+/// [`FRAME_OFFSET_TOL_RADII`] of `radius`, the smallest of the section's pieces.
+pub(crate) fn section_tangent(
+    first: [f64; 3],
+    start: [f64; 3],
+    end: [f64; 3],
+    radius: f64,
+) -> [f64; 3] {
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let chord = [0, 1, 2].map(|i| end[i] - start[i]);
+    let along = dot(chord, first);
+    // The offset as a vector: the difference of two squares would lose 1e-7 m of 10 m.
+    let off = [0, 1, 2].map(|i| chord[i] - along * first[i]);
+    if dot(off, off).sqrt() <= FRAME_OFFSET_TOL_RADII * radius {
+        return first;
     }
-    starts.push(p.segs.len());
-    starts
+    let len = dot(chord, chord).sqrt();
+    chord.map(|x| x / len)
 }
 
 /// Whether every section has the two segments its `(C, D)` needs. One that does
@@ -890,6 +959,18 @@ pub(crate) struct CornerSource {
     pub(crate) seg: Segment,
     pub(crate) col: usize,
     pub(crate) weight: Complex64,
+    /// A ground image: never one of the observing section's own pieces.
+    pub(crate) image: bool,
+}
+
+impl CornerSource {
+    /// Whether this source has a share in the transverse term of the section with the
+    /// frame direction `tan` and the pieces `own`: not where it is parallel to it, and
+    /// not where it is one of the section's own pieces, which are straight by the
+    /// section's definition however the frame lies between them (FND-515).
+    pub(crate) fn acts_on(&self, tan: [f64; 3], own: &[usize]) -> bool {
+        !crate::corner::parallel(tan, &self.seg) && (self.image || !own.contains(&self.col))
+    }
 }
 
 /// Every source the corner term sums over on `ground`: each real segment, and —
@@ -914,6 +995,7 @@ pub(crate) fn corner_sources(
             seg: sg.clone(),
             col: j,
             weight: one,
+            image: false,
         })
         .collect();
     let gamma = match ground {
@@ -934,6 +1016,7 @@ pub(crate) fn corner_sources(
             seg: m,
             col: j,
             weight: -gamma,
+            image: true,
         });
     }
     out
@@ -963,11 +1046,62 @@ pub(crate) fn path_frame(
     }
 }
 
+/// The smallest radius of the pieces `own` of a section.
+pub(crate) fn smallest_radius(segs: &[Segment], own: &[usize]) -> f64 {
+    own.iter()
+        .map(|&m| segs[m].radius)
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// The reference of section `sec` of `p`: arc length, point and frame direction
+/// ([`section_tangent`]). Its corner term is referenced at one node (FND-162 stage
+/// 1b): the first section at its end node, every other at its start node.
+fn section_ref(
+    segs: &[Segment],
+    p: &ConductorPath,
+    starts: &[usize],
+    sec: usize,
+) -> (f64, [f64; 3], [f64; 3]) {
+    // Where a listed segment starts and ends in traversal order.
+    let ends = |i: usize| {
+        let sg = &segs[p.segs[i]];
+        if p.signs[i] > 0.0 {
+            (sg.start, sg.end)
+        } else {
+            (sg.end, sg.start)
+        }
+    };
+    let (first, last) = (starts[sec], starts[sec + 1] - 1);
+    let (start, end) = (ends(first).0, ends(last).1);
+    let d = segs[p.segs[first]].direction;
+    let first_tangent = [
+        d[0] * p.signs[first],
+        d[1] * p.signs[first],
+        d[2] * p.signs[first],
+    ];
+    let tan = section_tangent(
+        first_tangent,
+        start,
+        end,
+        smallest_radius(segs, &p.segs[first..=last]),
+    );
+    if sec == 0 {
+        (p.s_mid[last] + segs[p.segs[last]].length / 2.0, end, tan)
+    } else {
+        (
+            p.s_mid[first] - segs[p.segs[first]].length / 2.0,
+            start,
+            tan,
+        )
+    }
+}
+
 /// The corner-term entries `(row, column, value)` of one straight section of a
 /// conductor path, `rows` its listed segments and `(s_ref, pt, tan)` its
-/// reference (FND-162 stage 4), from every source not parallel to it.
+/// reference (FND-162 stage 4), from every source that acts on it
+/// ([`CornerSource::acts_on`]).
 ///
-/// Entry `e` is source `e / rows.len()` (of the non-parallel ones, in `sources`
+/// Entry `e` is source `e / rows.len()` (of the acting ones, in `sources`
 /// order), row `e % rows.len()`: the source-outer, row-inner order of the loop
 /// this replaced (FND-413), which is the order the entries are applied in
 /// (`linear.rs`) and summed in by `ResidualInputs::residual`. A section whose
@@ -997,6 +1131,7 @@ fn section_corner(
     let sec_len: f64 = rows.clone().map(|i| segs[p.segs[i]].length).sum();
     let par = segs.len() >= par_min;
     let r0 = segs[p.segs[rows.start]].radius;
+    let own = &p.segs[rows.clone()];
     // Exactly one radius: a step within the junction tolerance is still a step.
     if rows.clone().all(|i| segs[p.segs[i]].radius == r0) {
         let frame = path_frame(segs, p, rows.clone(), (s_ref, pt, tan));
@@ -1004,10 +1139,7 @@ fn section_corner(
             .clone()
             .map(|i| frame.dir * (p.s_mid[i] - s_ref))
             .collect();
-        let live: Vec<&CornerSource> = sources
-            .iter()
-            .filter(|src| !crate::corner::parallel(tan, &src.seg))
-            .collect();
+        let live: Vec<&CornerSource> = sources.iter().filter(|src| src.acts_on(tan, own)).collect();
         let pass = |src: &&CornerSource| -> Vec<(usize, usize, Complex64)> {
             let cs = crate::corner::running_cs(&frame, &src.seg, k, r0, &targets);
             rows.clone()
@@ -1025,10 +1157,10 @@ fn section_corner(
         };
         return per_source.into_iter().flatten().collect();
     }
-    // The non-parallel sources and their breakpoints, in `sources` order.
+    // The acting sources and their breakpoints, in `sources` order.
     let live: Vec<(&CornerSource, Vec<f64>)> = sources
         .iter()
-        .filter(|src| !crate::corner::parallel(tan, &src.seg))
+        .filter(|src| src.acts_on(tan, own))
         .map(|src| {
             let breaks: Vec<f64> =
                 crate::corner::source_breaks(s_ref, pt, tan, &src.seg, 0.1 * sec_len)
@@ -1091,12 +1223,6 @@ fn section_layout(
     let mut corner = Vec::new();
     let mut next_group = 0usize;
     for p in paths {
-        // Traversal tangent of each listed segment: its direction, flipped where
-        // the path walks it in reverse.
-        let tangent = |i: usize| {
-            let d = segs[p.segs[i]].direction;
-            [d[0] * p.signs[i], d[1] * p.signs[i], d[2] * p.signs[i]]
-        };
         let starts = section_starts(segs, p);
         if !sections_fit(&starts) {
             return None;
@@ -1108,43 +1234,8 @@ fn section_layout(
             }
         }
         next_group += starts.len() - 1;
-        // Where each listed segment starts and ends in traversal order.
-        let fwd_end = |i: usize| {
-            let sg = &segs[p.segs[i]];
-            if p.signs[i] > 0.0 {
-                sg.end
-            } else {
-                sg.start
-            }
-        };
-        let fwd_start = |i: usize| {
-            let sg = &segs[p.segs[i]];
-            if p.signs[i] > 0.0 {
-                sg.start
-            } else {
-                sg.end
-            }
-        };
-        let nsec = starts.len() - 1;
-        // Each section's corner term is referenced at one node (FND-162 stage
-        // 1b): the first section at its end node, every other at its start node.
-        // `(s_ref, point_ref, tangent)` per section.
-        let refs: Vec<(f64, [f64; 3], [f64; 3])> = (0..nsec)
-            .map(|sec| {
-                let (first, last) = (starts[sec], starts[sec + 1] - 1);
-                let (s_ref, pt) = if sec == 0 {
-                    (
-                        p.s_mid[last] + segs[p.segs[last]].length / 2.0,
-                        fwd_end(last),
-                    )
-                } else {
-                    (
-                        p.s_mid[first] - segs[p.segs[first]].length / 2.0,
-                        fwd_start(first),
-                    )
-                };
-                (s_ref, pt, tangent(first))
-            })
+        let refs: Vec<(f64, [f64; 3], [f64; 3])> = (0..starts.len() - 1)
+            .map(|sec| section_ref(segs, p, &starts, sec))
             .collect();
         // Every section, a straight single-section path included: the transverse
         // divergence of a non-parallel source does not need a shared node, only
@@ -1233,8 +1324,9 @@ fn section_layout(
                 let t_node = frame.dir * (s0 - s_ref);
                 frame.t_far = frame.t_far.max(t_node);
                 let obs_radius = segs[p.segs[ea]].radius;
+                let own = &p.segs[starts[sec]..starts[sec + 1]];
                 for src in sources {
-                    if crate::corner::parallel(tan, &src.seg) {
+                    if !src.acts_on(tan, own) {
                         continue;
                     }
                     let pair =
@@ -1753,8 +1845,6 @@ pub struct ResidualInputs {
     /// ([`crate::linear::hallen_homogeneous`]): the residual is `Z·I − h − rhs`.
     pub homogeneous: Vec<Complex64>,
     pub rhs: Vec<Complex64>,
-    /// `Ok` groups rows by contiguous wire range, `Err` by conductor path.
-    pub grouping: Result<Vec<(usize, usize)>, Vec<usize>>,
     /// The corner term the conductor-path solve adds to the tangential rows, as
     /// additive matrix entries `(row, col, value)` ([`crate::linear::BendLayout`]).
     /// Empty on every route without bends.
@@ -1782,19 +1872,13 @@ pub struct ResidualRow {
 }
 
 impl ResidualInputs {
-    /// Inputs for a route with no corner term: the merged-conductor grouping (the
-    /// GPU-resident solve and the sinusoidal basis use this). `basis` is the basis
+    /// Inputs for a route with no corner term (the GPU-resident solve and the
+    /// sinusoidal basis use this). `basis` is the basis
     /// of the matrix that was solved.
-    pub fn plain(
-        homogeneous: Vec<Complex64>,
-        rhs: Vec<Complex64>,
-        endpoints: Vec<(usize, usize)>,
-        basis: HallenBasis,
-    ) -> Self {
+    pub fn plain(homogeneous: Vec<Complex64>, rhs: Vec<Complex64>, basis: HallenBasis) -> Self {
         Self {
             homogeneous,
             rhs,
-            grouping: Ok(endpoints),
             corner: Vec::new(),
             basis,
             extra_rows: Vec::new(),
@@ -2427,19 +2511,9 @@ fn solve_delta_gap(
         })
     };
     let base = respond(Drive::Deck)?;
-    let grouping = match (linear, grouped) {
-        (Some(l), _) => l.grouping(),
-        (None, Some((path_of, _, _))) => Err(path_of.clone()),
-        (None, None) => Ok(endpoints_and_junctions
-            .as_ref()
-            .expect("plain grouping")
-            .0
-            .clone()),
-    };
     let mut residual = ResidualInputs {
         homogeneous: base.homogeneous,
         rhs: base.rhs,
-        grouping,
         // The solve added these to its matrix (`solve_hallen_paths`); the residual
         // must too, or it measures the corner term instead of the solve (FND-302).
         corner: match (linear, grouped) {
@@ -2587,7 +2661,6 @@ fn solve_current_source_linear(
     let residual = ResidualInputs {
         homogeneous: scaled(unit.homogeneous),
         rhs: scaled(unit.rhs),
-        grouping: linear.grouping(),
         corner: linear.corner().to_vec(),
         basis: z_mat.basis(),
         extra_rows: unit
@@ -2670,6 +2743,10 @@ fn solve_current_source(
         basis: z_mat.basis(),
     })
 }
+
+#[cfg(test)]
+#[path = "hallen_curved_tests.rs"]
+pub(crate) mod curved_tests;
 
 #[cfg(test)]
 mod routing_tests {
@@ -3144,10 +3221,13 @@ mod corner_parallel_tests {
     /// Bent paths (no junction) over PEC, over a finite ground, and in free
     /// space with an acute bend and mixed radii, whose neighbour's endpoints
     /// project inside the section and leave cuts for `graded_breaks`.
-    const DECKS: [&str; 3] = [
+    const DECKS: [&str; 4] = [
         "CE\nGW 1 21 0 0 10 -7 0 3 .001\nGW 2 21 0 0 10 7 0 3 .001\nGE 1\nGN 1\nEX 0 1 1 0 1 0\nFR 0 1 0 0 7.1 0\nEN\n",
         "CE\nGW 1 17 0 0 6 -5 0 2 .001\nGW 2 23 0 0 6 6 0 1 .0015\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 1 0 1 0\nFR 0 1 0 0 7.1 0\nEN\n",
         "CE\nGW 1 15 0 0 0 5 0 0 .001\nGW 2 15 5 0 0 0.5 0 1 .002\nGW 3 9 0.5 0 1 0.5 3 1 .001\nGE\nEX 0 1 8 0 1 0\nFR 0 1 0 0 7.1 0\nEN\n",
+        // A run whose last two pieces turn 4.4e-5 rad each before the bend: the last one
+        // joins the run and is not parallel to its frame, but is no source of it (FND-515).
+        "CE\nGW 1 10 0 0 0 0 0 5 .001\nGW 2 1 0 0 5 .000022 0 5.5 .001\nGW 3 1 .000022 0 5.5 .000066 0 6 .001\nGW 4 9 .000066 0 6 3 0 6 .001\nGE\nEX 0 1 5 0 1 0\nFR 0 1 0 0 7.1 0\nEN\n",
     ];
 
     /// Bent paths whose first straight run joins two radii: by 0.5 mm, and by
@@ -3171,11 +3251,16 @@ mod corner_parallel_tests {
         k: f64,
     ) -> (Vec<(usize, usize, Complex64)>, bool) {
         let mut corner = Vec::new();
+        // A piece of the section itself, known by where it lies: an image lies elsewhere.
+        let in_section = |s: &Segment| {
+            rows.clone()
+                .any(|i| (segs[p.segs[i]].start, segs[p.segs[i]].end) == (s.start, s.end))
+        };
         let r0 = segs[p.segs[rows.start]].radius;
         if rows.clone().all(|i| segs[p.segs[i]].radius == r0) {
             let frame = path_frame(segs, p, rows.clone(), (s_ref, pt, tan));
             for src in sources {
-                if crate::corner::parallel(tan, &src.seg) {
+                if crate::corner::parallel(tan, &src.seg) || in_section(&src.seg) {
                     continue;
                 }
                 let targets: Vec<f64> = rows
@@ -3199,7 +3284,7 @@ mod corner_parallel_tests {
         };
         let sec_len: f64 = rows.clone().map(|i| segs[p.segs[i]].length).sum();
         for src in sources {
-            if crate::corner::parallel(tan, &src.seg) {
+            if crate::corner::parallel(tan, &src.seg) || in_section(&src.seg) {
                 continue;
             }
             let breaks: Vec<f64> =
@@ -3777,12 +3862,7 @@ mod basis_tests {
         }
         let ones = vec![Complex64::new(1.0, 0.0); n];
         let zero = vec![Complex64::new(0.0, 0.0); n];
-        let pulse = ResidualInputs::plain(
-            zero.clone(),
-            ones.clone(),
-            vec![(0, n - 1)],
-            HallenBasis::Pulse,
-        );
+        let pulse = ResidualInputs::plain(zero.clone(), ones.clone(), HallenBasis::Pulse);
         assert_eq!(pulse.residual(&z, &ones), Ok((0.0, 0.0)));
         let z = z.retagged(HallenBasis::Linear);
         assert_eq!(
@@ -3792,8 +3872,7 @@ mod basis_tests {
                 solver: HallenBasis::Pulse,
             })
         );
-        let linear =
-            ResidualInputs::plain(zero, ones.clone(), vec![(0, n - 1)], HallenBasis::Linear);
+        let linear = ResidualInputs::plain(zero, ones.clone(), HallenBasis::Linear);
         assert_eq!(linear.residual(&z, &ones), Ok((0.0, 0.0)));
     }
 }

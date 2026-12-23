@@ -192,7 +192,8 @@ fn every_kind_of_row_is_the_midpoint_rows_functions_on_a_bent_path() {
                 // The transverse term, as the last target of the section's pass.
                 let mut targets = ends.targets(&p.paths()[0], &pieces, &p.midpoints);
                 targets.push(ends.target(&at));
-                let (rows, _) = section_corner(&segs, &p.cols, &ends.frame, p.k, &targets)
+                let own = &p.paths()[0].segs[pieces.clone()];
+                let (rows, _) = section_corner(&segs, &p.cols, &ends.frame, own, p.k, &targets)
                     .expect("a bent path has the term");
                 for (j, e) in rows.last().expect("a row").iter().enumerate() {
                     // An entry that is zero is not in the list.
@@ -365,4 +366,70 @@ fn a_vanishing_bend_is_the_straight_wire() {
             );
         }
     }
+}
+
+/// T1 of FND-515 for this basis, on `hallen_curved_tests`' random curves: both nodes of
+/// every section lie on its frame's line, and the pieces of a section are no sources of
+/// its transverse term. A column whose hat lies wholly inside a section has therefore no
+/// entry in that section's rows, at its midpoints, at a tip or at its far node.
+#[test]
+fn t1_a_curved_paths_sections_meet_their_nodes_and_leave_themselves_out() {
+    use crate::hallen_session::curved_tests as curve;
+    let (mut turned_frames, mut own_off_frame, mut inside) = (0, 0, 0);
+    for seed in 0..5 {
+        let segs = curve::random_chain(seed);
+        let p = PathLinear::new(&segs, curve::F_HZ, &[]).expect("sections of two pieces");
+        let path = &p.paths()[0];
+        let starts = crate::hallen_session::section_starts(&segs, path);
+        curve::check_cuts(
+            &curve::walk(&segs, path),
+            &starts,
+            &mut curve::Seen::default(),
+        );
+        for x in 0..starts.len() - 1 {
+            let frame = section_ends(&segs, path, 0, &p.section_of, &starts, x).frame;
+            let site = |i, side| site_at(&segs, path, 0, &p.section_of, i, side).obs;
+            let ends = [site(starts[x], -1.0), site(starts[x + 1] - 1, 1.0)];
+            for q in ends {
+                let off = curve::off_line(q.point, frame.pt, frame.tan);
+                assert!(
+                    off <= 1e-4 * 0.001,
+                    "seed {seed} section {x}: {off:e} m off"
+                );
+            }
+            turned_frames += usize::from(frame.tan != ends[0].dir);
+            own_off_frame += path.segs[starts[x]..starts[x + 1]]
+                .iter()
+                .filter(|&&m| !crate::corner::parallel(frame.tan, &segs[m]))
+                .count();
+        }
+        // The section a column's hat lies wholly inside, if any.
+        let home: Vec<Option<usize>> = p
+            .cols
+            .iter()
+            .map(|c| {
+                let x = p.section_of[c[0].0];
+                c.iter().all(|e| p.section_of[e.0] == x).then_some(x)
+            })
+            .collect();
+        for &(m, j, _) in p.corner() {
+            assert_ne!(home[j], Some(p.section_of[m]), "seed {seed}: ({m}, {j})");
+        }
+        for (site, row) in &p.tips {
+            let bare = row_at(&site.obs, &segs, &p.cols, p.k);
+            for j in (0..segs.len()).filter(|&j| home[j] == Some(site.section)) {
+                inside += 1;
+                assert_eq!(row[j], bare[j], "seed {seed}: a tip, column {j}");
+            }
+        }
+        for node in p.nodes.iter().step_by(2) {
+            let before = node.terms[0].0;
+            for j in (0..segs.len()).filter(|&j| home[j] == Some(before)) {
+                inside += 1;
+                assert_eq!(node.row[j].norm(), 0.0, "seed {seed}: a node, column {j}");
+            }
+        }
+    }
+    println!("T1 linear: frames turned {turned_frames}, own pieces off their frame {own_off_frame}, {inside} columns inside");
+    assert!(turned_frames > 20 && own_off_frame >= 15 && inside > 500);
 }

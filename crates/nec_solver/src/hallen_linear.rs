@@ -254,7 +254,8 @@ impl SectionEnds {
 
 /// Section `x` of conductor `c`: referenced at its start node, the first at its end node.
 /// So where the conductor bends no tip is a reference; a conductor of one section, which
-/// has no bend, is referenced at its last tip, whose row then has no transverse term.
+/// has no bend, is referenced at its last tip, whose row then has no transverse term. The
+/// frame's direction is [`crate::hallen_session::section_tangent`]'s.
 fn section_ends(
     segs: &[Segment],
     path: &ConductorPath,
@@ -270,7 +271,13 @@ fn section_ends(
     } else {
         (site(first, -1.0), site(last, 1.0))
     };
-    let origin = (reference.s, reference.obs.point, site(first, 0.0).obs.dir);
+    let tan = crate::hallen_session::section_tangent(
+        site(first, 0.0).obs.dir,
+        site(first, -1.0).obs.point,
+        site(last, 1.0).obs.point,
+        crate::hallen_session::smallest_radius(segs, &path.segs[first..=last]),
+    );
+    let origin = (reference.s, reference.obs.point, tan);
     SectionEnds {
         frame: crate::hallen_session::path_frame(segs, path, first..last + 1, origin),
         other,
@@ -283,8 +290,9 @@ fn section_ends(
 /// target along the walk; and beside them the last target's row with the kernel
 /// `sin k(s − s″)`, what the scalar potential takes at a node (`crate::corner`).
 ///
-/// `None` where every piece is parallel to the section: a straight path has no such
-/// term. One pass per source piece serves every target of one radius
+/// `own` are the section's own pieces, which are straight by its definition and so no
+/// sources of its term (FND-515). `None` where every other piece is parallel to the
+/// section: a straight path has no such term. One pass per source piece serves every target of one radius
 /// ([`crate::corner::running_hat_cs`]); which other targets are in the list does not
 /// enter a value's bits. The passes run across the rayon pool from
 /// [`crate::section_graph::CORNER_PARALLEL_MIN_ROWS`] pieces.
@@ -292,6 +300,7 @@ fn section_corner(
     segs: &[Segment],
     cols: &[HatColumn],
     frame: &SectionFrame,
+    own: &[usize],
     k: f64,
     targets: &[(f64, f64)],
 ) -> Option<(Vec<Vec<Complex64>>, Vec<Complex64>)> {
@@ -307,8 +316,8 @@ fn section_corner(
     // Per source piece: the cos-kernel values of its three unit weights at each target,
     // and the last target's with the sin kernel.
     type Units = (Vec<[Complex64; 3]>, [Complex64; 3]);
-    let pass = |src: &Segment| -> Option<Units> {
-        if crate::corner::parallel(frame.tan, src) {
+    let pass = |(p, src): (usize, &Segment)| -> Option<Units> {
+        if crate::corner::parallel(frame.tan, src) || own.contains(&p) {
             return None;
         }
         let mut cos = vec![[zero; 3]; targets.len()];
@@ -326,9 +335,9 @@ fn section_corner(
     };
     let units: Vec<Option<Units>> = if segs.len() >= crate::section_graph::CORNER_PARALLEL_MIN_ROWS
     {
-        segs.par_iter().map(pass).collect()
+        segs.par_iter().enumerate().map(pass).collect()
     } else {
-        segs.iter().map(pass).collect()
+        segs.iter().enumerate().map(pass).collect()
     };
     if units.iter().all(Option::is_none) {
         return None;
@@ -477,12 +486,14 @@ impl<'a> PathLinear<'a> {
         for (x, w) in starts.windows(2).enumerate() {
             let ends = section_ends(segs, path, c, section_of, starts, x);
             let targets = ends.targets(path, &(w[0]..w[1]), midpoints);
-            let Some((mut rows, sin)) = section_corner(segs, cols, &ends.frame, k, &targets) else {
+            let own = &path.segs[w[0]..w[1]];
+            let term = section_corner(segs, cols, &ends.frame, own, k, &targets);
+            let Some((mut rows, sin)) = term else {
                 far.push(None);
                 continue;
             };
             let end = rows.pop().expect("the section's other end");
-            for (&m, row) in path.segs[w[0]..w[1]].iter().zip(&rows) {
+            for (&m, row) in own.iter().zip(&rows) {
                 let sign = midpoints[m].sign;
                 self.corner.extend(
                     (0..segs.len())
@@ -631,14 +642,6 @@ impl<'a> PathLinear<'a> {
             })
             .chain(self.nodes.iter().cloned())
             .collect()
-    }
-
-    /// The residual's row grouping ([`crate::hallen_session::ResidualInputs::grouping`]).
-    pub(crate) fn grouping(&self) -> Result<Vec<(usize, usize)>, Vec<usize>> {
-        match self.paths.as_slice() {
-            [p] if p.is_trivial(self.segs) => Ok(vec![(0, self.segs.len() - 1)]),
-            _ => Err(self.section_of.clone()),
-        }
     }
 
     /// The response to the delta gaps `sources` (segment, volts); `z` is the linear
