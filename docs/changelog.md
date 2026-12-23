@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-12-22
+last_updated: 2026-12-23
 ---
 
 # Changelog
@@ -16,6 +16,19 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ## [Unreleased]
 
 ### Added
+
+- **The Hallén gate judges its bent wires, and registers the linear basis's
+  prediction for them** (FND-504, FND-505, #813). The 16 rows of class `bend`
+  (families F15L, F15U, F15Z, F15V) are judged in both passes: the pulse red set
+  gains three C1-red rows (63 in all) and six rows are claimed under C3 (59). Before
+  any linear solve of a bend, `holdout.toml` registers P8: every judged row passes C1,
+  C2 and C4′ with no waiver, every claimed row C3. The linear pass does not solve a
+  registration's rows until it has a result, except under
+  `HALLEN_GATE_ONE_RUN=<id>`; a content guard refuses decks like these antennas under
+  any spelling; the route table gains five conductor-path rows; and a development
+  family with nec2c limits, not a gate family, is committed under
+  `apps/nec-cli/tests/data/hallen-dev/`. `--hallen-basis linear` still refuses a bent
+  wire. Developer tooling; no result changes.
 
 - **`--hallen-basis linear` takes loads, current sources and networks on its one
   wire** (FND-504, FND-505, #812; experimental). `LD` cards and `--loads-config`,

@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/project/tooling-catalog.md
 status: living
-last_updated: 2026-12-20
+last_updated: 2026-12-23
 ---
 
 # Helper & validation tooling catalog
@@ -55,9 +55,9 @@ layer — they generate references, gate contracts, and benchmark performance.
 | `nec2c-fine-mesh.py` | A deck meshed S× finer with every segment reference at the same point, refusing cards it cannot map and sub-thin-wire meshes (FND-232) |
 | `nec2c-converged-series.py` | nec2c's 1/3/9/…× feedpoint series for a corpus deck as JSON, with its kernel (`--ek`: extended, plus the 9× thin point) — what a converged reference stores (FND-255) |
 | `nec2c-receive-series.py` | nec2c's plane-wave receive currents for a deck at 1/3/9/…× on the extended kernel, read at the original segments, with each multiplier's smallest corner segment/radius flagged under 10 (FND-265, FND-267) |
-| `nec2c-limit.py` | nec2c's extrapolated limit Z∞ and its uncertainty u for each pre-registered family of the Hallén gate (`apps/nec-cli/tests/data/hallen-gate/families.json` → `limits.json`): a ladder of meshes per family, three models over four windows, the monopole control; `plan` prints the runs and their estimated cost, `run` needs nec2c (at most 4 at once), `check` refits the committed points without it (FND-504) |
+| `nec2c-limit.py` | nec2c's extrapolated limit Z∞ and its uncertainty u for each pre-registered family of the Hallén gate (`apps/nec-cli/tests/data/hallen-gate/families.json` → `limits.json`): a ladder of meshes per family, three models over four windows, the monopole control; `plan` prints the runs and their estimated cost, `run` needs nec2c (at most 4 at once), `check` refits the committed points without it (FND-504); `--families-file`/`--limits` point it at the development family in `hallen-dev/` |
 | `test-nec2c-limit.py` | Self-test of `nec2c-limit.py`, no nec2c: estimators on synthetic series and Run 3's points, the ladder and segment/radius refusals, a stub nec2c failing each way, altered real outputs, the control, `check` on altered copies |
-| `hallen-gate-refs.py` | The Hallén gate's decks and nec2c's reading on each (`apps/nec-cli/tests/data/hallen-gate/rows.json` → `decks/`, `refs.json`): `gen` writes one deck per pre-registered row, every variant (T, O, E, G end splits) a split of the uniform deck with feed, loads and observed segment kept in place; `run` needs nec2c (at most 4 at once, refuses uncommitted inputs) and reads Z or F11's centre current with `nec2c-limit.py`'s readers, skipping rows at segment/radius ≤ 8 (NO-REFERENCE) and F10's `EX 4` (its `EX 0` twin's reading); `check` regenerates every deck byte for byte and re-derives `refs.json` without nec2c (FND-504/505) |
+| `hallen-gate-refs.py` | The Hallén gate's decks and nec2c's reading on each (`apps/nec-cli/tests/data/hallen-gate/rows.json` → `decks/`, `refs.json`): `gen` writes one deck per pre-registered row, every variant (T, O, E, G end splits) a split of the uniform deck with feed, loads and observed segment kept in place; `run` needs nec2c (at most 4 at once, refuses uncommitted inputs) and reads Z or F11's centre current with `nec2c-limit.py`'s readers, skipping rows at segment/radius ≤ 8 (NO-REFERENCE) and F10's `EX 4` (its `EX 0` twin's reading); `check` regenerates every deck byte for byte and re-derives `refs.json` without nec2c (FND-504/505); `--data` points it at `hallen-dev/`, development decks that are not gate rows |
 | `test-hallen-gate-refs.py` | Self-test of `hallen-gate-refs.py`, no nec2c: the row table's counts, the splitter's geometry and card remapping, the segment/radius rule, the loaded-deck and tag-aware readers on real outputs, the F10 twins, `check` on altered copies, a stub nec2c that prints, no nec2c on `PATH` |
 | `hat-element-anchors.py` | QUADPACK values of the hat element's integral on seven pairs (self, thin self, unequal adjacent, a thick tip, far half support, off axis, 30 m from a short piece), with no substitution or closed form; the constants pinned in `crates/nec_solver/src/hat_elem.rs`'s reference test. By hand, needs scipy; not in the gate (FND-504/505) |
 
