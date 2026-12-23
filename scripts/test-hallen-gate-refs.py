@@ -41,7 +41,9 @@ def expect(label: str, got, want) -> None:
         failures.append(f"{label}: got {got!r}, want {want!r}")
 
 
-def refused(label: str, fn, *args, says: tuple = ()) -> None:
+def refused(label: str, fn, *args, says: tuple) -> None:
+    if not says:
+        raise AssertionError(f"{label}: a refusal case names the refusal's text")
     try:
         fn(*args)
     except hgr.Refusal as e:
@@ -60,8 +62,39 @@ def accepted(label: str, fn, *args):
         return None
 
 
-def script(*args, env=None) -> int:
-    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=env).returncode
+# Every script run finds an empty directory as its PATH: what this host has installed (nec2c
+# above all) decides no case. A case that needs a stub names its directory, `path=`.
+_NO_TOOLS = tempfile.TemporaryDirectory(prefix="hgr0")
+WRITES = {"run": "--data", "gen": "--data"}
+
+
+def script(*args, path=None) -> tuple[int, str]:
+    """(exit status, stderr). A mode that writes must name a scratch output."""
+    flag = WRITES.get(args[0])
+    if flag is not None and (flag not in args or DATA in Path(args[args.index(flag) + 1]).resolve().parents
+                             or Path(args[args.index(flag) + 1]).resolve() == DATA):
+        raise AssertionError(f"{args}: this mode writes and must be given a scratch {flag}")
+    r = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True,
+                       env=dict(os.environ, PATH=str(path or _NO_TOOLS.name)))
+    return r.returncode, r.stderr
+
+
+def exits(label: str, want: int, *args, says: tuple, path=None) -> None:
+    """The script must exit with `want` (not 0) and name each of `says` on stderr."""
+    if not says or want == 0:
+        raise AssertionError(f"{label}: a refusal case names the refusal's text")
+    code, err = script(*args, path=path)
+    if code != want:
+        failures.append(f"{label}: exit {code}, want {want}; stderr {err.strip()[-300:]!r}")
+    for s in says:
+        if s not in err:
+            failures.append(f"{label}: exit {code}, but stderr {err.strip()[-300:]!r} does not name {s!r}")
+
+
+def passes(label: str, *args) -> None:
+    code, err = script(*args)
+    if code != 0:
+        failures.append(f"{label}: exit {code}, want 0; stderr {err.strip()[-300:]!r}")
 
 
 rows = hgr.load_rows(DATA / "rows.json")
@@ -151,7 +184,7 @@ with tempfile.TemporaryDirectory(prefix="hgrt") as tmp:
         expect(f"7: {rid} is its twin with EX 4", hgr.twin_errors(rid, mine, theirs), [])
         moved = [" ".join(f[:3] + [str(int(f[3]) - 1)] + f[4:]) if f[:2] == ["EX", "4"] else l
                  for l, f in ((l, l.split()) for l in mine)]
-        expect(f"7: {rid} with another segment refused", bool(hgr.twin_errors(rid, moved, theirs)), True)
+        expect(f"7: {rid} with another segment refused", ["is not its twin's" in e for e in hgr.twin_errors(rid, moved, theirs)], [True])
 
     # 4. Segment/radius: the 14 rows of spec sec. 4.3, no other straight row.
     gen = hgr.generate(rows, fams)
@@ -197,7 +230,7 @@ expect("6: centre current on tag 3", accepted("6", hgr.parse, "F11.T27.n15", f11
 refused("6: asked for tag 1", hgr.parse, "F11.T27.n15", f11_deck, f11, "i-centre", dict(obs, tag=1), says=("tag 3",))
 
 # 8. `check` on the committed files, and on altered copies.
-expect("8: check on the committed data", script("check"), 0)
+passes("8: check on the committed data", "check")
 with tempfile.TemporaryDirectory(prefix="hgrt") as tmp:
     tmp = Path(tmp)
 
@@ -209,31 +242,37 @@ with tempfile.TemporaryDirectory(prefix="hgrt") as tmp:
     d = copy_data("byte")
     p = d / "decks/F1.T27.n11.nec"
     p.write_bytes(p.read_bytes().replace(b"0.001\n", b"0.002\n", 1))
-    expect("8: one deck byte changed", script("check", "--data", str(d)), 1)
+    exits("8: one deck byte changed", 1, "check", "--data", str(d),
+          says=("decks/F1.T27.n11.nec differs from its regeneration",))
     d = copy_data("row")
     refs = json.loads((d / "refs.json").read_text())
     refs["rows"].pop("F2.U.n15")
     (d / "refs.json").write_text(json.dumps(refs))
-    expect("8: one refs.json row removed", script("check", "--data", str(d)), 1)
+    exits("8: one refs.json row removed", 1, "check", "--data", str(d),
+          says=("refs.json rows differ from rows.json: missing ['F2.U.n15']",))
     d = copy_data("extra")
     (d / "decks/F1.U.n13.nec").write_text("CM extra\n")
-    expect("8: one extra file in decks/", script("check", "--data", str(d)), 1)
+    exits("8: one extra file in decks/", 1, "check", "--data", str(d),
+          says=("decks/F1.U.n13.nec is not a row's deck",))
     d = copy_data("reading")
     refs = json.loads((d / "refs.json").read_text())
     refs["rows"]["F3.T27.n11"]["nec2c"] = {"value": [84.0, 48.0], "out_sha256": "x", "wall_s": 0}
     (d / "refs.json").write_text(json.dumps(refs))
-    expect("8: a reading on a NO-REFERENCE row", script("check", "--data", str(d)), 1)
+    exits("8: a reading on a NO-REFERENCE row", 1, "check", "--data", str(d),
+          says=("F3.T27.n11: a nec2c reading present",))
 
-    for label, change in (("twice", lambda a: a[0]["rows"].append(a[0]["rows"][0])),
-                          ("not stored", lambda a: a[0]["rows"].append("F1.U.n999")),
-                          ("dirty", lambda a: a[0]["provenance"].update(script_dirty=True))):
+    names = "`added` names a row twice, or one that is not stored"
+    for label, change, said in (("twice", lambda a: a[0]["rows"].append(a[0]["rows"][0]), names),
+                                ("not stored", lambda a: a[0]["rows"].append("F1.U.n999"), names),
+                                ("dirty", lambda a: a[0]["provenance"].update(script_dirty=True),
+                                 "an `added` run's script_dirty is not false")):
         d = copy_data(f"added-{label.replace(' ', '-')}")
         refs = json.loads((d / "refs.json").read_text())
         expect(f"8: refs.json has an `added` run ({label})", len(refs.get("added", [])) >= 1, True)
         if refs.get("added"):
             change(refs["added"])
         (d / "refs.json").write_text(json.dumps(refs))
-        expect(f"8: an `added` run, {label}", script("check", "--data", str(d)), 1)
+        exits(f"8: an `added` run, {label}", 1, "check", "--data", str(d), says=(said,))
 
     # 9. A stub nec2c printing on stderr with exit 0; no nec2c on PATH.
     STUB = """#!/bin/sh
@@ -251,13 +290,11 @@ exit 0
     refused("9: stub printing on stderr", hgr.run_one, "F11.T27.n15", f11_deck.encode(), "i-centre", obs,
             tmp / "run", 0, says=("F11.T27.n15", "printed"))
     os.environ["PATH"] = old_path
-    (tmp / "empty").mkdir()
     d = copy_data("nonec")
-    env = dict(os.environ, PATH=str(tmp / "empty"))
-    expect("9: run without nec2c", script("run", "--data", str(d), env=env), 2)
+    exits("9: run without nec2c", 2, "run", "--data", str(d), says=("missing: nec2c is not on PATH",))
     expect("9: refs.json untouched", (d / "refs.json").read_bytes(), (DATA / "refs.json").read_bytes())
-    # Decided before nec2c is looked for: 1 here can only be that refusal (CI has no nec2c).
-    expect("9: --new-only with nothing new", script("run", "--new-only", "--data", str(d), env=env), 1)
+    exits("9: --new-only with nothing new", 1, "run", "--new-only", "--data", str(d),
+          says=("--new-only: refs.json has every row",))
 
 if failures:
     print(f"test-hallen-gate-refs: {len(failures)} failure(s)", file=sys.stderr)
