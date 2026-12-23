@@ -18,6 +18,12 @@ A family fed at several sources names the one its impedance is read at, `"source
 source, by tag and absolute segment, is read. Without the name, a deck with two
 feedpoint rows is refused.
 
+A family's `observable` is `z`; `i-centre`, the current on a straight wire's centre
+segment; or `i-segment`, the current on the segment `"observe": {"tag": T, "seg": J}`
+names on the family's own deck (DW-v, a bent wire under a plane wave; fine-mesh families
+only). On a mesh S times finer that is segment S·J − (S − 1)/2, the same point of the
+wire, and the row nec2c prints has to be on that tag and at that point.
+
 A `run` over some of the families leaves the other entries as they are. An entry with
 a `provenance` of its own was run apart; one without has the file's.
 
@@ -214,7 +220,40 @@ def named_source(text: str, source: dict | None):
     raise Refusal(f"source tag {source['tag']}: no such GW")
 
 
-def expectation(text: str, ek: bool, observable: str, source: dict | None = None):
+def named_segment(text: str, observe: dict | None):
+    """An observed segment (`tag`, `seg` of this deck) with its absolute number and its
+    midpoint in wavelengths, as nec2c's current table prints them. None without a name."""
+    if observe is None:
+        return None
+    cards = deck_cards(text)
+    wavelength = 299.792458 / float(next(f for f in cards if f[0] == "FR")[5])
+    before = 0
+    for f in cards:
+        if f[0] != "GW":
+            continue
+        n = int(f[2])
+        if int(f[1]) == observe["tag"]:
+            j = observe["seg"]
+            if not 1 <= j <= n:
+                raise Refusal(f"observed segment {j} of tag {f[1]}: the wire has {n}")
+            a, b = tuple(map(float, f[3:6])), tuple(map(float, f[6:9]))
+            at = [(p + (q - p) * (j - 0.5) / n) / wavelength for p, q in zip(a, b)]
+            return {"tag": observe["tag"], "seg": j, "abs_seg": before + j, "at": at}
+        before += n
+    raise Refusal(f"observed segment on tag {observe['tag']}: no such GW")
+
+
+def observed_at(fam: dict, s: int) -> dict | None:
+    """The observed segment of a fine-mesh family on its mesh S times finer."""
+    if fam["observable"] != "i-segment":
+        return None
+    if fam["kind"] != "fine-mesh":
+        raise Refusal(f"{fam['id']}: i-segment is read on a fine-mesh family only")
+    o = fam["observe"]
+    return {"tag": o["tag"], "seg": s * o["seg"] - (s - 1) // 2}
+
+
+def expectation(text: str, ek: bool, observable: str, source: dict | None = None, observe: dict | None = None):
     cards = deck_cards(text)
     fr = [f for f in cards if f[0] == "FR"]
     gn = [f for f in cards if f[0] == "GN"]
@@ -226,6 +265,7 @@ def expectation(text: str, ek: bool, observable: str, source: dict | None = None
         "env": ENV_LINES[int(gn[0][1]) if gn else None],
         "observable": observable,
         "source": named_source(text, source),
+        "observe": named_segment(text, observe),
     }
 
 
@@ -308,7 +348,8 @@ def plan_family(fam: dict, scratch: Path):
             text = point_deck(fam, v, ek, scratch)
             label = f"{fid} {part} {'N' if kind == 'uniform' else 'S'}={v}"
             check_ratio(text, ek, label)
-            runs.append((fid, part, v, ek, text, expectation(text, ek, fam["observable"], fam.get("source"))))
+            runs.append((fid, part, v, ek, text,
+                         expectation(text, ek, fam["observable"], fam.get("source"), observed_at(fam, v))))
     return runs, flags
 
 
@@ -357,9 +398,10 @@ def read_impedance(text: str, label: str, source: dict | None = None) -> complex
     return za
 
 
-def read_current(text: str, seg: int, label: str, tag: int = 1) -> complex:
+def read_current(text: str, seg: int, label: str, tag: int = 1, at: list | None = None) -> complex:
     """I on segment `seg` (nec2c's absolute number) of tag `tag`, read two ways
-    (spec sec. 5.3). The row must be on `tag` at z = 0, the wire's centre."""
+    (spec sec. 5.3). The row must be on `tag` at z = 0, the wire's centre, or at the
+    point `at` (wavelengths), to the four decimals nec2c prints."""
     lines = text.split("\n")
     heads = _section(lines, "CURRENTS AND LOCATION")
     if not heads:
@@ -374,7 +416,11 @@ def read_current(text: str, seg: int, label: str, tag: int = 1) -> complex:
             break
     if found is None:
         raise Refusal(f"{label}: no current row for segment {seg}")
-    if found[1] != str(tag) or found[4] not in ("0.0000", "-0.0000"):
+    if at is not None:
+        if found[1] != str(tag) or any(abs(float(p) - q) > 1.01e-4 for p, q in zip(found[2:5], at)):
+            raise Refusal(f"{label}: segment {seg} is tag {found[1]} at {found[2:5]} wavelengths, "
+                          f"not tag {tag} at {[round(q, 4) for q in at]}")
+    elif found[1] != str(tag) or found[4] not in ("0.0000", "-0.0000"):
         raise Refusal(f"{label}: segment {seg} is tag {found[1]} at z = {found[4]}, not the wire's centre")
     ia = complex(float(found[6]), float(found[7]))
     ib = float(found[8]) * complex(math.cos(math.radians(float(found[9]))), math.sin(math.radians(float(found[9]))))
@@ -411,6 +457,9 @@ def parse_point(text: str, exp: dict, label: str) -> complex:
     check_echo(text, exp, label)
     if exp["observable"] == "i-centre":
         return read_current(text, (exp["segments"] + 1) // 2, label)
+    if exp["observable"] == "i-segment":
+        o = exp["observe"]
+        return read_current(text, o["abs_seg"], label, o["tag"], o["at"])
     return read_impedance(text, label, exp["source"])
 
 

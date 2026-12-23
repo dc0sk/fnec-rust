@@ -558,6 +558,13 @@ fn the_development_antennas_and_single_dipoles_pass() {
         ),
         14.0,
     );
+    pass(
+        "DW-v",
+        "CE\nGW 1 7 -3.7854515 0 2.6386726 0 0 6.4241241 0.001\n\
+         GW 2 7 0 0 6.4241241 3.7854515 0 2.6386726 0.001\n\
+         GE 0\nEX 1 1 1 0 60 20 0\nEN\n",
+        14.0,
+    );
     // DG-a's explicit two-conductor deck, route row R6's twin.
     pass(
         "DG-a's twin",

@@ -10,7 +10,7 @@
 
 Data under `apps/nec-cli/tests/data/hallen-gate/`, or the directory `--data` names:
 `../hallen-dev/` holds the development families DR (PR 8b's acceptance), DL (printed
-only; PR 8 spec sec. 8.4, 17) and PR 9's (DC-L, DG-a, DG-s, DG-f, DG-v, DW-a, DB-2, DB-n;
+only; PR 8 spec sec. 8.4, 17) and PR 9's (DC-L, DG-a, DG-s, DG-f, DG-v, DW-a, DW-v, DB-2, DB-n;
 PR 9 spec sec. 7, 15.10), which are no gate rows. A family's deck path is relative to the gate's directory in either. `rows.json` is the
 pre-registered row set; `families.json` and `families/` give each family's base
 deck; `limits.json` (from `nec2c-limit.py`) its limit. `gen` writes one deck per
@@ -25,7 +25,8 @@ a load and an observed segment stay on the same physical segment:
 `run` regenerates every deck in memory and refuses if any differs from the
 committed file, then runs nec2c (at most 4 at once, in a scratch directory with
 short names; nec2c aborts on a long path) on the committed bytes and reads Z (or
-F11's centre current) with `nec2c-limit.py`'s own readers. A deck with any wire
+F11's centre current, or the current on the segment a family's `observe` names) with
+`nec2c-limit.py`'s own readers. A deck with any wire
 at segment/radius not above 8 is NO-REFERENCE and is not run: a number there
 would be read as a reference. F17 has no limit. F10 (EX 4) takes its twin's
 reading, because nec2c reads EX 4 as a Hertzian source at a point.
@@ -84,7 +85,8 @@ THIN_LIMIT = lim.THIN_LIMIT
 # The variants of one-wire families: code -> (kind, parameter).
 VARIANTS = {"U": ("uniform", None), "T3": ("T", 3), "T9": ("T", 9), "T27": ("T", 27), "T100": ("T", 100),
             "O9": ("O", 9), "O27": ("O", 27), "E9": ("E", 9), "E27": ("E", 27), "G": ("G", None)}
-MULTI_WIRE = {"F15L", "F15U", "F15Z", "F15V", "F16", "F17", "DL-a", "DL-b", "DR-a", "DR-b", "DC-L", "DG-v"}
+MULTI_WIRE = {"F15L", "F15U", "F15Z", "F15V", "F16", "F17", "DL-a", "DL-b", "DR-a", "DR-b", "DC-L", "DG-v",
+              "DW-v"}
 # Multi-wire T27: which GW end is split, (tag or "last", "A" or "B").
 MULTI_SPLITS = {"F15L": [("last", "B")], "F15U": [("last", "B")], "F15Z": [("last", "B")],
                 "F15V": [("last", "B")], "F17": [(1, "A"), (3, "B")]}
@@ -459,6 +461,10 @@ def plan(rows: list, gen: dict, limits: dict, fams: dict) -> dict:
             if meta["centre"] is None:
                 raise Refusal(f"{r['id']}: no observed centre segment")
             entry["observe"] = meta["centre"]
+        elif observable == "i-segment":
+            at = lim.observed_at(fams[r["family"]], mesh_value(r["mesh"]))
+            named = lim.named_segment(text, at)
+            entry["observe"] = {k: named[k] for k in ("tag", "seg", "abs_seg")}
         else:
             entry["feed"] = feed_of(text)
             source = fams[r["family"]].get("source")
@@ -541,10 +547,13 @@ def run_one(rid: str, text: bytes, observable: str, observe, scratch: Path, k: i
 
 
 def parse(rid: str, deck: str, report: str, observable: str, observe, source=None) -> complex:
-    exp = lim.expectation(deck, False, observable, source)
+    exp = lim.expectation(deck, False, observable, source, observe if observable == "i-segment" else None)
     lim.check_echo(report, exp, rid)
     if observable == "i-centre":
         return lim.read_current(report, observe["abs_seg"], rid, observe["tag"])
+    if observable == "i-segment":
+        o = exp["observe"]
+        return lim.read_current(report, o["abs_seg"], rid, o["tag"], o["at"])
     return lim.read_impedance(report, rid, exp["source"])
 
 

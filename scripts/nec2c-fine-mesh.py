@@ -13,7 +13,8 @@ where it was.
 
 Only the cards listed in KNOWN are accepted; anything else is refused, never
 passed through, because a card this script does not map would silently refer to
-a different segment. Refused too: a lumped load on a segment range (NEC applies it to
+a different segment. A plane wave (EX 1, 2, 3) names no segment and passes, one
+direction of it: a sweep's rows are a pattern, not a reference. Refused too: a lumped load on a segment range (NEC applies it to
 each segment, which one sub-segment each cannot reproduce); a tag-0 reference
 with a segment number (an absolute index); and an S that takes a
 wire below NEC's thin-wire limit (segment length / radius > 8 without EK, > 2
@@ -69,6 +70,9 @@ def main():
             if int(f[2]) == 0:
                 fail(f"a tag-0 source names an absolute segment, which this does not map: {line!r}")
             f[3] = seg(f[3])
+        elif card == "EX" and int(f[1]) in (1, 2, 3):
+            if any(int(c) > 1 for c in f[2:4]):
+                fail(f"an incidence sweep is not one plane wave: {line!r}")
         elif card == "EX":
             fail(f"EX type {f[1]} is not mapped: {line!r}")
         elif card == "LD":
