@@ -567,3 +567,27 @@ pub fn assert_report_solved(report: &str, current_rows: usize) {
         "feedpoint current {re} {im}: {row:?}"
     );
 }
+
+/// The current of (tag, seg) from the text report's CURRENTS table.
+pub fn text_current(stdout: &str, tag: u64, seg: u64) -> Option<num_complex::Complex64> {
+    let mut in_table = false;
+    for line in stdout.lines() {
+        if line == "CURRENTS" {
+            in_table = true;
+            continue;
+        }
+        if in_table {
+            let f: Vec<&str> = line.split_whitespace().collect();
+            if f.is_empty() {
+                break;
+            }
+            if f.len() == 6 && f[0].parse() == Ok(tag) && f[1].parse() == Ok(seg) {
+                return Some(num_complex::Complex64::new(
+                    f[2].parse().ok()?,
+                    f[3].parse().ok()?,
+                ));
+            }
+        }
+    }
+    None
+}

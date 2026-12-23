@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Simon Keimer (DC0SK)
 
-//! The development families of the bent-wire work (FND-504/505; PR 8 spec §10, A9): two
-//! bent dipoles whose nec2c limits were committed before the linear basis met them
-//! (`data/hallen-dev`, PR 8a). They are not gate rows and not blind.
+//! The development families of the linear basis (FND-504/505): antennas whose nec2c limits
+//! were committed before the basis met them (`data/hallen-dev`). They are not gate rows
+//! and not blind. The bent-wire work's (PR 8a; PR 8 spec §10, A9):
 //!
 //! - **DR**, a half-wave wire bent 35° at two thirds of its length, fed at its centre
 //!   (DR-a) and beside the bend (DR-b), at two meshes. A9a: linear is closer to the limit
@@ -11,6 +11,12 @@
 //!   (nor than pulse, plus 2u) and C3 (closer than pulse by 2u), `u` the limit's own.
 //! - **DL**, a longer one at high impedance, is printed only: its limit's `2u` is larger
 //!   than half of pulse's own distance, so no clause on it has power.
+//!
+//! PR 9's (PR 9 spec §7, §15.10): contact (DC-L), ground images (DG-a, DG-s, and DG-f over
+//! Sommerfeld ground), a plane wave (DW-a) and an array (DB-2), two meshes each. Every
+//! route of theirs still refuses under the linear basis, so only what a bound needs is
+//! asserted: the limit, its power against pulse, C1 and C3 as the spec has them, pulse
+//! red on C1, and the refusal. The PR that opens a route asserts the clauses on its rows.
 //!
 //! Every distance is printed before anything is asserted.
 
@@ -56,6 +62,8 @@ fn the_linear_basis_on_the_bent_development_families() {
     };
     let (refs, limits) = (json("refs.json"), json("limits.json"));
     let rows = refs["rows"].as_object().expect("rows");
+    let bent = |id: &str| id.starts_with("DR-") || id.starts_with("DL-");
+    let rows: Vec<_> = rows.iter().filter(|(id, _)| bent(id)).collect();
     assert_eq!(rows.len(), 8, "DR and DL, two feeds at two meshes");
     // The spec's bounds on DR (§10 A9b), so a changed file cannot move the clause.
     let bounds = [
@@ -87,7 +95,7 @@ fn the_linear_basis_on_the_bent_development_families() {
             linear.im,
             if low_power { ", LOW-POWER" } else { "" }
         );
-        let Some((_, b1, b3)) = bounds.iter().find(|b| b.0 == id) else {
+        let Some((_, b1, b3)) = bounds.iter().find(|b| b.0 == id.as_str()) else {
             assert!(low_power, "{id}: has power, and no clause");
             continue;
         };
@@ -105,4 +113,145 @@ fn the_linear_basis_on_the_bent_development_families() {
     }
     assert_eq!(judged, 4, "DR's four rows");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// One development row of PR 9: its bounds as the spec has them (§7, §15.10), in ohm or,
+/// on DW-a, relative to the limit, and the slug its linear solve is refused with (`None`:
+/// refused by the parser, Sommerfeld).
+struct Dev9 {
+    id: &'static str,
+    c1: f64,
+    c3: f64,
+    refusal: Option<&'static str>,
+}
+
+#[test]
+fn the_development_antennas_of_the_refused_routes_have_power() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/hallen-dev");
+    let json = |name: &str| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(dir.join(name)).expect("data")).expect("json")
+    };
+    let (refs, limits, rows) = (json("refs.json"), json("limits.json"), json("rows.json"));
+    let dev = |id, c1, c3, refusal| Dev9 {
+        id,
+        c1,
+        c3,
+        refusal,
+    };
+    let table = [
+        dev("DC-L.U.s1", 0.777, 0.458, Some("pec-contact")),
+        dev("DC-L.U.s3", 0.540, 0.160, Some("pec-contact")),
+        dev("DG-a.U.n15", 2.454, 4.377, Some("ground-image")),
+        dev("DG-a.U.n31", 1.713, 2.359, Some("ground-image")),
+        dev("DG-s.U.n15", 1.966, 4.092, Some("ground-image")),
+        dev("DG-s.U.n31", 1.427, 2.204, Some("ground-image")),
+        dev("DG-f.U.n15.somm", 2.182, 4.182, None),
+        dev("DG-f.U.n31.somm", 1.544, 2.237, None),
+        dev("DW-a.U.n15", 0.02062, 0.04491, Some("plane-wave")),
+        dev("DW-a.U.n31", 0.01445, 0.02405, Some("plane-wave")),
+        dev("DB-2.U.n15", 1.386, 3.204, Some("several-conductors")),
+        dev("DB-2.U.n31", 0.966, 1.758, Some("several-conductors")),
+    ];
+    let known: Vec<&str> = table.iter().map(|t| t.id).collect();
+    let committed: Vec<&str> = rows["rows"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .map(|r| r["id"].as_str().expect("id"))
+        .filter(|id| !id.starts_with("DR-") && !id.starts_with("DL-"))
+        .collect();
+    assert_eq!(committed, known, "rows.json against this table");
+    for t in &table {
+        let id = t.id;
+        let row = rows["rows"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .find(|r| r["id"] == id)
+            .expect("row");
+        let deck = dir.join(row["deck"].as_str().expect("deck"));
+        let text = std::fs::read_to_string(&deck).expect("the deck");
+        let parsed = nec_parser::parse(&text).expect("parses").deck;
+        let segs: Vec<Segment> = nec_solver::build_geometry(&parsed).expect("geometry");
+        f15_like::assert_not_family_like(&parsed, &segs, 14e6);
+        let args: Vec<&str> = row["args"]
+            .as_array()
+            .expect("args")
+            .iter()
+            .map(|a| a.as_str().expect("an argument"))
+            .collect();
+        let r = &refs["rows"][id];
+        let observe = r.get("observe").map(|o| {
+            let n = |k: &str| o[k].as_u64().expect("tag and seg");
+            (n("tag"), n("seg"))
+        });
+        let run = |basis: &str| {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_fnec"));
+            cmd.args(["--exec", "cpu", "--hallen-basis", basis])
+                .args(&args);
+            if observe.is_none() {
+                cmd.args(["--output-format", "json"]);
+            }
+            cmd.arg(&deck).output().expect("run fnec")
+        };
+        let out = run("pulse");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{id}: {stderr}");
+        let pulse = if let Some((tag, seg)) = observe {
+            common::text_current(&String::from_utf8_lossy(&out.stdout), tag, seg)
+                .expect("a current")
+        } else {
+            let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+            C::new(
+                v[0]["z_re"].as_f64().expect("z_re"),
+                v[0]["z_im"].as_f64().expect("z_im"),
+            )
+        };
+        let family = &limits["families"][r["limit_family"].as_str().expect("family")];
+        assert_eq!(family["status"], "settled", "{id}");
+        let limit = pair(&family["limit"]);
+        // A current's distances and u are fractions of the limit's size.
+        let (norm, u) = match observe {
+            Some(_) => (limit.norm(), family["u_rel"].as_f64().expect("u_rel")),
+            None => (1.0, family["u"].as_f64().expect("u")),
+        };
+        let d_nec = (pair(&r["nec2c"]["value"]) - limit).norm() / norm;
+        let d_main = (pulse - limit).norm() / norm;
+        let (c1, c3) = (d_nec + 2.0 * u, d_main - 2.0 * u);
+        let low_power = 2.0 * u > d_main / 2.0;
+        println!(
+            "{id}: pulse {:.6} + j{:.6}, d_pulse {d_main:.5} = {:.1} u, d_nec {d_nec:.5}, \
+             u {u:.5}; C1 {c1:.5}, C3 {c3:.5}{}",
+            pulse.re,
+            pulse.im,
+            d_main / u,
+            if low_power { ", LOW-POWER" } else { "" }
+        );
+        // The spec's printed bounds, to their last digit.
+        let digit = if observe.is_some() { 2e-5 } else { 2e-3 };
+        assert!((c1 - t.c1).abs() < digit, "{id}: C1 {c1}");
+        assert!((c3 - t.c3).abs() < digit, "{id}: C3 {c3}");
+        // DC-L at s3 has no power for C2 and C3; pulse is inside C1 on DC-L at both.
+        assert_eq!(low_power, id == "DC-L.U.s3", "{id}: LOW-POWER");
+        assert_eq!(
+            d_main > c1,
+            !id.starts_with("DC-L"),
+            "{id}: pulse red on C1"
+        );
+
+        let out = run("linear");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let (code, sentence) = match t.refusal {
+            Some(slug) => (
+                1,
+                format!("is not implemented for this deck's route ({slug})"),
+            ),
+            None => (
+                2,
+                "--hallen-basis linear is not implemented with --ground-solver sommerfeld".into(),
+            ),
+        };
+        assert_eq!(out.status.code(), Some(code), "{id}: {stderr}");
+        assert!(stderr.contains(&sentence), "{id}: {stderr}");
+    }
 }

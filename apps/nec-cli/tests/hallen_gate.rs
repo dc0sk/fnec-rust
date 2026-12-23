@@ -3,7 +3,7 @@
 
 //! The Hallén gate (FND-504/505; design v2.1 §1, §3, §4; PR 3 spec; PR 6 spec §3).
 //!
-//! Every pre-registered row (`data/hallen-gate/rows.json`, 216 rows on 214 committed
+//! Every pre-registered row (`data/hallen-gate/rows.json`, 222 rows on 220 committed
 //! decks) is solved by the binary under test, serially, and judged against nec2c's
 //! extrapolated limit Z∞ of its family (`limits.json`, from `scripts/nec2c-limit.py`)
 //! with the family's uncertainty u:
@@ -93,7 +93,17 @@ const RUN_TIMEOUT: Duration = Duration::from_secs(120);
 /// `d_ohm` and `bound_ohm` in `expected-red.toml` and the exception file's pinned
 /// distances are compared to this (two printed decimals).
 const PIN_TOL_OHM: f64 = 0.006;
+/// The same on a row read at a current, whose distances (and an exception's `u_ohm`) are
+/// fractions of the limit's size: 0.006 there would be a third of nec2c's distance.
 const PIN_TOL_REL: f64 = 6e-6;
+
+fn pin_tol(current: bool) -> f64 {
+    if current {
+        PIN_TOL_REL
+    } else {
+        PIN_TOL_OHM
+    }
+}
 const SCOPE_OUT_CONTROL: &str = "F1.U.n9";
 const SCOPE_IN_CONTROL: &str = "F1.U.n11";
 const CLAIMABLE: [&str; 6] = ["U", "T9", "T27", "T100", "O9", "O27"];
@@ -101,8 +111,13 @@ const CLAIMABLE: [&str; 6] = ["U", "T9", "T27", "T100", "O9", "O27"];
 /// before any linear solve of their rows.
 /// The F15 families from PR 8a (PR 8 spec §5.3, user decision D2 of 2026-12-23), before
 /// any linear solve of their rows.
-const CLAIMABLE_FAMILIES: [&str; 9] = [
-    "F1", "F2", "F9a", "F9b", "F10", "F15L", "F15U", "F15Z", "F15V",
+/// F11 to F14, DA-y and DA-n from PR 9a (PR 9 spec §6.3, §15.10), before any linear solve
+/// of their rows; F14's default-solver rows are not judged, so never claimed. DA-d is
+/// judged and not claimed: the spec's claims are on the four rows it had measured, and
+/// DA-d had no limit then.
+const CLAIMABLE_FAMILIES: [&str; 15] = [
+    "F1", "F2", "F9a", "F9b", "F10", "F15L", "F15U", "F15Z", "F15V", "F11", "F12", "F13", "F14",
+    "DA-y", "DA-n",
 ];
 /// The row class of the holdout family: judged like `straight`.
 const HOLDOUT: &str = "holdout";
@@ -113,6 +128,29 @@ const P7_CLASSES: [&str; 3] = ["load-lumped", "load-distributed", "current-sourc
 /// The row class of registration P8 (`holdout.toml`), the bent wires: judged like
 /// `straight` from PR 8a on (PR 8 spec §5.2 item 1).
 const P8_CLASS: &str = "bend";
+
+/// The reserved classes judged like `straight` from PR 9a on (PR 9 spec §6, §15.10).
+/// `ground-finite` holds F14's rows under both ground solvers, of which only the
+/// Sommerfeld ones are judged ([`no_reference`]). `junction` and `radius-step` stay
+/// reported (spec §16).
+const P9_CLASSES: [&str; 5] = [
+    "plane-wave",
+    "ground-contact",
+    "ground-image",
+    "ground-finite",
+    "array",
+];
+
+/// Why no limit of nec2c's is a reference for a row whose family has one (PR 9 spec
+/// §8.2, §15.7): the row is printed against F14's limit and F14r's, and enforced against
+/// neither.
+fn no_reference(row: &Row) -> Option<&'static str> {
+    (row.class == "ground-finite" && !row.args.iter().any(|a| a == "sommerfeld")).then_some(
+        "fnec's default finite ground is the reflection-coefficient model: pulse's ladder \
+         n 15 to 1023 passes nec2c's GN 2 limit and leaves it (14.0, 4.8, 1.7, 3.7, 5.4, 6.5, \
+         7.3 u), and is 2 u from its GN 0 limit at n 1023, still drifting",
+    )
+}
 
 /// Whether a row is under the one-run rule, by its class: a registered prediction's
 /// (H1, P7 or P8) or a reserved class (PR 9a), whose registration may still be to come.
@@ -605,27 +643,6 @@ fn stderr_classes(stderr: &str) -> Vec<String> {
     v
 }
 
-/// The centre current of (tag, seg) from the text report's CURRENTS table.
-fn text_current(stdout: &str, tag: u64, seg: u64) -> Option<C> {
-    let mut in_table = false;
-    for line in stdout.lines() {
-        if line == "CURRENTS" {
-            in_table = true;
-            continue;
-        }
-        if in_table {
-            let f: Vec<&str> = line.split_whitespace().collect();
-            if f.is_empty() {
-                break;
-            }
-            if f.len() == 6 && f[0].parse() == Ok(tag) && f[1].parse() == Ok(seg) {
-                return Some(C::new(f[2].parse().ok()?, f[3].parse().ok()?));
-            }
-        }
-    }
-    None
-}
-
 /// The command line of a row: `--exec cpu`, JSON output unless the row reads a
 /// current, the row's own arguments and `extra`.
 fn row_args(g: &Gate, row: &Row, extra: &[&str]) -> Vec<String> {
@@ -641,7 +658,7 @@ fn row_args(g: &Gate, row: &Row, extra: &[&str]) -> Vec<String> {
 /// What a successful run of a row observed. Panics on a malformed one.
 fn observe(g: &Gate, row: &Row, run: &Run) -> Obs {
     let value = if let Some((tag, seg)) = g.refs[&row.id].observe {
-        text_current(&run.stdout, tag, seg)
+        common::text_current(&run.stdout, tag, seg)
             .unwrap_or_else(|| panic!("{}: no current for ({tag}, {seg})", row.id))
     } else {
         let v: serde_json::Value = serde_json::from_str(&run.stdout)
@@ -965,6 +982,7 @@ fn class_of(row_class: &str, fam_status: &str, has_nec: bool, scope_out: bool) -
         && row_class != HOLDOUT
         && !P7_CLASSES.contains(&row_class)
         && row_class != P8_CLASS
+        && !P9_CLASSES.contains(&row_class)
     {
         Class::Reported(row_class.to_string())
     } else {
@@ -1142,7 +1160,7 @@ fn judge(
         let class = class_of(
             &row.class,
             &fam.status,
-            r.nec.is_some(),
+            r.nec.is_some() && no_reference(row).is_none(),
             scope_out.get(&row.id).copied().unwrap_or(false),
         );
         let has_limit = fam.status != "no-limit";
@@ -1296,15 +1314,16 @@ fn judge(
                     } else {
                         (e.nec_ohm, dn)
                     };
-                    if !matches!(pin, Some(p) if (p - want).abs() <= PIN_TOL_OHM) {
+                    if !matches!(pin, Some(p) if (p - want).abs() <= pin_tol(fam.current)) {
                         failures.push(format!(
-                            "{}: {} pins {pin:?}, the centre distance is {want:.4}",
+                            "{}: {} pins {pin:?}, the centre distance is {want:.6}",
                             row.id, e.kind
                         ));
                     }
-                    if (e.u_ohm - fam.u).abs() > 1e-3 || e.u_ohm.is_nan() {
+                    let u_tol = if fam.current { PIN_TOL_REL } else { 1e-3 };
+                    if (e.u_ohm - fam.u).abs() > u_tol || e.u_ohm.is_nan() {
                         failures.push(format!(
-                            "{}: u_ohm {} is not the family's {:.4}",
+                            "{}: u_ohm {} is not the family's {:.6}",
                             row.id, e.u_ohm, fam.u
                         ));
                     }
@@ -1530,18 +1549,14 @@ fn red_errors(found: &[Red], expected: &[Red], current: &BTreeSet<String>) -> Ve
     for (k, r) in &f {
         match e.get(k) {
             None => errs.push(format!(
-                "new red row {} {}: d {:.4} > bound {:.4}",
+                "new red row {} {}: d {:.6} > bound {:.6}",
                 k.0, k.1, r.d, r.bound
             )),
             Some(x) => {
-                let tol = if current.contains(&k.0) {
-                    PIN_TOL_REL
-                } else {
-                    PIN_TOL_OHM
-                };
+                let tol = pin_tol(current.contains(&k.0));
                 if (x.d - r.d).abs() > tol || (x.bound - r.bound).abs() > tol {
                     errs.push(format!(
-                        "{} {}: d {:.4} bound {:.4}, expected-red.toml says {} and {}",
+                        "{} {}: d {:.6} bound {:.6}, expected-red.toml says {} and {}",
                         k.0, k.1, r.d, r.bound, x.d, x.bound
                     ));
                 }
@@ -1569,7 +1584,44 @@ fn opt(v: Option<f64>, w: usize, p: usize) -> String {
     }
 }
 
-fn report(g: &Gate, j: &Judgement, subject: &str) -> String {
+/// The lines the report adds on the rows [`no_reference`] names: the reason, and pulse's
+/// distance to nec2c's limit under each of its two finite-ground models, with the fix's
+/// where the subject has one.
+fn no_reference_lines(g: &Gate, values: &BTreeMap<String, C>) -> Vec<String> {
+    let rows: Vec<&Row> = g
+        .rows
+        .iter()
+        .filter(|r| no_reference(r).is_some())
+        .collect();
+    let mut out: Vec<String> = rows
+        .first()
+        .and_then(|r| no_reference(r))
+        .map(|why| format!("  no reference: {why}"))
+        .into_iter()
+        .collect();
+    let base = g.baseline.as_ref().map(|b| &b.rows);
+    for r in rows {
+        for (lf, model) in [("F14", "GN 2"), ("F14r", "GN 0")] {
+            let fam = &g.fams[lf];
+            let of = |x: Option<C>| match x {
+                Some(x) => {
+                    let d = (x - fam.z).norm();
+                    format!("{d:.4} Ω = {:.1} u", d / fam.u)
+                }
+                None => "—".into(),
+            };
+            out.push(format!(
+                "  {} to nec2c {model} ({lf}): main {}, subject {}; not enforced",
+                r.id,
+                of(base.and_then(|b| b.get(&r.id)).map(|o| o.value)),
+                of(values.get(&r.id).copied())
+            ));
+        }
+    }
+    out
+}
+
+fn report(g: &Gate, j: &Judgement, subject: &str, values: &BTreeMap<String, C>) -> String {
     let mut s = String::new();
     let _ = writeln!(s, "Hallén gate report, subject {subject}");
     let mut by_fam: BTreeMap<String, Vec<&Verdict>> = BTreeMap::new();
@@ -1625,6 +1677,8 @@ fn report(g: &Gate, j: &Judgement, subject: &str) -> String {
             "{:<18} {:<16} {:>8} {:>8} {:>8} {:>8} {:<6} {:>7} {:>7} {:>7}  vs main (corners) | vs nec2c (corners)",
             "row", "class", "d_nec", "d_main", "d_fix", "bound", "C1", "e_nec%", "e_main%", "e_fix%"
         );
+        // A distance relative to a current needs one digit more.
+        let (dp, lp) = if fam.current { (5, 5) } else { (4, 3) };
         for v in vs {
             let bound = v.d_nec.map(|d| d + v.two_u);
             let c1 = match v.fails("C1") {
@@ -1662,7 +1716,7 @@ fn report(g: &Gate, j: &Judgement, subject: &str) -> String {
             let lst = v
                 .listing
                 .iter()
-                .map(|(_, lo, hi, st)| format!("{lo:+.3} … {hi:+.3} {st:?}"))
+                .map(|(_, lo, hi, st)| format!("{lo:+.lp$} … {hi:+.lp$} {st:?}"))
                 .collect::<Vec<_>>()
                 .join(" | ");
             let mut class = v.class.label();
@@ -1679,10 +1733,10 @@ fn report(g: &Gate, j: &Judgement, subject: &str) -> String {
                 "{:<18} {:<16} {} {} {} {} {:<6} {} {} {}  {} {}",
                 v.id,
                 class,
-                opt(v.d_nec, 8, 4),
-                opt(v.d_main, 8, 4),
-                opt(v.d_fix, 8, 4),
-                opt(bound, 8, 4),
+                opt(v.d_nec, 8, dp),
+                opt(v.d_main, 8, dp),
+                opt(v.d_fix, 8, dp),
+                opt(bound, 8, dp),
                 c1,
                 ep(0),
                 ep(1),
@@ -1735,6 +1789,9 @@ fn report(g: &Gate, j: &Judgement, subject: &str) -> String {
                     "  model gap |Z∞(F14) − Z∞(F14r)| = {:.3} Ω (nec2c's GN 2 against its GN 0)",
                     (a.z - b.z).norm()
                 );
+            }
+            for l in no_reference_lines(g, values) {
+                let _ = writeln!(s, "{l}");
             }
         }
     }
@@ -1862,20 +1919,22 @@ fn write_baseline(g: &Gate, live: &BTreeMap<String, Obs>, file: &str) {
     std::fs::write(data_dir().join(file), text).unwrap_or_else(|e| panic!("write {file}: {e}"));
 }
 
-fn write_expected_red(commit: &str, red: &[Red]) {
+fn write_expected_red(commit: &str, red: &[Red], current: &BTreeSet<String>) {
     let mut s = String::from(
         "# The pulse basis's red set on the Hallén gate (FND-504/505). Written by\n\
          # HALLEN_GATE_BLESS=expected-red; the diff is the review. d_ohm is d_fix and\n\
-         # bound_ohm the clause's bound (C1: d_nec + 2u), compared to 0.006.\n",
+         # bound_ohm the clause's bound (C1: d_nec + 2u), compared to 0.006. On F11's rows,\n\
+         # read at a current, both are fractions of the limit's size, compared to 6e-6.\n",
     );
     let _ = writeln!(
         s,
         "schema = 1\nsubject = \"pulse\"\nbaseline_commit = \"{commit}\""
     );
     for r in red {
+        let p = if current.contains(&r.deck) { 6 } else { 2 };
         let _ = write!(
             s,
-            "\n[[red]]\ndeck = \"{}\"\nclause = \"{}\"\nd_ohm = {:.2}\nbound_ohm = {:.2}\n",
+            "\n[[red]]\ndeck = \"{}\"\nclause = \"{}\"\nd_ohm = {:.p$}\nbound_ohm = {:.p$}\n",
             r.deck, r.clause, r.d, r.bound
         );
     }
@@ -1886,8 +1945,8 @@ fn write_claimed(claimed: &BTreeMap<String, String>, g: &Gate) {
     let mut s = String::from(
         "# The pre-registered claimed-fix list (design v2.1 sec. 3; PR 3 spec sec. 7.2): variants\n\
          # U, T9, T27, T100, O9, O27 of F1, F2, F9a, F9b, F10 (from PR 7a, PR 7 spec sec. 4.3),\n\
-         # F15L, F15U, F15Z, F15V (from PR 8a, PR 8 spec sec. 5.3) and the holdout (class\n\
-         # holdout) that are JUDGED and not LOW-POWER on the pulse baseline, less a T27 row on\n\
+         # F15L, F15U, F15Z, F15V (from PR 8a, PR 8 spec sec. 5.3), F11 to F14, DA-y, DA-n\n\
+         # (from PR 9a, PR 9 spec sec. 6.3 and 15.10) and the holdout (class holdout) that are JUDGED and not LOW-POWER on the pulse baseline, less a T27 row on\n\
          # which pulse is no farther from the limit than on its U twin at the same mesh (user\n\
          # decision D2 (d) of 2026-12-23): it drops F15Z.T27.s1 and F15V.T27.s1. The exclusion\n\
          # is scoped to T27: nine T9/O27 rows also have pulse closer than their U twin (F1.T9\n\
@@ -1999,10 +2058,10 @@ fn pulse_red_set_equals_expected_red() {
         },
         &claimed,
     );
-    let text = report(&g, &j, "pulse");
+    let text = report(&g, &j, "pulse", &pulse);
     println!("{text}");
     if bless == "expected-red" {
-        write_expected_red(&base.commit, &j.red);
+        write_expected_red(&base.commit, &j.red, &current_rows(&g));
         panic!("expected-red.toml written; re-run without HALLEN_GATE_BLESS");
     }
     let rule = claimed_by_rule(&g, &j);
@@ -2087,7 +2146,7 @@ fn pulse_red_set_equals_expected_red() {
         },
         &claimed,
     );
-    let ltext = report(&g, &jl, "linear");
+    let ltext = report(&g, &jl, "linear", &values);
     println!("{ltext}");
     if let Ok(p) = std::env::var("HALLEN_GATE_REPORT") {
         std::fs::write(&p, format!("{text}\n{ltext}")).unwrap_or_else(|e| panic!("write {p}: {e}"));
@@ -2406,9 +2465,23 @@ fn classes_follow_the_table() {
     );
     // P8's class from PR 8a on (PR 8 spec §5.2 item 1).
     assert_eq!(class_of("bend", "settled", true, false), Class::Judged);
+    // PR 9's from PR 9a on (PR 9 spec §6, §15.10); junction above and radius-step stay.
+    for class in [
+        "plane-wave",
+        "ground-contact",
+        "ground-image",
+        "ground-finite",
+        "array",
+    ] {
+        assert_eq!(
+            class_of(class, "settled", true, false),
+            Class::Judged,
+            "{class}"
+        );
+    }
     assert_eq!(
-        class_of("plane-wave", "settled", true, false),
-        Class::Reported("plane-wave".into())
+        class_of("radius-step", "settled", true, false),
+        Class::Reported("radius-step".into())
     );
     // Out of scope and no reference: NO-REFERENCE.
     assert_eq!(
@@ -3133,7 +3206,7 @@ fn the_registrations_are_listed_and_guarded() {
         ],
         "P8's claims"
     );
-    assert!(report(&g, &j, "pulse").contains(" HO "));
+    assert!(report(&g, &j, "pulse", &BTreeMap::new()).contains(" HO "));
     // The date guard, through the judge on a fix subject, on a row of each.
     let (main, scope) = base_values(&g);
     let date_fail = |id: &str, approved: &str| {
@@ -3203,6 +3276,7 @@ fn the_linear_outcome_table_and_its_checker() {
         ("ground-image", 6),
         ("usage", 2),
         ("section-graph", 4),
+        ("several-conductors", 6),
     ]
     .into_iter()
     .map(|(k, n)| (k.to_string(), n))
@@ -3622,8 +3696,7 @@ fn an_unresulted_registration_is_not_run_without_its_name() {
 /// Test 19: no row of a reserved class is started in the linear pass without a result or
 /// `HALLEN_GATE_ONE_RUN` naming its registration (PR 9 spec §8.2, §16; the hazard PR 8a
 /// closed for F15). The classes are written here by hand, not read from the table under
-/// test. Real rows and one injected row per class, `array` before it has any; nothing
-/// here starts `fnec`.
+/// test. Real rows and one injected row per class; nothing here starts `fnec`.
 #[test]
 fn no_reserved_row_is_started_without_a_result_or_its_one_run() {
     const CLASSES: [&str; 7] = [
@@ -3711,4 +3784,110 @@ fn no_reserved_row_is_started_without_a_result_or_its_one_run() {
         g.registrations.pop();
         g.rows.pop();
     }
+}
+
+/// Test 20: F14's two default-solver rows are printed against both of nec2c's ground
+/// models and enforced against neither (PR 9 spec §8.2, §15.7), whatever the subject
+/// reads there; the Sommerfeld rows on the same decks are judged.
+#[test]
+fn the_default_ground_rows_are_reported_and_never_enforced() {
+    let g = load();
+    let (main, scope) = base_values(&g);
+    let default: Vec<&str> = g
+        .rows
+        .iter()
+        .filter(|r| no_reference(r).is_some())
+        .map(|r| r.id.as_str())
+        .collect();
+    assert_eq!(default, ["F14.U.n15", "F14.U.n31"]);
+    // A subject far off on both kinds.
+    let mut far = main.clone();
+    for id in ["F14.U.n15", "F14.U.n31", "F14.U.n15.somm", "F14.U.n31.somm"] {
+        *far.get_mut(id).expect("row") += C::new(50.0, 0.0);
+    }
+    for is_fix in [false, true] {
+        let j = judge(
+            &g,
+            &scope,
+            &main,
+            &Subject {
+                values: &far,
+                is_fix,
+                must_have: None,
+            },
+            &claimed_set(&g),
+        );
+        let class = |id: &str| &j.rows.iter().find(|v| v.id == id).expect("row").class;
+        let c1 = |id: &str| j.red.iter().any(|r| r.deck == id && r.clause == "C1");
+        for id in default.iter().copied() {
+            assert_eq!(*class(id), Class::NoReference, "{id}");
+            assert!(!j.red.iter().any(|r| r.deck == id), "{id} enforced");
+            assert!(!j.failures.iter().any(|f| f.contains(&format!("{id}:"))));
+            let somm = format!("{id}.somm");
+            assert_eq!(*class(&somm), Class::Judged, "{somm}");
+            assert!(c1(&somm), "{somm} is enforced");
+        }
+        let text = report(&g, &j, "far", &far);
+        for id in default.iter().copied() {
+            for lf in ["GN 2 (F14)", "GN 0 (F14r)"] {
+                assert!(text.contains(&format!("{id} to nec2c {lf}: main ")), "{id}");
+            }
+        }
+    }
+}
+
+/// Test 21: on a row read at a current an exception's pins are fractions of the limit's
+/// size and compared to 6e-6, not to an ohm row's 0.006, which is a third of nec2c's
+/// own distance there; and C4′, a clause on a conductance, is not evaluated there.
+#[test]
+fn exception_pins_on_a_current_row_are_relative() {
+    let (cur, ohm) = ("F11.U.n15", "F1.T27.n11");
+    let pinned = |id: &str, slip: f64, u_slip: f64| -> Vec<String> {
+        let mut g = load();
+        g.rows.retain(|r| r.id == id);
+        let (main, scope) = base_values(&g);
+        let fam = g.fams[&g.refs[id].limit_family].clone();
+        let norm = if fam.current { fam.z.norm() } else { 1.0 };
+        let dn = (g.refs[id].nec.expect("nec") - fam.z).norm() / norm;
+        // A fix a little further from the limit than nec2c, at every corner.
+        let fix = fam.z + (g.refs[id].nec.expect("nec") - fam.z) * 1.2;
+        g.exceptions = vec![Entry {
+            deck: id.into(),
+            kind: "worse-than-nec2c".into(),
+            nec_ohm: Some(dn + slip),
+            measured_ohm: 1.2 * dn,
+            ceiling_ohm: 1.2 * dn + fam.u,
+            u_ohm: fam.u + u_slip,
+            ledger: "FND-504".into(),
+            approved: "2027-01-05 user".into(),
+            ..Entry::default()
+        }];
+        // The dates of registered rows are test 13's.
+        g.registrations
+            .iter_mut()
+            .for_each(|r| r.date = "2026-01-01".into());
+        let j = judge(
+            &g,
+            &scope,
+            &main,
+            &Subject {
+                values: &[(id.to_string(), fix)].into(),
+                is_fix: true,
+                must_have: None,
+            },
+            &BTreeSet::new(),
+        );
+        assert_eq!(j.rows[0].class, Class::Judged, "{id}");
+        assert_eq!(j.rows[0].fails("C4'").is_some(), !fam.current, "{id}: C4′");
+        j.failures
+            .into_iter()
+            .filter(|f| f.contains("pins") || f.contains("u_ohm"))
+            .collect()
+    };
+    assert_eq!(pinned(cur, 0.0, 0.0), Vec::<String>::new());
+    assert_eq!(pinned(cur, 5e-6, 5e-6), Vec::<String>::new());
+    assert_eq!(pinned(cur, 7e-6, 0.0).len(), 1, "a pin 7e-6 off");
+    assert_eq!(pinned(cur, 0.0, 7e-6).len(), 1, "a u 7e-6 off");
+    assert_eq!(pinned(ohm, 5e-3, 0.9e-3), Vec::<String>::new());
+    assert_eq!(pinned(ohm, 7e-3, 0.0).len(), 1, "an ohm row's pin 7e-3 off");
 }
