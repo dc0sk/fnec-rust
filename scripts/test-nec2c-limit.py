@@ -39,7 +39,9 @@ def expect(label: str, got, want) -> None:
         failures.append(f"{label}: got {got!r}, want {want!r}")
 
 
-def refused(label: str, fn, *args, says: tuple = ()) -> None:
+def refused(label: str, fn, *args, says: tuple) -> None:
+    if not says:
+        raise AssertionError(f"{label}: a refusal case names the refusal's text")
     try:
         fn(*args)
     except lim.Refusal as e:
@@ -58,8 +60,39 @@ def accepted(label: str, fn, *args):
         return None
 
 
-def script(*args, env=None) -> int:
-    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=env).returncode
+# Every script run finds an empty directory as its PATH: what this host has installed (nec2c
+# above all) decides no case. A case that needs a stub names its directory, `path=`.
+_NO_TOOLS = tempfile.TemporaryDirectory(prefix="n2c0")
+WRITES = {"run": "--limits"}
+
+
+def script(*args, path=None) -> tuple[int, str]:
+    """(exit status, stderr). A mode that writes must name a scratch output."""
+    flag = WRITES.get(args[0])
+    if flag is not None and (flag not in args or lim.DATA in Path(args[args.index(flag) + 1]).resolve().parents
+                             or Path(args[args.index(flag) + 1]).resolve() == lim.DATA):
+        raise AssertionError(f"{args}: this mode writes and must be given a scratch {flag}")
+    r = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True,
+                       env=dict(os.environ, PATH=str(path or _NO_TOOLS.name)))
+    return r.returncode, r.stderr
+
+
+def exits(label: str, want: int, *args, says: tuple, path=None) -> None:
+    """The script must exit with `want` (not 0) and name each of `says` on stderr."""
+    if not says or want == 0:
+        raise AssertionError(f"{label}: a refusal case names the refusal's text")
+    code, err = script(*args, path=path)
+    if code != want:
+        failures.append(f"{label}: exit {code}, want {want}; stderr {err.strip()[-300:]!r}")
+    for s in says:
+        if s not in err:
+            failures.append(f"{label}: exit {code}, but stderr {err.strip()[-300:]!r} does not name {s!r}")
+
+
+def passes(label: str, *args) -> None:
+    code, err = script(*args)
+    if code != 0:
+        failures.append(f"{label}: exit {code}, want 0; stderr {err.strip()[-300:]!r}")
 
 
 D1 = [81, 121, 161, 243, 323, 405, 485, 647, 809, 971, 1215]
@@ -104,13 +137,16 @@ expect("3: 38 legacy points", sum(len(d["pts"]) for d in legacy.values()), 38)
 
 # 4. The ladder rule.
 SHORT = {"reason": "test", "approved": "test"}
-refused("4: 7 points", lim.ladder_flags, [100, 150, 200, 300, 500, 700, 1000], None, "T")
+refused("4: 7 points", lim.ladder_flags, [100, 150, 200, 300, 500, 700, 1000], None, "T",
+        says=("ladder of 7 points", "at least 8"))
 F4 = [81, 121, 161, 243, 323, 405, 485, 647, 809]
-refused("4: 9 points over 9.988 without short", lim.ladder_flags, F4, None, "T")
+refused("4: 9 points over 9.988 without short", lim.ladder_flags, F4, None, "T",
+        says=("ladder of 9 points over 9.988",))
 expect("4: 9 points over 9.988 with short", accepted("4", lim.ladder_flags, F4, SHORT, "T"), ["SHORT-LADDER(span)"])
-refused("4: 5 points with short", lim.ladder_flags, [41, 61, 81, 101, 121], SHORT, "T")
+refused("4: 5 points with short", lim.ladder_flags, [41, 61, 81, 101, 121], SHORT, "T",
+        says=("short ladder of 5 points",))
 refused("4: a short family with 8 points over a decade", lim.ladder_flags,
-        [81, 121, 161, 243, 323, 405, 485, 810], SHORT, "T")
+        [81, 121, 161, 243, 323, 405, 485, 810], SHORT, "T", says=("stale marking",))
 expect("4: 8 points over a decade", accepted("4", lim.ladder_flags, [81, 121, 161, 243, 323, 405, 485, 810], None, "T"), [])
 expect("4: F3's 6 points over 3.2", accepted("4", lim.ladder_flags, [41, 61, 81, 101, 121, 131], SHORT, "T"),
        ["SHORT-LADDER(points,span)"])
@@ -121,12 +157,12 @@ def wire(ratio, n=10, r=0.001):
     return f"CM t\nCE\nGW 1 {n} 0 0 0 0 0 {ratio * n * r:.9f} {r}\nGE 0\nEX 0 1 1 0 1 0\nFR 0 1 0 0 14 0\nXQ\nEN\n"
 
 
-refused("5: thin at 7.9", lim.check_ratio, wire(7.9), False, "T")
-refused("5: EK at 1.9", lim.check_ratio, wire(1.9), True, "T")
+refused("5: thin at 7.9", lim.check_ratio, wire(7.9), False, "T", says=("wire 1 at", "7.900, not above 8"))
+refused("5: EK at 1.9", lim.check_ratio, wire(1.9), True, "T", says=("wire 1 at", "1.900, not above 2"))
 expect("5: thin at 8.02", accepted("5", lim.check_ratio, wire(8.02), False, "T") is not None, True)
 expect("5: EK at 2.2", accepted("5", lim.check_ratio, wire(2.2), True, "T") is not None, True)
-two = wire(20.0).replace("GE 0", "GW 2 10 1 0 0 1 0 0.0079 0.001\nGE 0")
-refused("5: the second wire at 7.9", lim.check_ratio, two, False, "T")
+two = wire(20.0).replace("GE 0", "GW 2 10 1 0 0 1 0 0.079 0.001\nGE 0")
+refused("5: the second wire at 7.9", lim.check_ratio, two, False, "T", says=("wire 2 at", "7.900"))
 
 # 6. A stub nec2c: each way a run can fail is refused, naming family and point.
 fams = {f["id"]: f for f in json.loads((lim.DATA / "families.json").read_text())["families"]}
@@ -152,9 +188,11 @@ with tempfile.TemporaryDirectory(prefix="n2ct") as tmp:
     os.environ["STUB_FIXTURE"] = str(FIX / "F09b-n81.out")
     text = lim.point_deck(fams["F9b"], 81, False, tmp)
     run = ("F9b", "thin", 81, False, text, lim.expectation(text, False, "z"))
-    for k, mode in enumerate(("exit1", "stderr", "stdout", "noblock")):
+    for k, (mode, text_said) in enumerate((("exit1", "nec2c exit 1"), ("stderr", "printed on a good run: 'a warning'"),
+                                           ("stdout", "printed on a good run: 'a note'"),
+                                           ("noblock", "no ANTENNA INPUT PARAMETERS block"))):
         os.environ["STUB_MODE"] = mode
-        refused(f"6: stub {mode}", lim.run_point, run, tmp / "run", k, None, says=("F9b", "81"))
+        refused(f"6: stub {mode}", lim.run_point, run, tmp / "run", k, None, says=("F9b", "81", text_said))
     os.environ["STUB_MODE"] = "good"
     pt = accepted("6: stub good", lim.run_point, run, tmp / "run", 9, None)
     expect("6: the good stub's Z", pt and pt["value"], [86.486, 51.453])
@@ -173,12 +211,16 @@ refused("7: current altered by 1 %", lim.read_impedance, "\n".join(lines), "F9b 
 # 8. The echo must be the request (through parse_point, as a run reads it).
 expect("8: the fixture's echo", accepted("8", lim.parse_point, f9b, f9b_exp, "F9b N=81"), complex(86.486, 51.453))
 refused("8: another segment count", lim.parse_point, f9b.replace("TOTAL SEGMENTS USED: 81", "TOTAL SEGMENTS USED: 83"),
-        f9b_exp, "F9b N=81")
-refused("8: EK asked, kernel line absent", lim.parse_point, f9b, dict(f9b_exp, ek=True), "F9b N=81")
+        f9b_exp, "F9b N=81", says=("expected 81 segments",))
+refused("8: EK asked, kernel line absent", lim.parse_point, f9b, dict(f9b_exp, ek=True), "F9b N=81",
+        says=("extended kernel not echoed",))
 refused("8: an LD deck echoing NOT LOADED", lim.parse_point,
-        f9b.replace("ANTENNA ENVIRONMENT", "THIS STRUCTURE IS NOT LOADED\n ANTENNA ENVIRONMENT", 1), f9b_exp, "F9b N=81")
-refused("8: another ground", lim.parse_point, f9b, dict(f9b_exp, env="PERFECT GROUND"), "F9b N=81")
-refused("8: another frequency", lim.parse_point, f9b, dict(f9b_exp, frequency=14.1), "F9b N=81")
+        f9b.replace("ANTENNA ENVIRONMENT", "THIS STRUCTURE IS NOT LOADED\n ANTENNA ENVIRONMENT", 1), f9b_exp, "F9b N=81",
+        says=("loading echo (NOT LOADED)",))
+refused("8: another ground", lim.parse_point, f9b, dict(f9b_exp, env="PERFECT GROUND"), "F9b N=81",
+        says=("expected 'PERFECT GROUND'",))
+refused("8: another frequency", lim.parse_point, f9b, dict(f9b_exp, frequency=14.1), "F9b N=81",
+        says=("echo frequency", "deck 14.1"))
 
 # 9. The F11 current at the centre, read two ways.
 f11 = (FIX / "F11-n81.out").read_text()
@@ -230,7 +272,7 @@ expect("11: limits apart by more than the summed u",
        lim.ek_agrees(thin, block([(41, [80.0, 45.0])], [84.0, 49.81], 1.0)), False)
 
 # 12, 13. `check` on the committed data, on an altered limits copy and an altered families copy.
-expect("12: check on the committed limits.json", script("check"), 0)
+passes("12: check on the committed limits.json", "check")
 with tempfile.TemporaryDirectory(prefix="n2ct") as tmp:
     tmp = Path(tmp)
     data = json.loads((lim.DATA / "limits.json").read_text()) if (lim.DATA / "limits.json").is_file() else None
@@ -238,23 +280,23 @@ with tempfile.TemporaryDirectory(prefix="n2ct") as tmp:
     bad = copy.deepcopy(data or {"families": {"F5": {"ladder": [{"value": [0.0]}] * 4}}})
     bad["families"]["F5"]["ladder"][3]["value"][0] += 0.001
     (tmp / "limits.json").write_text(json.dumps(bad))
-    expect("12: one F5 value moved by 0.001", script("check", "--limits", str(tmp / "limits.json")), 1)
+    exits("12: one F5 value moved by 0.001", 1, "check", "--limits", str(tmp / "limits.json"),
+          says=("F5: stored limit is not its refit",))
     fdoc = json.loads((lim.DATA / "families.json").read_text())
     next(f for f in fdoc["families"] if f["id"] == "F5")["ladder"].pop(4)
     (tmp / "families.json").write_text(json.dumps(fdoc))
-    expect("13: families.json with one ladder entry removed",
-           script("check", "--families-file", str(tmp / "families.json")), 1)
+    exits("13: families.json with one ladder entry removed", 1, "check", "--families-file",
+          str(tmp / "families.json"), says=("F5: ladder", "against families.json"))
 
-    # 14. No nec2c on PATH: `run` exits 2.
-    (tmp / "empty").mkdir()
-    env = dict(os.environ, PATH=str(tmp / "empty"))
-    expect("14: run without nec2c", script("run", "--families", "F1", "--limits", str(tmp / "out.json"), env=env), 2)
+    # 14. No nec2c on PATH: `run` exits 2 (asked before the runs, and again by a run itself: either alone keeps this).
+    exits("14: run without nec2c", 2, "run", "--families", "F1", "--limits", str(tmp / "out.json"),
+          says=("missing: nec2c is not on PATH",))
     expect("14: nothing written", (tmp / "out.json").exists(), False)
 
     # 15. Refused arguments (on a scratch output, so a refusal that stops working writes nothing committed).
     out = ("--families", "F1", "--limits", str(tmp / "out15.json"))
-    expect("15: --jobs 5", script("run", "--jobs", "5", *out), 1)
-    expect("15: --keep /tmp/x", script("run", "--keep", "/tmp/x", *out), 1)
+    exits("15: --jobs 5", 1, "run", "--jobs", "5", *out, says=("--jobs 5: 1 to 4",))
+    exits("15: --keep /tmp/x", 1, "run", "--keep", "/tmp/x", *out, says=("--keep /tmp/x: not under /tmp",))
     expect("15: nothing written", (tmp / "out15.json").exists(), False)
 
 if failures:

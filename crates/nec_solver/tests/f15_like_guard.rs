@@ -441,7 +441,7 @@ fn every_reserved_gate_deck_panics() {
             .expect("json");
     let mut seen = std::collections::BTreeSet::new();
     for r in rows["rows"].as_array().expect("rows") {
-        if reserved_classes::reserved_slug(r["class"].as_str().expect("class")).is_none() {
+        if reserved_classes::reserved_refusal(r["class"].as_str().expect("class")).is_none() {
             continue;
         }
         let text =

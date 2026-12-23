@@ -317,6 +317,13 @@ f12 = [
 ]
 c4 = "C4' can fail only on the two U rows, with a definite negative G error (below -0.74 %); on the T27 rows nec2c's error is not definite"
 
+[registered.result]
+date = "2026-12-23"
+result_commit = "10f6f87a3df9fa15a2b66ff8b265985f85fce496"
+report_sha256 = "6ae1d9bba9f40278cc851fd4e238311c4cafdf0a2a5e86fa4aafb758ca34b9c7"
+values_sha256 = "184671ce689e23ee6fbac7ad7df62187f6c44858c733f2f9c8aca6e5bbbac039"
+text = "The prediction holds: each of the four grounded decks reads its derived value to the last bit (tolerance 1e-9). All green on C1, C2, C3 and C4', no waiver: d_fix 0.3366 / 0.3124 / 0.4043 / 0.2821 ohm (U.n7, U.n15, T27.n7, T27.n15); smallest margins C1 F12.T27.n7, 0.4043 < 0.6256 (1.51 u), and C3 F12.U.n15, 0.3124 < 0.8937 (3.96 u). One listing required, corner-definite and approved by the user beforehand from the derived value: F12.T27.n7, worse-than-nec2c (0.4043 against 0.3316). The other three are nearer the limit than nec2c at the same mesh, and all four than pulse. The 196 rows pinned before did not move."
+
 [[registered]]
 id = "P9A"
 date = "2026-12-23"

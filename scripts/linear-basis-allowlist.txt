@@ -22,6 +22,7 @@ crates/nec_worker/src/protocol.rs  # no-solve: the wire strings; its tests round
 
 # Unit tests that solve in the linear basis.
 crates/nec_solver/src/hallen_linear.rs  # guarded: one routed solve, guarded; the_linear_solve_refuses_an_excitation_in_the_homogeneous_span solves one free wire with one gap from bare segments
+crates/nec_solver/src/hallen_linear_contact_tests.rs  # guarded: solve() asks first; the one antenna is DC-L
 crates/nec_solver/src/hallen_linear_path_tests.rs  # guarded: solve() asks first
 crates/nec_solver/src/hallen_session.rs  # guarded: routed() and try_solve() ask first; each_route_is_refused_by_its_own_slug and every_reserved_gate_row_is_refused_by_its_class classify reserved antennas and solve none
 crates/nec_worker/src/solve.rs  # decks DIPOLE, let pair: a half-wave wire in free space with one gap, and two equal wires 2 m (0.095 wavelengths) apart, refused by route

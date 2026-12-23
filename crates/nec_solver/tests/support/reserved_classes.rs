@@ -12,20 +12,25 @@
 //! refusal seam for the slug of every committed deck of these classes. The two
 //! `--ground-solver sommerfeld` rows are refused earlier, by the argument parser, which
 //! `main.rs`' unit test asks.
+//!
+//! A class whose route solves stays here with `None` for its slug: implementing the route
+//! does not lift the one-run rule.
 
-/// Row class, and the slug its rows refuse with in the linear basis.
-pub const RESERVED_CLASSES: &[(&str, &str)] = &[
-    ("plane-wave", "plane-wave"),
-    ("ground-contact", "pec-contact"),
-    ("ground-image", "ground-image"),
-    ("ground-finite", "ground-image"),
-    ("junction", "section-graph"),
-    ("radius-step", "section-graph"),
-    ("array", "several-conductors"),
+/// Row class, and the slug its rows refuse with in the linear basis, or `None` once
+/// their route solves (`ground-contact`, PR 9b).
+pub const RESERVED_CLASSES: &[(&str, Option<&str>)] = &[
+    ("plane-wave", Some("plane-wave")),
+    ("ground-contact", None),
+    ("ground-image", Some("ground-image")),
+    ("ground-finite", Some("ground-image")),
+    ("junction", Some("section-graph")),
+    ("radius-step", Some("section-graph")),
+    ("array", Some("several-conductors")),
 ];
 
-/// The slug a reserved class refuses with; `None` for a class that is not reserved.
-pub fn reserved_slug(class: &str) -> Option<&'static str> {
+/// `None` for a class that is not reserved; else what its rows are refused with, if they
+/// are.
+pub fn reserved_refusal(class: &str) -> Option<Option<&'static str>> {
     RESERVED_CLASSES
         .iter()
         .find(|(c, _)| *c == class)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Simon Keimer (DC0SK)
 
-//! The linear ("hat") Hallén basis on one conductor path (FND-504/505, PR 6 to PR 8
+//! The linear ("hat") Hallén basis on one conductor path (FND-504/505, PR 6 to PR 9b
 //! of the Hallén basis redesign; candidate P4c of design v2.1 §6.2).
 //!
 //! The pieces of one open chain in walk order, each with its sign (+1 walked start to
@@ -33,6 +33,12 @@
 //! straight wire's system: a vanishing bend is the straight wire, where the pulse
 //! basis's continuity row steps by up to 0.55 Ω (PR 8 spec §2.3, §7). A feed, load or
 //! port beside a bend needs no rule of its own (FND-270, FND-278 are the pulse row's).
+//!
+//! # On perfect ground
+//!
+//! A conductor standing on perfect ground is solved as the one free-space path of itself
+//! and its image (`crate::ground_contact`, PR 9b). The ground point is an interior node
+//! of that path like any other piece boundary: no row and no term here knows of it.
 //!
 //! # One of each
 //!
@@ -155,6 +161,18 @@ pub(crate) fn linear_path(segs: &[Segment]) -> Result<ConductorPath, &'static st
         }
         _ => Err("several-conductors"),
     }
+}
+
+/// Whether a conductor path of `segs` has a straight section of a single piece. Asked of
+/// a grounded deck's own segments, where [`linear_path`] sees the doubled structure's: a
+/// one-piece riser and its image are one section of two pieces there (PR 9 spec §15.9).
+pub(crate) fn has_single_piece_section(segs: &[Segment]) -> bool {
+    crate::geometry::build_conductor_paths(segs)
+        .unwrap_or_default()
+        .iter()
+        .any(|p| {
+            !crate::hallen_session::sections_fit(&crate::hallen_session::section_starts(segs, p))
+        })
 }
 
 /// The site at position `i`'s midpoint (`side` 0), entry (−1) or exit (+1), seen along
@@ -632,6 +650,10 @@ pub(crate) struct LinearResponse {
     /// The rows beyond the matrix's, as solved ([`PathLinear::extra_rows`]).
     pub(crate) extra_rows: Vec<ResidualRow>,
 }
+
+#[cfg(test)]
+#[path = "hallen_linear_contact_tests.rs"]
+mod contact_tests;
 
 #[cfg(test)]
 #[path = "hallen_linear_path_tests.rs"]

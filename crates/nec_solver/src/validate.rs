@@ -5280,6 +5280,33 @@ mod short_tip_basis_tests {
         assert_eq!(count(crate::HallenBasis::Linear), 0);
     }
 
+    /// The same two caveats on perfect ground, where the linear basis solves since PR 9b
+    /// (PR 9 spec §15.16): an inverted L with a loaded segment beside its bend and a tip
+    /// piece of Δ/27. Nothing else goes with them. No solve is made.
+    #[test]
+    fn the_pulse_row_caveats_on_perfect_ground_are_the_pulse_basis_only() {
+        let (deck, segs) = deck_and_segs(
+            "GW 1 6 0 0 0 0 0 3.2120621 0.001\n\
+             GW 2 4 0 0 3.2120621 2.1413747 0 3.2120621 0.001\n\
+             GW 3 1 2.1413747 0 3.2120621 2.1612022 0 3.2120621 0.001\nGE 1\nGN 1\n\
+             LD 4 2 1 1 0 1000\nEX 0 1 6 0 1 0\nFR 0 1 0 0 14 0\nEN\n",
+        );
+        let all = |basis| {
+            let remedies = SolverContext::cli_hallen().remedies();
+            let pec = GroundModel::PerfectConductor;
+            hallen_geometry_caveats(&deck, &segs, &[], &pec, 14e6, false, remedies, basis)
+        };
+        let (pulse, linear) = (
+            all(crate::HallenBasis::Pulse),
+            all(crate::HallenBasis::Linear),
+        );
+        for id in ["FND-278", "FND-505"] {
+            let count = |w: &[String]| w.iter().filter(|w| w.contains(id)).count();
+            assert_eq!((count(&pulse), count(&linear)), (1, 0), "{id}: {pulse:?}");
+        }
+        assert_eq!(pulse.len() - linear.len(), 2, "{pulse:?} {linear:?}");
+    }
+
     /// FND-505's short-tip caveat describes the pulse basis's error at a short end
     /// piece; under `linear` it is not printed, by either producer, while the other
     /// caveats are (PR 6 decision D7). The deck is the gate's F1.T27.n11.

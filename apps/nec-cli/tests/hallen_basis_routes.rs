@@ -23,8 +23,9 @@
 //! 3. `--hallen-basis linear` — on a `refuse` row a non-zero exit, empty stdout, the
 //!    `info:` line, and the session's refusal naming exactly the route slug
 //!    `routes.toml` gives (a usage row: exit 2 and its usage text); on a `solve` row
-//!    (PR 6) exit 0, the `info:` line, `current_basis=linear`, a `rel_res` number and
-//!    the basis in the record, and the Z pinned: R1's at a distance from its pulse Z,
+//!    (PR 6) exit 0, the `info:` line, `current_basis=linear`, a `rel_res` number
+//!    (`rel_res=n/a` on a grounded row, R5 and R5v: its residual would be the doubled
+//!    system's, PR 9 spec §15.9) and the basis in the record, and the Z pinned: R1's at a distance from its pulse Z,
 //!    the others within `max_ohm` of R1's linear Z, of it shunted (R9), of the
 //!    twin's (R9u, R10, R3b) or of an earlier row's (R3e), and R10's load and R3b's
 //!    bend at a distance from R1.
@@ -54,6 +55,12 @@
 //! solved here before their registered run. Every spelling and twin passes
 //! `assert_not_family_like` first, so no row can become a linear solve of a registered
 //! or reserved antenna.
+//!
+//! R5 solves in the linear basis since PR 9b, held to its hand-doubled twin and to
+//! nec2c's limit, and so does R5v, a grounded wire 45° off vertical, which its image
+//! makes a bent one. R5s (a riser of one segment), R5p (two grounded wires) and R5j (a
+//! junction above the ground) are refused by what the doubled structure is, and R5s by
+//! what the deck's own riser is.
 //!
 //! R12 and R13 ask for the device; where none is present the CLI's own fallback
 //! answers, and the pulse run asserts only exit 0 and `current_basis=pulse`.
@@ -282,6 +289,66 @@ fn spellings(id: &str) -> (String, Option<String>) {
                 )),
             )
         }
+        // R5s, R5p, R5j, R5v (PR 9b): not one is within the guard's reach of F12, by
+        // their lengths (R5p, R5j: 0.15 λ), their bend (R5s) or their slope (R5v).
+        "R5s" => (
+            deck(
+                &[
+                    gw(1, 1, z(0.0), z(0.5), "0.001"),
+                    gw(2, 10, z(0.5), [4.8, 0.0, 0.5], "0.001"),
+                ],
+                "GE 1\nGN 1",
+                "",
+                "EX 0 1 1 0 1 0",
+            ),
+            None,
+        ),
+        "R5p" => (
+            deck(
+                &[
+                    gw(1, 6, z(0.0), z(3.2120621), "0.001"),
+                    gw(2, 6, [2.0, 0.0, 0.0], [2.0, 0.0, 3.2120621], "0.001"),
+                ],
+                "GE 1\nGN 1",
+                "",
+                "EX 0 1 1 0 1 0",
+            ),
+            None,
+        ),
+        "R5j" => (
+            deck(
+                &[
+                    gw(1, 6, z(0.0), z(3.2120621), "0.001"),
+                    gw(2, 4, z(3.2120621), [1.5, 0.0, 3.2120621], "0.001"),
+                    gw(3, 4, z(3.2120621), [-1.5, 0.0, 3.2120621], "0.001"),
+                ],
+                "GE 1\nGN 1",
+                "",
+                "EX 0 1 1 0 1 0",
+            ),
+            None,
+        ),
+        "R5v" => {
+            let s = 3.2120621 / 2.0_f64.sqrt();
+            let (tip, image) = ([s, 0.0, s], [s, 0.0, -s]);
+            (
+                deck(
+                    &[gw(1, 6, z(0.0), tip, "0.001")],
+                    "GE 1\nGN 1",
+                    "",
+                    "EX 0 1 1 0 1 0",
+                ),
+                Some(deck(
+                    &[
+                        gw(1, 6, image, z(0.0), "0.001"),
+                        gw(2, 6, z(0.0), tip, "0.001"),
+                    ],
+                    "GE 0",
+                    "",
+                    "EX 0 1 6 0 1 0\nEX 0 2 1 0 1 0",
+                )),
+            )
+        }
         "R6" => (
             deck(
                 &[gw(1, N, [-H, 0.0, LOW], [H, 0.0, LOW], "0.001")],
@@ -487,12 +554,12 @@ fn hosts_dir(dir: &Path) -> (PathBuf, String) {
 /// The `info:` line a valid `--hallen-basis linear` run prints before the solve.
 const LINEAR_INFO: &str = "info: --hallen-basis linear is experimental (FND-504, FND-505)";
 
-/// The seven route slugs of the session's refusal (PR 8 spec §1.3: `conductor-paths`
-/// went when the route became a conductor path, and `one-segment-section` came).
-const SLUGS: [&str; 7] = [
+/// The six route slugs of the session's refusal (PR 8 spec §1.3: `conductor-paths`
+/// went when the route became a conductor path, and `one-segment-section` came; PR 9b:
+/// `pec-contact` went when a grounded conductor solved).
+const SLUGS: [&str; 6] = [
     "unsupported-topology",
     "plane-wave",
-    "pec-contact",
     "ground-image",
     "section-graph",
     "several-conductors",
@@ -746,10 +813,17 @@ fn check_flag_outcome(id: &str, which: &str, want: &toml::Value, o: &Out) -> Res
             basis_label(id, which, o, "linear")?;
             // The residual covers the tip rows and is printed (PR 6 spec §4.5 test 3).
             // `converge` prints no diag line, and `--hosts` prints the controller's,
-            // which carries no residual.
-            if id != "R17"
+            // which carries no residual. A row that says `rel_res = "n/a"` stands on
+            // perfect ground: asserted absent, so a change that fills it is seen.
+            let rel_res = common::diag_field(&o.stderr, "rel_res");
+            if let Some(v) = want.get("rel_res") {
+                assert_eq!(v.as_str(), Some("n/a"), "{id}: the one value it takes");
+                if rel_res != Some("n/a") {
+                    return fail("rel_res=n/a expected");
+                }
+            } else if id != "R17"
                 && id != "R14"
-                && !common::diag_field(&o.stderr, "rel_res")
+                && !rel_res
                     .and_then(|v| v.parse::<f64>().ok())
                     .is_some_and(|r| r.is_finite() && r < 1e-6)
             {
@@ -794,6 +868,13 @@ fn check_flag_outcome(id: &str, which: &str, want: &toml::Value, o: &Out) -> Res
     Ok(())
 }
 
+/// A row's `limit`: nec2c's own for its antenna.
+fn limit_of(r: &toml::Value) -> C {
+    let limit = r["limit"].as_array().expect("a limit");
+    let at = |k: usize| limit[k].as_float().expect("a limit is two numbers");
+    C::new(at(0), at(1))
+}
+
 #[cfg(unix)]
 #[test]
 fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
@@ -807,7 +888,7 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
     let routes = table["route"].as_array().expect("[[route]]");
 
     // Completeness first: every case has a `linear` outcome, and a refusal names one
-    // of the seven slugs — for its twin too, where it has one. A row without one fails
+    // of the six slugs — for its twin too, where it has one. A row without one fails
     // here by name.
     for r in routes {
         let id = r["id"].as_str().expect("id");
@@ -834,6 +915,15 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
                 assert!(
                     !twin || spellings(id).1.is_some(),
                     "{id}: a twin reference and no twin"
+                );
+                let twin_solves = r
+                    .get("twin_linear")
+                    .is_none_or(|t| t["outcome"].as_str() == Some("solve"));
+                assert!(!twin || twin_solves, "{id}: its reference must solve");
+                assert_eq!(
+                    lin.get("limit_ohm").is_some(),
+                    r.get("limit").is_some(),
+                    "{id}: a limit binds the linear Z too"
                 );
             }
             Some("refuse") => {
@@ -904,7 +994,10 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
             if want["outcome"].as_str() != Some("solve") {
                 continue;
             }
-            let twin_ref = want.get("ref").and_then(toml::Value::as_str) == Some("twin");
+            // A twin's own table (`twin_linear`) is its outcome; what its Z is compared
+            // with is the row's.
+            let twin_ref = linear.get("ref").and_then(toml::Value::as_str) == Some("twin");
+            let want = if inv.twin { linear } else { want };
             if inv.twin && !twin_ref {
                 continue;
             }
@@ -923,6 +1016,16 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
                     if !(d >= lo && d <= hi) {
                         failures.push(format!(
                             "{id}: linear Z {zl} is {d:.4} Ω from R1's linear Z, outside [{lo}, {hi}]"
+                        ));
+                    }
+                }
+                // R5: nec2c's limit, within the gate's C1 on that mesh (PR 9 spec §15.9).
+                if let Some(bound) = want.get("limit_ohm").and_then(toml::Value::as_float) {
+                    let d = (zl - limit_of(r)).norm();
+                    println!("{id:<4} linear {d:.4} Ω from its limit (max {bound})");
+                    if d.is_nan() || d > bound {
+                        failures.push(format!(
+                            "{id}: linear Z {zl} is {d:.4} Ω from its limit, above {bound}"
                         ));
                     }
                 }
@@ -1108,10 +1211,9 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
             }
         };
         // R5: the pulse Z's distance from the antenna's own limit, nec2c's (PR 9 spec §16).
-        if let Some(limit) = r.get("limit").and_then(toml::Value::as_array) {
-            let at = |k: usize| limit[k].as_float().expect("a limit is two numbers");
+        if r.get("limit").is_some() {
             let bound = pulse["limit_ohm"].as_float().expect("limit_ohm");
-            let d = (z_pulse[id] - C::new(at(0), at(1))).norm();
+            let d = (z_pulse[id] - limit_of(r)).norm();
             println!("{id:<4} {d:.4} Ω from its limit (max {bound})");
             if d.is_nan() || d > bound {
                 failures.push(format!(
@@ -1141,8 +1243,8 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
     }
     let want: Vec<&str> = vec![
         "R1", "R10", "R11", "R12", "R13", "R14", "R17", "R18", "R2", "R21", "R22", "R2p", "R3",
-        "R3b", "R3c", "R3e", "R3o", "R3s", "R3x", "R4", "R4c", "R5", "R6", "R7", "R8", "R9", "R9u",
-        "R9w",
+        "R3b", "R3c", "R3e", "R3o", "R3s", "R3x", "R4", "R4c", "R5", "R5j", "R5p", "R5s", "R5v",
+        "R6", "R7", "R8", "R9", "R9u", "R9w",
     ];
     let mut got: Vec<&str> = routes
         .iter()

@@ -330,3 +330,15 @@ u_ohm = 0.2384
 reason = "C1-green, no waiver: corner-definite worse than nec2c at all five points of the estimator box; the fix is closer to the limit than main (3.3158 and 2.8245 on the two F15V rows)"
 ledger = "FND-505"
 approved = "2026-12-23 user, from PR 8b's one run (e03964c), each entry and ceiling"
+
+[[listed]]
+deck = "F12.T27.n7"
+kind = "worse-than-nec2c"
+nec_ohm = 0.3316
+measured_ohm = 0.4043
+ceiling_ohm = 0.5513
+corner_range_ohm = [0.067, 0.075]
+u_ohm = 0.1470
+reason = "C1-green, no waiver: corner-definite worse than nec2c at all five points of the estimator box; the fix is closer to the limit than main (7.1644)"
+ledger = "FND-505"
+approved = "2026-12-23 user, from PR 9a's derived value (2895de1), the entry and its ceiling; PR 9b's one run (10f6f87) read the same"
