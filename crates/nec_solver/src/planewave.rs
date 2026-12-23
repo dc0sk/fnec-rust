@@ -73,6 +73,17 @@ impl IncidentPlaneWave {
         }
     }
 
+    /// The wave of the deck's first plane-wave EX card.
+    pub(crate) fn of_deck(deck: &NecDeck) -> Result<Self, PlaneWaveError> {
+        deck.cards
+            .iter()
+            .find_map(|card| match card {
+                Card::Ex(ex) if ex.kind().is_plane_wave() => Some(Self::from_ex_card(ex)),
+                _ => None,
+            })
+            .ok_or(PlaneWaveError::NoPlaneWaveCard)
+    }
+
     /// Unit propagation direction `k̂ = −r̂(θ, φ)`.
     fn r_hat(&self) -> [f64; 3] {
         let (t, p) = (self.theta_deg.to_radians(), self.phi_deg.to_radians());
@@ -125,6 +136,13 @@ pub(crate) struct IncidentField {
     reflected: Option<[Complex64; 3]>,
 }
 
+/// One plane wave of an incident field: `vector · exp(+j k dir·r)`.
+#[derive(Debug, Clone, Copy)]
+struct WaveTerm {
+    dir: [f64; 3],
+    vector: [Complex64; 3],
+}
+
 impl IncidentField {
     pub(crate) fn new(wave: &IncidentPlaneWave, ground: &GroundModel, freq_hz: f64) -> Self {
         let k = 2.0 * std::f64::consts::PI * freq_hz / C0;
@@ -144,23 +162,92 @@ impl IncidentField {
         }
     }
 
+    /// The plane waves the field is the sum of: the direct one and, over a ground, the
+    /// reflected one, whose phase at `r` is the direct wave's at the mirror image, so its
+    /// direction is the mirrored one. The one list both current bases read the field from:
+    /// [`Self::at`] sums it at a point, [`Self::path_entry`] integrates it along a piece.
+    fn terms(&self) -> impl Iterator<Item = WaveTerm> {
+        let [x, y, z] = self.r_hat;
+        let direct = WaveTerm {
+            dir: self.r_hat,
+            vector: self.pol,
+        };
+        std::iter::once(direct).chain(self.reflected.map(|vector| WaveTerm {
+            dir: [x, y, -z],
+            vector,
+        }))
+    }
+
     /// The incident electric field vector at `r`.
     pub(crate) fn at(&self, r: [f64; 3]) -> [Complex64; 3] {
-        let direct = Complex64::from_polar(1.0, self.k * dot(self.r_hat, r));
-        let mut e = self.pol.map(|c| c * direct);
-        if let Some(c) = self.reflected {
-            let image = Complex64::from_polar(1.0, self.k * dot(self.r_hat, [r[0], r[1], -r[2]]));
-            for i in 0..3 {
-                e[i] += c[i] * image;
-            }
-        }
-        e
+        self.terms()
+            .map(|t| {
+                let phase = Complex64::from_polar(1.0, self.k * dot(t.dir, r));
+                t.vector.map(|c| c * phase)
+            })
+            .reduce(|a, b| std::array::from_fn(|i| a[i] + b[i]))
+            .expect("the direct wave")
+    }
+
+    /// The source term of the field along one straight piece of a conductor path, exactly:
+    /// `−j·(2π/η₀)·∫ E_t(s′) sin(k|s − s′|) ds′` over the piece, with `E_t` the field along
+    /// `walk`, the unit tangent the path is walked in. `ds = s − s_mid` is the site's arc
+    /// length from the piece's midpoint `mid`; inside the piece the integral is split there.
+    ///
+    /// The linear basis's forcing (FND-504, PR 9 spec §15.3). The pulse basis takes the
+    /// same integral by the midpoint rule, as a gap of `E_t·Δl` at each midpoint.
+    pub(crate) fn path_entry(
+        &self,
+        mid: [f64; 3],
+        walk: [f64; 3],
+        length: f64,
+        ds: f64,
+    ) -> Complex64 {
+        let sum: Complex64 = self
+            .terms()
+            .map(|t| {
+                let along: Complex64 = (0..3).map(|c| t.vector[c] * walk[c]).sum();
+                let phase = Complex64::from_polar(1.0, self.k * dot(t.dir, mid));
+                along * phase * piece_integral(self.k, dot(t.dir, walk), length, ds)
+            })
+            .sum();
+        Complex64::new(0.0, -2.0 * std::f64::consts::PI / ETA0) * sum
     }
 
     /// The incident field along unit direction `d` at `r`.
     pub(crate) fn tangential(&self, r: [f64; 3], d: [f64; 3]) -> Complex64 {
         let e = self.at(r);
         (0..3).map(|c| e[c] * d[c]).sum()
+    }
+}
+
+/// `∫ exp(+j k κ u) sin(k|x − u|) du` over `u` in `[−h/2, h/2]`.
+///
+/// With `u` on one side of `x` the sine is two exponentials and so is the integrand, of
+/// rates `k(κ ∓ 1)`. Each integrates to a length times a phase times a `sinc`, which has
+/// no pole: `κ = ±1`, a wave along the wire, is a point like any other, where the textbook
+/// form divides by `1 − κ²`.
+fn piece_integral(k: f64, kappa: f64, h: f64, x: f64) -> Complex64 {
+    let exponential = |rate: f64, a: f64, b: f64| {
+        Complex64::from_polar((b - a) * sinc(rate * (b - a) / 2.0), rate * (a + b) / 2.0)
+    };
+    // `sin k(x − u)` against the wave, from `a` to `b`.
+    let part = |a: f64, b: f64| {
+        let out = Complex64::from_polar(1.0, k * x);
+        (out * exponential(k * (kappa - 1.0), a, b)
+            - out.conj() * exponential(k * (kappa + 1.0), a, b))
+            * Complex64::new(0.0, -0.5)
+    };
+    let at = x.clamp(-h / 2.0, h / 2.0);
+    part(-h / 2.0, at) - part(at, h / 2.0)
+}
+
+/// `sin(x)/x`.
+fn sinc(x: f64) -> f64 {
+    if x.abs() < 1e-4 {
+        1.0 - x * x / 6.0
+    } else {
+        x.sin() / x
     }
 }
 
@@ -254,14 +341,7 @@ pub fn build_planewave_hallen(
     freq_hz: f64,
     ground: &GroundModel,
 ) -> Result<PlaneWaveHallen, PlaneWaveError> {
-    let wave = deck
-        .cards
-        .iter()
-        .find_map(|card| match card {
-            Card::Ex(ex) if ex.kind().is_plane_wave() => Some(IncidentPlaneWave::from_ex_card(ex)),
-            _ => None,
-        })
-        .ok_or(PlaneWaveError::NoPlaneWaveCard)?;
+    let wave = IncidentPlaneWave::of_deck(deck)?;
 
     let n = segs.len();
     // Collinear `GW` splits are merged into one logical conductor, exactly as the
@@ -365,14 +445,7 @@ pub(crate) fn planewave_gaps(
     freq_hz: f64,
     ground: &GroundModel,
 ) -> Result<Vec<crate::section_graph::GraphFeed>, PlaneWaveError> {
-    let wave = deck
-        .cards
-        .iter()
-        .find_map(|card| match card {
-            Card::Ex(ex) if ex.kind().is_plane_wave() => Some(IncidentPlaneWave::from_ex_card(ex)),
-            _ => None,
-        })
-        .ok_or(PlaneWaveError::NoPlaneWaveCard)?;
+    let wave = IncidentPlaneWave::of_deck(deck)?;
     let field = IncidentField::new(&wave, ground, freq_hz);
     Ok(segs
         .iter()
@@ -416,14 +489,7 @@ pub fn build_planewave_hallen_paths(
     paths: &[ConductorPath],
     ground: &GroundModel,
 ) -> Result<PlaneWaveHallen, PlaneWaveError> {
-    let wave = deck
-        .cards
-        .iter()
-        .find_map(|card| match card {
-            Card::Ex(ex) if ex.kind().is_plane_wave() => Some(IncidentPlaneWave::from_ex_card(ex)),
-            _ => None,
-        })
-        .ok_or(PlaneWaveError::NoPlaneWaveCard)?;
+    let wave = IncidentPlaneWave::of_deck(deck)?;
 
     let n = segs.len();
     let k = 2.0 * std::f64::consts::PI * freq_hz / C0;
@@ -479,6 +545,130 @@ pub fn build_planewave_hallen_paths(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A field on a wire along z whose direct wave has `κ = r̂·ẑ` and, with `reflected`,
+    /// a second term of the mirrored direction, so of `−κ`. The vectors are not those of
+    /// a real wave: one along the wire at `κ = ±1` has no field along it to integrate.
+    fn field(k: f64, kappa: f64, reflected: bool) -> IncidentField {
+        let c = Complex64::new;
+        IncidentField {
+            k,
+            r_hat: [(1.0 - kappa * kappa).sqrt(), 0.0, kappa],
+            pol: [c(0.3, 0.1), c(-0.2, 0.0), c(0.7, -0.4)],
+            reflected: reflected.then_some([c(0.0, 0.5), c(0.1, 0.0), c(-0.35, 0.6)]),
+        }
+    }
+
+    /// `−j·(2π/η₀)·∫ E·t̂ sin(k|s − s′|) ds′` along a piece, by Gauss-Legendre quadrature
+    /// of [`IncidentField::at`] on each side of the site: 20 points on each of 8 panels.
+    fn by_quadrature(
+        f: &IncidentField,
+        mid: [f64; 3],
+        walk: [f64; 3],
+        h: f64,
+        ds: f64,
+    ) -> Complex64 {
+        // Nodes and weights by Newton on the Legendre recurrence.
+        let n = 20;
+        let rule: Vec<(f64, f64)> = (0..n)
+            .map(|i| {
+                let mut x = (std::f64::consts::PI * (i as f64 + 0.75) / (n as f64 + 0.5)).cos();
+                let mut slope = 1.0;
+                for _ in 0..50 {
+                    let (mut p, mut q) = (1.0, 0.0);
+                    for j in 0..n {
+                        let j = j as f64;
+                        (p, q) = (((2.0 * j + 1.0) * x * p - j * q) / (j + 1.0), p);
+                    }
+                    slope = n as f64 * (x * p - q) / (x * x - 1.0);
+                    x -= p / slope;
+                }
+                (x, 2.0 / ((1.0 - x * x) * slope * slope))
+            })
+            .collect();
+        let split = ds.clamp(-h / 2.0, h / 2.0);
+        let mut sum = Complex64::new(0.0, 0.0);
+        for (a, b) in [(-h / 2.0, split), (split, h / 2.0)] {
+            for panel in 0..8 {
+                let w = (b - a) / 8.0;
+                let c = a + w * (f64::from(panel) + 0.5);
+                for &(x, weight) in &rule {
+                    let u = c + w / 2.0 * x;
+                    let r = std::array::from_fn(|i| mid[i] + u * walk[i]);
+                    let kernel = (f.k * (ds - u).abs()).sin();
+                    sum += f.tangential(r, walk) * kernel * weight * w / 2.0;
+                }
+            }
+        }
+        Complex64::new(0.0, -2.0 * std::f64::consts::PI / ETA0) * sum
+    }
+
+    /// A8 (PR 9 spec §15.13, §19.R R6): the closed form of the forcing against quadrature
+    /// of the field the pulse basis samples, within 1e-12: a wave along the wire from
+    /// either end, a rounding error and 1e-6 off it, near it and across it; the site
+    /// before, in and after the piece and at its ends and middle; one term and two of
+    /// different `κ`; the piece walked either way; pieces of a tenth, a hundredth and a
+    /// thousandth of a wavelength.
+    #[test]
+    fn the_forcing_of_a_piece_is_the_integral_of_the_field_along_it() {
+        let k = 2.0 * std::f64::consts::PI * 14e6 / C0;
+        let wavelength = C0 / 14e6;
+        let (mut worst, mut cases) = (0.0_f64, 0);
+        for kappa in [
+            1.0,
+            1.0 - 1e-12,
+            1.0 - 1e-6,
+            0.999,
+            0.4,
+            0.0,
+            -0.4,
+            -0.999,
+            -1.0,
+        ] {
+            for two in [false, true] {
+                let f = field(k, kappa, two);
+                for walk in [[0.0, 0.0, 1.0], [0.0, 0.0, -1.0]] {
+                    for h in [0.1, 0.01, 0.001].map(|x| x * wavelength) {
+                        for at in [-7.3, -0.5, -0.2, 0.0, 0.31, 0.5, 1.5] {
+                            let mid = [0.3, -1.1, 2.7];
+                            let got = f.path_entry(mid, walk, h, at * h);
+                            let want = by_quadrature(&f, mid, walk, h, at * h);
+                            let off = (got - want).norm() / want.norm();
+                            assert!(off <= 1e-12, "κ {kappa}, h {h}, at {at}: {got}, {want}");
+                            worst = worst.max(off);
+                            cases += 1;
+                        }
+                    }
+                }
+            }
+        }
+        println!("A8: {worst:.1e} relative at most, {cases} cases (tol 1e-12)");
+        assert_eq!(cases, 9 * 2 * 2 * 3 * 7);
+    }
+
+    /// The reflected wave of a real ground is the second term, its direction mirrored: the
+    /// tangential field of the two on perfect ground is zero, and their integral along a
+    /// piece lying in the plane too.
+    #[test]
+    fn the_two_waves_cancel_along_perfect_ground() {
+        let wave = IncidentPlaneWave {
+            theta_deg: 40.0,
+            phi_deg: 25.0,
+            eta_deg: 30.0,
+            axial_ratio: 0.4,
+            sense: 1.0,
+            e0: 1.0,
+        };
+        let entry = |ground: &GroundModel, z: f64| {
+            IncidentField::new(&wave, ground, 14e6)
+                .path_entry([1.0, 2.0, z], [0.6, 0.8, 0.0], 1.3, 2.0)
+                .norm()
+        };
+        let free = entry(&GroundModel::FreeSpace, 0.0);
+        assert!(free > 1e-3, "{free}");
+        assert!(entry(&GroundModel::PerfectConductor, 0.0) < 1e-15);
+        assert!(entry(&GroundModel::PerfectConductor, 3.0) > 0.1 * free);
+    }
     use crate::excitation::build_hallen_rhs_paths;
     use crate::geometry::{build_conductor_paths, build_deck_geometry};
 
