@@ -12,7 +12,8 @@ use nec_solver::{build_geometry, ground_model_from_deck, GroundModel, Segment};
 #[path = "support/f15_like.rs"]
 mod f15_like;
 use f15_like::{
-    assert_not_f15_like, assert_not_family_like, chains, family_of, reserved_family_of, FAMILIES,
+    assert_not_f15_like, assert_not_family_like, assert_not_family_like_under, chains, family_of,
+    reserved_family_of, FAMILIES,
 };
 
 #[path = "support/reserved_classes.rs"]
@@ -378,7 +379,7 @@ fn reserved(deck: &str, freq_hz: f64) -> Option<String> {
     let parsed = nec_parser::parse(deck).expect("deck parses").deck;
     let segs = build_geometry(&parsed).expect("geometry builds");
     let ground = ground_model_from_deck(&parsed);
-    let what = reserved_family_of(&parsed, &segs, &ground, freq_hz);
+    let what = reserved_family_of(&parsed, &segs, &ground, freq_hz, &[]);
     let guard = || assert_not_family_like(&parsed, &segs, &ground, freq_hz);
     let panicked = std::panic::catch_unwind(guard).is_err();
     let bent = panics(&segs, freq_hz).is_some();
@@ -557,6 +558,13 @@ fn the_development_antennas_and_single_dipoles_pass() {
         ),
         14.0,
     );
+    pass(
+        "DW-v",
+        "CE\nGW 1 7 -3.7854515 0 2.6386726 0 0 6.4241241 0.001\n\
+         GW 2 7 0 0 6.4241241 3.7854515 0 2.6386726 0.001\n\
+         GE 0\nEX 1 1 1 0 60 20 0\nEN\n",
+        14.0,
+    );
     // DG-a's explicit two-conductor deck, route row R6's twin.
     pass(
         "DG-a's twin",
@@ -643,6 +651,70 @@ fn a_ground_built_by_hand_is_the_ground_the_guard_sees() {
     }
     names(refused(0.25, PEC, &GroundModel::FreeSpace), "F13");
     names(refused(0.25, FINITE, &GroundModel::FreeSpace), "F14");
+}
+
+/// F11 is one direction of a wave on DW-a's own wire, so the guard reads every direction
+/// a solve is given (PR 9 spec §19 item 7, §19.R R3): each row of a sweep, in θ and in φ,
+/// and a wave built in code beside a deck without one. An ε 1, σ 0 ground is none.
+#[test]
+fn every_direction_a_solve_is_given_is_asked() {
+    let r1 = "GW 1 21 0 0 -5.3534368 0 0 5.3534368 0.001";
+    let under = |ex: &str| reserved(&format!("CE\n{r1}\n{ex}\nEN\n"), 14e6);
+    let sweep =
+        |n: u32, from: f64, step: f64| under(&format!("GE 0\nEX 1 {n} 1 0 {from} 0 0 {step} 0"));
+    // 45, 55, …, 135: the first and the last row pass alone, 75 to 105 do not.
+    assert_eq!(sweep(10, 45.0, 10.0).as_deref(), Some("F11"));
+    for (n, from) in [(1, 45.0), (1, 135.0), (3, 45.0), (3, 115.0), (4, 20.0)] {
+        assert_eq!(sweep(n, from, 10.0), None, "{n} rows from {from}°");
+    }
+    // The second azimuth of a level wire along x: end-on, then broadside.
+    let level = "GW 1 21 -5.3534368 0 0 5.3534368 0 0 0.001\nGE 0";
+    let turned = |n: u32| {
+        reserved(
+            &format!("CE\n{level}\nEX 1 1 {n} 0 90 0 0 0 90\nEN\n"),
+            14e6,
+        )
+    };
+    assert_eq!(turned(1), None);
+    assert_eq!(turned(2).as_deref(), Some("F11"));
+    // A ground that is none, and one that reflects.
+    for (gn, want) in [
+        ("GN 2 0 0 0 1 0", Some("F11")),
+        ("GN 2 0 0 0 1.2 0.0001", Some("F11")),
+        ("GN 2 0 0 0 1.3 0", None),
+        ("GN 2 0 0 0 1 0.001", None),
+        ("GN 1", None),
+    ] {
+        let got = under(&format!(
+            "GM 0 0 0 0 0 0 0 9 0\nGE 0\n{gn}\nEX 1 1 1 0 80 0 0"
+        ));
+        assert_eq!(got.as_deref(), want, "{gn}");
+    }
+
+    // A wave the deck does not carry.
+    let parsed = nec_parser::parse(&format!("CE\n{r1}\nGE 0\nEN\n"))
+        .expect("deck parses")
+        .deck;
+    let segs = build_geometry(&parsed).expect("geometry builds");
+    let refused = |waves: &[[f64; 2]], ground: &GroundModel| {
+        std::panic::catch_unwind(|| {
+            assert_not_family_like_under(&parsed, &segs, ground, 14e6, waves);
+        })
+        .err()
+        .map(|e| *e.downcast::<String>().expect("a formatted panic"))
+    };
+    let free = GroundModel::FreeSpace;
+    let none = GroundModel::SimpleFiniteGround {
+        eps_r: 1.0,
+        sigma: 0.0,
+    };
+    for ground in [&free, &none] {
+        assert_eq!(refused(&[[45.0, 0.0], [135.0, 0.0]], ground), None);
+        // The second of the two waves of a twin.
+        let m = refused(&[[45.0, 0.0], [100.0, 30.0]], ground).expect("refused");
+        assert!(m.contains("family-like, F11:"), "{m}");
+    }
+    assert_eq!(refused(&[], &free), None);
 }
 
 /// A level half-wave wire at `height` λ with `after` behind its geometry.

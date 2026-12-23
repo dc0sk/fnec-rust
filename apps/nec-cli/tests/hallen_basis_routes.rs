@@ -637,13 +637,12 @@ fn hosts_dir(dir: &Path) -> (PathBuf, String) {
 /// The `info:` line a valid `--hallen-basis linear` run prints before the solve.
 const LINEAR_INFO: &str = "info: --hallen-basis linear is experimental (FND-504, FND-505)";
 
-/// The four route slugs of the session's refusal (PR 8 spec §1.3: `conductor-paths`
+/// The three route slugs of the session's refusal (PR 8 spec §1.3: `conductor-paths`
 /// went when the route became a conductor path, and `one-segment-section` came; PR 9b:
 /// `pec-contact` went when a grounded conductor solved; PR 9c: `several-conductors` when
-/// arrays did; PR 9d: `ground-image`).
-const SLUGS: [&str; 4] = [
+/// arrays did; PR 9d: `ground-image`; PR 9e: `plane-wave`).
+const SLUGS: [&str; 3] = [
     "unsupported-topology",
-    "plane-wave",
     "section-graph",
     "one-segment-section",
 ];
@@ -896,7 +895,7 @@ fn check_flag_outcome(id: &str, which: &str, want: &toml::Value, o: &Out) -> Res
             // The residual covers the tip rows and is printed (PR 6 spec §4.5 test 3).
             // `converge` prints no diag line, and `--hosts` prints the controller's,
             // which carries no residual. A row that says `rel_res = "n/a"` stands on
-            // perfect ground: asserted absent, so a change that fills it is seen.
+            // perfect ground or receives a plane wave: asserted absent, so a change that fills it is seen.
             let rel_res = common::diag_field(&o.stderr, "rel_res");
             if let Some(v) = want.get("rel_res") {
                 assert_eq!(v.as_str(), Some("n/a"), "{id}: the one value it takes");
@@ -970,7 +969,7 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
     let routes = table["route"].as_array().expect("[[route]]");
 
     // Completeness first: every case has a `linear` outcome, and a refusal names one
-    // of the four slugs — for its twin too, where it has one. A row without one fails
+    // of the three slugs — for its twin too, where it has one. A row without one fails
     // here by name.
     for r in routes {
         let id = r["id"].as_str().expect("id");
@@ -990,7 +989,9 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
         match lin["outcome"].as_str() {
             Some("solve") => {
                 assert!(
-                    lin.get("pulse_gap").is_some() || lin.get("max_ohm").is_some(),
+                    ["pulse_gap", "max_ohm", "max_rel"]
+                        .iter()
+                        .any(|k| lin.get(*k).is_some()),
                     "{id}: a solve row pins its Z"
                 );
                 let twin = lin.get("ref").and_then(toml::Value::as_str) == Some("twin");
@@ -1146,6 +1147,21 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
                 }
                 if id == "R1" {
                     z1_lin = Some(zl);
+                }
+            }
+            // R8, a current: relative to its twin's.
+            if let (true, Some(max)) = (inv.twin, want.get("max_rel")) {
+                let max = max.as_float().expect("max_rel");
+                let Some(i) = zl_case else {
+                    failures.push(format!("{id}: the twin solved, its spelling did not"));
+                    continue;
+                };
+                let d = (i - zl).norm() / zl.norm();
+                println!("{id:<4} linear I = {i} A, its twin's {d:.3e} away (max {max})");
+                if d.is_nan() || d > max {
+                    failures.push(format!(
+                        "{id}: linear {i} A is {d:.3e} from the twin's {zl}, above {max}"
+                    ));
                 }
             }
             if let Some(max) = want.get("max_ohm").and_then(toml::Value::as_float) {

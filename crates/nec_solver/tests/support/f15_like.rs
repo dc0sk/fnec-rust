@@ -14,7 +14,9 @@
 //! their excitation and their feed, not only in their wires, so the check takes the
 //! deck beside its segments, and the ground the solve is given: a test that hands a
 //! solver function a perfect ground of its own over a deck without a `GN` card solves
-//! F13's wire over that ground, whatever the cards say (PR 9 spec §18.R R1).
+//! F13's wire over that ground, whatever the cards say (PR 9 spec §18.R R1). A test that
+//! hands the solver a wave of its own says where it comes from:
+//! [`assert_not_family_like_under`] (§19.R R3).
 //! [`assert_not_f15_like`] is the wires-only half.
 //!
 //! **What counts as like** (PR 9 spec §7): the same topology, every length, height over
@@ -311,13 +313,36 @@ enum Under {
     Finite,
 }
 
+/// The unit vector a wave from (θ, φ) degrees arrives from.
+fn arrival([theta, phi]: [f64; 2]) -> [f64; 3] {
+    let (t, p) = (theta.to_radians(), phi.to_radians());
+    [t.sin() * p.cos(), t.sin() * p.sin(), t.cos()]
+}
+
+/// Whether a wave meets nothing under the wires: no ground, or a finite one within
+/// [`LENGTH_TOL`] of free space (ε 1, σ 0), which reflects next to nothing. Only F11's
+/// rule asks this: the other families are told apart by the ground as it is written.
+fn like_free_space(ground: &GroundModel, freq_hz: f64) -> bool {
+    match ground {
+        GroundModel::FreeSpace => true,
+        GroundModel::PerfectConductor => false,
+        GroundModel::SimpleFiniteGround { eps_r, sigma } => {
+            // σ / (ω ε₀), the imaginary part of the complex permittivity.
+            let lossy = sigma / (2.0 * std::f64::consts::PI * freq_hz * 8.854_187_8e-12);
+            (eps_r - 1.0).abs() <= LENGTH_TOL && lossy.abs() <= LENGTH_TOL
+        }
+    }
+}
+
 /// The reserved family of PR 9 a deck is like over `ground`, and why, if any. The deck
-/// gives the sources; its `GN` card is not read.
+/// gives the sources; its `GN` card is not read. `waves` are the arrival directions,
+/// (θ, φ) in degrees, of any plane wave the solve is given beside the deck's own `EX`.
 pub fn reserved_family_of(
     deck: &NecDeck,
     segs: &[Segment],
     ground: &GroundModel,
     freq_hz: f64,
+    waves: &[[f64; 2]],
 ) -> Option<String> {
     let lambda = C0 / freq_hz;
     let n = nodes(segs);
@@ -328,16 +353,17 @@ pub fn reserved_family_of(
     };
     // Each source card on its segment, along the segment; each incident direction.
     let mut sources: Vec<(usize, [f64; 2])> = Vec::new();
-    let mut waves: Vec<[f64; 3]> = Vec::new();
+    let mut waves: Vec<[f64; 3]> = waves.iter().copied().map(arrival).collect();
     for card in &deck.cards {
         let Card::Ex(ex) = card else { continue };
         if (1..=3).contains(&ex.excitation_type) {
             // Every direction of an incidence sweep.
             for i in 0..ex.tag.max(1) {
                 for j in 0..ex.segment.max(1) {
-                    let t = (ex.voltage_real + f64::from(i) * ex.theta_inc).to_radians();
-                    let p = (ex.voltage_imag + f64::from(j) * ex.phi_inc).to_radians();
-                    waves.push([t.sin() * p.cos(), t.sin() * p.sin(), t.cos()]);
+                    waves.push(arrival([
+                        ex.voltage_real + f64::from(i) * ex.theta_inc,
+                        ex.voltage_imag + f64::from(j) * ex.phi_inc,
+                    ]));
                 }
             }
             continue;
@@ -394,7 +420,7 @@ pub fn reserved_family_of(
     for s in &straight {
         let slope = 90.0 - line_angle(s.dir[2]);
         let half_wave = near(s.length, HALF_WAVE);
-        if under == Under::Nothing && half_wave {
+        if like_free_space(ground, freq_hz) && half_wave {
             for w in &waves {
                 let off = 90.0 - line_angle(dot(*w, s.dir));
                 if off <= BEND_TOL_DEG {
@@ -404,6 +430,8 @@ pub fn reserved_family_of(
                     ));
                 }
             }
+        }
+        if under == Under::Nothing && half_wave {
             // F12's image problem: a monopole's gap and its image's, in phase.
             for (i, (k, v)) in s.gaps.iter().enumerate() {
                 for (m, w) in &s.gaps[i + 1..] {
@@ -553,9 +581,22 @@ pub fn assert_not_family_like(
     ground: &GroundModel,
     freq_hz: f64,
 ) {
+    assert_not_family_like_under(deck, segs, ground, freq_hz, &[]);
+}
+
+/// [`assert_not_family_like`] for a solve that is given a plane wave the deck does not
+/// carry: `waves` are the arrival directions, (θ, φ) in degrees, of every one of them.
+/// The deck's own `EX` cards, sweep rows included, are asked as well.
+pub fn assert_not_family_like_under(
+    deck: &NecDeck,
+    segs: &[Segment],
+    ground: &GroundModel,
+    freq_hz: f64,
+    waves: &[[f64; 2]],
+) {
     assert_not_f15_like(segs, freq_hz);
     for ground in [ground, &ground_model_from_deck(deck)] {
-        if let Some(what) = reserved_family_of(deck, segs, ground, freq_hz) {
+        if let Some(what) = reserved_family_of(deck, segs, ground, freq_hz, waves) {
             panic!(
                 "this deck is family-like, {what}: a reserved antenna of the Hallén gate is not \
                  solved in the linear basis outside its registration's one run (PR 9 spec §7)"

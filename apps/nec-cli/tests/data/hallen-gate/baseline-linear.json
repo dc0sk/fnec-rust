@@ -1,7 +1,7 @@
 {
-  "captured_utc": "2026-12-23T20:54:46Z",
-  "commit": "9c2ce206374ada12b95d62f2c7c4b88802065551",
-  "fnec_version": "fnec 0.26.0 (9c2ce206374a)",
+  "captured_utc": "2026-12-23T22:30:41Z",
+  "commit": "4f29683a6945de9e21e1ae47123614174678df07",
+  "fnec_version": "fnec 0.26.0 (4f29683a6945)",
   "rows": {
     "DA-d.U.n15": {
       "route": "plain",
@@ -1071,6 +1071,58 @@
       "value": [
         79.30172052408341,
         45.09791291135747
+      ]
+    },
+    "F11.T27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        -0.06624864,
+        0.04148788
+      ]
+    },
+    "F11.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        -0.06593979,
+        0.0414245
+      ]
+    },
+    "F11.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        -0.06648874,
+        0.04137087
+      ]
+    },
+    "F11.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        -0.06616351,
+        0.04132418
       ]
     },
     "F12.T27.n15": {

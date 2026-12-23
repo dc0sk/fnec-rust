@@ -228,6 +228,14 @@ expect("6: the observed segment", obs, {"tag": 3, "seg": 7, "abs_seg": 9})
 expect("6: centre current on tag 3", accepted("6", hgr.parse, "F11.T27.n15", f11_deck, f11, "i-centre", obs),
        complex(-6.6347e-2, 4.1226e-2))
 refused("6: asked for tag 1", hgr.parse, "F11.T27.n15", f11_deck, f11, "i-centre", dict(obs, tag=1), says=("tag 3",))
+# 6b. The current on a named segment, on the row's own mesh.
+DEV = DATA / "../hallen-dev"
+dwv = (DATA / "fixtures/DW-v-s3.out").read_text()
+dwv_deck = (DEV / "decks/DW-v.U.s3.nec").read_text()
+obs = {"tag": 2, "seg": 11, "abs_seg": 32}
+expect("6b: DW-v", accepted("6b", hgr.parse, "DW-v.U.s3", dwv_deck, dwv, "i-segment", obs), complex(2.2365e-2, 3.7291e-2))
+refused("6b: on another output's mesh", hgr.parse, "DW-v.U.s1", (DEV / "decks/DW-v.U.s1.nec").read_text(), dwv,
+        "i-segment", dict(obs, seg=4), says=("expected 14 segments",))
 
 # 8. `check` on the committed files, and on altered copies.
 passes("8: check on the committed data", "check")

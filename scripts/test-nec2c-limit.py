@@ -256,6 +256,32 @@ refused("16: a source row missing", lim.parse_point, dad.replace(second + "\n", 
 refused("16: the row on another segment", lim.parse_point, dad, dict(named, source=dict(named["source"], abs_seg=9)),
         "DA-d N=15", says=("tag 1 segment 9",))
 refused("16: no source on the tag", lim.expectation, dad_deck, False, "z", {"tag": 3}, says=("tag 3",))
+# 17. The current on a named segment of a bent wire under a plane wave (DW-v).
+dev = {f["id"]: f for f in json.loads((lim.DATA / "../hallen-dev/families.json").read_text())["families"]}
+dwv = dev["DW-v"]
+with tempfile.TemporaryDirectory(prefix="n2ct") as tmp:
+    dwv_deck = lim.point_deck(dwv, 3, False, Path(tmp))
+    sweep = Path(tmp) / "sweep.nec"
+    sweep.write_text(dwv_deck.replace("EX 1 1 1", "EX 1 3 1"))
+    r = subprocess.run([sys.executable, str(lim.FINE_MESH), str(sweep), "3"], capture_output=True, text=True)
+    expect("17: a sweep is refused by the fine mesh", (r.returncode, "incidence sweep" in r.stderr), (1, True))
+expect("17: the wave is passed as it is", "EX 1 1 1 0 60 20 0" in dwv_deck, True)
+# Base segment 4 of arm 2 is that arm's 11th of 21 at S = 3, the 32nd of the deck.
+expect("17: the observed segment", [lim.observed_at(dwv, s) for s in (1, 3, 57)],
+       [{"tag": 2, "seg": 4}, {"tag": 2, "seg": 11}, {"tag": 2, "seg": 200}])
+dwv_out = (FIX / "DW-v-s3.out").read_text()
+dwv_exp = lim.expectation(dwv_deck, False, "i-segment", None, lim.observed_at(dwv, 3))
+expect("17: absolute", dwv_exp["observe"]["abs_seg"], 32)
+expect("17: I", accepted("17", lim.parse_point, dwv_out, dwv_exp, "DW-v S=3"), complex(2.2365e-2, 3.7291e-2))
+o = dwv_exp["observe"]
+refused("17: the segment beside it", lim.parse_point, dwv_out, dict(dwv_exp, observe=dict(o, abs_seg=33)), "DW-v S=3",
+        says=("segment 33", "not tag 2 at"))
+refused("17: the mirror segment on the other arm", lim.parse_point, dwv_out,
+        dict(dwv_exp, observe=dict(o, abs_seg=11)), "DW-v S=3", says=("segment 11 is tag 1",))
+refused("17: a segment the wire has not", lim.named_segment, dwv_deck, {"tag": 2, "seg": 22}, says=("the wire has 21",))
+refused("17: no such tag", lim.named_segment, dwv_deck, {"tag": 3, "seg": 1}, says=("no such GW",))
+refused("17: on a uniform family", lim.observed_at, dict(dwv, kind="uniform"), 3, says=("fine-mesh family only",))
+
 expect("16: a two-wire ladder counts both wires", lim.ladder_segments(fams["DA-d"])[0], 162)
 expect("16: a one-wire ladder counts one", lim.ladder_segments(fams["F1"])[0], 81)
 

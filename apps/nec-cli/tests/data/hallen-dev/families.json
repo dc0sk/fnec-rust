@@ -313,6 +313,35 @@
    "alias_of": null,
    "no_limit_reason": null,
    "gate": false
+  },
+  {
+   "id": "DW-v",
+   "title": "inverted V, arms 0.25 wl drooping 45 deg, free space, plane wave 60/20, 1 mm",
+   "kind": "fine-mesh",
+   "deck": "../hallen-dev/families/DW-v.nec",
+   "feed": null,
+   "observable": "i-segment",
+   "observe": {
+    "tag": 2,
+    "seg": 4
+   },
+   "ladder": [
+    5,
+    7,
+    9,
+    13,
+    19,
+    27,
+    37,
+    49,
+    57
+   ],
+   "short": null,
+   "ek_ladder": null,
+   "legacy": null,
+   "alias_of": null,
+   "no_limit_reason": null,
+   "gate": false
   }
  ]
 }

@@ -25,6 +25,7 @@ crates/nec_solver/src/hallen_linear.rs  # guarded: one routed solve, guarded; th
 crates/nec_solver/src/hallen_linear_array_tests.rs  # guarded: solve() asks first
 crates/nec_solver/src/hallen_linear_contact_tests.rs  # guarded: solve() asks first; the one antenna is DC-L
 crates/nec_solver/src/hallen_linear_ground_tests.rs  # guarded: solve() asks first; the solved antennas are DG-a, DG-s and DG-v, their explicit twins and a wire beside DG-a
+crates/nec_solver/src/hallen_linear_wave_tests.rs  # guarded: solve() and parse() ask first; the receiving antennas are DW-a's wire at 45 degrees or more off broadside, DW-v, DC-L, DG-s, F1's wire under waves 25 to 45 degrees off broadside, a level and a slant wire of 0.35 wavelengths, their explicit twins and reflected waves
 crates/nec_solver/src/hallen_linear_path_tests.rs  # guarded: solve() asks first
 crates/nec_solver/src/hallen_session.rs  # guarded: routed() and try_solve() ask first; each_route_is_refused_by_its_own_slug and every_reserved_gate_row_is_refused_by_its_class classify reserved antennas and solve none
 crates/nec_worker/src/solve.rs  # decks DIPOLE, let pair, let tee: a half-wave wire in free space with one gap, two equal wires 2 m (0.095 wavelengths) apart, and a junction, refused by route
@@ -38,7 +39,7 @@ apps/nec-cli/tests/worker_basis.rs  # no-solve: stand-in shell workers that answ
 crates/nec_solver/tests/finely_curved_wire.rs  # guarded: solve() asks first
 crates/nec_solver/tests/gpu_resident_decline.rs  # no-solve: asks which requests the GPU path declines
 crates/nec_solver/tests/support/reserved_classes.rs  # no-solve: the table of reserved classes
-bindings/fnec_py/tests/test_smoke.py  # decks DIPOLE_14MHZ, SWEEP_3FREQ, TWO_PARALLEL_WIRES, JUNCTION: a 10 m wire in free space with one gap at 14 to 16 MHz, two equal wires 2 m (0.093 wavelengths) apart, and a junction, refused by route
+bindings/fnec_py/tests/test_smoke.py  # decks DIPOLE_14MHZ, SWEEP_3FREQ, TWO_PARALLEL_WIRES, JUNCTION, RECEIVE: a 10 m wire in free space with one gap at 14 to 16 MHz, two equal wires 2 m (0.093 wavelengths) apart, a junction, refused by route, and a half-wave wire under a wave 60 degrees off broadside
 
 # Data.
 apps/nec-cli/tests/data/hallen-gate/baseline-linear.json  # data: hallen_gate.rs, its linear baseline

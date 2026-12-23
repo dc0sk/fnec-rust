@@ -846,6 +846,22 @@ def test_the_linear_hallen_basis_solves_separate_wires_and_refuses_others_by_rou
         fnec_py.solve_currents_deck_str(JUNCTION, hallen_basis="linear")
 
 
+def test_the_linear_hallen_basis_solves_a_receive_deck():
+    """FND-504 (PR 9e): a plane-wave deck under ``hallen_basis="linear"`` answers in that
+    basis, near nec2c's currents and nearer than the pulse basis at the peak. The wave is
+    60 degrees off broadside, so the wire is not the Hallen gate's receiving antenna."""
+    lin = fnec_py.solve_currents_deck_str(RECEIVE, hallen_basis="linear")
+    pulse = fnec_py.solve_currents_deck_str(RECEIVE)
+    assert (lin["hallen_basis"], pulse["hallen_basis"]) == ("linear", "pulse")
+    i = {
+        name: {c["seg"]: complex(c["re"], c["im"]) for c in r["currents"]}
+        for name, r in (("linear", lin), ("pulse", pulse))
+    }
+    want = RECEIVE_NEC2C[26]
+    off = {name: abs(v[26] - want) / abs(want) for name, v in i.items()}
+    assert off["linear"] < off["pulse"] < 0.05, off
+
+
 def test_an_explicit_pulse_basis_is_the_default_exactly():
     """FND-504: ``hallen_basis="pulse"`` equals the default result exactly, and the
     result says which basis it answered in; the MPIE's says none."""
