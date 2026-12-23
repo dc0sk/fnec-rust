@@ -1,7 +1,12 @@
 # The pre-registered claimed-fix list (design v2.1 sec. 3; PR 3 spec sec. 7.2): variants
-# U, T9, T27, T100, O9, O27 of F1, F2, F9a, F9b, F10 (from PR 7a, PR 7 spec sec. 4.3)
-# and the holdout (class holdout) that are JUDGED and not LOW-POWER on the pulse
-# baseline. C3 (d_main - d_fix > 2u) is evaluated on them for a fix subject.
+# U, T9, T27, T100, O9, O27 of F1, F2, F9a, F9b, F10 (from PR 7a, PR 7 spec sec. 4.3),
+# F15L, F15U, F15Z, F15V (from PR 8a, PR 8 spec sec. 5.3) and the holdout (class
+# holdout) that are JUDGED and not LOW-POWER on the pulse baseline, less a T27 row on
+# which pulse is no farther from the limit than on its U twin at the same mesh (user
+# decision D2 (d) of 2026-12-23): it drops F15Z.T27.s1 and F15V.T27.s1. The exclusion
+# is scoped to T27: nine T9/O27 rows also have pulse closer than their U twin (F1.T9
+# and F1.O27 at n11, n15, n21, n31; H1.T9.n31); they were claimed before this rule and
+# stay claimed. C3 (d_main - d_fix > 2u) is evaluated on them for a fix subject.
 # Written by HALLEN_GATE_BLESS=claimed.
 schema = 1
 
@@ -168,6 +173,30 @@ ledger = "FND-505"
 [[claimed]]
 deck = "F10.T27.n31"
 ledger = "FND-505"
+
+[[claimed]]
+deck = "F15L.T27.s5"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F15L.T27.s15"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F15U.U.s1"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F15Z.U.s1"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F15V.U.s1"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F15V.U.s3"
+ledger = "FND-504"
 
 [[claimed]]
 deck = "H1.U.n11"

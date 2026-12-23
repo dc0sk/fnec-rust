@@ -1,0 +1,78 @@
+{
+ "schema": 1,
+ "about": "Development rows of FND-504/505 (PR 8 spec sec. 8.4 row 6 and sec. 17): two feeds at two meshes of each family. DR (14 + 7 and 42 + 21 segments) carries the acceptance A9a and A9b; DL (21 + 14 and 63 + 42) is printed only (A9c). Read by scripts/hallen-gate-refs.py --data; not gate rows.",
+ "rows": [
+  {
+   "id": "DL-a.U.s1",
+   "family": "DL-a",
+   "variant": "U",
+   "mesh": "s1",
+   "class": "development",
+   "deck": "decks/DL-a.U.s1.nec",
+   "args": []
+  },
+  {
+   "id": "DL-a.U.s3",
+   "family": "DL-a",
+   "variant": "U",
+   "mesh": "s3",
+   "class": "development",
+   "deck": "decks/DL-a.U.s3.nec",
+   "args": []
+  },
+  {
+   "id": "DL-b.U.s1",
+   "family": "DL-b",
+   "variant": "U",
+   "mesh": "s1",
+   "class": "development",
+   "deck": "decks/DL-b.U.s1.nec",
+   "args": []
+  },
+  {
+   "id": "DL-b.U.s3",
+   "family": "DL-b",
+   "variant": "U",
+   "mesh": "s3",
+   "class": "development",
+   "deck": "decks/DL-b.U.s3.nec",
+   "args": []
+  },
+  {
+   "id": "DR-a.U.s1",
+   "family": "DR-a",
+   "variant": "U",
+   "mesh": "s1",
+   "class": "development",
+   "deck": "decks/DR-a.U.s1.nec",
+   "args": []
+  },
+  {
+   "id": "DR-a.U.s3",
+   "family": "DR-a",
+   "variant": "U",
+   "mesh": "s3",
+   "class": "development",
+   "deck": "decks/DR-a.U.s3.nec",
+   "args": []
+  },
+  {
+   "id": "DR-b.U.s1",
+   "family": "DR-b",
+   "variant": "U",
+   "mesh": "s1",
+   "class": "development",
+   "deck": "decks/DR-b.U.s1.nec",
+   "args": []
+  },
+  {
+   "id": "DR-b.U.s3",
+   "family": "DR-b",
+   "variant": "U",
+   "mesh": "s3",
+   "class": "development",
+   "deck": "decks/DR-b.U.s3.nec",
+   "args": []
+  }
+ ]
+}

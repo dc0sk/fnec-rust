@@ -40,6 +40,14 @@
 //! The PR that flips the default must make run 2 a detector by adding
 //! `current_basis=pulse` under an explicit `pulse` to its own acceptance.
 //!
+//! R3o, R3b, R3e, R3x and R3s (PR 8a; PR 8 spec §6) are the conductor-path route
+//! beyond R3's straight wire: cards out of order, a 35° bend and its re-spelling, the
+//! bend on a current source, two wires that are not parallel, and a one-segment piece
+//! between two bends. The linear basis refuses every one today, and R3b with its twin
+//! and R3e are where the binary's refusal of a bend is run: the gate's own bent rows
+//! are under a registration and are not started. Every spelling passes
+//! `assert_not_f15_like` first, so no row can become a linear solve of one of them.
+//!
 //! R12 and R13 ask for the device; where none is present the CLI's own fallback
 //! answers, and the pulse run asserts only exit 0 and `current_basis=pulse`.
 
@@ -50,6 +58,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 mod common;
+
+use nec_solver::Segment;
+#[path = "../../../crates/nec_solver/tests/support/f15_like.rs"]
+mod f15_like;
 
 const H: f64 = 5.3534368;
 const N: usize = 21;
@@ -117,6 +129,29 @@ fn three_wires(forward: bool, upper_r: &str) -> String {
     )
 }
 
+/// A `GW` card at twelve decimals, for the bent spellings.
+fn gw12(tag: usize, n: usize, a: [f64; 3], b: [f64; 3]) -> String {
+    format!(
+        "GW {tag} {n} {:.12} {:.12} {:.12} {:.12} {:.12} {:.12} 0.001",
+        a[0], a[1], a[2], b[0], b[1], b[2]
+    )
+}
+
+/// R1's wire in two cards, 14 segments from the lower tip to the node and 7 beyond it,
+/// those turned by 35° in the x–z plane; `reversed` writes them tip to node.
+fn bent_wires(reversed: bool) -> [String; 2] {
+    let d = 2.0 * H / N as f64;
+    let node = -H + 14.0 * d;
+    let (s, c) = 35.0_f64.to_radians().sin_cos();
+    let tip = [7.0 * d * s, 0.0, node + 7.0 * d * c];
+    let upper = if reversed {
+        gw12(2, 7, tip, z(node))
+    } else {
+        gw12(2, 7, z(node), tip)
+    };
+    [gw12(1, 14, z(-H), z(node)), upper]
+}
+
 /// The deck(s) of a case: (spelling, twin).
 fn spellings(id: &str) -> (String, Option<String>) {
     let plane = "EX 1 1 1 0 90 0 0";
@@ -149,6 +184,66 @@ fn spellings(id: &str) -> (String, Option<String>) {
         ),
         "R3" => (three_wires(false, "0.001"), None),
         "R3c" => (three_wires(true, "0.001"), None),
+        "R3o" => {
+            let c = H / N as f64;
+            (
+                deck(
+                    &[
+                        gw(1, 10, z(c), z(H), "0.001"),
+                        gw(2, 10, z(-H), z(-c), "0.001"),
+                        gw(3, 1, z(-c), z(c), "0.001"),
+                    ],
+                    "GE 0",
+                    "",
+                    "EX 0 3 1 0 1 0",
+                ),
+                None,
+            )
+        }
+        "R3b" => (
+            deck(&bent_wires(false), "GE 0", "", "EX 0 1 11 0 1 0"),
+            Some(deck(&bent_wires(true), "GE 0", "", "EX 0 1 11 0 1 0")),
+        ),
+        "R3e" => (
+            deck(&bent_wires(false), "GE 0", "", "EX 4 1 11 0 1 0"),
+            None,
+        ),
+        "R3x" => (
+            deck(
+                &[
+                    gw(1, N, z(-H), z(H), "0.001"),
+                    gw(2, N, [2.0, -H, 0.0], [2.0, H, 0.0], "0.001"),
+                ],
+                "GE 0",
+                "",
+                "EX 0 1 11 0 1 0",
+            ),
+            None,
+        ),
+        "R3s" => {
+            // R1's 21 segments as 10 + 1 + 10, the single one turned by 35°.
+            let d = 2.0 * H / N as f64;
+            let (s, c) = 35.0_f64.to_radians().sin_cos();
+            let p = [
+                z(-H),
+                z(-H + 10.0 * d),
+                [d * s, 0.0, -H + (10.0 + c) * d],
+                [d * s, 0.0, -H + (20.0 + c) * d],
+            ];
+            (
+                deck(
+                    &[
+                        gw12(1, 10, p[0], p[1]),
+                        gw12(2, 1, p[1], p[2]),
+                        gw12(3, 10, p[2], p[3]),
+                    ],
+                    "GE 0",
+                    "",
+                    "EX 0 1 5 0 1 0",
+                ),
+                None,
+            )
+        }
         "R4" => (three_wires(true, "0.001002"), None),
         "R4c" => (three_wires(true, "0.0010005"), None),
         "R5" => (
@@ -738,6 +833,18 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
         }
     }
 
+    // No spelling is one of the registered bent antennas (PR 8 spec §8.4). Every deck
+    // here is at 14 MHz (`deck`).
+    for r in routes {
+        let id = r["id"].as_str().expect("id");
+        let (spelling, twin) = spellings(id);
+        for text in [Some(spelling), twin].into_iter().flatten() {
+            let d = nec_parser::parse(&text).expect("the spelling parses").deck;
+            let segs: Vec<Segment> = nec_solver::build_geometry(&d).expect("the geometry builds");
+            f15_like::assert_not_f15_like(&segs, 14e6);
+        }
+    }
+
     let dir = common::TempDir::new("hallen-routes");
     let hosts = {
         let (h, p) = hosts_dir(&dir);
@@ -747,6 +854,8 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
     let r1_out = fnec(&dir, &json, "R1.nec", &r1(), None);
     let z1 = feeds(&r1_out)[0];
     let mut spreads: BTreeMap<String, f64> = BTreeMap::new();
+    // Each earlier row's pulse Z, which a row may name as its `ref`.
+    let mut z_pulse: BTreeMap<String, C> = BTreeMap::new();
     let mut failures = Vec::new();
     let mut z1_lin: Option<C> = None;
     for r in routes {
@@ -952,6 +1061,8 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
             }
             _ => {
                 let za = feeds(&run1[0]);
+                println!("{id:<4} Z = {} + j{}", za[0].re, za[0].im);
+                z_pulse.insert(id.to_string(), za[0]);
                 match r.get("ref").and_then(|v| v.as_str()) {
                     Some("R1") => (za[0] - z1).norm(),
                     Some("shunt") => (za[0] - 1.0 / (1.0 / z1 + 0.002)).norm(),
@@ -959,6 +1070,9 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
                         let zb = feeds(&run1[1]);
                         // Every feed of the twin must equal the case (R5: both of them).
                         zb.iter().map(|z| (za[0] - z).norm()).fold(0.0, f64::max)
+                    }
+                    Some(earlier) if z_pulse.contains_key(earlier) && earlier != id => {
+                        (za[0] - z_pulse[earlier]).norm()
                     }
                     other => panic!("{id}: unknown ref {other:?}"),
                 }
@@ -986,7 +1100,8 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
     }
     let want: Vec<&str> = vec![
         "R1", "R10", "R11", "R12", "R13", "R14", "R17", "R18", "R2", "R21", "R22", "R2p", "R3",
-        "R3c", "R4", "R4c", "R5", "R6", "R7", "R8", "R9", "R9u", "R9w",
+        "R3b", "R3c", "R3e", "R3o", "R3s", "R3x", "R4", "R4c", "R5", "R6", "R7", "R8", "R9", "R9u",
+        "R9w",
     ];
     let mut got: Vec<&str> = routes
         .iter()

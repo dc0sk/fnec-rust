@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/project/path-inventory.md
 status: living
-last_updated: 2026-12-22
+last_updated: 2026-12-23
 ---
 
 # Path inventory for cross-cutting concerns
@@ -307,6 +307,11 @@ plain route) and R9w (a `TL` between them) refused as `several-conductors`;
 five flag-only cases (R11 `--solver sinusoidal`, R12 `--exec gpu`, R13 `--exec hybrid`,
 R21 `--solver mpie`, R22 `--ground-solver sommerfeld`) pin the usage refusals and the
 device's decline. Which basis is asked for and answered in is concern C9.
+
+PR 8a adds five spellings of row 1's conductor-path route (R3o R1's wire in three `GW`s,
+R3b a 35° bend, R3e its `EX 4`, R3x two perpendicular wires, R3s a one-segment piece
+between two bends), each `route=paths` on pulse and refused as `conductor-paths` under
+linear. No new path.
 
 ## C9 — Which basis a Hallén solve is asked for, and which it answered in
 

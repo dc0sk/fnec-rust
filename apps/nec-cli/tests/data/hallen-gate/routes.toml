@@ -4,9 +4,10 @@
 # exit 0, the `diag:` fields that prove the route was forced, and min <= spread <= max.
 #
 # spread = |Z_case - Z_ref| in ohm (R8: |I_case - I_ref| / |I_ref| at the wire centre).
-# ref: "R1" (the plain spelling), "twin" (the case's own twin spelling), or "shunt"
-# (1 / (1/Z_R1 + 0.002), the NT identity). recorded_* is the value this host printed at
-# 2026-12-20 (fnec 0.26.0, product code = main 9751eb0); it is not compared.
+# ref: "R1" (the plain spelling), "twin" (the case's own twin spelling), "shunt"
+# (1 / (1/Z_R1 + 0.002), the NT identity), or an earlier row's id (R3e: "R3b").
+# recorded_* is the value this host printed at 2026-12-20 (fnec 0.26.0, product code =
+# main 9751eb0) unless a row's own note says otherwise; it is not compared.
 # The tolerances were set after the probes (user decision 6, 2026-12-20): 1e-5 ohm on the
 # identity routes; R4 bracketed 0.03 .. 0.10 ohm around its one measured value.
 #
@@ -55,6 +56,53 @@ ref = "R1"
 diag = { route = "plain" }
 pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 4.17e-8 }
 linear = { outcome = "solve", ref = "R1", max_ohm = 1e-5 }
+
+# R3o, R3b, R3e, R3x, R3s (PR 8a; PR 8 spec sec. 6, user decisions of 2026-12-23): the
+# conductor-path route past R3's straight wire. recorded_* printed 2026-12-23 by PR 8a's
+# binary (product code = main ef412cb2). The linear halves are today's refusals. R3b, its
+# twin and R3e are where the refusal of a bend is run: the gate's bent rows are under
+# registration P8 and are not started. PR 8b turns R3o, R3b and R3e to `solve`, and gives
+# R3x and R3s their own slugs.
+[[route]]
+id = "R3o"
+spelling = "R1's wire as 3 GWs listed upper arm, lower arm, centre segment; feed (3, 1)"
+ref = "R1"
+diag = { route = "paths" }
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 4.17e-8 }
+linear = { outcome = "refuse", route = "conductor-paths" }
+
+[[route]]
+id = "R3b"
+spelling = "R1's wire as 14 + 7 segments, the upper 7 turned 35 degrees about the node, feed (1, 11); twin: the same with GW 2 written tip to node"
+ref = "twin"
+diag = { route = "paths", drive = "voltage" }
+twin_diag = { route = "paths", drive = "voltage" }
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 9.8e-10, recorded_z = [74.019022673524, 38.46718586668427] }
+linear = { outcome = "refuse", route = "conductor-paths", twin_route = "conductor-paths" }
+
+[[route]]
+id = "R3e"
+spelling = "R3b with EX 4 1 11 0 1 0"
+ref = "R3b"
+diag = { route = "paths", drive = "current" }
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 7.1e-15 }
+linear = { outcome = "refuse", route = "conductor-paths" }
+
+[[route]]
+id = "R3x"
+spelling = "R1 and a perpendicular wire of 21, 2 m away, the first fed: two straight conductors that are not parallel"
+args = ["--exec", "cpu"]
+diag = { route = "paths" }
+pulse_flag = { outcome = "solves" }
+linear = { outcome = "refuse", route = "conductor-paths" }
+
+[[route]]
+id = "R3s"
+spelling = "R1's 21 segments as 10 + 1 + 10, the single one turned 35 degrees: a one-segment piece between two bends, feed (1, 5)"
+args = ["--exec", "cpu"]
+diag = { route = "paths" }
+pulse_flag = { outcome = "solves" }
+linear = { outcome = "refuse", route = "conductor-paths" }
 
 [[route]]
 id = "R4"
