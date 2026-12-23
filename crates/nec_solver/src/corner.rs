@@ -799,7 +799,8 @@ mod tests {
         }
 
         /// Flat weights are [`f_n`], to rounding where its 8 points resolve the
-        /// piece; nearer the node `f_n` is the one that is off, by the amount printed.
+        /// piece; nearer the node `f_n` is the one that is off, by the amount printed
+        /// (FND-513).
         #[test]
         fn flat_weights_are_f_n_where_its_eight_points_are_converged() {
             let rule = gauss_legendre(400);

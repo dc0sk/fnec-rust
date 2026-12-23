@@ -426,7 +426,11 @@ impl<'a> PathLinear<'a> {
         let mut nodes = Vec::new();
         for (a, &start) in starts[1..=last].iter().enumerate() {
             let (before, after) = (site(start - 1, 1.0), site(start, -1.0));
-            // One node, one radius: with one tangent the two rows below are then equal.
+            // One node, one radius: with one tangent the jump row below then vanishes, and
+            // a vanishing bend is the straight wire. The mean of two sides within the
+            // junction tolerance is the choice that does not depend on the walk's
+            // direction. No test holds it: one side's radius instead moves Z by 6e-7 Ω at
+            // a 0.9 µm step, under the bound two spellings are held to.
             let radius = (before.obs.radius + after.obs.radius) / 2.0;
             let seen = |dir: [f64; 3]| {
                 let obs = Observer {

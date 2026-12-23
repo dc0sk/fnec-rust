@@ -209,6 +209,62 @@ fn every_kind_of_row_is_the_midpoint_rows_functions_on_a_bent_path() {
     }
 }
 
+/// A5, the tip rows: what each carries beyond its elements is its section's transverse
+/// term, `∫ F(s″) cos k(s − s″) ds″` from the bend to the tip, here by a quadrature that
+/// shares only the integrand (`hat_f_n`) with the product. The residual tests rebuild the
+/// row through the product and cannot see a term both leave out: with it gone from the
+/// two tip rows alone they stay green, and R3b's Z moves by 13 Ω.
+#[test]
+fn a_tip_row_carries_the_transverse_term_from_the_bend_to_the_tip() {
+    let mut worst = 0.0_f64;
+    for segs in [segments(&identity_deck()), uneven_chain()] {
+        let p = PathLinear::new(&segs, F, &[]).expect("one path");
+        let starts = crate::hallen_session::section_starts(&segs, p.path());
+        for (x, (tip, row)) in [0, starts.len() - 2].into_iter().zip(&p.tips) {
+            let ends = section_ends(&segs, p.path(), &p.section_of, &starts, x);
+            let (frame, reach) = (ends.frame, ends.target(tip).0);
+            // Panels growing from the bend, where the term peaks within a radius or so.
+            let mut cuts = vec![0.0, 2.5e-4];
+            while cuts[cuts.len() - 1] < reach {
+                let t = cuts[cuts.len() - 1];
+                cuts.push((t * 1.4).min(t + 0.05).min(reach));
+            }
+            let mut want = vec![Complex64::new(0.0, 0.0); segs.len()];
+            for c in cuts.windows(2) {
+                let (mid, half) = ((c[0] + c[1]) / 2.0, (c[1] - c[0]) / 2.0);
+                for (u, w) in crate::matrix::GL_N8.iter().zip(&crate::matrix::GL_W8) {
+                    let t = mid + half * u;
+                    let at = [0, 1, 2].map(|i| frame.pt[i] + frame.dir * t * frame.tan[i]);
+                    let kernel = frame.dir * half * w * (p.k * (reach - t)).cos();
+                    for (j, col) in p.cols.iter().enumerate() {
+                        for &(q, weights) in col {
+                            if crate::corner::parallel(frame.tan, &segs[q]) {
+                                continue;
+                            }
+                            let unit = crate::corner::hat_f_n(
+                                at,
+                                frame.tan,
+                                &segs[q],
+                                p.k,
+                                tip.obs.radius,
+                            );
+                            want[j] += crate::corner::weighted(&unit, weights) * kernel;
+                        }
+                    }
+                }
+            }
+            let bare = row_at(&tip.obs, &segs, &p.cols, p.k);
+            let scale = want.iter().map(|w| w.norm()).fold(0.0, f64::max);
+            assert!(scale > 1e-3 * bare.iter().map(|b| b.norm()).fold(0.0, f64::max));
+            for ((e, b), w) in row.iter().zip(&bare).zip(&want) {
+                worst = worst.max((e - b - w).norm() / scale);
+            }
+        }
+    }
+    println!("A5 tip rows' transverse term: {worst:.1e} of its largest entry (tol 1e-9)");
+    assert!(worst < 1e-9, "{worst:e}");
+}
+
 /// R1's wire with its upper 7 segments turned by `theta` in the x–z plane, 14 below.
 fn nudged(theta: f64, reversed: bool) -> String {
     const NODE: f64 = 1.784_478_933_333;
