@@ -413,23 +413,25 @@ pub fn hallen_route(deck: &NecDeck, segs: &[Segment]) -> HallenRoute {
 /// | 1 | `plane-wave` | an incident plane wave |
 /// | 2 | `ground-image` | any ground but free space, unless wires touch perfect ground |
 /// | 3 | `section-graph` | the section graph |
-/// | 4 | `several-conductors` | anything but one open chain of two or more pieces |
-/// | 5 | `one-segment-section` | that chain has a straight section of a single piece |
-/// | — | `None`: solve | one conductor in free space or standing on perfect ground, straight or bent, its cards in any order and sense, delta gaps or a current source, with any loads and any networks between its segments |
+/// | 4 | `one-segment-section` | a conductor has a straight section of a single piece |
+/// | — | `None`: solve | separate conductors in free space or standing on perfect ground, each an open chain, straight or bent, their cards in any order and sense, delta gaps or a current source, with any loads and any networks between their segments |
 ///
 /// Wires touching perfect ground (PR 9b) are solved as the free-space structure of
 /// themselves and their images ([`solve_ground_contact`]), so that structure answers
-/// rows 3 to 5: a wire grounded at both ends is a loop with its image, two grounded
-/// wires are two conductors. One question is the deck's own and is asked first: a
+/// rows 3 and 4: a wire grounded at both ends is a loop with its image, two grounded
+/// wires are two conductors, and a free wire beside a grounded one is two more, itself
+/// and its image. One question is the deck's own and is asked first: a
 /// grounded riser of a single piece is, doubled, a section of two that symmetry makes
-/// one, so row 5 is judged on the sections as the deck has them (PR 9 spec §15.9).
+/// one, so row 4 is judged on the sections as the deck has them (PR 9 spec §15.9).
 ///
-/// Rows 4 and 5 are [`crate::hallen_linear::linear_path`]'s, which the route is built
-/// from. `conductor-paths` was a row until PR 8, `pec-contact` until PR 9b.
+/// Row 4 is [`crate::hallen_linear::linear_paths`]'s, which the route is built from.
+/// `conductor-paths` was a row until PR 8, `pec-contact` until PR 9b, and
+/// `several-conductors` until PR 9c: a deck that is no set of open chains has a junction
+/// or a loop, which is row 3's or, off the section graph, row 0's.
 ///
 /// Loads, a current source and networks have no row (PR 7): each is a gap at a
-/// segment midpoint, which the route solves. A `TL` between two wires is
-/// `several-conductors`, and an `EX 4` with a network is refused after this seam by
+/// segment midpoint, which the route solves, a `TL` between two wires included. An
+/// `EX 4` with a network is refused after this seam by
 /// the pulse basis's own sentence, in both bases.
 ///
 /// Row 0 was `None` before the linear route existed, "so the pulse basis's own
@@ -455,7 +457,7 @@ fn linear_unimplemented(deck: &NecDeck, segs: &[Segment]) -> Option<&'static str
     } else if route.graph {
         Some("section-graph")
     } else {
-        crate::hallen_linear::linear_path(segs).err()
+        crate::hallen_linear::linear_paths(segs).err()
     }
 }
 
@@ -2257,7 +2259,7 @@ fn solve_hallen_routed_inner(
     // The coordinate of the basis that runs: the linear route's own path, else the
     // pulse route's.
     let stamp_paths = match &linear {
-        Some(l) => Some(std::slice::from_ref(l.path())),
+        Some(l) => Some(l.paths()),
         None => paths.as_deref(),
     };
     crate::stamps::stamp_hallen_load_columns(z_mat, segs, freq_hz, loads, stamp_paths);
@@ -3372,7 +3374,7 @@ mod basis_tests {
                         EX 0 1 1 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
         let horizontal = "CE\nGW 1 21 -5.3534368 0 5.3534368 5.3534368 0 5.3534368 0.001\n\
                           GE 0\nGN 1\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
-        // R2p: two parallel wires, the plain route, several conductors.
+        // Two parallel wires, the plain route.
         let array = "CE\nGW 1 21 0 0 -5.3534368 0 0 5.3534368 0.001\n\
                      GW 2 21 3.2120621 0 -5.6211086 3.2120621 0 5.6211086 0.001\nGE 0\n\
                      EX 0 1 11 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
@@ -3381,18 +3383,13 @@ mod basis_tests {
                 .replace("EX 0 1 11 0 1 0", ex)
                 .replace("GE 0\n", &format!("GE 0\n{extra}"))
         };
-        let cases: [(&str, String); 15] = [
+        let cases: [(&str, String); 14] = [
             ("plane-wave", r1_with(Some("EX 1 1 1 0 90 0 0"), "")),
             // On perfect ground (PR 9b) the doubled structure answers: a plane wave
-            // first, two grounded wires, a junction, a wire grounded at both ends (a
-            // loop with its image). A riser of one piece is the deck's own question.
+            // first, a junction, a wire grounded at both ends (a loop with its image). A riser of one piece is the deck's own question.
             (
                 "plane-wave",
                 DC_L.replace("EX 0 1 1 0 1 0", "EX 1 1 1 0 45 0 0"),
-            ),
-            (
-                "several-conductors",
-                DC_L.replace("GE 1", "GW 3 6 0 2 0 0 2 3.2120621 0.001\nGE 1"),
             ),
             (
                 "section-graph",
@@ -3418,33 +3415,40 @@ mod basis_tests {
                 horizontal.replace("EX 0 1 11 0 1 0", "EX 4 1 11 0 1 0"),
             ),
             ("section-graph", three_wires(true, "0.001002")),
-            ("several-conductors", array.to_string()),
-            // Crossed wires: the conductor-path route (`needs_transverse_term`), two
-            // paths of it.
+            // A junction and a loop stay the graph's with a separate wire beside them, and
+            // one conductor's single-piece section is the deck's (PR 9c).
             (
-                "several-conductors",
-                array.replace(
-                    "3.2120621 0 -5.6211086 3.2120621 0 5.6211086",
-                    "2 -5.3534368 0 2 5.3534368 0",
+                "section-graph",
+                r1_with(None, "").replace(
+                    "GE 0",
+                    "GW 2 5 0 0 5.3534368 1.5 0 5.3534368 0.001\n\
+                     GW 3 5 0 0 5.3534368 -1.5 0 5.3534368 0.001\nGW 4 7 3 0 0 3 0 4 0.001\nGE 0",
                 ),
             ),
-            ("one-segment-section", ONE_SEGMENT_SECTION.to_string()),
-            // Two wires stay refused with a TL between them (its common use) and
-            // under a current source.
             (
-                "several-conductors",
-                array_with("EX 0 1 11 0 1 0", "TL 1 11 2 11 50 2 0 0 0 0\n"),
+                "section-graph",
+                r1_with(None, "").replace(
+                    "GE 0",
+                    "GW 2 5 3 0 0 5 0 0 0.001\nGW 3 5 5 0 0 4 0 2 0.001\n\
+                     GW 4 5 4 0 2 3 0 0 0.001\nGE 0",
+                ),
             ),
-            ("several-conductors", array_with("EX 4 1 11 0 1 0", "")),
+            (
+                "one-segment-section",
+                ONE_SEGMENT_SECTION.replace("GE 0", "GW 4 7 3 0 0 3 0 4 0.001\nGE 0"),
+            ),
+            ("one-segment-section", ONE_SEGMENT_SECTION.to_string()),
+            // Two wires over ground are the ground's.
+            ("ground-image", array.replace("GE 0", "GE 0\nGN 1")),
         ];
         // `unsupported-topology` (row 0) is `an_unsupported_topology_is_refused_by_name`:
         // its deck needs `build_deck_geometry`.
         for (want, text) in &cases {
             assert_eq!(slug(text), Some(*want), "{text}");
         }
-        // The one class that solves: one conductor, also when written as three
-        // collinear cards, since PR 8 in any sense and bent, and since PR 7 with a load, a current source or
-        // a network on it.
+        // What solves: conductors that are open chains, also when written as three
+        // collinear cards, since PR 8 in any sense and bent, since PR 7 with a load, a
+        // current source or a network on them, and since PR 9c several of them.
         for text in [
             R1.to_string(),
             three_wires(true, "0.001"),
@@ -3460,6 +3464,17 @@ mod basis_tests {
             DC_L.to_string(),
             DC_L.replace("EX 0 1 1 0 1 0", "EX 4 1 1 0 1 0"),
             DC_L.replace("EX 0", "TL 1 3 2 2 50 1.5 0 0 0 0\nEX 0"),
+            // Since PR 9c. The array is one of P9A's own (DA-y), which only classifies;
+            // crossed wires (the conductor-path route, `needs_transverse_term`); a TL
+            // between two wires, its common use; a current source; two grounded wires.
+            array.to_string(),
+            array.replace(
+                "3.2120621 0 -5.6211086 3.2120621 0 5.6211086",
+                "2 -5.3534368 0 2 5.3534368 0",
+            ),
+            array_with("EX 0 1 11 0 1 0", "TL 1 11 2 11 50 2 0 0 0 0\n"),
+            array_with("EX 4 1 11 0 1 0", ""),
+            DC_L.replace("GE 1", "GW 3 6 0 2 0 0 2 3.2120621 0.001\nGE 1"),
         ] {
             assert_eq!(slug(&text), None, "{text}");
         }
@@ -3918,20 +3933,21 @@ pub(crate) mod linear_port_tests {
         }
     }
 
-    struct Solved {
-        r: HallenRouted,
+    /// A solved deck, for the array tests of `hallen_linear` too.
+    pub(crate) struct Solved {
+        pub(crate) r: HallenRouted,
         z: ZMatrix,
-        segs: Vec<Segment>,
+        pub(crate) segs: Vec<Segment>,
         deck: NecDeck,
         loads: Vec<Complex64>,
     }
 
     impl Solved {
-        fn at(&self, (tag, seg): (u32, u32)) -> usize {
+        pub(crate) fn at(&self, (tag, seg): (u32, u32)) -> usize {
             crate::find_deck_segment(&self.segs, tag, seg).expect("a deck segment")
         }
         /// The impedance the 1 V source at `feed` sees, network branch included.
-        fn z_in(&self, feed: (u32, u32)) -> Complex64 {
+        pub(crate) fn z_in(&self, feed: (u32, u32)) -> Complex64 {
             ONE / self.r.source_current(self.at(feed))
         }
     }
@@ -3955,7 +3971,7 @@ pub(crate) mod linear_port_tests {
         })
     }
 
-    fn solve(text: &str, basis: HallenBasis) -> Solved {
+    pub(crate) fn solve(text: &str, basis: HallenBasis) -> Solved {
         let s = try_solve(text, basis).unwrap_or_else(|e| panic!("{e}\n{text}"));
         assert_eq!(s.r.basis, basis);
         s
@@ -4085,7 +4101,7 @@ pub(crate) mod linear_port_tests {
     fn z_by_lu(s: &Solved, feed: (u32, u32)) -> Complex64 {
         let route = PathLinear::new(&s.segs, F, &s.loads).expect("one path");
         let mut z = route.matrix();
-        let paths = std::slice::from_ref(route.path());
+        let paths = route.paths();
         crate::stamps::stamp_hallen_load_columns(&mut z, &s.segs, F, &s.loads, Some(paths));
         for &(row, col, x) in route.corner() {
             z.add_to_entry(row, col, x);
@@ -4093,14 +4109,14 @@ pub(crate) mod linear_port_tests {
         let sources = [(s.at(feed), ONE)];
         let v = route.midpoint_vectors(&sources);
         let extra = route.extra_rows(&sources);
-        let starts = section_starts(&s.segs, route.path());
+        let starts = section_starts(&s.segs, &route.paths()[0]);
         let (n, sections) = (s.segs.len(), starts.len() - 1);
         let cols = n + 2 * sections;
         assert_eq!(n + extra.len(), cols, "the system is square");
         let mut m = vec![vec![Complex64::new(0.0, 0.0); cols]; cols];
         let mut y = v.rhs.clone();
         for (g, w) in starts.windows(2).enumerate() {
-            for &i in &route.path().segs[w[0]..w[1]] {
+            for &i in &route.paths()[0].segs[w[0]..w[1]] {
                 for (j, e) in m[i].iter_mut().enumerate().take(n) {
                     *e = z.get(i, j);
                 }
@@ -4264,18 +4280,23 @@ pub(crate) mod linear_port_tests {
                 "{basis:?}"
             );
         }
-        let two = Wire {
-            gws: format!("{}GW 2 21 2 0 -5.3534368 2 0 5.3534368 0.001\n", w.gws),
+        // A route the basis does not solve is refused by its slug under a current source
+        // too: a single segment between two bends.
+        let one = Wire {
+            gws: "GW 1 14 0 0 -5.3534368 0 0 1.7844789 0.001\n\
+                  GW 2 1 0 0 1.7844789 0.1533 0 2.2707 0.001\n\
+                  GW 3 7 0.1533 0 2.2707 2.2 0 5.1942 0.001\n"
+                .into(),
             ..r1()
         };
-        let e = try_solve(&two.deck("", "EX 4 1 11 0 1 0"), HallenBasis::Linear)
+        let e = try_solve(&one.deck("", "EX 4 1 11 0 1 0"), HallenBasis::Linear)
             .err()
             .expect("refused");
         assert!(
             matches!(
                 e,
                 HallenSessionError::BasisUnimplemented {
-                    route: "several-conductors"
+                    route: "one-segment-section"
                 }
             ),
             "{e:?}"
@@ -4324,8 +4345,8 @@ pub(crate) mod linear_port_tests {
         let n = s.segs.len();
         let route = PathLinear::new(&s.segs, F, &s.loads).expect("one path");
         let mut z = route.matrix();
-        let path = route.path();
-        let paths = std::slice::from_ref(path);
+        let paths = route.paths();
+        let path = &paths[0];
         crate::stamps::stamp_hallen_load_columns(&mut z, &s.segs, F, &s.loads, Some(paths));
         for &(row, col, x) in route.corner() {
             z.add_to_entry(row, col, x);
@@ -4490,7 +4511,7 @@ pub(crate) mod linear_port_tests {
             let a = solve(&text, HallenBasis::Linear);
             let (segs, sources) = (&a.segs, [(a.at(feed), ONE)]);
             let route = PathLinear::new(segs, F, &[]).expect("one path");
-            let cols = crate::hallen_linear::hat_columns(segs, route.path());
+            let cols = crate::hallen_linear::hat_columns(segs, route.paths());
             let b_with = |points: u32| -> Complex64 {
                 // Entry j of the load's share of a row at `z`.
                 let share = |z: f64, j: usize| -> Complex64 {

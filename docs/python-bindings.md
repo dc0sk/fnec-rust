@@ -92,15 +92,15 @@ an alternative there, and the one the warning names for a junction or loop deck
 outside that scope.
 
 `hallen_basis` selects the Hallén current basis (FND-504): `None` (the default) is
-`"pulse"`, the basis every release has solved in; `"linear"` (experimental) solves one
-conductor in free space or standing on perfect ground, straight or bent and written in
+`"pulse"`, the basis every release has solved in; `"linear"` (experimental) solves separate
+conductors in free space or standing on perfect ground, each straight or bent and written in
 any order or direction, fed by
 voltage sources or a current source (`EX 4`), with any loads and with `TL`/`NT` between
-segments of that wire (on a bent or grounded wire those three are covered by identity tests, not by a
-nec2c-referenced gate family), and the result's
-`hallen_basis` reads `"linear"`; its numbers differ from the default. Any other deck, a
-`TL` between two wires included, raises `RuntimeError` naming the deck's route, e.g. `the linear Hallén basis
-is not implemented for this deck's route (several-conductors) yet …` for two wires. Any other
+any two segments, on one wire or on two (on a bent or grounded wire or on one of several
+those three are covered by identity tests, not by a nec2c-referenced gate family), and the result's
+`hallen_basis` reads `"linear"`; its numbers differ from the default. Any other deck
+raises `RuntimeError` naming the deck's route, e.g. `the linear Hallén basis
+is not implemented for this deck's route (section-graph) yet …` for a junction of three wires. Any other
 string raises `ValueError("unknown hallen_basis '<s>' (expected: pulse|linear)")`, and
 a string given with `solver="mpie"` raises `ValueError("hallen_basis applies to
 solver='hallen' only")`. The same keyword, with the same rules, is on `sweep_deck_str`

@@ -25,7 +25,7 @@ pub const RESERVED_CLASSES: &[(&str, Option<&str>)] = &[
     ("ground-finite", Some("ground-image")),
     ("junction", Some("section-graph")),
     ("radius-step", Some("section-graph")),
-    ("array", Some("several-conductors")),
+    ("array", None),
 ];
 
 /// `None` for a class that is not reserved; else what its rows are refused with, if they

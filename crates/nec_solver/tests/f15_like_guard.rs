@@ -579,6 +579,13 @@ fn the_development_antennas_and_single_dipoles_pass() {
          GE 0\nEX 0 1 8 0 1 0\nEN\n",
         14.0,
     );
+    pass(
+        "DB-n",
+        "CE\nGW 1 15 0 0 -5.3534368 0 0 5.3534368 0.001\n\
+         GW 2 15 2.1413747 -3.4826154 -3.4826154 2.1413747 3.4826154 3.4826154 0.001\n\
+         GE 0\nEX 0 1 8 0 1 0\nEN\n",
+        14.0,
+    );
     // The pairs the tree asks linear for, to see them refused (spec §15.10, §15.14).
     pass(
         "R3x",

@@ -1,8 +1,86 @@
 {
-  "captured_utc": "2026-12-23T16:34:05Z",
-  "commit": "aeb508a2a9c33032e12d8d06e82088bd1483c214",
-  "fnec_version": "fnec 0.26.0 (aeb508a2a9c3)",
+  "captured_utc": "2026-12-23T18:31:29Z",
+  "commit": "7a09a1fdf07ef8afdccb3eaf4a81f398256eea6f",
+  "fnec_version": "fnec 0.26.0 (7a09a1fdf07e)",
   "rows": {
+    "DA-d.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        61.64344237357239,
+        39.548220639241855
+      ]
+    },
+    "DA-d.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        61.90291583774298,
+        39.77994055769037
+      ]
+    },
+    "DA-n.U.n15": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        72.44001308978352,
+        58.71542978807975
+      ]
+    },
+    "DA-n.U.n31": {
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        72.74703718996399,
+        59.05384883912187
+      ]
+    },
+    "DA-y.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        68.61451518041021,
+        74.46980768443632
+      ]
+    },
+    "DA-y.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        68.92629402605907,
+        74.87794160958346
+      ]
+    },
     "F1.E27.n11": {
       "route": "plain",
       "scope": "in",

@@ -106,7 +106,7 @@ fn solve(text: &str, basis: HallenBasis) -> Solved {
     Solved { r, segs }
 }
 
-/// PR 9 spec §4.1's "not verified": `linear_path` takes the doubled structure for one
+/// PR 9 spec §4.1's "not verified": `linear_paths` takes the doubled structure for one
 /// path. The original and its image meet start to start at the ground, so one of them is
 /// walked backwards; the image's tags do not split the path; and its straight sections
 /// are the two top wires and the riser with its image. Nothing is solved.
@@ -125,7 +125,9 @@ fn a_grounded_wire_and_its_image_are_one_path() {
         assert_eq!((img.n_orig, img.segs.len()), (n, 2 * n));
         assert!(img.segs[n..].iter().all(|s| s.tag == 3 || s.tag == 4));
 
-        let p = linear_path(&img.segs).expect("one path");
+        let mut paths = linear_paths(&img.segs).expect("one path");
+        let p = paths.remove(0);
+        assert!(paths.is_empty());
         // The pulse basis's path, by the function its route walks.
         let pulse = crate::geometry::build_conductor_paths(&img.segs).expect("paths");
         assert_eq!(pulse, vec![p.clone()]);

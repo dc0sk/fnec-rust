@@ -799,11 +799,18 @@ EN
 """
 
 
-def test_the_linear_hallen_basis_solves_one_conductor_and_refuses_others_by_route():
+#: A wire with two arms at its top: a junction of three wires.
+JUNCTION = TWO_PARALLEL_WIRES.replace("Two parallel wires, the first fed", "A T").replace(
+    "GW 2 51 2.0 0.0 -5.0 2.0 0.0 5.0 0.001",
+    "GW 2 9 0.0 0.0 5.0 1.5 0.0 5.0 0.001\nGW 3 9 0.0 0.0 5.0 -1.5 0.0 5.0 0.001",
+)
+
+
+def test_the_linear_hallen_basis_solves_separate_wires_and_refuses_others_by_route():
     """FND-504 (PR 6): ``hallen_basis="linear"`` reaches the Hallén session, which
-    solves one conductor in free space (this one straight) and says so, with a number that is
-    not the pulse basis's, its loads included (PR 7); an array is refused naming its
-    route."""
+    solves separate conductors in free space (PR 9c; these are straight) and says so, with a
+    number that is not the pulse basis's, their loads included (PR 7); a junction is refused
+    naming its route."""
     lin = fnec_py.solve_deck_str(DIPOLE_14MHZ, hallen_basis="linear")
     pulse = fnec_py.solve_deck_str(DIPOLE_14MHZ)
     assert lin["hallen_basis"] == "linear"
@@ -824,10 +831,19 @@ def test_the_linear_hallen_basis_solves_one_conductor_and_refuses_others_by_rout
     )
     currents = fnec_py.solve_currents_deck_str(DIPOLE_14MHZ, hallen_basis="linear")
     assert currents["hallen_basis"] == "linear"
-    with pytest.raises(RuntimeError, match=r"\(several-conductors\)"):
-        fnec_py.solve_deck_str(TWO_PARALLEL_WIRES, hallen_basis="linear")
-    with pytest.raises(RuntimeError, match=r"\(several-conductors\)"):
-        fnec_py.solve_currents_deck_str(TWO_PARALLEL_WIRES, hallen_basis="linear")
+    pair = fnec_py.solve_deck_str(TWO_PARALLEL_WIRES, hallen_basis="linear")
+    assert pair["hallen_basis"] == "linear"
+    alone = fnec_py.solve_deck_str(
+        "\n".join(line for line in TWO_PARALLEL_WIRES.splitlines() if not line.startswith("GW 2")),
+        hallen_basis="linear",
+    )
+    assert abs(pair["z_re"] - alone["z_re"]) > 10, f"{pair} against {alone}"
+    currents = fnec_py.solve_currents_deck_str(TWO_PARALLEL_WIRES, hallen_basis="linear")
+    assert currents["hallen_basis"] == "linear"
+    with pytest.raises(RuntimeError, match=r"\(section-graph\)"):
+        fnec_py.solve_deck_str(JUNCTION, hallen_basis="linear")
+    with pytest.raises(RuntimeError, match=r"\(section-graph\)"):
+        fnec_py.solve_currents_deck_str(JUNCTION, hallen_basis="linear")
 
 
 def test_an_explicit_pulse_basis_is_the_default_exactly():

@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "about": "Development rows of FND-504/505 (PR 8 spec sec. 8.4 row 6 and sec. 17): two feeds at two meshes of each family. DR (14 + 7 and 42 + 21 segments) carries the acceptance A9a and A9b; DL (21 + 14 and 63 + 42) is printed only (A9c). Read by scripts/hallen-gate-refs.py --data; not gate rows. PR 9's (PR 9 spec sec. 7, 15.10): DC-L (contact), DG-a, DG-s, DG-f (ground), DW-a (plane wave) and DB-2 (array), at two meshes each; DC-L solves under the linear basis since PR 9b (hallen_dev.rs holds it to C1); the other routes still refuse.",
+ "about": "Development rows of FND-504/505 (PR 8 spec sec. 8.4 row 6 and sec. 17): two feeds at two meshes of each family. DR (14 + 7 and 42 + 21 segments) carries the acceptance A9a and A9b; DL (21 + 14 and 63 + 42) is printed only (A9c). Read by scripts/hallen-gate-refs.py --data; not gate rows. PR 9's (PR 9 spec sec. 7, 15.10): DC-L (contact), DG-a, DG-s, DG-f (ground), DW-a (plane wave) and DB-2 (array), at two meshes each; DC-L solves under the linear basis since PR 9b, DB-2 and DB-n (DB-2 with its director turned 45 degrees) since PR 9c (hallen_dev.rs holds them to C1); the other routes still refuse.",
  "rows": [
   {
    "id": "DL-a.U.s1",
@@ -186,6 +186,24 @@
    "mesh": "n31",
    "class": "development",
    "deck": "decks/DB-2.U.n31.nec",
+   "args": []
+  },
+  {
+   "id": "DB-n.U.n15",
+   "family": "DB-n",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "development",
+   "deck": "decks/DB-n.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "DB-n.U.n31",
+   "family": "DB-n",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "development",
+   "deck": "decks/DB-n.U.n31.nec",
    "args": []
   }
  ]

@@ -261,6 +261,33 @@
    "alias_of": null,
    "no_limit_reason": null,
    "gate": false
+  },
+  {
+   "id": "DB-n",
+   "title": "DB-2 with the director turned 45 deg out of the plane, 1 mm, 14 MHz",
+   "kind": "uniform",
+   "deck": "../hallen-dev/families/DB-n.nec",
+   "feed": "centre",
+   "observable": "z",
+   "ladder": [
+    81,
+    121,
+    161,
+    243,
+    323,
+    405,
+    485,
+    647,
+    809,
+    971,
+    1215
+   ],
+   "short": null,
+   "ek_ladder": null,
+   "legacy": null,
+   "alias_of": null,
+   "no_limit_reason": null,
+   "gate": false
   }
  ]
 }

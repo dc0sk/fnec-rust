@@ -61,12 +61,24 @@ NEW = "is not in scripts/linear-basis-allowlist.txt"
 case("pass: a listed file", OK, LIST, 0, "1 listed files")
 for i, spelled in enumerate([USE, 'basis = "hallen-linear"\n', 'f(d, hallen_basis="linear")\n',
                              "f(d, hallen_basis = 'linear')\n", "run --hallen-basis linear\n",
-                             "// prose about HallenBasis::Linear\n"]):
+                             "// prose about HallenBasis::Linear\n",
+                             "use crate::HallenBasis::{self, Linear, Pulse};\n",
+                             "use nec_solver::HallenBasis::{\n    Pulse,\n    Linear,\n};\n",
+                             "use nec_solver::{Segment, HallenBasis::{Linear as L}};\n",
+                             "use nec_solver::HallenBasis::*;\n",
+                             "use nec_solver::HallenBasis :: Linear;\n",
+                             "use nec_solver::HallenBasis as B;\n",
+                             "use nec_solver::{HallenBasis as B, Segment};\n",
+                             "use nec_solver::HallenBasis::{self as B};\n",
+                             "type B = nec_solver::HallenBasis;\n"]):
     case(f"fail: a new file, spelling {i}", {**OK, "x/new.py": spelled}, LIST, 1, NEW)
 case("fail: a new file nobody added yet", {**OK, "x/new.py": USE}, LIST, 1, NEW, add=False)
 case("pass: an ignored file", {**OK, ".gitignore": "out/\n", "out/log.txt": USE}, LIST, 0)
 case("pass: a file that names only the pulse basis",
      {**OK, "x/p.py": 'f(d, hallen_basis="pulse")\nHallenBasis::Pulse\n'}, LIST, 0)
+case("pass: imports that leave no name for the linear basis",
+     {**OK, "x/p.rs": "use nec_solver::{HallenBasis, Linear};\nuse nec_solver::HallenBasis::{self, Pulse};\n"
+                      "let b = HallenBasis::Pulse;\nfn f(b: HallenBasis) { b as u8; }\n"}, LIST, 0)
 case("fail: a stale entry", {**OK, "src/b.rs": "fn f() {}\n"},
      LIST + "src/b.rs  # product: r\n", 1, "no longer names the linear basis")
 case("fail: an entry whose file is gone", OK, LIST + "src/b.rs  # product: r\n", 1, "or is gone")

@@ -42,8 +42,9 @@
 //! **The linear pass** (PR 6; FND-504/505). Every row is solved a second time with
 //! `--hallen-basis linear`, subject `linear`, judged as a fix and always enforced: no
 //! red pair, no failure. A row's class says what the pass must see (`linear_expect`):
-//! the classes of one conductor, straight or bent, in free space or standing on perfect
-//! ground (PR 9b), solve, labelled linear; every other is refused with its route's slug. The solved rows' values are pinned in
+//! the classes of separate conductors (several since PR 9c), straight or bent, in free
+//! space or standing on perfect ground (PR 9b), solve, labelled linear; every other is
+//! refused with its route's slug. The solved rows' values are pinned in
 //! `baseline-linear.json` (bless `HALLEN_GATE_BLESS=baseline-linear`, from a clean
 //! build of the commit it names) to the pulse baseline's tolerance.
 //! `HALLEN_GATE_HOLDOUT=defer` skips the linear pass on the registered rows and fails
@@ -807,6 +808,8 @@ fn linear_expect(row: &Row) -> Expect {
         // PR 9b: one conductor on perfect ground, its slug gone from the table.
         // The PR that implements a route flips its classes here.
         "ground-contact" => Expect::Solve,
+        // PR 9c: several conductors (P9A).
+        "array" => Expect::Solve,
         other => match reserved_refusal(other).flatten() {
             Some(slug) => Expect::Refuse(slug),
             None => panic!("{}: class {other:?} has no linear expectation", row.id),
@@ -3443,12 +3446,11 @@ fn the_linear_outcome_table_and_its_checker() {
         *count.entry(key).or_default() += 1;
     }
     let want: BTreeMap<String, usize> = [
-        ("solve", 200),
+        ("solve", 206),
         ("plane-wave", 4),
         ("ground-image", 6),
         ("usage", 2),
         ("section-graph", 4),
-        ("several-conductors", 6),
     ]
     .into_iter()
     .map(|(k, n)| (k.to_string(), n))
@@ -3494,10 +3496,10 @@ fn the_linear_outcome_table_and_its_checker() {
     )
     .is_err());
     let refusal = "error: the linear Hallén basis is not implemented for this deck's route \
-                   (several-conductors) yet (FND-504, FND-505); solve it in the pulse basis\n";
+                   (ground-image) yet (FND-504, FND-505); solve it in the pulse basis\n";
     assert!(linear_outcome(
         "r",
-        Expect::Refuse("several-conductors"),
+        Expect::Refuse("ground-image"),
         true,
         &run(false, 1, "", refusal)
     )
@@ -3515,7 +3517,7 @@ fn the_linear_outcome_table_and_its_checker() {
     assert!(
         linear_outcome(
             "r",
-            Expect::Refuse("several-conductors"),
+            Expect::Refuse("ground-image"),
             true,
             &run(true, 0, json, &diag("linear"))
         )
@@ -3929,7 +3931,7 @@ fn no_reserved_row_is_started_without_a_result_or_its_one_run() {
             .map(|r| &r.id)
             .collect();
         assert_eq!(hit, own, "started under {name:?}");
-        // None today: P9C, the only one whose route solves, has its result.
+        // None today: P9C and P9A, the ones whose routes solve, have their results.
         assert!(own.is_empty(), "open and solving: {name:?} {own:?}");
     }
 
@@ -4182,8 +4184,8 @@ fn the_pr9_registrations_carry_their_rows_bounds_and_claims() {
             .collect();
         assert_eq!(of(h.claims.iter().collect()), want, "{id}'s claims");
         assert_eq!(h.claims.len(), claims, "{id}: claims");
-        // P9C's one run was PR 9b's; the others wait for their routes.
-        assert_eq!(h.resulted, id == "P9C", "{id}: a result");
+        // P9C's one run was PR 9b's, P9A's PR 9c's; the others wait for their routes.
+        assert_eq!(h.resulted, id == "P9C" || id == "P9A", "{id}: a result");
 
         let t = doc["registered"]
             .as_array()

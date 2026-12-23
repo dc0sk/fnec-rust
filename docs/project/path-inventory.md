@@ -303,8 +303,7 @@ must print run 1's numbers bit for bit and `current_basis=pulse`, and under
 from its pulse Z, the aliases and `EX 4` within 1e-5 Ω of R1's linear Z, R4c within 0.01;
 the feed's `NT` against R1 shunted, R9u and R10 against their twins, and R10's load 29–30 Ω
 from R1; PR 6, PR 7) and
-otherwise be refused naming the route slug the table gives, R2p (two parallel wires on the
-plain route) and R9w (a `TL` between them) refused as `several-conductors`;
+otherwise be refused naming the route slug the table gives (five slugs since PR 9c);
 five flag-only cases (R11 `--solver sinusoidal`, R12 `--exec gpu`, R13 `--exec hybrid`,
 R21 `--solver mpie`, R22 `--ground-solver sommerfeld`) pin the usage refusals and the
 device's decline. Which basis is asked for and answered in is concern C9.
@@ -313,8 +312,7 @@ PR 8a adds five spellings of row 1's conductor-path route (R3o R1's wire in thre
 R3b a 35° bend, R3e its `EX 4`, R3x two perpendicular wires, R3s a one-segment piece
 between two bends), each `route=paths` on pulse. PR 8b solves the first three under
 linear (R3, R3o within 1e-5 Ω of R1's linear Z, R3b against its twin and 6.0–6.2 Ω from
-R1, R3e against R3b) and refuses R3x as `several-conductors` and R3s as
-`one-segment-section`. No new path.
+R1, R3e against R3b) and refuses R3s as `one-segment-section`; R3x solves since PR 9c. No new path.
 
 PR 9a respells four cases on development antennas, so that a route's first linear solve in
 a test is never the gate's own antenna: R5 an inverted L in contact (DC-L, `route=paths`
@@ -325,9 +323,19 @@ Every file that can ask for the basis is listed in `scripts/linear-basis-allowli
 PR 9b solves R5 under linear (against its twin to 2.6e-8 Ω, within 0.777 Ω of nec2c's
 limit, `rel_res=n/a` asserted) and adds four grounded cases: R5v a wire 45° off vertical,
 which its image bends (solves, against its twin), R5s a riser of one segment
-(`one-segment-section`), R5p two grounded wires (`several-conductors`) and R5j a junction
+(`one-segment-section`), R5p two grounded wires (solved since PR 9c) and R5j a junction
 above the ground (`section-graph`). No new path: contact is `solve_ground_contact` inside
 row 1's `solve_hallen_routed`, in both bases.
+
+PR 9c solves several separate conductors under linear, on the route pulse takes (`plain`
+when all are parallel, `paths` otherwise). The slug `several-conductors` is gone: a deck
+that is no set of open chains has a junction or a loop, which `section-graph` or
+`unsupported-topology` names. Solved now, each against a twin: R2p two parallel wires
+(R1's copy at 2 m), R9w a `TL` between them (twin: its admittance as an `NT`), R5p two
+grounded wires and R6's twin (a pair fed in opposition); R3x two perpendicular wires,
+which do not couple and read R1's Z. Two are new: R3t a bent wire beside a skew one, R5g a
+grounded wire beside a free one. R2p, R3t and R9w also hold their distance from R1 in a
+bracket, since a twin loses the same coupling its spelling does. No new path.
 
 ## C9 — Which basis a Hallén solve is asked for, and which it answered in
 
@@ -360,7 +368,7 @@ is produced for `pulse` only (`SolverContext::hallen_basis`, and a `basis` argum
 | 5 | `fnec converge` | its own parser (`converge_cmd.rs`), `probe_config` → row 1 through `probe_feedpoints`; `ProbePoint` carries the confirmed label to `MESH` and JSON | yes | `apps/nec-cli/tests/hallen_basis_routes.rs` (R17) |
 | 6 | `fnec match` | forwards the flag to the main command and checks each child record's `hallen_basis` against the forwarded arguments (`solve_deck_feedpoints`) | yes | `apps/nec-cli/tests/hallen_basis_routes.rs` (R18) |
 | 7 | GUI | `GUI_HALLEN_BASIS` (pulse, no control) → `solve_hallen_routed` in `solve_currents`, confirmed; `impedance_lines` prints it | yes | `apps/nec-gui/src/solve.rs` `the_impedance_lines_name_the_hallen_basis` |
-| 8 | Python bindings | `hallen_basis=` → `solve_structure` → `solve_hallen_routed`, confirmed; the dict's `hallen_basis` | yes | `bindings/fnec_py/tests/test_smoke.py` (`test_the_linear_hallen_basis_solves_one_conductor_and_refuses_others_by_route`, `test_an_explicit_pulse_basis_is_the_default_exactly`) |
+| 8 | Python bindings | `hallen_basis=` → `solve_structure` → `solve_hallen_routed`, confirmed; the dict's `hallen_basis` | yes | `bindings/fnec_py/tests/test_smoke.py` (`test_the_linear_hallen_basis_solves_separate_wires_and_refuses_others_by_route`, `test_an_explicit_pulse_basis_is_the_default_exactly`) |
 | 9 | `fnec sweep --resonance` | takes no solver options: `run_sweep_subcommand` asks `DEFAULT_HALLEN_BASIS` and prints no basis | **NO** — no flag; the default flip must decide it (FND-504) | — |
 | 10 | 4nec2 kernel | `KERNEL_ARGS` is fixed: the default basis, not printed in the NEC-2D report | **NO** — no flag; the default flip must decide it (FND-504) | — |
 | 11 | `fnec calibrate` timing runs | `time_run` (`exec_calibration.rs`) runs the default basis | **NO** — no flag; the default flip must decide it (FND-504) | — |

@@ -13,12 +13,13 @@
 //!   than half of pulse's own distance, so no clause on it has power.
 //!
 //! PR 9's (PR 9 spec §7, §15.10): contact (DC-L), ground images (DG-a, DG-s, and DG-f over
-//! Sommerfeld ground), a plane wave (DW-a) and an array (DB-2), two meshes each. On every
+//! Sommerfeld ground), a plane wave (DW-a) and two arrays (DB-2, a driven wire and its
+//! director, and DB-n, the same with the director turned 45°), two meshes each. On every
 //! row what a bound needs is asserted: the limit, its power against pulse, C1 and C3 as
-//! the spec has them, and pulse red on C1 (not on DC-L). DC-L solves under the linear
-//! basis since PR 9b and is held to C1 (A6). C2 and C3 are printed there and not judged:
-//! the spec asks C1 alone of it, and at s3 neither has power. The other routes still
-//! refuse, by name; the PR that opens one asserts the clauses on its rows.
+//! the spec has them, and pulse red on C1 (not on DC-L). DC-L (PR 9b, A6) and the arrays
+//! (PR 9c, A15) solve under the linear basis and are held to C1. C2 and C3 are printed
+//! there and not judged: the spec asks C1 alone. The other routes still refuse, by name;
+//! the PR that opens one asserts the clauses on its rows.
 //!
 //! Every distance is printed before anything is asserted.
 
@@ -36,8 +37,8 @@ fn pair(v: &serde_json::Value) -> C {
     C::new(v[0].as_f64().expect("re"), v[1].as_f64().expect("im"))
 }
 
-/// The feed impedance of `deck` in `basis`, through the binary.
-fn z(deck: &Path, basis: &str) -> C {
+/// The feed impedance of `deck` in `basis`, through the binary, on `route`.
+fn z(deck: &Path, basis: &str, route: &str) -> C {
     let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
         .args(["--exec", "cpu", "--output-format", "json"])
         .args(["--hallen-basis", basis])
@@ -46,7 +47,7 @@ fn z(deck: &Path, basis: &str) -> C {
         .expect("run fnec");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{}: {stderr}", deck.display());
-    for (key, want) in [("route", "paths"), ("current_basis", basis)] {
+    for (key, want) in [("route", route), ("current_basis", basis)] {
         assert_eq!(common::diag_field(&stderr, key), Some(want), "{stderr}");
     }
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
@@ -86,7 +87,7 @@ fn the_linear_basis_on_the_bent_development_families() {
         let limit = pair(&family["limit"]);
         let u = family["u"].as_f64().expect("u");
         let d_nec = (pair(&r["nec2c"]["value"]) - limit).norm();
-        let (linear, pulse) = (z(&deck, "linear"), z(&deck, "pulse"));
+        let (linear, pulse) = (z(&deck, "linear", "paths"), z(&deck, "pulse", "paths"));
         let (d_fix, d_main) = ((linear - limit).norm(), (pulse - limit).norm());
         let (c1, c2, c3) = (d_nec + 2.0 * u, d_main + 2.0 * u, d_main - 2.0 * u);
         let low_power = 2.0 * u > d_main / 2.0;
@@ -165,18 +166,10 @@ fn the_development_antennas_of_pr_9_have_power_and_the_open_routes_meet_c1() {
             0.02405,
             Linear9::Refuse("plane-wave"),
         ),
-        dev(
-            "DB-2.U.n15",
-            1.386,
-            3.204,
-            Linear9::Refuse("several-conductors"),
-        ),
-        dev(
-            "DB-2.U.n31",
-            0.966,
-            1.758,
-            Linear9::Refuse("several-conductors"),
-        ),
+        dev("DB-2.U.n15", 1.386, 3.204, Linear9::Solve),
+        dev("DB-2.U.n31", 0.966, 1.758, Linear9::Solve),
+        dev("DB-n.U.n15", 1.142, 3.214, Linear9::Solve),
+        dev("DB-n.U.n31", 0.866, 1.756, Linear9::Solve),
     ];
     let known: Vec<&str> = table.iter().map(|t| t.id).collect();
     let committed: Vec<&str> = rows["rows"]
@@ -268,7 +261,13 @@ fn the_development_antennas_of_pr_9_have_power_and_the_open_routes_meet_c1() {
         let (code, sentence) = match t.linear {
             Linear9::Solve => {
                 assert!(observe.is_none() && args.is_empty(), "{id}: `z` reads a Z");
-                let linear = z(&deck, "linear");
+                // Parallel wires need no transverse term, so DB-2 is the plain route's.
+                let route = if id.starts_with("DB-2") {
+                    "plain"
+                } else {
+                    "paths"
+                };
+                let linear = z(&deck, "linear", route);
                 let d_fix = (linear - limit).norm();
                 println!(
                     "{id}: linear {:.6} + j{:.6}, d_fix {d_fix:.5} Ω; C1 {c1:.5}, C2 {:.5}, \
@@ -278,7 +277,7 @@ fn the_development_antennas_of_pr_9_have_power_and_the_open_routes_meet_c1() {
                     d_main + 2.0 * u
                 );
                 if d_fix.is_nan() || d_fix > c1 {
-                    failures.push(format!("{id}: A6 C1, {d_fix:.5} above {c1:.5} Ω"));
+                    failures.push(format!("{id}: C1 (A6, A15), {d_fix:.5} above {c1:.5} Ω"));
                 }
                 continue;
             }

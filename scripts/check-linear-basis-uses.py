@@ -11,7 +11,9 @@ the repository that contains a spelling of the linear basis is listed in
 `scripts/linear-basis-allowlist.txt` with how its decks are kept off the reserved
 families, and a file that is not listed fails.
 
-The spellings: `HallenBasis::Linear`, `hallen-linear` (the worker's string),
+The spellings: `HallenBasis::Linear` and the imports that hide it (`HallenBasis::{self,
+Linear}`, `HallenBasis::*`, `HallenBasis as B`, `type B = HallenBasis`), `hallen-linear` (the
+worker's string),
 `hallen_basis="linear"` (Python, either quote, any spacing) and `--hallen-basis`.
 Comments count: a file that only mentions one is listed as such.
 
@@ -33,7 +35,7 @@ list is the census and must stay exact.
 
 It is NOT complete, on purpose. It reads no deck: whether a listed file's decks are
 like a reserved family is the reason's claim, and the guard's where it is called. It
-does not see a flag typed in a shell, nor a new spelling (`use HallenBasis::*`).
+does not see a flag typed in a shell, nor a spelling not listed above (a string built at run time, a wrapper's own name).
 
 Usage:
     check-linear-basis-uses.py [--root DIR]
@@ -51,8 +53,12 @@ import sys
 from pathlib import Path
 
 ALLOWLIST = Path("scripts/linear-basis-allowlist.txt")
+# An import can leave a bare `Linear` or another name for the type in the file, so the import
+# itself is a spelling: `HallenBasis::{self, Linear}`, `HallenBasis::*`, and any renaming.
 SPELLING = re.compile(
-    r"""HallenBasis::Linear|hallen-linear|hallen_basis\s*=\s*["']linear["']|--hallen-basis""")
+    r"""HallenBasis\s*::\s*(?:Linear\b|\*|\{[^}]*\b(?:Linear\b|self\s+as\b))"""
+    r"""|\bHallenBasis\s+as\s|\btype\s+\w+\s*=\s*[\w:\s]*\bHallenBasis\b"""
+    r"""|hallen-linear|hallen_basis\s*=\s*["']linear["']|--hallen-basis""")
 # The checker, its self-test and its list name the spellings to look for them.
 SELF = {"scripts/check-linear-basis-uses.py", "scripts/test-check-linear-basis-uses.py",
         ALLOWLIST.as_posix()}
