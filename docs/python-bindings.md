@@ -93,7 +93,8 @@ outside that scope.
 
 `hallen_basis` selects the Hallén current basis (FND-504): `None` (the default) is
 `"pulse"`, the basis every release has solved in; `"linear"` (experimental) solves separate
-conductors in free space or standing on perfect ground, each straight or bent and written in
+conductors in free space, standing on perfect ground, or over perfect or finite ground
+without touching it, each straight or bent and written in
 any order or direction, fed by
 voltage sources or a current source (`EX 4`), with any loads and with `TL`/`NT` between
 any two segments, on one wire or on two (on a bent or grounded wire or on one of several

@@ -17,6 +17,20 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Added
 
+- **`--hallen-basis linear` solves antennas over ground** (FND-504, FND-505, #819;
+  experimental). Wires over a perfect or a finite ground, not touching it, now solve in the
+  linear basis with everything it takes in free space, and `--ground-solver sommerfeld`
+  works with it, on the main command and `fnec converge`; **its results differ from the
+  default**. The ground model is the one `pulse` uses, warnings included. On four practice
+  antennas (a level and a sloped λ/2 wire and a bent V over `GN 1`, a level wire with the
+  Sommerfeld correction) it is 0.55 to 1.13 Ω from nec2c's converged value at two meshes
+  each, where `pulse` is 2.2 to 4.9 Ω. The Sommerfeld correction itself is 0.3 to 1.2 % of
+  its size different between the bases. A level wire of 301 segments takes 20 ms against
+  15 ms for `pulse`, a sloped one 54 ms against 23 ms (whole run, 32 threads). The refusal
+  `ground-image` and the usage error with `sommerfeld` are gone. A wire touching or
+  crossing a finite ground, below ground or lying in it is refused as under `pulse`. Pulse
+  results are unchanged.
+
 - **`--hallen-basis linear` solves arrays: several separate conductors** (FND-504,
   FND-505, #817; experimental). A Yagi's or a phased array's wires, a wire beside a bent
   one, two or more verticals on a `GN 1` ground and a `TL` or `NT` between two wires now
