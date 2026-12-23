@@ -3781,7 +3781,7 @@ fn an_unresulted_registration_is_not_run_without_its_name() {
             resulted,
         });
         // An open registration dropped above takes its rows with it where their route
-        // solves (P9C's from PR 9b to its one run): solving rows of a reserved class
+        // solves (as P9C's did in PR 9b until its one run): solving rows of a reserved class
         // that nobody lists are a failure of their own, `one_run_state`'s.
         let orphans: BTreeSet<String> = g
             .rows
@@ -3929,10 +3929,8 @@ fn no_reserved_row_is_started_without_a_result_or_its_one_run() {
             .map(|r| &r.id)
             .collect();
         assert_eq!(hit, own, "started under {name:?}");
-        assert!(
-            own.is_empty() || name == Some("P9C"),
-            "the one open registration whose route solves: {name:?} {own:?}"
-        );
+        // None today: P9C, the only one whose route solves, has its result.
+        assert!(own.is_empty(), "open and solving: {name:?} {own:?}");
     }
 
     // One injected row per class, listed by nobody, then by an open registration, then
@@ -4184,7 +4182,8 @@ fn the_pr9_registrations_carry_their_rows_bounds_and_claims() {
             .collect();
         assert_eq!(of(h.claims.iter().collect()), want, "{id}'s claims");
         assert_eq!(h.claims.len(), claims, "{id}: claims");
-        assert!(!h.resulted, "{id} has no result in PR 9a");
+        // P9C's one run was PR 9b's; the others wait for their routes.
+        assert_eq!(h.resulted, id == "P9C", "{id}: a result");
 
         let t = doc["registered"]
             .as_array()

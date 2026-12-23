@@ -23,7 +23,9 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   networks; **its results differ from the default**. It is solved as one free-space wire
   with its image, as `pulse` solves it, and reads what that wire written out by hand
   reads. On an inverted L (0.15 λ up, 0.10 λ along) it is 0.32 and 0.19 Ω from nec2c's
-  converged value at two meshes, where `pulse` is 0.69 and 0.40 Ω from it. The refusal
+  converged value at two meshes, where `pulse` is 0.69 and 0.40 Ω from it. On the Hallén
+  gate's four quarter-wave verticals it is 0.28 to 0.40 Ω from it, `pulse` 1.2 to 7.2 Ω,
+  exactly as registered in #815. The refusal
   `pec-contact` is gone: two grounded wires are `several-conductors`, a junction or a wire
   grounded at both ends is `section-graph`, and a grounded riser of a single segment is
   refused as `one-segment-section`. The short-tip caveat and FND-278's joined-gaps caveat
