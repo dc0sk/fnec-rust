@@ -292,3 +292,61 @@ fn the_development_antennas_of_pr_9_have_power_and_the_open_routes_meet_c1() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// R5 (PR 9 spec §18.R): the Sommerfeld correction is the pulse basis's, taken unchanged
+/// on the currents a solve hands it, which under the linear basis are the hats' values at
+/// the midpoints. It opens with the route on every straight wire over finite ground, not
+/// only on DG-f, so its size is printed in both bases on DG-f's wire, DG-s's, and an
+/// upright one of 0.35 λ, 0.10 λ up. The two bases' currents differ by their own errors,
+/// and the corrections by as much: under 2 % of the correction is asked. Measured
+/// 1.07, 1.16 and 0.33 % (about 0.4 % was expected at this mesh).
+#[test]
+fn the_sommerfeld_correction_is_the_same_in_both_bases() {
+    let dir = common::TempDir::new("hallen-dev-somm");
+    let finite = "GE 0\nGN 2 0 0 0 13 0.005\n";
+    let mut failures = Vec::new();
+    for (name, card, route) in [
+        (
+            "DG-f",
+            "GW 1 15 -5.3534368 0 2.1413747 5.3534368 0 2.1413747 0.001",
+            "plain",
+        ),
+        (
+            "DG-s's wire",
+            "GW 1 15 -4.6362123 0 3.7474058 4.6362123 0 9.1008426 0.001",
+            "paths",
+        ),
+        (
+            "upright",
+            "GW 1 15 0 0 2.1413747 0 0 9.6361862 0.001",
+            "plain",
+        ),
+    ] {
+        let text = format!("CE\n{card}\n{finite}EX 0 1 8 0 1 0\nFR 0 1 0 0 14 0\nEN\n");
+        let parsed = nec_parser::parse(&text).expect("parses").deck;
+        let segs: Vec<Segment> = nec_solver::build_geometry(&parsed).expect("geometry");
+        f15_like::assert_not_family_like(&parsed, &segs, &ground_model_from_deck(&parsed), 14e6);
+        let deck = dir.join("somm.nec");
+        std::fs::write(&deck, &text).expect("write the deck");
+        let dz = |basis: &str| {
+            let at = |solver: &str| z(&deck, basis, &["--ground-solver", solver], route);
+            at("sommerfeld") - at("rcm")
+        };
+        let (pulse, linear) = (dz("pulse"), dz("linear"));
+        let apart = (linear - pulse).norm() / pulse.norm();
+        println!(
+            "R5 {name}: the correction is {:.4} {:+.4}j Ω in pulse, {:.4} {:+.4}j in linear, \
+             {:.2} % apart (stop above 2 %)",
+            pulse.re,
+            pulse.im,
+            linear.re,
+            linear.im,
+            100.0 * apart
+        );
+        assert!(pulse.norm() > 0.1, "{name}: no correction");
+        if apart.is_nan() || apart > 0.02 {
+            failures.push(format!("{name}: {pulse} and {linear}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
