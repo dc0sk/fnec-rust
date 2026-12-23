@@ -79,7 +79,7 @@ use std::process::Command;
 
 mod common;
 
-use nec_solver::Segment;
+use nec_solver::{ground_model_from_deck, GroundModel, Segment};
 #[path = "../../../crates/nec_solver/tests/support/f15_like.rs"]
 mod f15_like;
 
@@ -1022,7 +1022,7 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
         for text in [Some(spelling), twin].into_iter().flatten() {
             let d = nec_parser::parse(&text).expect("the spelling parses").deck;
             let segs: Vec<Segment> = nec_solver::build_geometry(&d).expect("the geometry builds");
-            f15_like::assert_not_family_like(&d, &segs, 14e6);
+            f15_like::assert_not_family_like(&d, &segs, &ground_model_from_deck(&d), 14e6);
         }
     }
 

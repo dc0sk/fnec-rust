@@ -12,7 +12,10 @@
 //! compares content: every test that builds a deck for a linear solve calls
 //! [`assert_not_family_like`] on it first. The families of PR 9 differ in their ground,
 //! their excitation and their feed, not only in their wires, so the check takes the
-//! deck beside its segments. [`assert_not_f15_like`] is the wires-only half.
+//! deck beside its segments, and the ground the solve is given: a test that hands a
+//! solver function a perfect ground of its own over a deck without a `GN` card solves
+//! F13's wire over that ground, whatever the cards say (PR 9 spec §18.R R1).
+//! [`assert_not_f15_like`] is the wires-only half.
 //!
 //! **What counts as like** (PR 9 spec §7): the same topology, every length, height over
 //! ground and conductor spacing within 25 % of the family's, and every angle between
@@ -24,17 +27,17 @@
 //! beside it, and a pair is an array whichever wire is fed.
 //!
 //! One file, one table: a test target includes it by path and imports `Segment` beside
-//! it,
+//! it, with `GroundModel` and `ground_model_from_deck`,
 //!
 //! ```ignore
-//! use nec_solver::Segment;
+//! use nec_solver::{ground_model_from_deck, GroundModel, Segment};
 //! #[path = "support/f15_like.rs"]
 //! mod f15_like;
 //! ```
 //!
 //! It does not cover the binary run by hand.
 
-use super::Segment;
+use super::{ground_model_from_deck, GroundModel, Segment};
 use nec_model::card::Card;
 use nec_model::deck::NecDeck;
 
@@ -300,7 +303,7 @@ fn approach(a: (&[f64; 3], &[f64; 3]), b: (&[f64; 3], &[f64; 3])) -> f64 {
     best
 }
 
-/// What stands under the wires: the last `GN` card, as the solver reads it.
+/// What stands under the wires.
 #[derive(PartialEq)]
 enum Under {
     Nothing,
@@ -308,17 +311,20 @@ enum Under {
     Finite,
 }
 
-/// The reserved family of PR 9 a deck is like, and why, if any.
-pub fn reserved_family_of(deck: &NecDeck, segs: &[Segment], freq_hz: f64) -> Option<String> {
+/// The reserved family of PR 9 a deck is like over `ground`, and why, if any. The deck
+/// gives the sources; its `GN` card is not read.
+pub fn reserved_family_of(
+    deck: &NecDeck,
+    segs: &[Segment],
+    ground: &GroundModel,
+    freq_hz: f64,
+) -> Option<String> {
     let lambda = C0 / freq_hz;
     let n = nodes(segs);
-    let under = match deck.cards.iter().rev().find_map(|c| match c {
-        Card::Gn(gn) => Some(gn.ground_type),
-        _ => None,
-    }) {
-        Some(1) => Under::Perfect,
-        Some(0 | 2) => Under::Finite,
-        _ => Under::Nothing,
+    let under = match ground {
+        GroundModel::FreeSpace => Under::Nothing,
+        GroundModel::PerfectConductor => Under::Perfect,
+        GroundModel::SimpleFiniteGround { .. } => Under::Finite,
     };
     // Each source card on its segment, along the segment; each incident direction.
     let mut sources: Vec<(usize, [f64; 2])> = Vec::new();
@@ -538,13 +544,22 @@ pub fn reserved_family_of(deck: &NecDeck, segs: &[Segment], freq_hz: f64) -> Opt
 
 /// Panics if the deck is one of the registered or reserved antennas in another spelling
 /// ([`assert_not_f15_like`] and [`reserved_family_of`]). Every test calls it on a deck
-/// before it solves that deck in the linear basis.
-pub fn assert_not_family_like(deck: &NecDeck, segs: &[Segment], freq_hz: f64) {
+/// before it solves that deck in the linear basis, with the ground the solve is given.
+/// The deck's own `GN` card is asked too where it says something else: the session reads
+/// its ground from the card, whatever the caller filled its matrix with.
+pub fn assert_not_family_like(
+    deck: &NecDeck,
+    segs: &[Segment],
+    ground: &GroundModel,
+    freq_hz: f64,
+) {
     assert_not_f15_like(segs, freq_hz);
-    if let Some(what) = reserved_family_of(deck, segs, freq_hz) {
-        panic!(
-            "this deck is family-like, {what}: a reserved antenna of the Hallén gate is not \
-             solved in the linear basis outside its registration's one run (PR 9 spec §7)"
-        );
+    for ground in [ground, &ground_model_from_deck(deck)] {
+        if let Some(what) = reserved_family_of(deck, segs, ground, freq_hz) {
+            panic!(
+                "this deck is family-like, {what}: a reserved antenna of the Hallén gate is not \
+                 solved in the linear basis outside its registration's one run (PR 9 spec §7)"
+            );
+        }
     }
 }

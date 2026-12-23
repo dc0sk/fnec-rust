@@ -24,7 +24,7 @@ fn solve(gws: &str, (tag, seg): (u32, u32), basis: HallenBasis) -> Complex64 {
     let deck = nec_parser::parse(&text).expect("parses").deck;
     let segs = crate::build_geometry(&deck).expect("geometry");
     if basis == HallenBasis::Linear {
-        crate::f15_like::assert_not_family_like(&deck, &segs, F);
+        crate::f15_like::assert_not_family_like(&deck, &segs, &crate::GroundModel::FreeSpace, F);
     }
     let zero = vec![Complex64::new(0.0, 0.0); segs.len()];
     let mut z = crate::assemble_z_matrix(&segs, F);

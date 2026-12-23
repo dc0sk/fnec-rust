@@ -345,7 +345,7 @@ fn deck(gws: &str, cards: &str, ex: &str) -> String {
 fn solve(text: &str, basis: HallenBasis) -> Solved {
     let deck = nec_parser::parse(text).expect("parses").deck;
     let segs = crate::build_geometry(&deck).expect("geometry");
-    crate::f15_like::assert_not_family_like(&deck, &segs, F);
+    crate::f15_like::assert_not_family_like(&deck, &segs, &crate::ground_model_from_deck(&deck), F);
     port::solve(text, basis)
 }
 

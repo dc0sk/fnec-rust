@@ -7,7 +7,7 @@
 //! linear run passes, and each tolerance has a deck on both sides of each edge.
 //! Geometry and cards only: nothing here is solved.
 
-use nec_solver::{build_geometry, Segment};
+use nec_solver::{build_geometry, ground_model_from_deck, GroundModel, Segment};
 
 #[path = "support/f15_like.rs"]
 mod f15_like;
@@ -377,9 +377,10 @@ fn the_section_count_must_match_and_only_a_path_counts() {
 fn reserved(deck: &str, freq_hz: f64) -> Option<String> {
     let parsed = nec_parser::parse(deck).expect("deck parses").deck;
     let segs = build_geometry(&parsed).expect("geometry builds");
-    let what = reserved_family_of(&parsed, &segs, freq_hz);
-    let panicked =
-        std::panic::catch_unwind(|| assert_not_family_like(&parsed, &segs, freq_hz)).is_err();
+    let ground = ground_model_from_deck(&parsed);
+    let what = reserved_family_of(&parsed, &segs, &ground, freq_hz);
+    let guard = || assert_not_family_like(&parsed, &segs, &ground, freq_hz);
+    let panicked = std::panic::catch_unwind(guard).is_err();
     let bent = panics(&segs, freq_hz).is_some();
     assert_eq!(panicked, what.is_some() || bent, "{what:?}\n{deck}");
     what.map(|w| w.split(':').next().expect("a name").to_string())
@@ -599,6 +600,45 @@ fn the_development_antennas_and_single_dipoles_pass() {
          GW 2 21 2 0 -5.3534368 2 0 5.3534368 0.001\nGE 0\nEX 0 1 11 0 1 0\nEN\n",
         14.0,
     );
+}
+
+/// The ground is the one the solve is given (PR 9 spec §18.R R1): F13's wire on a deck
+/// without a `GN` card is a dipole in free space, F13 over a perfect ground built by hand
+/// and F14 over a finite one; DG-a's wire, 0.10 λ up, passes over each. A deck whose own
+/// card says perfect ground is refused whatever ground is handed over beside it, since
+/// the session reads the card.
+#[test]
+fn a_ground_built_by_hand_is_the_ground_the_guard_sees() {
+    let finite = GroundModel::SimpleFiniteGround {
+        eps_r: 13.0,
+        sigma: 0.005,
+    };
+    let refused = |height: f64, cards: &str, ground: &GroundModel| {
+        let text = cards_of_one(height, cards);
+        let parsed = nec_parser::parse(&text).expect("deck parses").deck;
+        let segs = build_geometry(&parsed).expect("geometry builds");
+        std::panic::catch_unwind(|| assert_not_family_like(&parsed, &segs, ground, 14e6))
+            .err()
+            .map(|e| *e.downcast::<String>().expect("a formatted panic"))
+    };
+    let names = |m: Option<String>, family: &str| {
+        let m = m.unwrap_or_else(|| panic!("{family} passes the guard"));
+        assert!(m.contains(&format!("family-like, {family}:")), "{m}");
+    };
+    let pec = GroundModel::PerfectConductor;
+    names(refused(0.25, FED, &pec), "F13");
+    names(refused(0.25, FED, &finite), "F14");
+    assert_eq!(refused(0.25, FED, &GroundModel::FreeSpace), None);
+    for ground in [&pec, &finite, &GroundModel::FreeSpace] {
+        assert_eq!(refused(0.10, FED, ground), None, "DG-a's height");
+    }
+    names(refused(0.25, PEC, &GroundModel::FreeSpace), "F13");
+    names(refused(0.25, FINITE, &GroundModel::FreeSpace), "F14");
+}
+
+/// A level half-wave wire at `height` λ with `after` behind its geometry.
+fn cards_of_one(height: f64, after: &str) -> String {
+    cards(&[sloped(0.5, height, 0.0)], 15, after)
 }
 
 /// What does not exempt a reserved antenna: a re-spelling, the feed, a load, a move

@@ -29,7 +29,7 @@ use std::process::Command;
 
 mod common;
 
-use nec_solver::Segment;
+use nec_solver::{ground_model_from_deck, GroundModel, Segment};
 #[path = "../../../crates/nec_solver/tests/support/f15_like.rs"]
 mod f15_like;
 
@@ -82,7 +82,7 @@ fn the_linear_basis_on_the_bent_development_families() {
         let text = std::fs::read_to_string(&deck).expect("the deck");
         let parsed = nec_parser::parse(&text).expect("parses").deck;
         let segs: Vec<Segment> = nec_solver::build_geometry(&parsed).expect("geometry");
-        f15_like::assert_not_family_like(&parsed, &segs, 14e6);
+        f15_like::assert_not_family_like(&parsed, &segs, &ground_model_from_deck(&parsed), 14e6);
         let family = &limits["families"][r["limit_family"].as_str().expect("family")];
         let limit = pair(&family["limit"]);
         let u = family["u"].as_f64().expect("u");
@@ -192,7 +192,7 @@ fn the_development_antennas_of_pr_9_have_power_and_the_open_routes_meet_c1() {
         let text = std::fs::read_to_string(&deck).expect("the deck");
         let parsed = nec_parser::parse(&text).expect("parses").deck;
         let segs: Vec<Segment> = nec_solver::build_geometry(&parsed).expect("geometry");
-        f15_like::assert_not_family_like(&parsed, &segs, 14e6);
+        f15_like::assert_not_family_like(&parsed, &segs, &ground_model_from_deck(&parsed), 14e6);
         let args: Vec<&str> = row["args"]
             .as_array()
             .expect("args")

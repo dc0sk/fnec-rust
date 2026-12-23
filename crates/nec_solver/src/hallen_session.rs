@@ -3457,8 +3457,20 @@ mod basis_tests {
     fn each_route_is_refused_by_its_own_slug() {
         let monopole = "CE\nGW 1 11 0 0 0 0 0 5.3534368 0.001\nGE 1\nGN 1\n\
                         EX 0 1 1 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
-        let horizontal = "CE\nGW 1 21 -5.3534368 0 5.3534368 5.3534368 0 5.3534368 0.001\n\
+        // The development antenna DG-a, 0.10 λ over perfect ground, and the same with a
+        // skew wire of 0.35 λ beside it: this table's decks solve once their slug goes,
+        // so none over ground is one of the gate's (PR 9 spec §18.R R2).
+        let horizontal = "CE\nGW 1 21 -5.3534368 0 2.1413747 5.3534368 0 2.1413747 0.001\n\
                           GE 0\nGN 1\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
+        let two_over_ground =
+            horizontal.replace("GE 0", "GW 2 15 -2.1 2.5 2.4 3.7 4.9 5.9 0.001\nGE 0");
+        for text in [horizontal, &two_over_ground] {
+            let deck = nec_parser::parse(text).expect("parses").deck;
+            let segs = build_geometry(&deck).expect("geometry");
+            let ground = ground_model_from_deck(&deck);
+            assert_eq!(ground, crate::GroundModel::PerfectConductor);
+            crate::f15_like::assert_not_family_like(&deck, &segs, &ground, F);
+        }
         // Two parallel wires, the plain route.
         let array = "CE\nGW 1 21 0 0 -5.3534368 0 0 5.3534368 0.001\n\
                      GW 2 21 3.2120621 0 -5.6211086 3.2120621 0 5.6211086 0.001\nGE 0\n\
@@ -3524,7 +3536,7 @@ mod basis_tests {
             ),
             ("one-segment-section", ONE_SEGMENT_SECTION.to_string()),
             // Two wires over ground are the ground's.
-            ("ground-image", array.replace("GE 0", "GE 0\nGN 1")),
+            ("ground-image", two_over_ground.clone()),
         ];
         // `unsupported-topology` (row 0) is `an_unsupported_topology_is_refused_by_name`:
         // its deck needs `build_deck_geometry`.
@@ -3641,10 +3653,10 @@ mod basis_tests {
     fn routed(text: &str, basis: HallenBasis) -> (HallenRouted, ZMatrix, Vec<Segment>, NecDeck) {
         let deck = nec_parser::parse(text).expect("parses").deck;
         let segs = build_geometry(&deck).expect("geometry");
-        if basis == HallenBasis::Linear {
-            crate::f15_like::assert_not_family_like(&deck, &segs, F);
-        }
         let ground = ground_model_from_deck(&deck);
+        if basis == HallenBasis::Linear {
+            crate::f15_like::assert_not_family_like(&deck, &segs, &ground, F);
+        }
         let zero = vec![Complex64::new(0.0, 0.0); segs.len()];
         let mut z = assemble_z_matrix_with_ground(&segs, F, &ground);
         let r = solve_hallen_routed(&deck, &segs, &mut z, F, &zero, basis).expect("solves");
@@ -3821,8 +3833,8 @@ mod basis_tests {
         let text = r1_with(Some("EX 1 1 1 0 45 0 0"), "");
         let deck = nec_parser::parse(&text).expect("parses").deck;
         let segs = build_geometry(&deck).expect("geometry");
-        crate::f15_like::assert_not_family_like(&deck, &segs, F);
         let ground = ground_model_from_deck(&deck);
+        crate::f15_like::assert_not_family_like(&deck, &segs, &ground, F);
         let e = plan_hallen_planewave(&segs, F, &ground, &[], HallenBasis::Linear)
             .expect_err("linear is refused");
         assert!(
@@ -4035,10 +4047,11 @@ pub(crate) mod linear_port_tests {
     fn try_solve(text: &str, basis: HallenBasis) -> Result<Solved, HallenSessionError> {
         let deck = nec_parser::parse(text).expect("parses").deck;
         let segs = build_geometry(&deck).expect("geometry");
+        let ground = ground_model_from_deck(&deck);
         if basis == HallenBasis::Linear {
-            crate::f15_like::assert_not_family_like(&deck, &segs, F);
+            crate::f15_like::assert_not_family_like(&deck, &segs, &ground, F);
         }
-        let mut z = assemble_z_matrix_with_ground(&segs, F, &ground_model_from_deck(&deck));
+        let mut z = assemble_z_matrix_with_ground(&segs, F, &ground);
         let loads = crate::stamps::build_deck_stamps(&deck, &segs, F).diagonal;
         let r = solve_hallen_routed(&deck, &segs, &mut z, F, &loads, basis)?;
         Ok(Solved {
