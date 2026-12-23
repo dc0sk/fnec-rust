@@ -44,8 +44,8 @@
 //! red pair, no failure. A row's class says what the pass must see (`linear_expect`):
 //! the classes of separate conductors (several since PR 9c), straight or bent, in free
 //! space, standing on perfect ground (PR 9b) or over a ground (PR 9d), under either
-//! ground solver, solve, labelled linear; every other is
-//! refused with its route's slug. The solved rows' values are pinned in
+//! ground solver, driven or receiving a plane wave (PR 9e), solve, labelled linear; every
+//! other is refused with its route's slug. The solved rows' values are pinned in
 //! `baseline-linear.json` (bless `HALLEN_GATE_BLESS=baseline-linear`, from a clean
 //! build of the commit it names) to the pulse baseline's tolerance.
 //! `HALLEN_GATE_HOLDOUT=defer` skips the linear pass on the registered rows and fails
@@ -61,7 +61,9 @@
 //! 9a; PR 9 spec §8.1, §16: P9C contact, P9A arrays, P9G ground images, P9W the plane
 //! wave, judged from PR 9a on, each run once in the PR that implements its route). P9C
 //! and P9W carry a derived prediction, values written before the run: no run starts
-//! while one is incomplete, and the run is held to it. Every registered row
+//! while one is incomplete, and the run is held to it, or, where one of its tolerances is
+//! above the registration's own bound (P9W's three, PR 9e), is judged on the clauses with
+//! the distances printed. Every registered row
 //! has H1's guards: an exception approved before its registration's date is refused,
 //! `waives_c2` only on a LOW-POWER row, and `defer` skips it. A claimed row the linear
 //! pass must solve and has no value for is a failure, not a silent skip.
@@ -4339,18 +4341,35 @@ fn a_derived_prediction_gates_its_run_and_is_checked_by_it() {
     assert!(errs.is_empty(), "{errs:?}");
     assert_eq!(notes.len(), 2, "{notes:?}");
     assert!(notes.iter().all(|n| n.contains("reported only")));
-    // P9C is complete, its four values from PR 9a's derived run; P9W has its values and
-    // no tolerance until PR 9e measures it.
+    // P9C is complete, its four values from PR 9a's derived run, and binds. P9W is complete
+    // since PR 9e and does not: its tolerances are twice the largest of each row's three
+    // measured defects, rounded up to two digits, and three are above its bound.
     let g = load();
     let of = |id: &str| g.registrations.iter().find(|r| r.id == id).expect("a P9");
     let d = of("P9C").derived.as_ref().expect("derived");
     assert!(d.binds() && d.tolerance_rel.len() == 4);
     assert!(d.tolerance_rel.values().all(|t| *t == 1e-9));
     assert_eq!(of("P9C").incomplete(), None);
-    assert_eq!(of("P9W").derived.as_ref().map(|d| d.values.len()), Some(4));
-    assert!(of("P9W")
-        .incomplete()
-        .is_some_and(|w| w.contains("no tolerance")));
+    assert_eq!(of("P9W").incomplete(), None);
+    let d = of("P9W").derived.as_ref().expect("derived");
+    assert_eq!((d.values.len(), d.blind_above_rel), (4, Some(0.0019)));
+    assert!(!d.binds());
+    let doc = toml_file(&data_dir().join("holdout.toml")).expect("holdout.toml");
+    let regs = doc["registered"].as_array().expect("registered");
+    let p9w = regs.iter().find(|t| t["id"].as_str() == Some("P9W"));
+    for v in p9w.expect("P9W")["derived"]["value"]
+        .as_array()
+        .expect("values")
+    {
+        let row = v["row"].as_str().expect("row");
+        let defects = v["defects"].as_array().expect("defects");
+        assert_eq!(defects.len(), 3, "{row}");
+        let most = defects.iter().map(|x| x.as_float().expect("a number"));
+        let twice = 2.0 * most.fold(0.0, f64::max);
+        let unit = 10f64.powf(twice.log10().floor() - 1.0);
+        let tau = (twice / unit).ceil() * unit;
+        assert!((tau - d.tolerance_rel[row]).abs() < 1e-9, "{row}: {tau:e}");
+    }
 }
 
 /// Test 24: the derived values of P9C and P9W judged openly (PR 9 spec §15.17, §16): as a

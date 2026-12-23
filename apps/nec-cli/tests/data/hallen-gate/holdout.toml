@@ -458,14 +458,30 @@ bounds = [
   { row = "F11.T27.n31", size = 0.07769, u = 0.00184, d_nec = 0.00462, d_pulse = 0.06553, c1 = 0.00830, c2 = 0.06921, c3 = 0.06185 },
 ]
 
-# The derived prediction. `tolerance_rel` is OPEN and must be added before the run: it is
-# tau, linear's own reciprocity defect, measured on DW-a in PR 9e and fixed here before
-# any linear solve of an F11 deck. If it exceeds u_rel, 0.0019, this prediction is not
-# sharp enough and the registration becomes a blind-form run on the clauses (spec sec.
-# 15.17, Version B).
+# The derived prediction. Each value's `tolerance_rel` is tau, linear's own reciprocity
+# defect, measured on DW-a's wire in PR 9e and written here before any linear solve of an
+# F11 deck. The rule (spec sec. 19.R R1) was fixed before any linear defect was measured:
+# d = abs(I_rx - integral of I_tx E_t ds) / abs(I_rx) at the centre, the integral as for
+# the values below, for waves 45, 55 and 65 degrees from the wire (`defects`, in that
+# order); tau is twice the largest of a row's three, rounded up to two digits. Pulse's
+# defects at the same places are 2.405e-4 7.468e-4 1.212e-3, 7.215e-5 1.640e-4 2.486e-4,
+# 8.962e-4 1.064e-3 1.208e-3 and 2.716e-4 3.313e-4 3.830e-4.
+#
+# VERSION B APPLIES. Three of the four are above 0.0019 (`blind_above_rel`), so this
+# prediction is not sharp enough and binds no row: the one run is judged on C1 and C2 on
+# every row and C3 on the four claimed (spec sec. 15.17), and its distances from these
+# values are printed. The defect is close to (kh)^2/12, 3.66e-3 at n15 and 8.6e-4 at n31,
+# in every direction: what a line between midpoints loses of the area under a cosine.
+#
+# WHAT P9W CANNOT SEE, at any tolerance. At broadside the wave has one phase on the whole
+# wire: the sign and the size of kappa, the phase reference, a reflected wave, a walk taken
+# in reverse and a forcing taken per section all leave F11 as it is. The forcing written
+# from midpoint gaps (sabotage S9) scales it by 1.8e-3 at n15 and 4.3e-4 at n31, far
+# inside C1. The unit tests of PR 9e hold these: the closed form against quadrature (A8),
+# T1 (reflected wave), T2 off the centre and on a bend, T3 and T5 (the phase).
 [registered.derived]
 quantity = "I (ampere) on the centre segment, from F1's linear transmit currents at 1 V"
-tolerance_open = "tau, measured on DW-a in PR 9e"
+blind_above_rel = 0.0019
 # F1's four rows solved under linear by the binary of `run_commit`, each on its pinned Z
 # (baseline-linear.json); the printed currents (six digits) integrated as the hats have
 # them, linear between the segment midpoints and to zero at the tips. The reading is minus
@@ -480,21 +496,29 @@ text = "All four rows pass C1, C2 and C3, no listing required. d_fix 0.00767 / 0
 row = "F11.U.n15"
 re = -0.06621713159542997
 im = 0.04119616651526191
+defects = [0.0039288, 0.0039965, 0.0040552]
+tolerance_rel = 0.0082
 
 [[registered.derived.value]]
 row = "F11.U.n31"
 re = -0.06609862736005595
 im = 0.04128271325653852
+defects = [0.00092665, 0.00094748, 0.00096566]
+tolerance_rel = 0.0020
 
 [[registered.derived.value]]
 row = "F11.T27.n15"
 re = -0.06600413300890036
 im = 0.041334480594169845
+defects = [0.0036729, 0.0036797, 0.0036856]
+tolerance_rel = 0.0074
 
 [[registered.derived.value]]
 row = "F11.T27.n31"
 re = -0.06588224611932895
 im = 0.041388270486617584
+defects = [0.00086470, 0.00086763, 0.00087020]
+tolerance_rel = 0.0018
 
 # REPORTED ONLY, tier estimate (F1's ratios), fractions of the limit's size.
 [registered.forecast]
