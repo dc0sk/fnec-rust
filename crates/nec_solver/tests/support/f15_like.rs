@@ -166,7 +166,10 @@ fn walks(n: &Nodes) -> Vec<Vec<usize>> {
 }
 
 /// The sections of a walk. A section ends where the tangent turns by more than
-/// `section_starts`' tolerance in `hallen_session.rs` (dot below 1 − 1e-9).
+/// 4.47e-5 rad against the piece before it (dot below 1 − 1e-9): `turned`'s tolerance in
+/// `hallen_session.rs`. The solver also cuts a fine curve against each section's first
+/// tangent (`straight_runs`, FND-515); this asks what antenna a deck is, and a curve of
+/// unseen turns is the straight one, so it stays with the bends themselves.
 fn chain_of(n: &Nodes, walk: &[usize], lambda: f64) -> Chain {
     let mut chain = Chain {
         sections: vec![0.0],

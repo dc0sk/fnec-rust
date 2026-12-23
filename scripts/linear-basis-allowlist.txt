@@ -34,6 +34,7 @@ apps/nec-cli/tests/hallen_basis_routes.rs  # guarded: every spelling and twin of
 apps/nec-cli/tests/hallen_dev.rs  # guarded: every development deck asks first
 apps/nec-cli/tests/hallen_gate.rs  # one-run: the gate's harness: no reserved row is started without a result or HALLEN_GATE_ONE_RUN
 apps/nec-cli/tests/worker_basis.rs  # no-solve: stand-in shell workers that answer fixed replies
+crates/nec_solver/tests/finely_curved_wire.rs  # guarded: solve() asks first
 crates/nec_solver/tests/gpu_resident_decline.rs  # no-solve: asks which requests the GPU path declines
 crates/nec_solver/tests/support/reserved_classes.rs  # no-solve: the table of reserved classes
 bindings/fnec_py/tests/test_smoke.py  # decks DIPOLE_14MHZ, SWEEP_3FREQ, TWO_PARALLEL_WIRES, JUNCTION: a 10 m wire in free space with one gap at 14 to 16 MHz, two equal wires 2 m (0.093 wavelengths) apart, and a junction, refused by route

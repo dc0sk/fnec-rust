@@ -723,7 +723,6 @@ fn solve_inner(
                 let (_, rel) = nec_solver::ResidualInputs::plain(
                     h,
                     hallen_rhs.rhs.clone(),
-                    merged_endpoints.clone(),
                     nec_solver::GPU_RESIDENT_BASIS,
                 )
                 .residual(&z_mat, currents)

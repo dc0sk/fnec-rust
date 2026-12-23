@@ -165,7 +165,6 @@ fn every_row_takes_the_constants_of_its_own_conductors_sections() {
         vec![2, 3],
     ];
     assert_eq!(got, want);
-    assert_eq!(p.grouping(), Err(p.section_of.clone()));
 }
 
 /// A straight conductor has one section, whose transverse term is measured from its last

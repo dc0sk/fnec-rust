@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/cli-guide.md
 status: living
-last_updated: 2026-12-22
+last_updated: 2026-12-23
 ---
 
 # CLI Guide — fnec (v0.26.0)
@@ -394,7 +394,10 @@ top-hat-loaded vertical, or an end-to-end split solves rather than erroring.
 Degree-3+ (T/Y) junctions and closed loops solve on a **section graph**
 (FND-162 stages 2+3): every straight section has its own homogeneous constants,
 each node is closed by a Kirchhoff current row plus equal-scalar-potential rows
-(with the corner term), and a loop is a cycle of sections. Against nec2c 1.3.1
+(with the corner term), and a loop is a cycle of sections. A section ends at a bend
+of more than 4.47e-5 rad (0.0026°), and also where a wire of many short cards has
+turned by that much since the section began, so a finely divided curve is solved as
+the curve it is on every Hallén route with sections (FND-515). Against nec2c 1.3.1
 at 11/21/41 segments per wire the feedpoint error falls 3.19 → 1.68 → 0.74 % on
 a stem-fed Y and 1.84 → 1.05 → 0.57 % on a 1 λ square loop
 (`crates/nec_solver/tests/graph_nec2c.rs`). The graph route takes a deck only
