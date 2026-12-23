@@ -4006,7 +4006,7 @@ fn the_default_ground_rows_are_reported_and_never_enforced() {
             assert!(c1(&somm), "{somm} is enforced");
         }
         let text = report(&g, &j, "far", &far);
-        for id in default.iter().copied() {
+        for id in default.iter() {
             for lf in ["GN 2 (F14)", "GN 0 (F14r)"] {
                 assert!(text.contains(&format!("{id} to nec2c {lf}: main ")), "{id}");
             }
