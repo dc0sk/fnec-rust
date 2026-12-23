@@ -1,6 +1,7 @@
 # The pulse basis's red set on the Hallén gate (FND-504/505). Written by
 # HALLEN_GATE_BLESS=expected-red; the diff is the review. d_ohm is d_fix and
-# bound_ohm the clause's bound (C1: d_nec + 2u), compared to 0.006.
+# bound_ohm the clause's bound (C1: d_nec + 2u), compared to 0.006. On F11's rows,
+# read at a current, both are fractions of the limit's size, compared to 6e-6.
 schema = 1
 subject = "pulse"
 baseline_commit = "9751eb0e64f5a21e0974b5d5c68e7b18c324ed59"
@@ -294,6 +295,90 @@ d_ohm = 6.73
 bound_ohm = 0.90
 
 [[red]]
+deck = "F11.U.n15"
+clause = "C1"
+d_ohm = 0.047729
+bound_ohm = 0.020867
+
+[[red]]
+deck = "F11.U.n31"
+clause = "C1"
+d_ohm = 0.027448
+bound_ohm = 0.014387
+
+[[red]]
+deck = "F11.T27.n15"
+clause = "C1"
+d_ohm = 0.117062
+bound_ohm = 0.012717
+
+[[red]]
+deck = "F11.T27.n31"
+clause = "C1"
+d_ohm = 0.065530
+bound_ohm = 0.008303
+
+[[red]]
+deck = "F12.U.n7"
+clause = "C1"
+d_ohm = 1.84
+bound_ohm = 0.64
+
+[[red]]
+deck = "F12.U.n15"
+clause = "C1"
+d_ohm = 1.19
+bound_ohm = 0.74
+
+[[red]]
+deck = "F12.T27.n7"
+clause = "C1"
+d_ohm = 7.16
+bound_ohm = 0.63
+
+[[red]]
+deck = "F12.T27.n15"
+clause = "C1"
+d_ohm = 3.61
+bound_ohm = 0.61
+
+[[red]]
+deck = "F13.U.n15"
+clause = "C1"
+d_ohm = 4.89
+bound_ohm = 2.61
+
+[[red]]
+deck = "F13.U.n31"
+clause = "C1"
+d_ohm = 2.83
+bound_ohm = 1.86
+
+[[red]]
+deck = "F13.T27.n15"
+clause = "C1"
+d_ohm = 13.32
+bound_ohm = 2.08
+
+[[red]]
+deck = "F13.T27.n31"
+clause = "C1"
+d_ohm = 7.13
+bound_ohm = 1.45
+
+[[red]]
+deck = "F14.U.n15.somm"
+clause = "C1"
+d_ohm = 4.64
+bound_ohm = 2.14
+
+[[red]]
+deck = "F14.U.n31.somm"
+clause = "C1"
+d_ohm = 2.69
+bound_ohm = 1.53
+
+[[red]]
 deck = "F15V.U.s1"
 clause = "C1"
 d_ohm = 3.32
@@ -382,3 +467,39 @@ deck = "H1.T27.n31"
 clause = "C1"
 d_ohm = 6.67
 bound_ohm = 0.68
+
+[[red]]
+deck = "DA-y.U.n15"
+clause = "C1"
+d_ohm = 4.59
+bound_ohm = 2.49
+
+[[red]]
+deck = "DA-y.U.n31"
+clause = "C1"
+d_ohm = 2.65
+bound_ohm = 1.73
+
+[[red]]
+deck = "DA-n.U.n15"
+clause = "C1"
+d_ohm = 4.54
+bound_ohm = 2.15
+
+[[red]]
+deck = "DA-n.U.n31"
+clause = "C1"
+d_ohm = 2.63
+bound_ohm = 1.53
+
+[[red]]
+deck = "DA-d.U.n15"
+clause = "C1"
+d_ohm = 3.54
+bound_ohm = 1.56
+
+[[red]]
+deck = "DA-d.U.n31"
+clause = "C1"
+d_ohm = 2.05
+bound_ohm = 1.12

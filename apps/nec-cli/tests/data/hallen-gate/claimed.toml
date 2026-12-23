@@ -1,7 +1,7 @@
 # The pre-registered claimed-fix list (design v2.1 sec. 3; PR 3 spec sec. 7.2): variants
 # U, T9, T27, T100, O9, O27 of F1, F2, F9a, F9b, F10 (from PR 7a, PR 7 spec sec. 4.3),
-# F15L, F15U, F15Z, F15V (from PR 8a, PR 8 spec sec. 5.3) and the holdout (class
-# holdout) that are JUDGED and not LOW-POWER on the pulse baseline, less a T27 row on
+# F15L, F15U, F15Z, F15V (from PR 8a, PR 8 spec sec. 5.3), F11 to F14, DA-y, DA-n
+# (from PR 9a, PR 9 spec sec. 6.3 and 15.10) and the holdout (class holdout) that are JUDGED and not LOW-POWER on the pulse baseline, less a T27 row on
 # which pulse is no farther from the limit than on its U twin at the same mesh (user
 # decision D2 (d) of 2026-12-23): it drops F15Z.T27.s1 and F15V.T27.s1. The exclusion
 # is scoped to T27: nine T9/O27 rows also have pulse closer than their U twin (F1.T9
@@ -175,6 +175,62 @@ deck = "F10.T27.n31"
 ledger = "FND-505"
 
 [[claimed]]
+deck = "F11.U.n15"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F11.U.n31"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F11.T27.n15"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F11.T27.n31"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F12.U.n7"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F12.U.n15"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F12.T27.n7"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F12.T27.n15"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F13.U.n15"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F13.U.n31"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F13.T27.n15"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F13.T27.n31"
+ledger = "FND-505"
+
+[[claimed]]
+deck = "F14.U.n15.somm"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "F14.U.n31.somm"
+ledger = "FND-504"
+
+[[claimed]]
 deck = "F15L.T27.s5"
 ledger = "FND-505"
 
@@ -245,3 +301,19 @@ ledger = "FND-505"
 [[claimed]]
 deck = "H1.T27.n31"
 ledger = "FND-505"
+
+[[claimed]]
+deck = "DA-y.U.n15"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "DA-y.U.n31"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "DA-n.U.n15"
+ledger = "FND-504"
+
+[[claimed]]
+deck = "DA-n.U.n31"
+ledger = "FND-504"
