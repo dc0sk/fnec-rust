@@ -1492,23 +1492,24 @@ pub fn solve_hallen(
     })
 }
 
-/// Hallén's system in the linear basis on one conductor (FND-504/505): the `n`
-/// midpoint rows of `z` and the two tip rows, unknowns
-/// `x = [I_0 … I_{n−1}, C, D]`, homogeneous term `cos(k·s)·C + sin(k·s)·D`.
+/// Hallén's system in the linear basis on one conductor path (FND-504/505): the `n`
+/// midpoint rows of `z` and `extra`, unknowns
+/// `x = [I_0 … I_{n−1}, C_0 … C_{S−1}, D_0 … D_{S−1}]` over the path's `S` straight
+/// sections. Midpoint row `r` takes the constants of `section_of[r]`, an extra row
+/// those its terms name.
 ///
-/// The mirror of [`solve_hallen`] for a matrix of [`HallenBasis::Linear`]: its
-/// first act is to refuse any other ([`SolveError::BasisMismatch`]). There are
-/// no free-end rows — the pinned hats carry `I = 0` at both tips — and no
-/// junction rows: the linear route is one conductor (`linear_unimplemented`).
-/// The same span check as every Hallén solve (FND-227), over all `n + 2` rows,
-/// then [`solve_normal_equations`]. `c_hom_per_wire` is `[C, D]`, the layout
-/// [`hallen_homogeneous`] reads for one conductor with a sin column.
+/// The mirror of [`solve_hallen_paths`] for a matrix of [`HallenBasis::Linear`]: its
+/// first act is to refuse any other ([`SolveError::BasisMismatch`]). There are no
+/// free-end rows — the pinned hats carry `I = 0` at both tips. The system is square:
+/// `2·S` extra rows, the two tips of the path and two rows at each bend.
+/// The same span check as every Hallén solve (FND-227), over all rows, then
+/// [`solve_normal_equations`]. `c_hom_per_wire` is `[C…, D…]`, the layout
+/// [`hallen_homogeneous_paths`] reads.
 pub(crate) fn solve_hallen_linear(
     z: &ZMatrix,
-    rhs: &[Complex64],
-    cos_vec: &[f64],
-    sin_vec: &[f64],
-    tips: &[crate::hallen_linear::TipRow],
+    v: &crate::excitation::HallenRhs,
+    section_of: &[usize],
+    extra: &[crate::hallen_linear::ExtraRow],
 ) -> Result<HallenSolution, SolveError> {
     if z.basis() != HallenBasis::Linear {
         return Err(SolveError::BasisMismatch {
@@ -1517,35 +1518,40 @@ pub(crate) fn solve_hallen_linear(
         });
     }
     let n = z.n;
-    if rhs.len() != n
-        || cos_vec.len() != n
-        || sin_vec.len() != n
-        || tips.len() != 2
-        || tips.iter().any(|t| t.row.len() != n)
+    let sections = section_of.iter().max().map_or(0, |g| g + 1);
+    if v.rhs.len() != n
+        || v.cos_vec.len() != n
+        || v.sin_vec.len() != n
+        || section_of.len() != n
+        || extra.len() != 2 * sections
+        || extra.iter().any(|t| t.row.len() != n)
     {
         return Err(SolveError::HallenDimensionMismatch {
             z_n: n,
-            rhs_len: rhs.len(),
-            cos_len: cos_vec.len().min(sin_vec.len()),
+            rhs_len: v.rhs.len(),
+            cos_len: v.cos_vec.len().min(v.sin_vec.len()),
         });
     }
-    let cols = n + 2;
-    let mut m = vec![vec![Complex64::new(0.0, 0.0); cols]; n + 2];
-    let mut y = vec![Complex64::new(0.0, 0.0); n + 2];
+    let cols = n + 2 * sections;
+    let mut m = vec![vec![Complex64::new(0.0, 0.0); cols]; n + extra.len()];
+    let mut y = vec![Complex64::new(0.0, 0.0); n + extra.len()];
     for r in 0..n {
         for c in 0..n {
             m[r][c] = z.get(r, c);
         }
-        m[r][n] = Complex64::new(-cos_vec[r], 0.0);
-        m[r][n + 1] = Complex64::new(-sin_vec[r], 0.0);
-        y[r] = rhs[r];
+        let g = section_of[r];
+        m[r][n + g] = Complex64::new(-v.cos_vec[r], 0.0);
+        m[r][n + sections + g] = Complex64::new(-v.sin_vec[r], 0.0);
+        y[r] = v.rhs[r];
     }
-    for (t, tip) in tips.iter().enumerate() {
-        let r = n + t;
-        m[r][..n].copy_from_slice(&tip.row);
-        m[r][n] = Complex64::new(-tip.cos, 0.0);
-        m[r][n + 1] = Complex64::new(-tip.sin, 0.0);
-        y[r] = tip.rhs;
+    for (t, x) in extra.iter().enumerate() {
+        let row = &mut m[n + t];
+        row[..n].copy_from_slice(&x.row);
+        for &(g, cos, sin) in &x.terms {
+            row[n + g] += Complex64::new(-cos, 0.0);
+            row[n + sections + g] += Complex64::new(-sin, 0.0);
+        }
+        y[n + t] = x.rhs;
     }
     if augmented_excitation_in_homogeneous_span(&m, &y, n) {
         return Err(SolveError::ExcitationInHomogeneousSpan);

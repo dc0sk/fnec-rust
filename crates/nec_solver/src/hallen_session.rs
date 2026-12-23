@@ -837,7 +837,7 @@ pub(crate) fn group_sections(
 
 /// Where each straight section of `p` starts, as indices into `p.segs`, closed by
 /// `p.segs.len()`: a new section begins wherever the traversal tangent turns.
-fn section_starts(segs: &[Segment], p: &ConductorPath) -> Vec<usize> {
+pub(crate) fn section_starts(segs: &[Segment], p: &ConductorPath) -> Vec<usize> {
     let tangent = |i: usize| {
         let d = segs[p.segs[i]].direction;
         [d[0] * p.signs[i], d[1] * p.signs[i], d[2] * p.signs[i]]
@@ -2244,22 +2244,30 @@ fn solve_hallen_routed_inner(
     // the loads are stamped, so the one stamp below lands in the matrix that is
     // solved, and the residual at the single exit and any frontend that reads the
     // matrix after the solve see that matrix, tagged `Linear`. Its tip rows, which are
-    // not rows of the matrix, take their share of the loads in `PlainLinear::new`.
+    // not rows of the matrix, take their share of the loads in `PathLinear::new`.
     //
-    // `linear_unimplemented` let only one straight conductor in free space through;
-    // the guard names the route rather than trust that.
+    // `linear_unimplemented` let only what `PathLinear` solves through; the guard names
+    // the route rather than trust that.
     let linear = if basis == HallenBasis::Linear {
         if paths.is_some() {
             return Err(HallenSessionError::BasisUnimplemented {
                 route: "conductor-paths",
             });
         }
-        *z_mat = crate::hallen_linear::assemble_linear_matrix(segs, freq_hz);
-        Some(crate::hallen_linear::PlainLinear::new(segs, freq_hz, loads))
+        let linear = crate::hallen_linear::PathLinear::new(segs, freq_hz, loads)
+            .map_err(|route| HallenSessionError::BasisUnimplemented { route })?;
+        *z_mat = linear.matrix();
+        Some(linear)
     } else {
         None
     };
-    crate::stamps::stamp_hallen_load_columns(z_mat, segs, freq_hz, loads, paths.as_deref());
+    // The coordinate of the basis that runs: the linear route's own path, else the
+    // pulse route's.
+    let stamp_paths = match &linear {
+        Some(l) => Some(std::slice::from_ref(l.path())),
+        None => paths.as_deref(),
+    };
+    crate::stamps::stamp_hallen_load_columns(z_mat, segs, freq_hz, loads, stamp_paths);
 
     let (networks, _) =
         crate::network::build_networks(deck, segs, freq_hz).map_err(HallenSessionError::Network)?;
@@ -2338,7 +2346,7 @@ impl From<crate::hallen_linear::LinearResponse> for Response {
             currents: r.currents,
             homogeneous: r.homogeneous,
             rhs: r.rhs,
-            extra_rows: r.tips,
+            extra_rows: r.extra_rows,
         }
     }
 }
@@ -2353,7 +2361,7 @@ fn solve_delta_gap(
     paths: &Option<Vec<ConductorPath>>,
     grouped: &Option<PathGrouping>,
     networks: &crate::network::Networks,
-    linear: &Option<crate::hallen_linear::PlainLinear>,
+    linear: &Option<crate::hallen_linear::PathLinear>,
 ) -> Result<HallenRouted, HallenSessionError> {
     let build_rhs = |d: &NecDeck| {
         match paths {
@@ -2422,9 +2430,10 @@ fn solve_delta_gap(
         })
     };
     let base = respond(Drive::Deck)?;
-    let grouping = match grouped {
-        Some((path_of, _, _)) => Err(path_of.clone()),
-        None => Ok(endpoints_and_junctions
+    let grouping = match (linear, grouped) {
+        (Some(l), _) => l.grouping(),
+        (None, Some((path_of, _, _))) => Err(path_of.clone()),
+        (None, None) => Ok(endpoints_and_junctions
             .as_ref()
             .expect("plain grouping")
             .0
@@ -2565,7 +2574,7 @@ fn solve_current_source_linear(
     segs: &[Segment],
     z_mat: &ZMatrix,
     route: HallenRoute,
-    linear: &crate::hallen_linear::PlainLinear,
+    linear: &crate::hallen_linear::PathLinear,
 ) -> Result<HallenRouted, HallenSessionError> {
     let (tag, seg, i0) = first_current_source(deck)
         .ok_or_else(|| HallenSessionError::Excitation("no current source in deck".into()))?;
@@ -2577,21 +2586,22 @@ fn solve_current_source_linear(
         crate::current_source::scale_to_impressed_current(unit.currents, src, i0, tag, seg)
             .map_err(HallenSessionError::CurrentSource)?;
     let scaled = |x: Vec<Complex64>| x.into_iter().map(|c| c * v).collect();
-    let mut residual = ResidualInputs::plain(
-        scaled(unit.homogeneous),
-        scaled(unit.rhs),
-        vec![(0, segs.len() - 1)],
-        z_mat.basis(),
-    );
-    residual.extra_rows = unit
-        .tips
-        .into_iter()
-        .map(|t| ResidualRow {
-            entries: t.entries,
-            homogeneous: t.homogeneous * v,
-            rhs: t.rhs * v,
-        })
-        .collect();
+    let residual = ResidualInputs {
+        homogeneous: scaled(unit.homogeneous),
+        rhs: scaled(unit.rhs),
+        grouping: linear.grouping(),
+        corner: Vec::new(),
+        basis: z_mat.basis(),
+        extra_rows: unit
+            .extra_rows
+            .into_iter()
+            .map(|t| ResidualRow {
+                entries: t.entries,
+                homogeneous: t.homogeneous * v,
+                rhs: t.rhs * v,
+            })
+            .collect(),
+    };
     Ok(HallenRouted {
         currents,
         port_voltage: Some(v),
@@ -2610,7 +2620,7 @@ fn solve_current_source(
     freq_hz: f64,
     route: HallenRoute,
     grouped: &Option<PathGrouping>,
-    linear: &Option<crate::hallen_linear::PlainLinear>,
+    linear: &Option<crate::hallen_linear::PathLinear>,
 ) -> Result<HallenRouted, HallenSessionError> {
     if let Some(linear) = linear {
         return solve_current_source_linear(deck, segs, z_mat, route, linear);
@@ -3485,10 +3495,11 @@ mod basis_tests {
         assert_eq!(ri.extra_rows.len(), 2, "both tip rows");
         let (abs, rel) = r.residual.expect("computed");
         // Recomputed independently of `ResidualInputs::residual`.
-        let fresh = crate::hallen_linear::assemble_linear_matrix(&segs, F);
+        let route = crate::hallen_linear::PathLinear::new(&segs, F, &[]).expect("one path");
+        let fresh = route.matrix();
         let sources = crate::excitation::delta_gap_sources(&deck, &segs).expect("gaps");
-        let rhs = crate::excitation::build_hallen_rhs_from_sources(&segs, F, &sources);
-        let tips = crate::hallen_linear::PlainLinear::new(&segs, F, &[]).tip_rows(&sources);
+        let rhs = route.midpoint_vectors(&sources);
+        let tips = route.extra_rows(&sources);
         let n = segs.len();
         let mut res = Vec::new();
         let mut b = Vec::new();
@@ -3673,7 +3684,7 @@ mod basis_tests {
 mod linear_port_tests {
     use super::*;
     use crate::geometry::{build_geometry, ground_model_from_deck};
-    use crate::hallen_linear::PlainLinear;
+    use crate::hallen_linear::PathLinear;
     use crate::matrix::assemble_z_matrix_with_ground;
 
     const F: f64 = 14e6;
@@ -3965,7 +3976,8 @@ mod linear_port_tests {
     #[test]
     fn the_linear_solve_refuses_an_empty_source_list() {
         let s = r1().v("");
-        let e = PlainLinear::new(&s.segs, F, &[])
+        let e = PathLinear::new(&s.segs, F, &[])
+            .expect("one path")
             .solve(&s.z, &[])
             .err()
             .expect("refused");
@@ -3979,10 +3991,12 @@ mod linear_port_tests {
     /// with them, not with the homogeneous values the session kept for those rows.
     fn recomputed(s: &Solved, sources: &[(usize, Complex64)]) -> (f64, f64) {
         let n = s.segs.len();
-        let mut z = crate::hallen_linear::assemble_linear_matrix(&s.segs, F);
-        crate::stamps::stamp_hallen_load_columns(&mut z, &s.segs, F, &s.loads, None);
-        let tips = PlainLinear::new(&s.segs, F, &s.loads).tip_rows(sources);
-        let b = crate::excitation::build_hallen_rhs_from_sources(&s.segs, F, sources);
+        let route = PathLinear::new(&s.segs, F, &s.loads).expect("one path");
+        let mut z = route.matrix();
+        let paths = std::slice::from_ref(route.path());
+        crate::stamps::stamp_hallen_load_columns(&mut z, &s.segs, F, &s.loads, Some(paths));
+        let tips = route.extra_rows(sources);
+        let b = route.midpoint_vectors(sources);
         let ri = s.r.residual_inputs.as_ref().expect("inputs");
         assert_eq!(ri.extra_rows.len(), 2, "both tip rows");
         let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
@@ -4006,7 +4020,8 @@ mod linear_port_tests {
         }
         for t in &tips {
             let zi: Complex64 = t.row.iter().zip(i).map(|(a, x)| a * x).sum();
-            r.push(zi - c * t.cos - d * t.sin - t.rhs);
+            let (_, cos, sin) = t.terms[0];
+            r.push(zi - c * cos - d * sin - t.rhs);
             rhs.push(t.rhs);
         }
         let norm = |v: &[Complex64]| v.iter().map(Complex64::norm_sqr).sum::<f64>().sqrt();
@@ -4104,7 +4119,8 @@ mod linear_port_tests {
             );
             let a = solve(&text, HallenBasis::Linear);
             let (segs, sources) = (&a.segs, [(a.at(feed), ONE)]);
-            let cols = crate::hallen_linear::hat_columns(segs);
+            let route = PathLinear::new(segs, F, &[]).expect("one path");
+            let cols = crate::hallen_linear::hat_columns(segs, route.path());
             let b_with = |points: u32| -> Complex64 {
                 // Entry j of the load's share of a row at `z`.
                 let share = |z: f64, j: usize| -> Complex64 {
@@ -4127,8 +4143,8 @@ mod linear_port_tests {
                     }
                     Complex64::new(0.0, -scale) * sum
                 };
-                let mut z = crate::hallen_linear::assemble_linear_matrix(segs, F);
-                let mut tips = PlainLinear::new(segs, F, &[]).tip_rows(&sources);
+                let mut z = route.matrix();
+                let mut tips = route.extra_rows(&sources);
                 for j in 0..segs.len() {
                     for (m, s) in segs.iter().enumerate() {
                         z.add_to_entry(m, j, share(s.midpoint[2], j));
@@ -4136,10 +4152,9 @@ mod linear_port_tests {
                     tips[0].row[j] += share(segs[0].start[2], j);
                     tips[1].row[j] += share(segs[segs.len() - 1].end[2], j);
                 }
-                let r = crate::excitation::build_hallen_rhs_from_sources(segs, F, &sources);
-                let sol =
-                    crate::linear::solve_hallen_linear(&z, &r.rhs, &r.cos_vec, &r.sin_vec, &tips)
-                        .expect("solves");
+                let r = route.midpoint_vectors(&sources);
+                let one = vec![0; segs.len()];
+                let sol = crate::linear::solve_hallen_linear(&z, &r, &one, &tips).expect("solves");
                 ONE / sol.currents[sources[0].0]
             };
             let za = a.z_in(feed);
