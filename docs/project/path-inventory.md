@@ -289,7 +289,8 @@ row 1's `solve_hallen_routed`, the only one that sees the run's loads and ports
 as gaps (FND-310). The session reaches row 6 only on reducible geometry.
 
 **The route table (FND-504/505, pulse half).** `apps/nec-cli/tests/hallen_basis_routes.rs`
-spells one physical wire (λ/2, 14 MHz, 1 mm, 21 segments) once per route and asserts the
+spells one physical wire (λ/2, 14 MHz, 1 mm, 21 segments; R5, R6, R8 and R22 other
+antennas from PR 9a on) once per route and asserts the
 `diag:` field that proves each route was taken (`route=plain`, `paths`, `graph`,
 `contact=yes`, `ground=pec`, `drive=current`, `drive=planewave`, `loads=deck`/`config`,
 `mode=distributed`) and its spread from the plain spelling, bounded in
@@ -314,6 +315,12 @@ between two bends), each `route=paths` on pulse. PR 8b solves the first three un
 linear (R3, R3o within 1e-5 Ω of R1's linear Z, R3b against its twin and 6.0–6.2 Ω from
 R1, R3e against R3b) and refuses R3x as `several-conductors` and R3s as
 `one-segment-section`. No new path.
+
+PR 9a respells four cases on development antennas, so that a route's first linear solve in
+a test is never the gate's own antenna: R5 an inverted L in contact (DC-L, `route=paths`
+where the monopole was plain; its twin the L and its image as one free-space path), R6 at
+0.10 λ (DG-a), R8 a wave from 45° (DW-a), R22 as R6 over finite ground (DG-f). No new path.
+Every file that can ask for the basis is listed in `scripts/linear-basis-allowlist.txt`.
 
 ## C9 — Which basis a Hallén solve is asked for, and which it answered in
 

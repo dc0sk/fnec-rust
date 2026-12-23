@@ -198,6 +198,26 @@ for frac, want in ((0.9, True), (1.1, False)):
 
 
 # 11. The EK agreement.
+# A family with two sources: the named one is read, by tag and absolute segment.
+dad_deck = lim.point_deck(fams["DA-d"], 15, False, FIX)
+dad = (FIX / "DA-d-n15.out").read_text()
+for tag, z in ((1, complex(61.345, 39.258)), (2, complex(87.806, 211.83))):
+    e = lim.expectation(dad_deck, False, "z", {"tag": tag})
+    expect(f"16: the source of tag {tag}", accepted("16", lim.parse_point, dad, e, "DA-d N=15"), z)
+expect("16: the family reads tag 1", fams["DA-d"]["source"], {"tag": 1})
+unnamed = lim.expectation(dad_deck, False, "z")
+refused("16: two sources, none named", lim.parse_point, dad, unnamed, "DA-d N=15", says=("2 feedpoint rows",))
+named = lim.expectation(dad_deck, False, "z", {"tag": 1})
+second = next(l for l in dad.split("\n") if l.split()[:2] == ["2", "23"] and "-1.0000E+00" in l)
+refused("16: a source row missing", lim.parse_point, dad.replace(second + "\n", ""), named, "DA-d N=15",
+        says=("1 feedpoint rows", "exactly 2"))
+refused("16: the row on another segment", lim.parse_point, dad, dict(named, source=dict(named["source"], abs_seg=9)),
+        "DA-d N=15", says=("tag 1 segment 9",))
+refused("16: no source on the tag", lim.expectation, dad_deck, False, "z", {"tag": 3}, says=("tag 3",))
+expect("16: a two-wire ladder counts both wires", lim.ladder_segments(fams["DA-d"])[0], 162)
+expect("16: a one-wire ladder counts one", lim.ladder_segments(fams["F1"])[0], 81)
+
+
 def block(vals, limit, u):
     return {"ladder": [{"n": n, "value": v} for n, v in vals], "limit": limit, "u": u}
 

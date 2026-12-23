@@ -1,0 +1,9 @@
+CM FND-504 limit DA-y: half-wave driven, 0.525 wl parasite at 0.15 wl
+CE
+GW 1 {N} 0 0 -5.3534368 0 0 5.3534368 0.001
+GW 2 {N} 3.2120621 0 -5.6211086 3.2120621 0 5.6211086 0.001
+GE 0
+EX 0 1 {K} 0 1 0
+FR 0 1 0 0 14 0
+XQ
+EN

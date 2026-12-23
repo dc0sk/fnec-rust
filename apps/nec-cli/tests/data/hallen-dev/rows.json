@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "about": "Development rows of FND-504/505 (PR 8 spec sec. 8.4 row 6 and sec. 17): two feeds at two meshes of each family. DR (14 + 7 and 42 + 21 segments) carries the acceptance A9a and A9b; DL (21 + 14 and 63 + 42) is printed only (A9c). Read by scripts/hallen-gate-refs.py --data; not gate rows.",
+ "about": "Development rows of FND-504/505 (PR 8 spec sec. 8.4 row 6 and sec. 17): two feeds at two meshes of each family. DR (14 + 7 and 42 + 21 segments) carries the acceptance A9a and A9b; DL (21 + 14 and 63 + 42) is printed only (A9c). Read by scripts/hallen-gate-refs.py --data; not gate rows. PR 9's (PR 9 spec sec. 7, 15.10): DC-L (contact), DG-a, DG-s, DG-f (ground), DW-a (plane wave) and DB-2 (array), at two meshes each; no linear value yet, since every one of their routes refuses.",
  "rows": [
   {
    "id": "DL-a.U.s1",
@@ -72,6 +72,120 @@
    "mesh": "s3",
    "class": "development",
    "deck": "decks/DR-b.U.s3.nec",
+   "args": []
+  },
+  {
+   "id": "DC-L.U.s1",
+   "family": "DC-L",
+   "variant": "U",
+   "mesh": "s1",
+   "class": "development",
+   "deck": "decks/DC-L.U.s1.nec",
+   "args": []
+  },
+  {
+   "id": "DC-L.U.s3",
+   "family": "DC-L",
+   "variant": "U",
+   "mesh": "s3",
+   "class": "development",
+   "deck": "decks/DC-L.U.s3.nec",
+   "args": []
+  },
+  {
+   "id": "DG-a.U.n15",
+   "family": "DG-a",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "development",
+   "deck": "decks/DG-a.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "DG-a.U.n31",
+   "family": "DG-a",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "development",
+   "deck": "decks/DG-a.U.n31.nec",
+   "args": []
+  },
+  {
+   "id": "DG-s.U.n15",
+   "family": "DG-s",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "development",
+   "deck": "decks/DG-s.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "DG-s.U.n31",
+   "family": "DG-s",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "development",
+   "deck": "decks/DG-s.U.n31.nec",
+   "args": []
+  },
+  {
+   "id": "DG-f.U.n15.somm",
+   "family": "DG-f",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "development",
+   "deck": "decks/DG-f.U.n15.nec",
+   "args": [
+    "--ground-solver",
+    "sommerfeld"
+   ]
+  },
+  {
+   "id": "DG-f.U.n31.somm",
+   "family": "DG-f",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "development",
+   "deck": "decks/DG-f.U.n31.nec",
+   "args": [
+    "--ground-solver",
+    "sommerfeld"
+   ]
+  },
+  {
+   "id": "DW-a.U.n15",
+   "family": "DW-a",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "development",
+   "deck": "decks/DW-a.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "DW-a.U.n31",
+   "family": "DW-a",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "development",
+   "deck": "decks/DW-a.U.n31.nec",
+   "args": []
+  },
+  {
+   "id": "DB-2.U.n15",
+   "family": "DB-2",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "development",
+   "deck": "decks/DB-2.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "DB-2.U.n31",
+   "family": "DB-2",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "development",
+   "deck": "decks/DB-2.U.n31.nec",
    "args": []
   }
  ]

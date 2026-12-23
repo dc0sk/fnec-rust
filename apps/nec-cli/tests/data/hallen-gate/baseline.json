@@ -3,6 +3,96 @@
   "commit": "9751eb0e64f5a21e0974b5d5c68e7b18c324ed59",
   "fnec_version": "fnec 0.26.0 (7edf81edab10)",
   "rows": {
+    "DA-d.U.n15": {
+      "captured_utc": "2026-12-23T12:23:13Z",
+      "commit": "c915f8a49e7cc36ca391132d5732ddea74583a93",
+      "fnec_version": "fnec 0.26.0 (0f2a41f1f7c9)",
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        60.8242454051622,
+        36.93854034835282
+      ]
+    },
+    "DA-d.U.n31": {
+      "captured_utc": "2026-12-23T12:23:13Z",
+      "commit": "c915f8a49e7cc36ca391132d5732ddea74583a93",
+      "fnec_version": "fnec 0.26.0 (0f2a41f1f7c9)",
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        61.39570483312913,
+        38.31226582898355
+      ]
+    },
+    "DA-n.U.n15": {
+      "captured_utc": "2026-12-23T12:23:13Z",
+      "commit": "c915f8a49e7cc36ca391132d5732ddea74583a93",
+      "fnec_version": "fnec 0.26.0 (0f2a41f1f7c9)",
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        71.68346293537742,
+        55.31352446235939
+      ]
+    },
+    "DA-n.U.n31": {
+      "captured_utc": "2026-12-23T12:23:13Z",
+      "commit": "c915f8a49e7cc36ca391132d5732ddea74583a93",
+      "fnec_version": "fnec 0.26.0 (0f2a41f1f7c9)",
+      "route": "paths",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        72.2581365508256,
+        57.13174381581777
+      ]
+    },
+    "DA-y.U.n15": {
+      "captured_utc": "2026-12-23T12:23:13Z",
+      "commit": "c915f8a49e7cc36ca391132d5732ddea74583a93",
+      "fnec_version": "fnec 0.26.0 (0f2a41f1f7c9)",
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        67.60467973942636,
+        71.20032157441726
+      ]
+    },
+    "DA-y.U.n31": {
+      "captured_utc": "2026-12-23T12:23:13Z",
+      "commit": "c915f8a49e7cc36ca391132d5732ddea74583a93",
+      "fnec_version": "fnec 0.26.0 (0f2a41f1f7c9)",
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "xq"
+      ],
+      "value": [
+        68.30570499256609,
+        73.00777874996956
+      ]
+    },
     "F1.E27.n11": {
       "route": "plain",
       "scope": "in",

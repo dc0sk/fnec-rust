@@ -70,13 +70,13 @@ limits = json.loads((DATA / "limits.json").read_text())
 byid = {r["id"]: r for r in rows}
 
 # 1. The row table: spec sec. 2, with F2.T100 at n11, n15, n31 (user, 2026-12-20) and the
-# holdout H1 (decision 4 of 2026-12-20, class holdout).
+# holdout H1 (decision 4 of 2026-12-20, class holdout), and P9A's arrays (PR 9 spec 15.10).
 COUNTS = {"F1": 70, "F2": 19, "F3": 16, "F4": 12, "F5": 12, "F6": 12, "F7": 4, "F8": 4, "S": 3, "F9a": 4,
           "F9b": 4, "F10": 4, "F11": 4, "F12": 4, "F13": 4, "F14": 4, "F15L": 4, "F15U": 4, "F15Z": 4,
-          "F15V": 4, "F16": 2, "F17": 2, "H1": 16}
+          "F15V": 4, "F16": 2, "F17": 2, "H1": 16, "DA-y": 2, "DA-n": 2, "DA-d": 2}
 expect("1: rows per family", dict(collections.Counter(r["family"] for r in rows)), COUNTS)
-expect("1: 216 rows", len(rows), 216)
-expect("1: 214 decks", len({r["deck"] for r in rows}), 214)
+expect("1: 222 rows", len(rows), 222)
+expect("1: 220 decks", len({r["deck"] for r in rows}), 220)
 expect("1: ids unique", len({r["id"] for r in rows}), len(rows))
 expect("1: Sommerfeld rows", sorted(r["id"] for r in rows if r["args"]), ["F14.U.n15.somm", "F14.U.n31.somm"])
 expect("1: straight is F1-F8", {r["family"] for r in rows if r["class"] == "straight"},
@@ -155,7 +155,7 @@ with tempfile.TemporaryDirectory(prefix="hgrt") as tmp:
 
     # 4. Segment/radius: the 14 rows of spec sec. 4.3, no other straight row.
     gen = hgr.generate(rows, fams)
-    planned = hgr.plan(rows, gen, limits)
+    planned = hgr.plan(rows, gen, limits, fams)
     noref = sorted(rid for rid, e in planned.items() if e["no_reference"] and "radii" in e["no_reference"])
     expect("4: NO-REFERENCE by segment/radius", noref, sorted(
         ["F1.T100.n15", "F1.T100.n21", "F1.T100.n31", "F3.T9.n15", "F3.T9.n31"]
@@ -163,6 +163,10 @@ with tempfile.TemporaryDirectory(prefix="hgrt") as tmp:
     expect("4: F7.T27.n45 at 8.8 has a reference", planned["F7.T27.n45"]["no_reference"], None)
     expect("4: F17 has no limit", [planned[r]["no_reference"] for r in ("F17.U.s1", "F17.T27.s1")],
            ["family F17 has no limit"] * 2)
+    # A family with two sources is read at the first EX card's, as fnec's report is.
+    expect("4: DA-d's feed", planned["DA-d.U.n15"]["feed"], {"tag": 1, "seg": 8})
+    moved = {**fams, "DA-d": dict(fams["DA-d"], source={"tag": 2})}
+    refused("4: DA-d read at tag 2", hgr.plan, rows, gen, limits, moved, says=("tag 2",))
     # The rule is strict: a wire at exactly 8 is out.
     expect("4: at 8.0", hgr.ratio_verdict("GW 1 1 0 0 0 0 0 0.008 0.001\n")[2] is not None, True)
     expect("4: at 8.02", hgr.ratio_verdict("GW 1 1 0 0 0 0 0 0.00802 0.001\n")[2], None)
@@ -175,6 +179,13 @@ alt = f9b.replace("     1                                                       
                   "     1                                               1.2345E+01  6.7890E+01  1.0000E+06     WIRE")
 expect("5: the loading row was altered", alt != f9b, True)
 expect("5: altered loading table", accepted("5", hgr.parse, "F9b", f9b_deck, alt, "z", None), complex(86.486, 51.453))
+
+# 5b. A deck with two sources: the named one.
+dad = (FIX / "DA-d-n15.out").read_text()
+dad_deck = (DATA / "decks/DA-d.U.n15.nec").read_text()
+expect("5b: DA-d", accepted("5b", hgr.parse, "DA-d", dad_deck, dad, "z", None, fams["DA-d"]["source"]),
+       complex(61.345, 39.258))
+refused("5b: DA-d, no source named", hgr.parse, "DA-d", dad_deck, dad, "z", None, says=("2 feedpoint rows",))
 
 # 6. The tag-aware current.
 f11 = (FIX / "F11.T27.n15.out").read_text()
@@ -213,6 +224,17 @@ with tempfile.TemporaryDirectory(prefix="hgrt") as tmp:
     (d / "refs.json").write_text(json.dumps(refs))
     expect("8: a reading on a NO-REFERENCE row", script("check", "--data", str(d)), 1)
 
+    for label, change in (("twice", lambda a: a[0]["rows"].append(a[0]["rows"][0])),
+                          ("not stored", lambda a: a[0]["rows"].append("F1.U.n999")),
+                          ("dirty", lambda a: a[0]["provenance"].update(script_dirty=True))):
+        d = copy_data(f"added-{label.replace(' ', '-')}")
+        refs = json.loads((d / "refs.json").read_text())
+        expect(f"8: refs.json has an `added` run ({label})", len(refs.get("added", [])) >= 1, True)
+        if refs.get("added"):
+            change(refs["added"])
+        (d / "refs.json").write_text(json.dumps(refs))
+        expect(f"8: an `added` run, {label}", script("check", "--data", str(d)), 1)
+
     # 9. A stub nec2c printing on stderr with exit 0; no nec2c on PATH.
     STUB = """#!/bin/sh
 while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift;; esac; shift; done
@@ -234,6 +256,8 @@ exit 0
     env = dict(os.environ, PATH=str(tmp / "empty"))
     expect("9: run without nec2c", script("run", "--data", str(d), env=env), 2)
     expect("9: refs.json untouched", (d / "refs.json").read_bytes(), (DATA / "refs.json").read_bytes())
+    # Decided before nec2c is looked for: 1 here can only be that refusal (CI has no nec2c).
+    expect("9: --new-only with nothing new", script("run", "--new-only", "--data", str(d), env=env), 1)
 
 if failures:
     print(f"test-hallen-gate-refs: {len(failures)} failure(s)", file=sys.stderr)

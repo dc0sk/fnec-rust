@@ -11,6 +11,29 @@
   "limits_sha256": "05af79cfa2021cfb23aa96d2402f0f091cecfd500798af39aea814edf2328a30",
   "generated_utc": "2026-12-20T18:05:17Z"
  },
+ "added": [
+  {
+   "rows": [
+    "DA-y.U.n15",
+    "DA-y.U.n31",
+    "DA-n.U.n15",
+    "DA-n.U.n31",
+    "DA-d.U.n15",
+    "DA-d.U.n31"
+   ],
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "7701cbe9333160ab0570370afe45a03b86d0f7ac",
+    "script_dirty": false,
+    "script_sha256": "7ce509fb837d4313d62e5c48eabe28090099a52797312b3d94a0882b9af380f6",
+    "limit_script_sha256": "0989d8a5bd7facbdf4e02eee994761ae0b64f100bcec08cd9469c35afec78054",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "limits_sha256": "859b72b9df3330805db0c93cf614abddba2323b63e3e3d00782f7a9bdd08ece4",
+    "generated_utc": "2026-12-23T12:21:00Z"
+   }
+  }
+ ],
  "rows": {
   "F1.U.n3": {
    "family": "F1",
@@ -4839,6 +4862,144 @@
      45.296
     ],
     "out_sha256": "c32b3f480095a502f16ca8aea86a43ef50b4109949f6c172f44cb98787d10729",
+    "wall_s": 0.002
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DA-y.U.n15": {
+   "family": "DA-y",
+   "limit_family": "DA-y",
+   "observable": "z",
+   "deck_sha256": "5d9e27bd27d1119791f74dd813a3868618a1239066e4ba3e648cc3d934605a9c",
+   "segments": 30,
+   "min_ratio": 713.7916,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 1,
+    "seg": 8
+   },
+   "nec2c": {
+    "value": [
+     67.879,
+     73.943
+    ],
+    "out_sha256": "2d71269ec57d446ddfa564ff74a865e2638a24df63bfa945100cd4a7e76c8663",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DA-y.U.n31": {
+   "family": "DA-y",
+   "limit_family": "DA-y",
+   "observable": "z",
+   "deck_sha256": "94b5fa02229a6df01c341d0886f2d93998b317fc4d475959963e49348ef7b040",
+   "segments": 62,
+   "min_ratio": 345.383,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 1,
+    "seg": 16
+   },
+   "nec2c": {
+    "value": [
+     68.407,
+     74.492
+    ],
+    "out_sha256": "47e2cb6034702a025dc6aa80473c8dc84a10d173d94df62e594f27d9c9028c5d",
+    "wall_s": 0.002
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DA-n.U.n15": {
+   "family": "DA-n",
+   "limit_family": "DA-n",
+   "observable": "z",
+   "deck_sha256": "158ce3f415e4010b4a301cf2b28783d51fe5737bbfc0062c1f07bc2e620f8300",
+   "segments": 30,
+   "min_ratio": 713.7916,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 1,
+    "seg": 8
+   },
+   "nec2c": {
+    "value": [
+     71.927,
+     58.29
+    ],
+    "out_sha256": "0cec99a7aefd01470cdbb207c66dbd893e2c8441aff3e92e24346b22d50af352",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DA-n.U.n31": {
+   "family": "DA-n",
+   "limit_family": "DA-n",
+   "observable": "z",
+   "deck_sha256": "1b68586c57888564d5323b2919761a42f5f005ab8eeca932ba5250dfad14cd9a",
+   "segments": 62,
+   "min_ratio": 345.383,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 1,
+    "seg": 16
+   },
+   "nec2c": {
+    "value": [
+     72.339,
+     58.755
+    ],
+    "out_sha256": "330bb0e5068b682dde00f7a1f6ad7e9404087beec1aa527a4f650a401488021a",
+    "wall_s": 0.002
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DA-d.U.n15": {
+   "family": "DA-d",
+   "limit_family": "DA-d",
+   "observable": "z",
+   "deck_sha256": "8357f57df890eb12a56389cd3d992f35e045ecedd417e7b56dcde1fe7045bd75",
+   "segments": 30,
+   "min_ratio": 713.7916,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 1,
+    "seg": 8
+   },
+   "nec2c": {
+    "value": [
+     61.345,
+     39.258
+    ],
+    "out_sha256": "4e991908fc02d14b5c0ce68ad2b97a2565e8195ff0b4be244b2843694255d379",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DA-d.U.n31": {
+   "family": "DA-d",
+   "limit_family": "DA-d",
+   "observable": "z",
+   "deck_sha256": "191edcb6660c73bc9528feadb0a30a66fac9425f2f275bdea72b92debc264563",
+   "segments": 62,
+   "min_ratio": 345.383,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 1,
+    "seg": 16
+   },
+   "nec2c": {
+    "value": [
+     61.639,
+     39.583
+    ],
+    "out_sha256": "01d088650479206c39f72b015788ecb389e4178dbeda1f0e24600fa0cac0778f",
     "wall_s": 0.002
    },
    "no_reference": null,

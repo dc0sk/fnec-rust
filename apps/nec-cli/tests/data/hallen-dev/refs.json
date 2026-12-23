@@ -11,6 +11,35 @@
   "limits_sha256": "d6ef52f6b8fbcf87b15b397ffa3761279645fec6b60706e71c404e45d639dced",
   "generated_utc": "2026-12-23T08:12:20Z"
  },
+ "added": [
+  {
+   "rows": [
+    "DC-L.U.s1",
+    "DC-L.U.s3",
+    "DG-a.U.n15",
+    "DG-a.U.n31",
+    "DG-s.U.n15",
+    "DG-s.U.n31",
+    "DG-f.U.n15.somm",
+    "DG-f.U.n31.somm",
+    "DW-a.U.n15",
+    "DW-a.U.n31",
+    "DB-2.U.n15",
+    "DB-2.U.n31"
+   ],
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "7701cbe9333160ab0570370afe45a03b86d0f7ac",
+    "script_dirty": false,
+    "script_sha256": "7ce509fb837d4313d62e5c48eabe28090099a52797312b3d94a0882b9af380f6",
+    "limit_script_sha256": "0989d8a5bd7facbdf4e02eee994761ae0b64f100bcec08cd9469c35afec78054",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "limits_sha256": "323d9593702e3baa95599daa9cd1308af4e3f9e03dd41879171abd3be31f2304",
+    "generated_utc": "2026-12-23T12:21:00Z"
+   }
+  }
+ ],
  "rows": {
   "DL-a.U.s1": {
    "family": "DL-a",
@@ -192,6 +221,284 @@
     ],
     "out_sha256": "66e4282ec3126b01674ebb58fb2ca90d672aeed1caea4374859c23e9fae6eb21",
     "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DC-L.U.s1": {
+   "family": "DC-L",
+   "limit_family": "DC-L",
+   "observable": "z",
+   "deck_sha256": "9f2976efe5a9bf7f95c08d7cc00daf7538dc2d5cf2e22886c60b75dcd496fe8c",
+   "segments": 10,
+   "min_ratio": 535.3437,
+   "min_ratio_tag": 2,
+   "feed": {
+    "tag": 1,
+    "seg": 1
+   },
+   "nec2c": {
+    "value": [
+     26.068,
+     1.3662
+    ],
+    "out_sha256": "b5256d8ddaaf2a56cef2687184569308d4b9a00bddbbd4285677c443d383d9b4",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DC-L.U.s3": {
+   "family": "DC-L",
+   "limit_family": "DC-L",
+   "observable": "z",
+   "deck_sha256": "d3074d0cfa75b3c7d8c3ad1a028ee084e6990adaace572421d2c5454978ea7f2",
+   "segments": 30,
+   "min_ratio": 178.4479,
+   "min_ratio_tag": 2,
+   "feed": {
+    "tag": 1,
+    "seg": 2
+   },
+   "nec2c": {
+    "value": [
+     26.104,
+     1.6004
+    ],
+    "out_sha256": "11e89a8af5e07f1fec341603934ba1ecf539121083d8f7e1ebc43bb980a8e4c9",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DG-a.U.n15": {
+   "family": "DG-a",
+   "limit_family": "DG-a",
+   "observable": "z",
+   "deck_sha256": "fbca5d89433dd805733e90fde2424c5ba51a1267af194429563689374f9a02c3",
+   "segments": 15,
+   "min_ratio": 713.7916,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 1,
+    "seg": 8
+   },
+   "nec2c": {
+    "value": [
+     23.779,
+     67.284
+    ],
+    "out_sha256": "93aa2b18fd9273a0232585ed9c04e214a89d31dac6612d119afff6efb9596ea1",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DG-a.U.n31": {
+   "family": "DG-a",
+   "limit_family": "DG-a",
+   "observable": "z",
+   "deck_sha256": "9b6d81aeddae82d8ec9d9f34cafccf06ac2f1e25889562f07cbb18149d49a1ba",
+   "segments": 31,
+   "min_ratio": 345.383,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 1,
+    "seg": 16
+   },
+   "nec2c": {
+    "value": [
+     23.918,
+     68.012
+    ],
+    "out_sha256": "e7a0f36ab4b27b16f3c65e99a2d7948e7ba3fc71e71d41a94b7c7f6f5f9ac257",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DG-s.U.n15": {
+   "family": "DG-s",
+   "limit_family": "DG-s",
+   "observable": "z",
+   "deck_sha256": "a03e15d4b93ad67f49f86b804b32040867d29d971a8de3a8239f7c99038565e7",
+   "segments": 15,
+   "min_ratio": 713.7916,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 1,
+    "seg": 8
+   },
+   "nec2c": {
+    "value": [
+     98.494,
+     52.88
+    ],
+    "out_sha256": "143f8b72ae4af481ed2c12a236a446f57e651767b0d4d4e2c97f8b2c8b09bbde",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DG-s.U.n31": {
+   "family": "DG-s",
+   "limit_family": "DG-s",
+   "observable": "z",
+   "deck_sha256": "68625936293cf9eccbec7cf510f69546ee53f1bcecafb372becffd16b0bed616",
+   "segments": 31,
+   "min_ratio": 345.383,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 1,
+    "seg": 16
+   },
+   "nec2c": {
+    "value": [
+     98.959,
+     53.16
+    ],
+    "out_sha256": "68d64fd6c3894d7697528114f59529c1ba597014b3a3c8ca47aedf984be33462",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DG-f.U.n15.somm": {
+   "family": "DG-f",
+   "limit_family": "DG-f",
+   "observable": "z",
+   "deck_sha256": "c8ae6cc874ccb5df266570e2245ccbb7c80be46fa17834a95fa917eb150582e7",
+   "segments": 15,
+   "min_ratio": 713.7916,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 1,
+    "seg": 8
+   },
+   "nec2c": {
+    "value": [
+     59.45,
+     57.923
+    ],
+    "out_sha256": "d6c4f40c446e749bab26a1905597500e05a9301772c7f5c754d2e72a55b8383c",
+    "wall_s": 0.013
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DG-f.U.n31.somm": {
+   "family": "DG-f",
+   "limit_family": "DG-f",
+   "observable": "z",
+   "deck_sha256": "b762eb3d8091a4d3e05cfd199287ec36fa4a39c9937aa1e686efc1a16834e629",
+   "segments": 31,
+   "min_ratio": 345.383,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 1,
+    "seg": 16
+   },
+   "nec2c": {
+    "value": [
+     59.759,
+     58.481
+    ],
+    "out_sha256": "ee38247b898aada2bd12ed5a1140fda7bca1ecca4a2f2a9df9337aa6cf8052ac",
+    "wall_s": 0.014
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DW-a.U.n15": {
+   "family": "DW-a",
+   "limit_family": "DW-a",
+   "observable": "i-centre",
+   "deck_sha256": "6ac628b779a8b94e973e20576f61db876ddaace01b90deefb771a30db0e99760",
+   "segments": 15,
+   "min_ratio": 713.7916,
+   "min_ratio_tag": 1,
+   "observe": {
+    "tag": 1,
+    "seg": 8,
+    "abs_seg": 8
+   },
+   "nec2c": {
+    "value": [
+     -0.041848,
+     0.025467
+    ],
+    "out_sha256": "9b2039fabac246b1e1096986a9cc50ef29d6306f65a08a715f7e7a918865b173",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DW-a.U.n31": {
+   "family": "DW-a",
+   "limit_family": "DW-a",
+   "observable": "i-centre",
+   "deck_sha256": "a7b983b6dcca33ca03d086173a266f53b831aeacb81a2b9e0479767e26bef583",
+   "segments": 31,
+   "min_ratio": 345.383,
+   "min_ratio_tag": 1,
+   "observe": {
+    "tag": 1,
+    "seg": 16,
+    "abs_seg": 16
+   },
+   "nec2c": {
+    "value": [
+     -0.041576,
+     0.025593
+    ],
+    "out_sha256": "470f837e9da41639e93390a2dd8d001a58082497ab1e47c554dd5d7548fe8c72",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DB-2.U.n15": {
+   "family": "DB-2",
+   "limit_family": "DB-2",
+   "observable": "z",
+   "deck_sha256": "d0c2bd51f298c3d520f037998eccc118a8c069787a39d200eb4d951d924707f8",
+   "segments": 30,
+   "min_ratio": 656.6883,
+   "min_ratio_tag": 2,
+   "feed": {
+    "tag": 1,
+    "seg": 8
+   },
+   "nec2c": {
+    "value": [
+     55.373,
+     8.2868
+    ],
+    "out_sha256": "884d5cd4ad83a10ecd9edb1de16b1416695989b70c9913d77f82d4bf543c8439",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DB-2.U.n31": {
+   "family": "DB-2",
+   "limit_family": "DB-2",
+   "observable": "z",
+   "deck_sha256": "09a58fa2622b70775916080b8a78665c2045d33e57ef90b8fe934bda42e6b1b1",
+   "segments": 62,
+   "min_ratio": 317.7524,
+   "min_ratio_tag": 2,
+   "feed": {
+    "tag": 1,
+    "seg": 16
+   },
+   "nec2c": {
+    "value": [
+     55.139,
+     8.641
+    ],
+    "out_sha256": "2dc83b8294f5ccf81aceffe48e1cd39fc5e85e6efa39f4dd052b5a63bcc7ff0e",
+    "wall_s": 0.002
    },
    "no_reference": null,
    "twin": null

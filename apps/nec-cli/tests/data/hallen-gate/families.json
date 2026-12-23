@@ -656,6 +656,90 @@
    "alias_of": null,
    "no_limit_reason": null,
    "gate": true
+  },
+  {
+   "id": "DA-y",
+   "title": "half-wave driven, 0.525 wl parasite at 0.15 wl, 1 mm, 14 MHz",
+   "kind": "uniform",
+   "deck": "families/DA-y.nec",
+   "feed": "centre",
+   "observable": "z",
+   "ladder": [
+    81,
+    121,
+    161,
+    243,
+    323,
+    405,
+    485,
+    647,
+    809,
+    971,
+    1215
+   ],
+   "short": null,
+   "ek_ladder": null,
+   "legacy": null,
+   "alias_of": null,
+   "no_limit_reason": null,
+   "gate": true
+  },
+  {
+   "id": "DA-n",
+   "title": "as DA-y, the parasite turned 45 deg, skew, 1 mm, 14 MHz",
+   "kind": "uniform",
+   "deck": "families/DA-n.nec",
+   "feed": "centre",
+   "observable": "z",
+   "ladder": [
+    81,
+    121,
+    161,
+    243,
+    323,
+    405,
+    485,
+    647,
+    809,
+    971,
+    1215
+   ],
+   "short": null,
+   "ek_ladder": null,
+   "legacy": null,
+   "alias_of": null,
+   "no_limit_reason": null,
+   "gate": true
+  },
+  {
+   "id": "DA-d",
+   "title": "two half-waves 0.25 wl apart, fed 1 and -j, 1 mm, 14 MHz",
+   "kind": "uniform",
+   "deck": "families/DA-d.nec",
+   "feed": "centre",
+   "observable": "z",
+   "ladder": [
+    81,
+    121,
+    161,
+    243,
+    323,
+    405,
+    485,
+    647,
+    809,
+    971,
+    1215
+   ],
+   "short": null,
+   "ek_ladder": null,
+   "legacy": null,
+   "alias_of": null,
+   "no_limit_reason": null,
+   "gate": true,
+   "source": {
+    "tag": 1
+   }
   }
  ]
 }

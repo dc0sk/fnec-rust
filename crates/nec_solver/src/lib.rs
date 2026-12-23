@@ -123,3 +123,9 @@ pub use tl::line_admittance;
 #[cfg(test)]
 #[path = "../tests/support/f15_like.rs"]
 mod f15_like;
+
+/// The Hallén gate's reserved row classes, for the in-process check that each still
+/// refuses the linear basis (PR 9 spec §8.2).
+#[cfg(test)]
+#[path = "../tests/support/reserved_classes.rs"]
+mod reserved_classes;

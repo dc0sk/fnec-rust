@@ -1,0 +1,9 @@
+CM FND-504 development DG-a: half-wave horizontal 0.10 wl over PEC
+CE
+GW 1 {N} -5.3534368 0 2.1413747 5.3534368 0 2.1413747 0.001
+GE 0
+GN 1
+EX 0 1 {K} 0 1 0
+FR 0 1 0 0 14 0
+XQ
+EN

@@ -3,7 +3,7 @@
 
 //! The Hallén gate (FND-504/505; design v2.1 §1, §3, §4; PR 3 spec; PR 6 spec §3).
 //!
-//! Every pre-registered row (`data/hallen-gate/rows.json`, 216 rows on 214 committed
+//! Every pre-registered row (`data/hallen-gate/rows.json`, 222 rows on 220 committed
 //! decks) is solved by the binary under test, serially, and judged against nec2c's
 //! extrapolated limit Z∞ of its family (`limits.json`, from `scripts/nec2c-limit.py`)
 //! with the family's uncertainty u:
@@ -34,7 +34,8 @@
 //! Re-capture after a reviewed change, under the host lock, from a clean build:
 //! `HALLEN_GATE_BLESS=baseline HALLEN_GATE_BASELINE_COMMIT=<main sha> cargo test -p
 //! nec-cli --test hallen_gate`, then `HALLEN_GATE_BLESS=expected-red` and
-//! `HALLEN_GATE_BLESS=claimed`. A bless run writes its file and then fails, so it
+//! `HALLEN_GATE_BLESS=claimed`. `HALLEN_GATE_BLESS=baseline-add` instead of `baseline` adds
+//! the rows `baseline.json` lacks and leaves the others byte-identical. A bless run writes its file and then fails, so it
 //! can never read as a green gate. `HALLEN_GATE_REPORT=<path>` also writes both
 //! reports there; `HALLEN_GATE_VALUES=<path>` writes both passes' Z at full precision.
 //!
@@ -54,7 +55,11 @@
 //! holdout family, its top-level keys) and P7 (`[[registered]]`: the twelve rows of
 //! the classes in [`P7_CLASSES`], loaded and current-driven, judged from PR 7a on in
 //! both passes) and P8 (PR 8a; PR 8 spec §5.2, §8.2: the sixteen F15 rows of class
-//! [`P8_CLASS`], bent wires, judged from PR 8a on, run once in PR 8b). Every registered row
+//! [`P8_CLASS`], bent wires, judged from PR 8a on, run once in PR 8b) and PR 9's four (PR
+//! 9a; PR 9 spec §8.1, §16: P9C contact, P9A arrays, P9G ground images, P9W the plane
+//! wave, judged from PR 9a on, each run once in the PR that implements its route). P9C
+//! and P9W carry a derived prediction, values written before the run: no run starts
+//! while one is incomplete, and the run is held to it. Every registered row
 //! has H1's guards: an exception approved before its registration's date is refused,
 //! `waives_c2` only on a LOW-POWER row, and `defer` skips it. A claimed row the linear
 //! pass must solve and has no value for is a failure, not a silent skip.
@@ -67,6 +72,13 @@
 //! expected to solve: red, the registration awaits its one run. Named and expected to
 //! refuse: red, nothing is run. Once the result is committed the rows run like any
 //! other.
+//!
+//! **The reserved classes** (PR 9a; PR 9 spec §8.2, §16). The rule above holds for every
+//! row of a class in [`RESERVED_CLASSES`] whether or not a registration lists it: a
+//! reserved row that no registration lists is never started, by any name. That these
+//! rows still refuse is checked in process, by classification (`nec_solver`'s
+//! `every_reserved_gate_row_is_refused_by_its_class` and, for the Sommerfeld rows,
+//! `nec-cli`'s `the_reserved_sommerfeld_rows_are_refused_by_the_parser`).
 
 use num_complex::Complex64 as C;
 use std::collections::{BTreeMap, BTreeSet};
@@ -78,11 +90,25 @@ use std::time::{Duration, Instant};
 
 mod common;
 
+#[path = "../../../crates/nec_solver/tests/support/reserved_classes.rs"]
+mod reserved_classes;
+use reserved_classes::{reserved_slug, RESERVED_CLASSES};
+
 const RUN_TIMEOUT: Duration = Duration::from_secs(120);
 /// `d_ohm` and `bound_ohm` in `expected-red.toml` and the exception file's pinned
 /// distances are compared to this (two printed decimals).
 const PIN_TOL_OHM: f64 = 0.006;
+/// The same on a row read at a current, whose distances (and an exception's `u_ohm`) are
+/// fractions of the limit's size: 0.006 there would be a third of nec2c's distance.
 const PIN_TOL_REL: f64 = 6e-6;
+
+fn pin_tol(current: bool) -> f64 {
+    if current {
+        PIN_TOL_REL
+    } else {
+        PIN_TOL_OHM
+    }
+}
 const SCOPE_OUT_CONTROL: &str = "F1.U.n9";
 const SCOPE_IN_CONTROL: &str = "F1.U.n11";
 const CLAIMABLE: [&str; 6] = ["U", "T9", "T27", "T100", "O9", "O27"];
@@ -90,8 +116,13 @@ const CLAIMABLE: [&str; 6] = ["U", "T9", "T27", "T100", "O9", "O27"];
 /// before any linear solve of their rows.
 /// The F15 families from PR 8a (PR 8 spec §5.3, user decision D2 of 2026-12-23), before
 /// any linear solve of their rows.
-const CLAIMABLE_FAMILIES: [&str; 9] = [
-    "F1", "F2", "F9a", "F9b", "F10", "F15L", "F15U", "F15Z", "F15V",
+/// F11 to F14, DA-y and DA-n from PR 9a (PR 9 spec §6.3, §15.10), before any linear solve
+/// of their rows; F14's default-solver rows are not judged, so never claimed. DA-d is
+/// judged and not claimed: the spec's claims are on the four rows it had measured, and
+/// DA-d had no limit then.
+const CLAIMABLE_FAMILIES: [&str; 15] = [
+    "F1", "F2", "F9a", "F9b", "F10", "F15L", "F15U", "F15Z", "F15V", "F11", "F12", "F13", "F14",
+    "DA-y", "DA-n",
 ];
 /// The row class of the holdout family: judged like `straight`.
 const HOLDOUT: &str = "holdout";
@@ -103,11 +134,41 @@ const P7_CLASSES: [&str; 3] = ["load-lumped", "load-distributed", "current-sourc
 /// `straight` from PR 8a on (PR 8 spec §5.2 item 1).
 const P8_CLASS: &str = "bend";
 
-/// Whether a row is under a registered prediction (H1, P7 or P8), by its class; test
-/// 13 pins that `holdout.toml`'s registrations list exactly these rows.
-fn registered(row: &Row) -> bool {
-    row.class == HOLDOUT || P7_CLASSES.contains(&row.class.as_str()) || row.class == P8_CLASS
+/// The reserved classes judged like `straight` from PR 9a on (PR 9 spec §6, §15.10).
+/// `ground-finite` holds F14's rows under both ground solvers, of which only the
+/// Sommerfeld ones are judged ([`no_reference`]). `junction` and `radius-step` stay
+/// reported (spec §16).
+const P9_CLASSES: [&str; 5] = [
+    "plane-wave",
+    "ground-contact",
+    "ground-image",
+    "ground-finite",
+    "array",
+];
+
+/// Why no limit of nec2c's is a reference for a row whose family has one (PR 9 spec
+/// §8.2, §15.7): the row is printed against F14's limit and F14r's, and enforced against
+/// neither.
+fn no_reference(row: &Row) -> Option<&'static str> {
+    (row.class == "ground-finite" && !row.args.iter().any(|a| a == "sommerfeld")).then_some(
+        "fnec's default finite ground is the reflection-coefficient model: pulse's ladder \
+         n 15 to 1023 passes nec2c's GN 2 limit and leaves it (14.0, 4.8, 1.7, 3.7, 5.4, 6.5, \
+         7.3 u), and is 2 u from its GN 0 limit at n 1023, still drifting",
+    )
 }
+
+/// Whether a row is under the one-run rule, by its class: a registered prediction's
+/// (H1, P7 or P8) or a reserved class (PR 9a), whose registration may still be to come.
+/// Test 13 pins `holdout.toml`'s registrations against it.
+fn registered(row: &Row) -> bool {
+    row.class == HOLDOUT
+        || P7_CLASSES.contains(&row.class.as_str())
+        || row.class == P8_CLASS
+        || reserved_slug(&row.class).is_some()
+}
+
+/// The reserved classes no registration in `holdout.toml` lists yet; test 13 pins it.
+const UNLISTED_CLASSES: [&str; 2] = ["junction", "radius-step"];
 
 fn data_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/hallen-gate")
@@ -211,8 +272,47 @@ struct Registration {
     date: String,
     prediction: String,
     rows: Vec<String>,
+    /// The rows it claims under C3 and each judged row's own measurement (from PR 9a on;
+    /// empty before).
+    claims: Vec<String>,
+    bounds: Vec<Bound>,
+    /// A prediction computed before the run (`[registered.derived]`, PR 9 spec §16).
+    derived: Option<Derived>,
     /// Whether its one run is recorded (H1's `[result]`, `[registered.result]`).
     resulted: bool,
+}
+
+/// A judged row's size, uncertainty, distances and bounds as its registration gives them.
+#[derive(Clone, Debug)]
+struct Bound {
+    row: String,
+    /// `size`, `u`, `d_nec`, `d_pulse`, `c1`, `c2`, `c3`.
+    values: BTreeMap<String, f64>,
+}
+
+/// Values the one run must read, written before it.
+#[derive(Clone, Debug)]
+struct Derived {
+    /// As a fraction of the value's size; `None` while it is still to be measured.
+    tolerance_rel: Option<f64>,
+    values: BTreeMap<String, C>,
+}
+
+impl Registration {
+    /// What a derived prediction still lacks before a run may be made; `None`: nothing.
+    fn incomplete(&self) -> Option<String> {
+        let d = self.derived.as_ref()?;
+        if d.tolerance_rel.is_none() {
+            return Some("its derived prediction has no tolerance".into());
+        }
+        let missing: Vec<&String> = self
+            .rows
+            .iter()
+            .filter(|r| !d.values.contains_key(*r))
+            .collect();
+        (!missing.is_empty())
+            .then(|| format!("its derived prediction has no value for {missing:?}"))
+    }
 }
 
 /// The registration that lists a row.
@@ -222,9 +322,21 @@ fn registration_of<'a>(g: &'a Gate, id: &str) -> Option<&'a Registration> {
         .find(|r| r.rows.iter().any(|x| x == id))
 }
 
-/// The registration that lists a row and has no result yet.
-fn awaiting<'a>(g: &'a Gate, id: &str) -> Option<&'a Registration> {
-    registration_of(g, id).filter(|r| !r.resulted)
+/// Whether the linear pass may start `fnec` on a row (PR 8 spec §8.2, PR 9 spec §8.2):
+/// always, for a row no prediction covers; else only once its registration has a result,
+/// or as the one run of that registration on a row expected to solve, and not while a
+/// derived prediction of it is incomplete (PR 9 spec §16). A row of a covered
+/// class that no registration lists may not be started at all.
+fn may_start(g: &Gate, row: &Row, one_run: Option<&str>) -> bool {
+    match registration_of(g, &row.id) {
+        Some(h) if h.resulted => true,
+        Some(h) => {
+            one_run == Some(h.id.as_str())
+                && linear_expect(row) == Expect::Solve
+                && h.incomplete().is_none()
+        }
+        None => !registered(row),
+    }
 }
 
 fn read(path: &Path) -> String {
@@ -464,6 +576,49 @@ fn load() -> Gate {
             .iter()
             .map(|r| r.as_str().expect("a row id").to_string())
             .collect(),
+        claims: t
+            .get("claims")
+            .and_then(toml::Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|r| r.as_str().expect("a row id").to_string())
+            .collect(),
+        bounds: t
+            .get("bounds")
+            .and_then(toml::Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|b| Bound {
+                row: b["row"].as_str().expect("row").to_string(),
+                values: b
+                    .as_table()
+                    .expect("a table")
+                    .iter()
+                    .filter(|(k, _)| *k != "row")
+                    .map(|(k, v)| (k.clone(), v.as_float().expect("a number")))
+                    .collect(),
+            })
+            .collect(),
+        derived: t.get("derived").map(|d| {
+            let mut values = BTreeMap::new();
+            for v in d
+                .get("value")
+                .and_then(toml::Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let row = v["row"].as_str().expect("row").to_string();
+                let x = C::new(
+                    v["re"].as_float().expect("re"),
+                    v["im"].as_float().expect("im"),
+                );
+                assert!(values.insert(row.clone(), x).is_none(), "{row}: two values");
+            }
+            Derived {
+                tolerance_rel: d.get("tolerance_rel").and_then(toml::Value::as_float),
+                values,
+            }
+        }),
         resulted: t.get("result").is_some(),
     };
     let mut registrations = Vec::new();
@@ -572,27 +727,6 @@ fn stderr_classes(stderr: &str) -> Vec<String> {
     v
 }
 
-/// The centre current of (tag, seg) from the text report's CURRENTS table.
-fn text_current(stdout: &str, tag: u64, seg: u64) -> Option<C> {
-    let mut in_table = false;
-    for line in stdout.lines() {
-        if line == "CURRENTS" {
-            in_table = true;
-            continue;
-        }
-        if in_table {
-            let f: Vec<&str> = line.split_whitespace().collect();
-            if f.is_empty() {
-                break;
-            }
-            if f.len() == 6 && f[0].parse() == Ok(tag) && f[1].parse() == Ok(seg) {
-                return Some(C::new(f[2].parse().ok()?, f[3].parse().ok()?));
-            }
-        }
-    }
-    None
-}
-
 /// The command line of a row: `--exec cpu`, JSON output unless the row reads a
 /// current, the row's own arguments and `extra`.
 fn row_args(g: &Gate, row: &Row, extra: &[&str]) -> Vec<String> {
@@ -608,7 +742,7 @@ fn row_args(g: &Gate, row: &Row, extra: &[&str]) -> Vec<String> {
 /// What a successful run of a row observed. Panics on a malformed one.
 fn observe(g: &Gate, row: &Row, run: &Run) -> Obs {
     let value = if let Some((tag, seg)) = g.refs[&row.id].observe {
-        text_current(&run.stdout, tag, seg)
+        common::text_current(&run.stdout, tag, seg)
             .unwrap_or_else(|| panic!("{}: no current for ({tag}, {seg})", row.id))
     } else {
         let v: serde_json::Value = serde_json::from_str(&run.stdout)
@@ -668,13 +802,13 @@ fn linear_expect(row: &Row) -> Expect {
         "straight" | "short-conductor" | HOLDOUT => Expect::Solve,
         // PR 7 (spec §4.2 item 3): loads and current sources on one conductor.
         "load-lumped" | "load-distributed" | "current-source" => Expect::Solve,
-        "plane-wave" => Expect::Refuse("plane-wave"),
-        "ground-contact" => Expect::Refuse("pec-contact"),
-        "ground-image" | "ground-finite" => Expect::Refuse("ground-image"),
         // PR 8b (PR 8 spec §8.2): one bent conductor.
         P8_CLASS => Expect::Solve,
-        "junction" | "radius-step" => Expect::Refuse("section-graph"),
-        other => panic!("{}: class {other:?} has no linear expectation", row.id),
+        // PR 9: the PR that implements a route flips its classes here.
+        other => match reserved_slug(other) {
+            Some(slug) => Expect::Refuse(slug),
+            None => panic!("{}: class {other:?} has no linear expectation", row.id),
+        },
     }
 }
 
@@ -754,24 +888,40 @@ fn solve_linear(
     (out, errs)
 }
 
-/// The rows the linear pass runs: every row, less the registered rows under `defer`,
-/// and less the rows of a registration without a result unless `one_run` names it and
-/// they are expected to solve (PR 8 spec §8.2).
+/// The rows the linear pass runs: every row that [`may_start`], less the registered
+/// rows under `defer`.
 fn linear_pass_rows<'a>(g: &'a Gate, defer: bool, one_run: Option<&str>) -> Vec<&'a Row> {
     g.rows
         .iter()
         .filter(|r| !(defer && registered(r)))
-        .filter(|r| match awaiting(g, &r.id) {
-            None => true,
-            Some(h) => one_run == Some(h.id.as_str()) && linear_expect(r) == Expect::Solve,
-        })
+        .filter(|r| may_start(g, r, one_run))
         .collect()
 }
 
-/// What the linear pass says of the registrations without a result (PR 8 spec §8.2):
-/// the lines to print, and the failures.
+/// What the linear pass says of the registrations without a result (PR 8 spec §8.2),
+/// and of the reserved classes with a row no registration lists (PR 9 spec §8.2): the
+/// lines to print, and the failures.
 fn one_run_state(g: &Gate, one_run: Option<&str>) -> (Vec<String>, Vec<String>) {
     let (mut notes, mut errs) = (Vec::new(), Vec::new());
+    for &(class, _) in RESERVED_CLASSES {
+        let unlisted: Vec<&Row> = g
+            .rows
+            .iter()
+            .filter(|r| r.class == class && registration_of(g, &r.id).is_none())
+            .collect();
+        if unlisted.is_empty() {
+            continue;
+        }
+        notes.push(format!(
+            "RESERVED ({class}: {} rows, no registration; refusal not run)",
+            unlisted.len()
+        ));
+        if unlisted.iter().any(|r| linear_expect(r) == Expect::Solve) {
+            errs.push(format!(
+                "{class}: rows expected to solve and no registration lists them"
+            ));
+        }
+    }
     for h in g.registrations.iter().filter(|h| !h.resulted) {
         let solve = g
             .rows
@@ -787,7 +937,11 @@ fn one_run_state(g: &Gate, one_run: Option<&str>) -> (Vec<String>, Vec<String>) 
             (true, false) => errs.push(format!(
                 "{id} awaits its one run (HALLEN_GATE_ONE_RUN={id}); its rows were not run"
             )),
-            (true, true) => {}
+            (true, true) => {
+                if let Some(why) = h.incomplete() {
+                    errs.push(format!("{id}: {why}; its rows were not run"));
+                }
+            }
         }
     }
     if let Some(id) = one_run {
@@ -798,6 +952,33 @@ fn one_run_state(g: &Gate, one_run: Option<&str>) -> (Vec<String>, Vec<String>) 
         }
     }
     (notes, errs)
+}
+
+/// Where a registration's one run does not read its derived prediction (PR 9 spec §15.17,
+/// §16): every solved row of a registration without a result, against the value written
+/// before the run. Once the result is committed `baseline-linear.json` pins the rows.
+fn derived_errors(g: &Gate, lin: &BTreeMap<String, C>) -> Vec<String> {
+    let mut errs = Vec::new();
+    for h in g.registrations.iter().filter(|h| !h.resulted) {
+        let Some(d) = &h.derived else { continue };
+        for id in h.rows.iter().filter(|r| lin.contains_key(*r)) {
+            let (Some(tol), Some(want)) = (d.tolerance_rel, d.values.get(id)) else {
+                errs.push(format!(
+                    "{id}: solved while {}'s prediction is incomplete",
+                    h.id
+                ));
+                continue;
+            };
+            let off = (lin[id] - want).norm() / want.norm();
+            if off > tol || off.is_nan() {
+                errs.push(format!(
+                    "{id}: {} is {off:.3e} of its size from {}'s derived {want}, tolerance {tol:.1e}",
+                    lin[id], h.id
+                ));
+            }
+        }
+    }
+    errs
 }
 
 /// The rows the linear pass must return a value for: those it runs whose outcome
@@ -916,6 +1097,7 @@ fn class_of(row_class: &str, fam_status: &str, has_nec: bool, scope_out: bool) -
         && row_class != HOLDOUT
         && !P7_CLASSES.contains(&row_class)
         && row_class != P8_CLASS
+        && !P9_CLASSES.contains(&row_class)
     {
         Class::Reported(row_class.to_string())
     } else {
@@ -1093,7 +1275,7 @@ fn judge(
         let class = class_of(
             &row.class,
             &fam.status,
-            r.nec.is_some(),
+            r.nec.is_some() && no_reference(row).is_none(),
             scope_out.get(&row.id).copied().unwrap_or(false),
         );
         let has_limit = fam.status != "no-limit";
@@ -1247,15 +1429,16 @@ fn judge(
                     } else {
                         (e.nec_ohm, dn)
                     };
-                    if !matches!(pin, Some(p) if (p - want).abs() <= PIN_TOL_OHM) {
+                    if !matches!(pin, Some(p) if (p - want).abs() <= pin_tol(fam.current)) {
                         failures.push(format!(
-                            "{}: {} pins {pin:?}, the centre distance is {want:.4}",
+                            "{}: {} pins {pin:?}, the centre distance is {want:.6}",
                             row.id, e.kind
                         ));
                     }
-                    if (e.u_ohm - fam.u).abs() > 1e-3 || e.u_ohm.is_nan() {
+                    let u_tol = if fam.current { PIN_TOL_REL } else { 1e-3 };
+                    if (e.u_ohm - fam.u).abs() > u_tol || e.u_ohm.is_nan() {
                         failures.push(format!(
-                            "{}: u_ohm {} is not the family's {:.4}",
+                            "{}: u_ohm {} is not the family's {:.6}",
                             row.id, e.u_ohm, fam.u
                         ));
                     }
@@ -1481,18 +1664,14 @@ fn red_errors(found: &[Red], expected: &[Red], current: &BTreeSet<String>) -> Ve
     for (k, r) in &f {
         match e.get(k) {
             None => errs.push(format!(
-                "new red row {} {}: d {:.4} > bound {:.4}",
+                "new red row {} {}: d {:.6} > bound {:.6}",
                 k.0, k.1, r.d, r.bound
             )),
             Some(x) => {
-                let tol = if current.contains(&k.0) {
-                    PIN_TOL_REL
-                } else {
-                    PIN_TOL_OHM
-                };
+                let tol = pin_tol(current.contains(&k.0));
                 if (x.d - r.d).abs() > tol || (x.bound - r.bound).abs() > tol {
                     errs.push(format!(
-                        "{} {}: d {:.4} bound {:.4}, expected-red.toml says {} and {}",
+                        "{} {}: d {:.6} bound {:.6}, expected-red.toml says {} and {}",
                         k.0, k.1, r.d, r.bound, x.d, x.bound
                     ));
                 }
@@ -1520,7 +1699,44 @@ fn opt(v: Option<f64>, w: usize, p: usize) -> String {
     }
 }
 
-fn report(g: &Gate, j: &Judgement, subject: &str) -> String {
+/// The lines the report adds on the rows [`no_reference`] names: the reason, and pulse's
+/// distance to nec2c's limit under each of its two finite-ground models, with the fix's
+/// where the subject has one.
+fn no_reference_lines(g: &Gate, values: &BTreeMap<String, C>) -> Vec<String> {
+    let rows: Vec<&Row> = g
+        .rows
+        .iter()
+        .filter(|r| no_reference(r).is_some())
+        .collect();
+    let mut out: Vec<String> = rows
+        .first()
+        .and_then(|r| no_reference(r))
+        .map(|why| format!("  no reference: {why}"))
+        .into_iter()
+        .collect();
+    let base = g.baseline.as_ref().map(|b| &b.rows);
+    for r in rows {
+        for (lf, model) in [("F14", "GN 2"), ("F14r", "GN 0")] {
+            let fam = &g.fams[lf];
+            let of = |x: Option<C>| match x {
+                Some(x) => {
+                    let d = (x - fam.z).norm();
+                    format!("{d:.4} Ω = {:.1} u", d / fam.u)
+                }
+                None => "—".into(),
+            };
+            out.push(format!(
+                "  {} to nec2c {model} ({lf}): main {}, subject {}; not enforced",
+                r.id,
+                of(base.and_then(|b| b.get(&r.id)).map(|o| o.value)),
+                of(values.get(&r.id).copied())
+            ));
+        }
+    }
+    out
+}
+
+fn report(g: &Gate, j: &Judgement, subject: &str, values: &BTreeMap<String, C>) -> String {
     let mut s = String::new();
     let _ = writeln!(s, "Hallén gate report, subject {subject}");
     let mut by_fam: BTreeMap<String, Vec<&Verdict>> = BTreeMap::new();
@@ -1576,6 +1792,8 @@ fn report(g: &Gate, j: &Judgement, subject: &str) -> String {
             "{:<18} {:<16} {:>8} {:>8} {:>8} {:>8} {:<6} {:>7} {:>7} {:>7}  vs main (corners) | vs nec2c (corners)",
             "row", "class", "d_nec", "d_main", "d_fix", "bound", "C1", "e_nec%", "e_main%", "e_fix%"
         );
+        // A distance relative to a current needs one digit more.
+        let (dp, lp) = if fam.current { (5, 5) } else { (4, 3) };
         for v in vs {
             let bound = v.d_nec.map(|d| d + v.two_u);
             let c1 = match v.fails("C1") {
@@ -1613,7 +1831,7 @@ fn report(g: &Gate, j: &Judgement, subject: &str) -> String {
             let lst = v
                 .listing
                 .iter()
-                .map(|(_, lo, hi, st)| format!("{lo:+.3} … {hi:+.3} {st:?}"))
+                .map(|(_, lo, hi, st)| format!("{lo:+.lp$} … {hi:+.lp$} {st:?}"))
                 .collect::<Vec<_>>()
                 .join(" | ");
             let mut class = v.class.label();
@@ -1630,10 +1848,10 @@ fn report(g: &Gate, j: &Judgement, subject: &str) -> String {
                 "{:<18} {:<16} {} {} {} {} {:<6} {} {} {}  {} {}",
                 v.id,
                 class,
-                opt(v.d_nec, 8, 4),
-                opt(v.d_main, 8, 4),
-                opt(v.d_fix, 8, 4),
-                opt(bound, 8, 4),
+                opt(v.d_nec, 8, dp),
+                opt(v.d_main, 8, dp),
+                opt(v.d_fix, 8, dp),
+                opt(bound, 8, dp),
                 c1,
                 ep(0),
                 ep(1),
@@ -1686,6 +1904,9 @@ fn report(g: &Gate, j: &Judgement, subject: &str) -> String {
                     "  model gap |Z∞(F14) − Z∞(F14r)| = {:.3} Ω (nec2c's GN 2 against its GN 0)",
                     (a.z - b.z).norm()
                 );
+            }
+            for l in no_reference_lines(g, values) {
+                let _ = writeln!(s, "{l}");
             }
         }
     }
@@ -1777,7 +1998,9 @@ fn utc_now() -> String {
     )
 }
 
-fn write_baseline(g: &Gate, live: &BTreeMap<String, Obs>, file: &str) {
+/// The commit a baseline is captured at (`HALLEN_GATE_BASELINE_COMMIT`) and the binary's
+/// version. Panics unless the binary was built from a clean commit.
+fn capture_identity() -> (String, String) {
     let commit = std::env::var("HALLEN_GATE_BASELINE_COMMIT")
         .expect("HALLEN_GATE_BASELINE_COMMIT=<the commit the binary is built from>");
     let v = Command::new(env!("CARGO_BIN_EXE_fnec"))
@@ -1789,44 +2012,81 @@ fn write_baseline(g: &Gate, live: &BTreeMap<String, Obs>, file: &str) {
         !version.ends_with("-dirty)") && !version.ends_with("(unknown)"),
         "refusing to capture a baseline from `{version}`: build from a clean commit"
     );
-    let mut rows = serde_json::Map::new();
-    for row in g.rows.iter().filter(|r| live.contains_key(&r.id)) {
-        let o = &live[&row.id];
-        rows.insert(
-            row.id.clone(),
-            serde_json::json!({
-                "value": [o.value.re, o.value.im],
-                "route": o.route,
-                "scope": if o.scope_out { "out" } else { "in" },
-                "stderr": o.stderr,
-            }),
-        );
-    }
-    let doc = serde_json::json!({
-        "schema": 1,
-        "commit": commit,
-        "fnec_version": version,
-        "captured_utc": utc_now(),
-        "rows": rows,
-    });
-    let text = serde_json::to_string_pretty(&doc).expect("json") + "\n";
+    (commit, version)
+}
+
+fn baseline_row(o: &Obs) -> serde_json::Value {
+    serde_json::json!({
+        "value": [o.value.re, o.value.im],
+        "route": o.route,
+        "scope": if o.scope_out { "out" } else { "in" },
+        "stderr": o.stderr,
+    })
+}
+
+fn write_doc(file: &str, doc: &serde_json::Value) {
+    let text = serde_json::to_string_pretty(doc).expect("json") + "\n";
     std::fs::write(data_dir().join(file), text).unwrap_or_else(|e| panic!("write {file}: {e}"));
 }
 
-fn write_expected_red(commit: &str, red: &[Red]) {
+fn write_baseline(g: &Gate, live: &BTreeMap<String, Obs>, file: &str) {
+    let (commit, version) = capture_identity();
+    let rows: serde_json::Map<String, serde_json::Value> = g
+        .rows
+        .iter()
+        .filter_map(|r| Some((r.id.clone(), baseline_row(live.get(&r.id)?))))
+        .collect();
+    write_doc(
+        file,
+        &serde_json::json!({
+            "schema": 1,
+            "commit": commit,
+            "fnec_version": version,
+            "captured_utc": utc_now(),
+            "rows": rows,
+        }),
+    );
+}
+
+/// Adds the rows `baseline.json` lacks, each with the commit, version and time of its own
+/// capture, and leaves the others as they are: a family added later does not move
+/// d_main of the rows judged before it.
+fn add_to_baseline(g: &Gate, live: &BTreeMap<String, Obs>) -> usize {
+    let (commit, version) = capture_identity();
+    let mut doc = json(&data_dir().join("baseline.json"));
+    let rows = doc["rows"].as_object_mut().expect("rows");
+    let mut n = 0;
+    for row in g.rows.iter().filter(|r| live.contains_key(&r.id)) {
+        if rows.contains_key(&row.id) {
+            continue;
+        }
+        let mut entry = baseline_row(&live[&row.id]);
+        entry["commit"] = commit.clone().into();
+        entry["fnec_version"] = version.clone().into();
+        entry["captured_utc"] = utc_now().into();
+        rows.insert(row.id.clone(), entry);
+        n += 1;
+    }
+    write_doc("baseline.json", &doc);
+    n
+}
+
+fn write_expected_red(commit: &str, red: &[Red], current: &BTreeSet<String>) {
     let mut s = String::from(
         "# The pulse basis's red set on the Hallén gate (FND-504/505). Written by\n\
          # HALLEN_GATE_BLESS=expected-red; the diff is the review. d_ohm is d_fix and\n\
-         # bound_ohm the clause's bound (C1: d_nec + 2u), compared to 0.006.\n",
+         # bound_ohm the clause's bound (C1: d_nec + 2u), compared to 0.006. On F11's rows,\n\
+         # read at a current, both are fractions of the limit's size, compared to 6e-6.\n",
     );
     let _ = writeln!(
         s,
         "schema = 1\nsubject = \"pulse\"\nbaseline_commit = \"{commit}\""
     );
     for r in red {
+        let p = if current.contains(&r.deck) { 6 } else { 2 };
         let _ = write!(
             s,
-            "\n[[red]]\ndeck = \"{}\"\nclause = \"{}\"\nd_ohm = {:.2}\nbound_ohm = {:.2}\n",
+            "\n[[red]]\ndeck = \"{}\"\nclause = \"{}\"\nd_ohm = {:.p$}\nbound_ohm = {:.p$}\n",
             r.deck, r.clause, r.d, r.bound
         );
     }
@@ -1837,8 +2097,8 @@ fn write_claimed(claimed: &BTreeMap<String, String>, g: &Gate) {
     let mut s = String::from(
         "# The pre-registered claimed-fix list (design v2.1 sec. 3; PR 3 spec sec. 7.2): variants\n\
          # U, T9, T27, T100, O9, O27 of F1, F2, F9a, F9b, F10 (from PR 7a, PR 7 spec sec. 4.3),\n\
-         # F15L, F15U, F15Z, F15V (from PR 8a, PR 8 spec sec. 5.3) and the holdout (class\n\
-         # holdout) that are JUDGED and not LOW-POWER on the pulse baseline, less a T27 row on\n\
+         # F15L, F15U, F15Z, F15V (from PR 8a, PR 8 spec sec. 5.3), F11 to F14, DA-y, DA-n\n\
+         # (from PR 9a, PR 9 spec sec. 6.3 and 15.10) and the holdout (class holdout) that are JUDGED and not LOW-POWER on the pulse baseline, less a T27 row on\n\
          # which pulse is no farther from the limit than on its U twin at the same mesh (user\n\
          # decision D2 (d) of 2026-12-23): it drops F15Z.T27.s1 and F15V.T27.s1. The exclusion\n\
          # is scoped to T27: nine T9/O27 rows also have pulse closer than their U twin (F1.T9\n\
@@ -1924,6 +2184,10 @@ fn pulse_red_set_equals_expected_red() {
         write_baseline(&g, &live, "baseline.json");
         panic!("baseline.json written; re-run without HALLEN_GATE_BLESS");
     }
+    if bless == "baseline-add" {
+        let n = add_to_baseline(&g, &live);
+        panic!("{n} rows added to baseline.json; re-run without HALLEN_GATE_BLESS");
+    }
     let base = g.baseline.as_ref().expect("baseline.json is committed");
     let errs = baseline_errors(&g, &all_rows(&g), &base.rows, &live);
     assert!(
@@ -1950,10 +2214,10 @@ fn pulse_red_set_equals_expected_red() {
         },
         &claimed,
     );
-    let text = report(&g, &j, "pulse");
+    let text = report(&g, &j, "pulse", &pulse);
     println!("{text}");
     if bless == "expected-red" {
-        write_expected_red(&base.commit, &j.red);
+        write_expected_red(&base.commit, &j.red, &current_rows(&g));
         panic!("expected-red.toml written; re-run without HALLEN_GATE_BLESS");
     }
     let rule = claimed_by_rule(&g, &j);
@@ -2027,6 +2291,7 @@ fn pulse_red_set_equals_expected_red() {
         }
     }
     let values: BTreeMap<String, C> = lin.iter().map(|(k, o)| (k.clone(), o.value)).collect();
+    errs.extend(derived_errors(&g, &values));
     let jl = judge(
         &g,
         &scope,
@@ -2038,7 +2303,7 @@ fn pulse_red_set_equals_expected_red() {
         },
         &claimed,
     );
-    let ltext = report(&g, &jl, "linear");
+    let ltext = report(&g, &jl, "linear", &values);
     println!("{ltext}");
     if let Ok(p) = std::env::var("HALLEN_GATE_REPORT") {
         std::fs::write(&p, format!("{text}\n{ltext}")).unwrap_or_else(|e| panic!("write {p}: {e}"));
@@ -2054,7 +2319,7 @@ fn pulse_red_set_equals_expected_red() {
     assert!(
         !defer,
         "holdout deferred (HALLEN_GATE_HOLDOUT=defer): the linear pass skipped the \
-         registered rows (H1, P7, P8), so this run cannot pass"
+         registered rows (H1, P7, P8, P9A, P9C, P9G, P9W), so this run cannot pass"
     );
     println!(
         "hallen_gate: {} rows solved in {solve_s:.2} s, {:.2} s in all",
@@ -2357,9 +2622,23 @@ fn classes_follow_the_table() {
     );
     // P8's class from PR 8a on (PR 8 spec §5.2 item 1).
     assert_eq!(class_of("bend", "settled", true, false), Class::Judged);
+    // PR 9's from PR 9a on (PR 9 spec §6, §15.10); junction above and radius-step stay.
+    for class in [
+        "plane-wave",
+        "ground-contact",
+        "ground-image",
+        "ground-finite",
+        "array",
+    ] {
+        assert_eq!(
+            class_of(class, "settled", true, false),
+            Class::Judged,
+            "{class}"
+        );
+    }
     assert_eq!(
-        class_of("plane-wave", "settled", true, false),
-        Class::Reported("plane-wave".into())
+        class_of("radius-step", "settled", true, false),
+        Class::Reported("radius-step".into())
     );
     // Out of scope and no reference: NO-REFERENCE.
     assert_eq!(
@@ -2962,7 +3241,8 @@ fn waives_c1_is_guarded() {
 }
 
 /// Test 13: the registrations (H1: user decision 4, 2026-12-20; P7: user decisions
-/// D3-D5, 2026-12-22; P8: user decisions of 2026-12-23). `holdout.toml`'s H1 names
+/// D3-D5, 2026-12-22; P8 and PR 9's four: user decisions of 2026-12-23). PR 9's are test
+/// 22's in detail. `holdout.toml`'s H1 names
 /// exactly the rows of class `holdout`, all of its family, P7 exactly the rows of
 /// [`P7_CLASSES`] and P8 those of [`P8_CLASS`]; no row is in two. All are judged and
 /// their claimable rows claimed (P7: all twelve; P8: the six of D2). An exception on
@@ -3015,9 +3295,17 @@ fn the_registrations_are_listed_and_guarded() {
         "P8's rows against rows.json's class"
     );
     assert_eq!(listed(&p8).len(), 16, "P8 registers the sixteen rows");
+    let p9 = ["P9C", "P9A", "P9G", "P9W"].map(by_id);
+    assert_eq!(
+        g.registrations
+            .iter()
+            .map(|r| r.id.as_str())
+            .collect::<Vec<_>>(),
+        ["H1", "P7", "P8", "P9C", "P9A", "P9G", "P9W"]
+    );
     assert_eq!(
         seen,
-        ids(&|r: &Row| registered(r)),
+        ids(&|r: &Row| registered(r) && !UNLISTED_CLASSES.contains(&r.class.as_str())),
         "registered() against the lists"
     );
     assert!(g
@@ -3040,6 +3328,7 @@ fn the_registrations_are_listed_and_guarded() {
         }
         let want = v.class == Class::Judged
             && !v.low_power
+            && r.family != "DA-d"
             && CLAIMABLE.contains(&r.variant.as_str())
             && !t27_not_above_its_u_twin(&j, r);
         assert_eq!(
@@ -3084,7 +3373,7 @@ fn the_registrations_are_listed_and_guarded() {
         ],
         "P8's claims"
     );
-    assert!(report(&g, &j, "pulse").contains(" HO "));
+    assert!(report(&g, &j, "pulse", &BTreeMap::new()).contains(" HO "));
     // The date guard, through the judge on a fix subject, on a row of each.
     let (main, scope) = base_values(&g);
     let date_fail = |id: &str, approved: &str| {
@@ -3118,6 +3407,10 @@ fn the_registrations_are_listed_and_guarded() {
         (&h, "2026-12-19 user"),
         (&p7, "2026-12-21 user"),
         (&p8, "2026-12-22 user"),
+        (&p9[0], "2026-12-22 user"),
+        (&p9[1], "2026-12-22 user"),
+        (&p9[2], "2026-12-22 user"),
+        (&p9[3], "2026-12-22 user"),
     ] {
         let id = &reg.rows[0];
         assert!(before < reg.date.as_str());
@@ -3154,6 +3447,7 @@ fn the_linear_outcome_table_and_its_checker() {
         ("ground-image", 6),
         ("usage", 2),
         ("section-graph", 4),
+        ("several-conductors", 6),
     ]
     .into_iter()
     .map(|(k, n)| (k.to_string(), n))
@@ -3374,7 +3668,8 @@ fn a_claimed_row_without_a_linear_value_fails() {
     };
     let (all, ran_deferred) = (ran(false), ran(true));
     for r in &g.rows {
-        let held = awaiting(&g, &r.id).is_some();
+        let resulted = registration_of(&g, &r.id).is_some_and(|h| h.resulted);
+        let held = registered(r) && !resulted;
         assert_eq!(all.contains(&r.id), !held, "{}: run by the pass", r.id);
         assert_eq!(
             ran_deferred.contains(&r.id),
@@ -3456,28 +3751,32 @@ fn a_claimed_row_without_a_linear_value_fails() {
 /// Test 18: the rows of a registration without a result are not run in the linear pass
 /// unless `HALLEN_GATE_ONE_RUN` names it (PR 8 spec §8.2): the four cells of its table,
 /// a registration with a result, and a name that fits none. On the row filter with an
-/// injected registration; nothing here starts `fnec`.
+/// injected registration; nothing here starts `fnec`. Rows of a reserved class that no
+/// registration lists are test 19's.
 #[test]
 fn an_unresulted_registration_is_not_run_without_its_name() {
     const ID: &str = "INJECTED";
-    // The outcome table refuses the one kind and solves the other; neither row is
-    // under a committed registration.
+    // The outcome table refuses the one kind and solves the other. The injected
+    // registration is the only one that lists them.
     let refuse = ["F11.U.n15", "F11.T27.n15"];
     let solve = ["F1.U.n11", "F1.T27.n11"];
     let state = |rows: [&str; 2], resulted: bool, one_run: Option<&str>| {
         let mut g = load();
         for id in rows {
-            assert!(registration_of(&g, id).is_none(), "{id} is registered");
             let r = g.rows.iter().find(|r| r.id == id).expect("row");
             assert_eq!(linear_expect(r) == Expect::Solve, rows == solve, "{id}");
         }
-        g.registrations.retain(|r| r.resulted);
+        g.registrations
+            .retain(|r| r.resulted && !rows.iter().any(|id| r.rows.iter().any(|x| x == id)));
         g.registrations.push(Registration {
             id: ID.into(),
             family: None,
             date: "2026-12-23".into(),
             prediction: "injected".into(),
             rows: rows.map(String::from).to_vec(),
+            claims: Vec::new(),
+            bounds: Vec::new(),
+            derived: None,
             resulted,
         });
         let ran: BTreeSet<String> = linear_pass_rows(&g, false, one_run)
@@ -3486,7 +3785,9 @@ fn an_unresulted_registration_is_not_run_without_its_name() {
             .collect();
         let others = g.rows.iter().filter(|r| !rows.contains(&r.id.as_str()));
         for r in others {
-            assert!(ran.contains(&r.id), "{}: not the registration's", r.id);
+            // The reserved rows without a result stay out of the pass (test 19).
+            let want = !registered(r) || registration_of(&g, &r.id).is_some();
+            assert_eq!(ran.contains(&r.id), want, "{}", r.id);
         }
         let must = linear_must_solve(&g, false, one_run);
         let n = rows.iter().filter(|id| ran.contains(**id)).count();
@@ -3495,6 +3796,10 @@ fn an_unresulted_registration_is_not_run_without_its_name() {
             if rows == solve { n } else { 0 }
         );
         let (notes, errs) = one_run_state(&g, one_run);
+        let notes: Vec<String> = notes
+            .into_iter()
+            .filter(|n| !n.starts_with("RESERVED"))
+            .collect();
         (n, notes, errs)
     };
     let none: Vec<String> = Vec::new();
@@ -3560,4 +3865,460 @@ fn an_unresulted_registration_is_not_run_without_its_name() {
             "{id} has its result"
         );
     }
+}
+
+/// Test 19: no row of a reserved class is started in the linear pass without a result or
+/// `HALLEN_GATE_ONE_RUN` naming its registration (PR 9 spec §8.2, §16; the hazard PR 8a
+/// closed for F15). The classes are written here by hand, not read from the table under
+/// test. Real rows and one injected row per class; nothing here starts `fnec`.
+#[test]
+fn no_reserved_row_is_started_without_a_result_or_its_one_run() {
+    const CLASSES: [&str; 7] = [
+        "plane-wave",
+        "ground-contact",
+        "ground-image",
+        "ground-finite",
+        "junction",
+        "radius-step",
+        "array",
+    ];
+    let table: Vec<&str> = RESERVED_CLASSES.iter().map(|(c, _)| *c).collect();
+    assert_eq!(table, CLASSES);
+    let started = |g: &Gate, one_run: Option<&str>| -> BTreeSet<String> {
+        linear_pass_rows(g, false, one_run)
+            .iter()
+            .map(|r| r.id.clone())
+            .collect()
+    };
+    // Every committed row of these classes, whatever name the environment gives.
+    let mut g = load();
+    let reserved: BTreeSet<String> = g
+        .rows
+        .iter()
+        .filter(|r| CLASSES.contains(&r.class.as_str()))
+        .map(|r| r.id.clone())
+        .collect();
+    assert!(reserved.len() >= 20, "{reserved:?}");
+    let open: BTreeSet<String> = reserved
+        .iter()
+        .filter(|id| !registration_of(&g, id).is_some_and(|h| h.resulted))
+        .cloned()
+        .collect();
+    let names = ["H1", "P8", "P9C", "P9A", "P9G", "P9W", "array", ""];
+    for name in std::iter::once(None).chain(names.map(Some)) {
+        let ran = started(&g, name);
+        let hit: Vec<&String> = open.iter().filter(|id| ran.contains(*id)).collect();
+        assert!(hit.is_empty(), "started under {name:?}: {hit:?}");
+    }
+
+    // One injected row per class, listed by nobody, then by an open registration, then
+    // by one with a result.
+    for class in CLASSES {
+        let id = format!("INJECTED.{class}");
+        g.rows.push(Row {
+            id: id.clone(),
+            family: "INJECTED".into(),
+            variant: "U".into(),
+            class: class.into(),
+            deck: String::new(),
+            args: Vec::new(),
+        });
+        for name in [None, Some("PX"), Some(class)] {
+            assert!(
+                !started(&g, name).contains(&id),
+                "{id}: started unlisted under {name:?}"
+            );
+        }
+        let (notes, _) = one_run_state(&g, None);
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.starts_with(&format!("RESERVED ({class}: "))),
+            "{class}: {notes:?}"
+        );
+        g.registrations.push(Registration {
+            id: "PX".into(),
+            family: None,
+            date: "2026-12-23".into(),
+            prediction: "injected".into(),
+            rows: vec![id.clone()],
+            claims: Vec::new(),
+            bounds: Vec::new(),
+            derived: None,
+            resulted: false,
+        });
+        let refuses = linear_expect(g.rows.last().expect("a row")) != Expect::Solve;
+        assert!(
+            !started(&g, None).contains(&id),
+            "{id}: started without the name"
+        );
+        assert_eq!(
+            started(&g, Some("PX")).contains(&id),
+            !refuses,
+            "{id}: its one run, if the route solves"
+        );
+        g.registrations.last_mut().expect("PX").resulted = true;
+        assert!(started(&g, None).contains(&id), "{id}: after its result");
+        g.registrations.pop();
+        g.rows.pop();
+    }
+}
+
+/// Test 20: F14's two default-solver rows are printed against both of nec2c's ground
+/// models and enforced against neither (PR 9 spec §8.2, §15.7), whatever the subject
+/// reads there; the Sommerfeld rows on the same decks are judged.
+#[test]
+fn the_default_ground_rows_are_reported_and_never_enforced() {
+    let g = load();
+    let (main, scope) = base_values(&g);
+    let default: Vec<&str> = g
+        .rows
+        .iter()
+        .filter(|r| no_reference(r).is_some())
+        .map(|r| r.id.as_str())
+        .collect();
+    assert_eq!(default, ["F14.U.n15", "F14.U.n31"]);
+    // A subject far off on both kinds.
+    let mut far = main.clone();
+    for id in ["F14.U.n15", "F14.U.n31", "F14.U.n15.somm", "F14.U.n31.somm"] {
+        *far.get_mut(id).expect("row") += C::new(50.0, 0.0);
+    }
+    for is_fix in [false, true] {
+        let j = judge(
+            &g,
+            &scope,
+            &main,
+            &Subject {
+                values: &far,
+                is_fix,
+                must_have: None,
+            },
+            &claimed_set(&g),
+        );
+        let class = |id: &str| &j.rows.iter().find(|v| v.id == id).expect("row").class;
+        let c1 = |id: &str| j.red.iter().any(|r| r.deck == id && r.clause == "C1");
+        for id in default.iter().copied() {
+            assert_eq!(*class(id), Class::NoReference, "{id}");
+            assert!(!j.red.iter().any(|r| r.deck == id), "{id} enforced");
+            assert!(!j.failures.iter().any(|f| f.contains(&format!("{id}:"))));
+            let somm = format!("{id}.somm");
+            assert_eq!(*class(&somm), Class::Judged, "{somm}");
+            assert!(c1(&somm), "{somm} is enforced");
+        }
+        let text = report(&g, &j, "far", &far);
+        for id in default.iter() {
+            for lf in ["GN 2 (F14)", "GN 0 (F14r)"] {
+                assert!(text.contains(&format!("{id} to nec2c {lf}: main ")), "{id}");
+            }
+        }
+    }
+}
+
+/// Test 21: on a row read at a current an exception's pins are fractions of the limit's
+/// size and compared to 6e-6, not to an ohm row's 0.006, which is a third of nec2c's
+/// own distance there; and C4′, a clause on a conductance, is not evaluated there.
+#[test]
+fn exception_pins_on_a_current_row_are_relative() {
+    let (cur, ohm) = ("F11.U.n15", "F1.T27.n11");
+    let pinned = |id: &str, slip: f64, u_slip: f64| -> Vec<String> {
+        let mut g = load();
+        g.rows.retain(|r| r.id == id);
+        let (main, scope) = base_values(&g);
+        let fam = g.fams[&g.refs[id].limit_family].clone();
+        let norm = if fam.current { fam.z.norm() } else { 1.0 };
+        let dn = (g.refs[id].nec.expect("nec") - fam.z).norm() / norm;
+        // A fix a little further from the limit than nec2c, at every corner.
+        let fix = fam.z + (g.refs[id].nec.expect("nec") - fam.z) * 1.2;
+        g.exceptions = vec![Entry {
+            deck: id.into(),
+            kind: "worse-than-nec2c".into(),
+            nec_ohm: Some(dn + slip),
+            measured_ohm: 1.2 * dn,
+            ceiling_ohm: 1.2 * dn + fam.u,
+            u_ohm: fam.u + u_slip,
+            ledger: "FND-504".into(),
+            approved: "2027-01-05 user".into(),
+            ..Entry::default()
+        }];
+        // The dates of registered rows are test 13's.
+        g.registrations
+            .iter_mut()
+            .for_each(|r| r.date = "2026-01-01".into());
+        let j = judge(
+            &g,
+            &scope,
+            &main,
+            &Subject {
+                values: &[(id.to_string(), fix)].into(),
+                is_fix: true,
+                must_have: None,
+            },
+            &BTreeSet::new(),
+        );
+        assert_eq!(j.rows[0].class, Class::Judged, "{id}");
+        assert_eq!(j.rows[0].fails("C4'").is_some(), !fam.current, "{id}: C4′");
+        j.failures
+            .into_iter()
+            .filter(|f| f.contains("pins") || f.contains("u_ohm"))
+            .collect()
+    };
+    assert_eq!(pinned(cur, 0.0, 0.0), Vec::<String>::new());
+    assert_eq!(pinned(cur, 5e-6, 5e-6), Vec::<String>::new());
+    assert_eq!(pinned(cur, 7e-6, 0.0).len(), 1, "a pin 7e-6 off");
+    assert_eq!(pinned(cur, 0.0, 7e-6).len(), 1, "a u 7e-6 off");
+    assert_eq!(pinned(ohm, 5e-3, 0.9e-3), Vec::<String>::new());
+    assert_eq!(pinned(ohm, 7e-3, 0.0).len(), 1, "an ohm row's pin 7e-3 off");
+}
+
+/// Test 22: PR 9's four registrations (PR 9 spec §6.3, §8.1, §15.7, §15.10, §16). Each
+/// lists exactly its class's rows; its bounds are every judged row's, recomputed here
+/// from the committed limits, readings and baseline to their printed digits; its claims
+/// are `claimed.toml`'s on its rows; and it says what is not blind and what must pass on
+/// a development antenna first.
+#[test]
+fn the_pr9_registrations_carry_their_rows_bounds_and_claims() {
+    let g = load();
+    let doc = toml_file(&data_dir().join("holdout.toml")).expect("holdout.toml");
+    let j = pulse_judgement(&g);
+    let claimed = claimed_set(&g);
+    let table: [(&str, &[&str], usize, usize, usize); 4] = [
+        // (id, classes, rows, judged, claimed)
+        ("P9C", &["ground-contact"], 4, 4, 4),
+        ("P9A", &["array"], 6, 6, 4),
+        ("P9G", &["ground-image", "ground-finite"], 8, 6, 6),
+        ("P9W", &["plane-wave"], 4, 4, 4),
+    ];
+    for (id, classes, n, judged, claims) in table {
+        let h = g
+            .registrations
+            .iter()
+            .find(|r| r.id == id)
+            .unwrap_or_else(|| panic!("{id} in holdout.toml"));
+        let of = |ids: Vec<&String>| ids.into_iter().cloned().collect::<BTreeSet<String>>();
+        let class_rows: BTreeSet<String> = g
+            .rows
+            .iter()
+            .filter(|r| classes.contains(&r.class.as_str()))
+            .map(|r| r.id.clone())
+            .collect();
+        assert_eq!(of(h.rows.iter().collect()), class_rows, "{id}'s rows");
+        assert_eq!(h.rows.len(), n, "{id}: rows");
+        let judged_rows: BTreeSet<String> = j
+            .rows
+            .iter()
+            .filter(|v| h.rows.contains(&v.id) && v.class == Class::Judged)
+            .map(|v| v.id.clone())
+            .collect();
+        assert_eq!(judged_rows.len(), judged, "{id}: judged");
+        assert_eq!(
+            of(h.bounds.iter().map(|b| &b.row).collect()),
+            judged_rows,
+            "{id}: a bound on every judged row"
+        );
+        assert_eq!(h.bounds.len(), judged, "{id}: a bound twice");
+        for b in &h.bounds {
+            let v = j.rows.iter().find(|v| v.id == b.row).expect("row");
+            assert!(!v.low_power, "{} is LOW-POWER", b.row);
+            let fam = &g.fams[&v.lf];
+            let (dn, dm) = (v.d_nec.expect("d_nec"), v.d_main.expect("d_main"));
+            let want: BTreeMap<&str, f64> = [
+                ("size", fam.z.norm()),
+                ("u", fam.u),
+                ("d_nec", dn),
+                ("d_pulse", dm),
+                ("c1", dn + v.two_u),
+                ("c2", dm + v.two_u),
+                ("c3", dm - v.two_u),
+            ]
+            .into();
+            assert_eq!(
+                b.values.keys().map(String::as_str).collect::<Vec<_>>(),
+                want.keys().copied().collect::<Vec<_>>(),
+                "{}",
+                b.row
+            );
+            for (k, w) in want {
+                // Three decimals of an ohm, two of a size; five of a fraction.
+                let half = match (fam.current, k) {
+                    (true, _) => 0.51e-5,
+                    (false, "size") => 0.51e-2,
+                    (false, _) => 0.51e-3,
+                };
+                let got = b.values[k];
+                assert!(
+                    (got - w).abs() <= half,
+                    "{} {k}: {got}, it is {w:.6}",
+                    b.row
+                );
+            }
+        }
+        let want: BTreeSet<String> = h
+            .rows
+            .iter()
+            .filter(|r| claimed.contains(*r))
+            .cloned()
+            .collect();
+        assert_eq!(of(h.claims.iter().collect()), want, "{id}'s claims");
+        assert_eq!(h.claims.len(), claims, "{id}: claims");
+        assert!(!h.resulted, "{id} has no result in PR 9a");
+
+        let t = doc["registered"]
+            .as_array()
+            .expect("registered")
+            .iter()
+            .find(|t| t["id"].as_str() == Some(id))
+            .expect("the table");
+        for key in [
+            "made_at",
+            "decision",
+            "candidate",
+            "acceptance",
+            "not_blind",
+        ] {
+            let v = t[key].as_str().unwrap_or_default();
+            assert!(v.len() >= 40, "{id}: {key} = {v:?}");
+        }
+        assert_eq!(t["forecast"]["status"].as_str(), Some("reported-only"));
+        assert_eq!(h.derived.is_some(), id == "P9C" || id == "P9W", "{id}");
+    }
+}
+
+/// Test 23: a derived prediction (PR 9 spec §15.17, §16). While it lacks its tolerance or
+/// a row's value no name starts a run; complete, the one run is held to it; after the
+/// result it is not (the linear baseline is). With an injected registration.
+#[test]
+fn a_derived_prediction_gates_its_run_and_is_checked_by_it() {
+    let rows = ["F1.U.n11", "F1.T27.n11"];
+    let z = |k: f64| C::new(80.0 * k, 45.0 * k);
+    let gate = |tolerance_rel: Option<f64>, valued: &[&str], resulted: bool| {
+        let mut g = load();
+        g.registrations.retain(|r| r.resulted);
+        g.registrations.push(Registration {
+            id: "PX".into(),
+            family: None,
+            date: "2026-12-23".into(),
+            prediction: "injected".into(),
+            rows: rows.map(String::from).to_vec(),
+            claims: Vec::new(),
+            bounds: Vec::new(),
+            derived: Some(Derived {
+                tolerance_rel,
+                values: valued.iter().map(|r| (r.to_string(), z(1.0))).collect(),
+            }),
+            resulted,
+        });
+        g
+    };
+    let started = |g: &Gate| {
+        linear_pass_rows(g, false, Some("PX"))
+            .iter()
+            .filter(|r| rows.contains(&r.id.as_str()))
+            .count()
+    };
+    for (g, why) in [
+        (gate(None, &rows, false), "has no tolerance"),
+        (gate(Some(1e-9), &rows[..1], false), "has no value for"),
+    ] {
+        assert_eq!(started(&g), 0, "{why}");
+        let (_, errs) = one_run_state(&g, Some("PX"));
+        assert!(
+            errs.iter().any(|e| e.contains("PX") && e.contains(why)),
+            "{why}: {errs:?}"
+        );
+        // A value that appears all the same is an error, not a pass.
+        let solved: BTreeMap<String, C> = [(rows[1].to_string(), z(1.0))].into();
+        assert_eq!(derived_errors(&g, &solved).len(), 1, "{why}");
+    }
+    let g = gate(Some(1e-9), &rows, false);
+    assert_eq!(started(&g), 2);
+    assert!(!one_run_state(&g, Some("PX"))
+        .1
+        .iter()
+        .any(|e| e.contains("PX")));
+    let run = |k: f64| -> BTreeMap<String, C> {
+        [(rows[0].to_string(), z(1.0)), (rows[1].to_string(), z(k))].into()
+    };
+    assert!(derived_errors(&g, &run(1.0 + 0.9e-9)).is_empty());
+    let errs = derived_errors(&g, &run(1.0 + 1.1e-9));
+    assert_eq!(errs.len(), 1, "{errs:?}");
+    assert!(errs[0].starts_with(rows[1]), "{errs:?}");
+    assert!(derived_errors(&gate(Some(1e-9), &rows, true), &run(2.0)).is_empty());
+    // P9C is complete, its four values from PR 9a's derived run; P9W has its values and
+    // no tolerance until PR 9e measures it.
+    let g = load();
+    let of = |id: &str| g.registrations.iter().find(|r| r.id == id).expect("a P9");
+    assert_eq!(
+        of("P9C").derived.as_ref().and_then(|d| d.tolerance_rel),
+        Some(1e-9)
+    );
+    assert_eq!(of("P9C").incomplete(), None);
+    assert_eq!(of("P9W").derived.as_ref().map(|d| d.values.len()), Some(4));
+    assert!(of("P9W")
+        .incomplete()
+        .is_some_and(|w| w.contains("no tolerance")));
+}
+
+/// Test 24: the derived values of P9C and P9W judged openly (PR 9 spec §15.17, §16): as a
+/// fix subject they pass every clause of theirs, claims included, and the one listing they
+/// require is the one `holdout.toml` reports.
+#[test]
+fn the_derived_values_pass_the_gates_clauses() {
+    let g = load();
+    let (main, scope) = base_values(&g);
+    let values: BTreeMap<String, C> = g
+        .registrations
+        .iter()
+        .filter_map(|h| h.derived.as_ref())
+        .flat_map(|d| d.values.clone())
+        .collect();
+    let of_classes: BTreeSet<&str> = g
+        .rows
+        .iter()
+        .filter(|r| r.class == "ground-contact" || r.class == "plane-wave")
+        .map(|r| r.id.as_str())
+        .collect();
+    assert_eq!(
+        values.keys().map(String::as_str).collect::<BTreeSet<_>>(),
+        of_classes
+    );
+    assert_eq!(values.len(), 8);
+    let j = judge(
+        &g,
+        &scope,
+        &main,
+        &Subject {
+            values: &values,
+            is_fix: true,
+            must_have: None,
+        },
+        &claimed_set(&g),
+    );
+    let mut required = Vec::new();
+    for v in j.rows.iter().filter(|v| values.contains_key(&v.id)) {
+        println!(
+            "{}: d_fix {:.5}, d_nec {:.5}, d_pulse {:.5}, 2u {:.5}, {:?}",
+            v.id,
+            v.d_fix.expect("d_fix"),
+            v.d_nec.expect("d_nec"),
+            v.d_main.expect("d_main"),
+            v.two_u,
+            v.clauses
+        );
+        assert_eq!(v.class, Class::Judged, "{}", v.id);
+        let current = v.id.starts_with("F11");
+        let clauses: Vec<&str> = v.clauses.iter().map(|(c, _)| *c).collect();
+        let want: &[&str] = if current {
+            &["C1", "C2", "C3"]
+        } else {
+            &["C1", "C2", "C3", "C4'"]
+        };
+        assert_eq!(clauses, want, "{}", v.id);
+        for (kind, _, _, state) in &v.listing {
+            if *state == State::Required {
+                required.push((v.id.as_str(), *kind));
+            }
+        }
+    }
+    assert!(j.red.is_empty(), "{:?}", j.red);
+    assert_eq!(required, [("F12.T27.n7", "worse-than-nec2c")]);
 }

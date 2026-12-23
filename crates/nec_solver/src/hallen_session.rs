@@ -3414,6 +3414,44 @@ mod basis_tests {
         }
     }
 
+    /// Every committed deck of the Hallén gate's reserved classes is refused by the slug
+    /// its class names (PR 9 spec §8.2). The gate never starts these rows under the
+    /// linear basis before their one run, so this is where their refusal is checked, and
+    /// it only classifies: `linear_unimplemented` reads the geometry and solves nothing.
+    /// A route PR moves its classes out of this list when it drops the slug.
+    #[test]
+    fn every_reserved_gate_row_is_refused_by_its_class() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../apps/nec-cli/tests/data/hallen-gate");
+        let rows: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("rows.json")).expect("rows.json"),
+        )
+        .expect("json");
+        let mut seen = std::collections::BTreeMap::new();
+        for r in rows["rows"].as_array().expect("rows") {
+            let class = r["class"].as_str().expect("class");
+            let Some(want) = crate::reserved_classes::reserved_slug(class) else {
+                continue;
+            };
+            let deck = r["deck"].as_str().expect("deck");
+            let text = std::fs::read_to_string(dir.join(deck)).expect("the deck");
+            assert_eq!(slug(&text), Some(want), "{}: class {class}", r["id"]);
+            *seen.entry(class.to_string()).or_insert(0) += 1;
+        }
+        let total: i32 = seen.values().sum();
+        assert!(total >= 20, "{seen:?}");
+        for class in [
+            "plane-wave",
+            "ground-contact",
+            "ground-image",
+            "ground-finite",
+            "junction",
+            "radius-step",
+        ] {
+            assert!(seen.contains_key(class), "{class}: {seen:?}");
+        }
+    }
+
     /// A topology the conductor paths and the graph both refuse.
     const TEE: &str = "CE\nGW 1 20 0 0 0 0 0 5 0.001\nGW 2 10 0 0 5 2.5 0 5 0.001\n\
          GW 3 1 0 0 5 -0.5 0 5 0.001\nGW 4 5 -0.5 0 5 -0.5 0 6 0.001\nGE 0\n\
@@ -3452,6 +3490,9 @@ mod basis_tests {
     fn routed(text: &str, basis: HallenBasis) -> (HallenRouted, ZMatrix, Vec<Segment>, NecDeck) {
         let deck = nec_parser::parse(text).expect("parses").deck;
         let segs = build_geometry(&deck).expect("geometry");
+        if basis == HallenBasis::Linear {
+            crate::f15_like::assert_not_family_like(&deck, &segs, F);
+        }
         let ground = ground_model_from_deck(&deck);
         let zero = vec![Complex64::new(0.0, 0.0); segs.len()];
         let mut z = assemble_z_matrix_with_ground(&segs, F, &ground);
@@ -3621,11 +3662,15 @@ mod basis_tests {
         eprintln!("D5: |ΔZ| {outside:e} Ω at 0.535 m, {inside:.4} Ω at 5 cm");
     }
 
+    /// The deck is DW-a, R1's wire under a wave from 45°, and not the gate's F11, which
+    /// is the same wire under a broadside one: this becomes a solve when the slug goes
+    /// (PR 9 spec §15.14).
     #[test]
     fn the_receive_plan_refuses_linear() {
-        let text = r1_with(Some("EX 1 1 1 0 90 0 0"), "");
+        let text = r1_with(Some("EX 1 1 1 0 45 0 0"), "");
         let deck = nec_parser::parse(&text).expect("parses").deck;
         let segs = build_geometry(&deck).expect("geometry");
+        crate::f15_like::assert_not_family_like(&deck, &segs, F);
         let ground = ground_model_from_deck(&deck);
         let e = plan_hallen_planewave(&segs, F, &ground, &[], HallenBasis::Linear)
             .expect_err("linear is refused");
@@ -3845,7 +3890,7 @@ pub(crate) mod linear_port_tests {
         let deck = nec_parser::parse(text).expect("parses").deck;
         let segs = build_geometry(&deck).expect("geometry");
         if basis == HallenBasis::Linear {
-            crate::f15_like::assert_not_f15_like(&segs, F);
+            crate::f15_like::assert_not_family_like(&deck, &segs, F);
         }
         let mut z = assemble_z_matrix_with_ground(&segs, F, &ground_model_from_deck(&deck));
         let loads = crate::stamps::build_deck_stamps(&deck, &segs, F).diagonal;

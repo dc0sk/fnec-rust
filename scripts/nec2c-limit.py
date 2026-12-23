@@ -13,6 +13,14 @@ The families are `apps/nec-cli/tests/data/hallen-gate/families.json`; the result
 development families' (DR and DL, in `../hallen-dev/`; PR 8 spec sec. 8.4, 17) is kept
 apart from the gate's. A deck path is relative to the gate's directory in either.
 
+A family fed at several sources names the one its impedance is read at, `"source":
+{"tag": T}`: nec2c must then print one feedpoint row per EX card, and the row of that
+source, by tag and absolute segment, is read. Without the name, a deck with two
+feedpoint rows is refused.
+
+A `run` over some of the families leaves the other entries as they are. An entry with
+a `provenance` of its own was run apart; one without has the file's.
+
 Each family is one antenna at one frequency. `run` meshes it
 on a ladder of segment counts (a uniform template at N, or `nec2c-fine-mesh.py` at
 odd S), runs nec2c on every point, and fits Z(N) by three models (M1 = Z∞ + a/N,
@@ -187,7 +195,26 @@ def validate_deck(text: str, label: str):
             raise Refusal(f"{label}: card {f[0]} is not accepted here")
 
 
-def expectation(text: str, ek: bool, observable: str):
+def named_source(text: str, source: dict | None):
+    """A several-source family's read source: how many EX cards the deck has, and the
+    tag and absolute segment of the one on `source`'s tag. None without a name."""
+    if source is None:
+        return None
+    cards = deck_cards(text)
+    ex = [f for f in cards if f[0] == "EX"]
+    mine = [f for f in ex if int(f[2]) == source["tag"]]
+    if any(f[1] != "0" for f in ex) or len(mine) != 1:
+        raise Refusal(f"source tag {source['tag']}: {len(mine)} of the {len(ex)} EX cards, one EX 0 is required")
+    before = 0
+    for f in cards:
+        if f[0] == "GW":
+            if int(f[1]) == source["tag"]:
+                return {"rows": len(ex), "tag": source["tag"], "abs_seg": before + int(mine[0][3])}
+            before += int(f[2])
+    raise Refusal(f"source tag {source['tag']}: no such GW")
+
+
+def expectation(text: str, ek: bool, observable: str, source: dict | None = None):
     cards = deck_cards(text)
     fr = [f for f in cards if f[0] == "FR"]
     gn = [f for f in cards if f[0] == "GN"]
@@ -198,6 +225,7 @@ def expectation(text: str, ek: bool, observable: str):
         "loaded": any(f[0] == "LD" for f in cards),
         "env": ENV_LINES[int(gn[0][1]) if gn else None],
         "observable": observable,
+        "source": named_source(text, source),
     }
 
 
@@ -220,6 +248,17 @@ def ladder_flags(ladder, short, label: str):
     if pts < 6:
         raise Refusal(f"{label}: short ladder of {pts} points; at least 6")
     return ["SHORT-LADDER(" + ",".join(w for w, b in (("points", few), ("span", narrow)) if b) + ")"]
+
+
+def ladder_segments(fam: dict) -> list:
+    """What a stored ladder's key counts: S on a fine mesh, else the deck's segments, N
+    on every GW of the template."""
+    if fam["kind"] != "uniform":
+        return fam["ladder"]
+    counts = [f[2] for f in deck_cards((DATA / fam["deck"]).read_text()) if f[0] == "GW"]
+    if any(c != "{N}" for c in counts):
+        raise Refusal(f"{fam['id']}: a uniform family has {{N}} segments on every GW, got {counts}")
+    return [len(counts) * n for n in fam["ladder"]]
 
 
 def point_deck(fam: dict, value: int, ek: bool, scratch: Path) -> str:
@@ -269,7 +308,7 @@ def plan_family(fam: dict, scratch: Path):
             text = point_deck(fam, v, ek, scratch)
             label = f"{fid} {part} {'N' if kind == 'uniform' else 'S'}={v}"
             check_ratio(text, ek, label)
-            runs.append((fid, part, v, ek, text, expectation(text, ek, fam["observable"])))
+            runs.append((fid, part, v, ek, text, expectation(text, ek, fam["observable"], fam.get("source"))))
     return runs, flags
 
 
@@ -287,17 +326,28 @@ def _section(lines, title):
     return [i for i, l in enumerate(lines) if title in l]
 
 
-def read_impedance(text: str, label: str) -> complex:
-    """Z read three ways; any disagreement refuses (spec sec. 5.2)."""
+def read_impedance(text: str, label: str, source: dict | None = None) -> complex:
+    """Z read three ways; any disagreement refuses (spec sec. 5.2). `source` is
+    `named_source`'s: the row to read among several."""
     lines = text.split("\n")
     heads = _section(lines, "ANTENNA INPUT PARAMETERS")
     if not heads:
         raise Refusal(f"{label}: no ANTENNA INPUT PARAMETERS block")
     rows = series.impedances(text)
-    if len(heads) != 1 or len(rows) != 1:
-        raise Refusal(f"{label}: {len(rows)} feedpoint rows in {len(heads)} blocks; exactly one is required")
-    za = complex(*rows[0])
-    f = lines[heads[0] + 3].split()
+    want = source["rows"] if source else 1
+    if len(heads) != 1 or len(rows) != want:
+        raise Refusal(f"{label}: {len(rows)} feedpoint rows in {len(heads)} blocks; exactly "
+                      f"{'one' if want == 1 else want} is required")
+    table = [l.split() for l in lines[heads[0] + 3:heads[0] + 3 + want]]
+    k = 0
+    if source:
+        hits = [i for i, f in enumerate(table) if f[:2] == [str(source["tag"]), str(source["abs_seg"])]]
+        if len(hits) != 1:
+            raise Refusal(f"{label}: {len(hits)} feedpoint rows on tag {source['tag']} "
+                          f"segment {source['abs_seg']}; exactly one is required")
+        k = hits[0]
+    za = complex(*rows[k])
+    f = table[k]
     zb = complex(float(f[6]), float(f[7]))
     v, i = complex(float(f[2]), float(f[3])), complex(float(f[4]), float(f[5]))
     if za != zb:
@@ -361,7 +411,7 @@ def parse_point(text: str, exp: dict, label: str) -> complex:
     check_echo(text, exp, label)
     if exp["observable"] == "i-centre":
         return read_current(text, (exp["segments"] + 1) // 2, label)
-    return read_impedance(text, label)
+    return read_impedance(text, label, exp["source"])
 
 
 def run_point(run, scratch: Path, k: int, keep: Path | None) -> dict:
@@ -691,11 +741,6 @@ def cmd_run(args):
     prov = provenance(args.families_file, [DATA / f["deck"] for f in fams if f["kind"] != "alias"])
     path = args.limits
     limits = json.loads(path.read_text()) if path.is_file() else {"schema": 1, "families": {}}
-    if limits.get("provenance"):
-        # a merged file never claims one provenance for runs made apart
-        for e in limits["families"].values():
-            e.setdefault("provenance", limits["provenance"])
-        limits.pop("provenance")
     for fam in fams:
         fid = fam["id"]
         if fid in errors:
@@ -808,8 +853,8 @@ def cmd_check(args):
             flags = ladder_flags(fam["ladder"], fam["short"], fid)
             key = "n" if fam["kind"] == "uniform" else "s"
             got = [p[key] for p in e["ladder"]]
-            if got != fam["ladder"]:
-                errs.append(f"{fid}: ladder {got} against families.json {fam['ladder']}")
+            if got != ladder_segments(fam):
+                errs.append(f"{fid}: ladder {got} against families.json {ladder_segments(fam)}")
                 continue
             ek = None
             if fam.get("ek_ladder"):

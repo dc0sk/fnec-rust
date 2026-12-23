@@ -920,6 +920,7 @@ mod tests {
         .expect("parses")
         .deck;
         let segs = crate::build_geometry(&deck).expect("geometry");
+        crate::f15_like::assert_not_family_like(&deck, &segs, FREQ);
         let zero = vec![Complex64::new(0.0, 0.0); segs.len()];
         let mut z = crate::assemble_z_matrix(&segs, FREQ);
         let r = crate::solve_hallen_routed(
