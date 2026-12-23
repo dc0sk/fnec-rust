@@ -234,7 +234,6 @@ with tempfile.TemporaryDirectory(prefix="hgrt") as tmp:
             change(refs["added"])
         (d / "refs.json").write_text(json.dumps(refs))
         expect(f"8: an `added` run, {label}", script("check", "--data", str(d)), 1)
-    expect("8: --new-only with nothing new", script("run", "--new-only", "--data", str(DATA)), 1)
 
     # 9. A stub nec2c printing on stderr with exit 0; no nec2c on PATH.
     STUB = """#!/bin/sh
@@ -257,6 +256,8 @@ exit 0
     env = dict(os.environ, PATH=str(tmp / "empty"))
     expect("9: run without nec2c", script("run", "--data", str(d), env=env), 2)
     expect("9: refs.json untouched", (d / "refs.json").read_bytes(), (DATA / "refs.json").read_bytes())
+    # Decided before nec2c is looked for: 1 here can only be that refusal (CI has no nec2c).
+    expect("9: --new-only with nothing new", script("run", "--new-only", "--data", str(d), env=env), 1)
 
 if failures:
     print(f"test-hallen-gate-refs: {len(failures)} failure(s)", file=sys.stderr)

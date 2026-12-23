@@ -615,11 +615,6 @@ def cmd_run(args):
     errs = compare_decks(gen, args.data) + check_twins(rows, gen)
     if errs:
         raise Refusal("; ".join(errs[:5]) + (f" (and {len(errs) - 5} more)" if len(errs) > 5 else ""))
-    if shutil.which("nec2c") is None:
-        raise Missing("nec2c is not on PATH")
-    prov = provenance(args.data, fams)
-    if prov["script_dirty"] is not False:
-        raise Refusal("the scripts or the gate data differ from HEAD (script_dirty): commit them first")
     planned = plan(rows, gen, limits, fams)
     stored = None
     if args.new_only:
@@ -627,6 +622,11 @@ def cmd_run(args):
         planned = {rid: e for rid, e in planned.items() if rid not in stored["rows"]}
         if not planned:
             raise Refusal("--new-only: refs.json has every row")
+    if shutil.which("nec2c") is None:
+        raise Missing("nec2c is not on PATH")
+    prov = provenance(args.data, fams)
+    if prov["script_dirty"] is not False:
+        raise Refusal("the scripts or the gate data differ from HEAD (script_dirty): commit them first")
     todo = [(rid, e) for rid, e in planned.items() if e["no_reference"] is None and e["twin"] is None]
     t0 = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="hgr") as tmp:
