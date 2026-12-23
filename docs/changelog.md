@@ -23,8 +23,11 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   with voltage sources, `EX 4`, loads and networks as on a straight one; **its results
   differ from the default**. The current runs straight across a bend and each bend adds
   two conditions, one scalar potential and the jump of the tangential vector potential.
-  On two λ/2 wires bent by 35° at two thirds of their length it reads 0.43 to 0.96 Ω
-  from nec2c's converged value where `pulse` reads 1.58 to 3.65 Ω. Loads, `EX 4` and
+  On a λ/2 wire bent by 35° at two thirds of its length, fed at two places, it reads
+  0.43 to 0.96 Ω from nec2c's converged value where `pulse` reads 1.58 to 3.65 Ω. On an
+  L, a U, a Z and an inverted V (16 decks), whose required accuracy was committed before
+  they were solved, it is closer than `pulse` on every deck and met the requirement on
+  all 15 that could be judged. Loads, `EX 4` and
   networks on a bent wire are covered by identity tests, not by a gate family. The
   refusal `conductor-paths` is gone: two separate wires are `several-conductors`, and a
   straight piece of one segment is refused as `one-segment-section` (new). FND-278's
