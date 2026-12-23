@@ -3931,11 +3931,8 @@ fn no_reserved_row_is_started_without_a_result_or_its_one_run() {
             .map(|r| &r.id)
             .collect();
         assert_eq!(hit, own, "started under {name:?}");
-        // P9A alone, until its one run (PR 9c): P9C, whose route solves too, has its result.
-        assert!(
-            own.is_empty() || name == Some("P9A"),
-            "open and solving: {name:?} {own:?}"
-        );
+        // None today: P9C and P9A, the ones whose routes solve, have their results.
+        assert!(own.is_empty(), "open and solving: {name:?} {own:?}");
     }
 
     // One injected row per class, listed by nobody, then by an open registration, then
