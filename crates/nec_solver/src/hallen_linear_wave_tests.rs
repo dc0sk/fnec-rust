@@ -381,3 +381,253 @@ fn a_receive_plan_answers_every_direction_as_its_own_solve() {
         assert_eq!(seen.len(), 6);
     }
 }
+
+/// `∫ I_tx E_t ds` over the deck, the current `I_tx` of a unit source and the wave's own
+/// field along each segment, written here from the angles (not from the product's field):
+/// `E = θ̂ cos η + φ̂ sin η` times `exp(+jk r̂·r)`. The pulse current is a step per
+/// segment, taken at its midpoint; the linear one is a line from midpoint to midpoint
+/// along the path, a bend included, and falls to zero at the two tips.
+///
+/// The currents are the ones the report lists, one per segment of the deck: a refined
+/// tip's flanks are left out, as in the values registered for P9W.
+fn reaction(segs: &[Segment], i_tx: &[Complex64], wave: [f64; 3], basis: HallenBasis) -> Complex64 {
+    let [theta, phi, eta] = wave.map(f64::to_radians);
+    let k = 2.0 * std::f64::consts::PI * F / C0;
+    let r = [
+        theta.sin() * phi.cos(),
+        theta.sin() * phi.sin(),
+        theta.cos(),
+    ];
+    let e: [f64; 3] = std::array::from_fn(|i| {
+        let th = [
+            theta.cos() * phi.cos(),
+            theta.cos() * phi.sin(),
+            -theta.sin(),
+        ];
+        let ph = [-phi.sin(), phi.cos(), 0.0];
+        th[i] * eta.cos() + ph[i] * eta.sin()
+    });
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    // Simpson over half a segment, 16 intervals: 1e-11 of it at these lengths.
+    const STEPS: u32 = 16;
+    let simpson = (0..=STEPS).map(|m| {
+        let w = if m == 0 || m == STEPS {
+            1.0
+        } else {
+            f64::from(2 + 2 * (m % 2))
+        };
+        (f64::from(m) / f64::from(STEPS), w / f64::from(3 * STEPS))
+    });
+    let simpson: Vec<(f64, f64)> = simpson.collect();
+    // Each deck segment's start, direction and length, and its current.
+    let pieces: Vec<([f64; 3], [f64; 3], f64, Complex64)> = segs
+        .iter()
+        .filter(|s| s.is_deck_segment())
+        .map(|s| {
+            let (u, l) = (s.direction, s.deck_length());
+            let start = std::array::from_fn(|i| s.midpoint[i] - 0.5 * l * u[i]);
+            (start, u, l, i_tx[s.global_index])
+        })
+        .collect();
+    for pair in segs.windows(2) {
+        let gap = (0..3).map(|i| (pair[0].end[i] - pair[1].start[i]).abs());
+        assert!(gap.fold(0.0, f64::max) < 1e-6, "one path, written along it");
+    }
+    let mut sum = Complex64::new(0.0, 0.0);
+    for (n, &(start, u, length, i_here)) in pieces.iter().enumerate() {
+        let field = |t: f64| {
+            let at = std::array::from_fn(|i| start[i] + u[i] * t);
+            Complex64::from_polar(dot(e, u), k * dot(r, at))
+        };
+        if basis == HallenBasis::Pulse {
+            sum += i_here * field(0.5 * length) * length;
+            continue;
+        }
+        // The current at an end of the segment: on the line to the neighbour's midpoint,
+        // or zero at a tip. The decks here are one path, written along it.
+        let at_end = |m: Option<usize>| match m {
+            Some(m) => {
+                let (_, _, other, there) = pieces[m];
+                (i_here * other + there * length) / (other + length)
+            }
+            None => Complex64::new(0.0, 0.0),
+        };
+        let before = at_end(n.checked_sub(1));
+        let after = at_end((n + 1 < pieces.len()).then_some(n + 1));
+        for (from, a, b) in [(0.0, before, i_here), (0.5, i_here, after)] {
+            for &(x, w) in &simpson {
+                let i = a + (b - a) * x;
+                sum += i * field((from + 0.5 * x) * length) * (w * 0.5 * length);
+            }
+        }
+    }
+    sum
+}
+
+/// `|I_rx − ∫ I_tx E_t ds| / |I_rx|` at the segment `at`, both solved in `basis`.
+fn reciprocity_defect(
+    gws: &str,
+    load: &str,
+    at: (u32, u32),
+    wave: [f64; 3],
+    basis: HallenBasis,
+) -> f64 {
+    let [theta, phi, eta] = wave;
+    let rx = solve(
+        &deck(gws, FREE, load, &format!("EX 1 1 1 0 {theta} {phi} {eta}")),
+        basis,
+    );
+    let tx = solve(
+        &deck(gws, FREE, load, &format!("EX 0 {} {} 0 1 0", at.0, at.1)),
+        basis,
+    );
+    let i = rx.r.currents[rx.at(at)];
+    let volts = reaction(&tx.segs, &tx.r.currents, wave, basis);
+    (i - volts).norm() / i.norm()
+}
+
+/// `gws` with each card's segments multiplied by the odd `s`; [`fine`] is the segment
+/// that keeps the midpoint of base segment `j`.
+fn refined(gws: &str, s: u32) -> String {
+    gws.lines()
+        .map(|l| {
+            let mut f: Vec<String> = l.split_whitespace().map(String::from).collect();
+            f[2] = (f[2].parse::<u32>().expect("segments") * s).to_string();
+            f.join(" ") + "\n"
+        })
+        .collect()
+}
+
+fn fine(j: u32, s: u32) -> u32 {
+    (j - 1) * s + s.div_ceil(2)
+}
+
+/// T2 (PR 9 spec §19, §19.R R2, R8): the current a wave drives at a segment is
+/// `+∫ I_tx E_t ds`, `I_tx` the current of 1 V there. Off the centre of DW-a's wire, on
+/// DW-v, and on DW-a's wire with a load beside a tip; at the centre of a symmetric wire
+/// two mirrored directions give one current, and a wrong sign of the phase is unseen.
+/// The two sides agree in the limit, not on a mesh: the defect falls at each of three
+/// meshes and is inside the antenna's own C1 on the two C1 has (DW-a 0.02062 and 0.01445,
+/// DW-v 0.03900 and 0.02594 of the current, spec §7 and §19.R R10).
+#[test]
+fn a_received_current_is_the_reaction_of_the_transmit_current() {
+    type Case<'a> = (
+        &'a str,
+        &'a str,
+        Option<(u32, &'a str)>,
+        (u32, u32),
+        [f64; 3],
+        [f64; 2],
+    );
+    let a = [0.02062, 0.01445];
+    let v = [0.03900, 0.02594];
+    let cases: [Case; 5] = [
+        ("DW-a off centre", WIRE, None, (1, 4), [45.0, 0.0, 0.0], a),
+        (
+            "DW-a off centre, from below",
+            WIRE,
+            None,
+            (1, 4),
+            [120.0, 0.0, 0.0],
+            a,
+        ),
+        ("DW-v", VEE, None, (2, 4), [60.0, 20.0, 0.0], v),
+        (
+            "DW-v, other polarisation",
+            VEE,
+            None,
+            (1, 3),
+            [40.0, 70.0, 35.0],
+            v,
+        ),
+        (
+            "DW-a loaded",
+            WIRE,
+            Some((2, "50 20")),
+            (1, 6),
+            [45.0, 0.0, 0.0],
+            a,
+        ),
+    ];
+    let mut failures = Vec::new();
+    for (name, gws, load, (tag, j), wave, bound) in cases {
+        for basis in BASES {
+            let d = [1, 3, 9].map(|s| {
+                let load = load.map_or(String::new(), |(at, z)| {
+                    format!("LD 4 1 {0} {0} {z}\n", fine(at, s))
+                });
+                reciprocity_defect(&refined(gws, s), &load, (tag, fine(j, s)), wave, basis)
+            });
+            println!(
+                "T2 {name}, {basis:?}: {:.3e} {:.3e} {:.3e} at 1, 3 and 9 times the mesh",
+                d[0], d[1], d[2]
+            );
+            if basis == HallenBasis::Pulse {
+                continue;
+            }
+            if !(d[0] < bound[0] && d[1] < bound[1]) {
+                failures.push(format!("{name}: {d:?} not inside {bound:?}"));
+            }
+            if !(d[2] < d[1] && d[1] < d[0]) {
+                failures.push(format!("{name}: {d:?} does not fall"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// P9W's tolerance (PR 9 spec §19.R R1): the reciprocity defect at the centre of F1's
+/// wire, which is DW-a's, on the four meshes of the gate's receiving antenna, under waves
+/// 45°, 55° and 65° from the wire. The rule, fixed before any linear defect was measured:
+/// twice the largest of a mesh's three, rounded up to two digits, one number per mesh.
+/// It is written in the gate's `holdout.toml`; here each is computed again.
+///
+/// Three of the four are above the 0.0019 the registration allows, so P9W is judged by its
+/// clauses (Version B). The defect is nearly the same in every direction and is `(kh)²/12`,
+/// 3.66e-3 and 8.6e-4 at the two spacings `h`: what a line between midpoints loses of the
+/// area under a cosine.
+#[test]
+fn the_registered_tolerance_of_the_receiving_antenna_follows_its_rule() {
+    let decks = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../apps/nec-cli/tests/data/hallen-gate/decks");
+    let registered = [
+        ("U.n15", 8.2e-3),
+        ("U.n31", 2.0e-3),
+        ("T27.n15", 7.4e-3),
+        ("T27.n31", 1.8e-3),
+    ];
+    for (mesh, want) in registered {
+        // F1, the transmit antenna: no deck of the receiving one is read.
+        let text = std::fs::read_to_string(decks.join(format!("F1.{mesh}.nec"))).expect("F1");
+        let of = |card: &str| -> String {
+            let lines = text.lines().filter(|l| l.starts_with(card));
+            lines.map(|l| format!("{l}\n")).collect()
+        };
+        let source = of("EX");
+        let f: Vec<u32> = source
+            .split_whitespace()
+            .skip(1)
+            .take(3)
+            .map(|x| x.parse().expect("an integer"))
+            .collect();
+        assert_eq!(f[0], 0, "{source}");
+        for basis in BASES {
+            let d = [45.0, 55.0, 65.0]
+                .map(|t| reciprocity_defect(&of("GW"), "", (f[1], f[2]), [t, 0.0, 0.0], basis));
+            let twice = 2.0 * d.into_iter().fold(0.0, f64::max);
+            let unit = 10f64.powf(twice.log10().floor() - 1.0);
+            let tau = (twice / unit).ceil() * unit;
+            println!(
+                "tau {mesh}, {basis:?}: {:.4e} {:.4e} {:.4e}, twice the largest {twice:.4e}, \
+                 rounded up {tau:.1e}",
+                d[0], d[1], d[2]
+            );
+            if basis == HallenBasis::Linear {
+                assert!(
+                    (tau - want).abs() < 1e-9,
+                    "{mesh}: {tau:e}, registered {want:e}"
+                );
+            }
+        }
+    }
+}
