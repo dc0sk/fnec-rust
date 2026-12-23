@@ -424,7 +424,8 @@ pub fn hallen_route(deck: &NecDeck, segs: &[Segment]) -> HallenRoute {
 /// grounded riser of a single piece is, doubled, a section of two that symmetry makes
 /// one, so row 5 is judged on the sections as the deck has them (PR 9 spec §15.9).
 ///
-/// Rows 4 and 5 are [`crate::hallen_linear::linear_path`]'s, which the route is built
+/// Row 4 is refused here alone: [`crate::hallen_linear::PathLinear::new`] builds several
+/// conductors. Row 5 is [`crate::hallen_linear::linear_paths`]'s, which the route is built
 /// from. `conductor-paths` was a row until PR 8, `pec-contact` until PR 9b.
 ///
 /// Loads, a current source and networks have no row (PR 7): each is a gap at a
@@ -455,7 +456,10 @@ fn linear_unimplemented(deck: &NecDeck, segs: &[Segment]) -> Option<&'static str
     } else if route.graph {
         Some("section-graph")
     } else {
-        crate::hallen_linear::linear_path(segs).err()
+        match build_conductor_paths(segs).as_deref() {
+            Some([p]) if p.segs.len() >= 2 => crate::hallen_linear::linear_paths(segs).err(),
+            _ => Some("several-conductors"),
+        }
     }
 }
 
@@ -2257,7 +2261,7 @@ fn solve_hallen_routed_inner(
     // The coordinate of the basis that runs: the linear route's own path, else the
     // pulse route's.
     let stamp_paths = match &linear {
-        Some(l) => Some(std::slice::from_ref(l.path())),
+        Some(l) => Some(l.paths()),
         None => paths.as_deref(),
     };
     crate::stamps::stamp_hallen_load_columns(z_mat, segs, freq_hz, loads, stamp_paths);
@@ -4085,7 +4089,7 @@ pub(crate) mod linear_port_tests {
     fn z_by_lu(s: &Solved, feed: (u32, u32)) -> Complex64 {
         let route = PathLinear::new(&s.segs, F, &s.loads).expect("one path");
         let mut z = route.matrix();
-        let paths = std::slice::from_ref(route.path());
+        let paths = route.paths();
         crate::stamps::stamp_hallen_load_columns(&mut z, &s.segs, F, &s.loads, Some(paths));
         for &(row, col, x) in route.corner() {
             z.add_to_entry(row, col, x);
@@ -4093,14 +4097,14 @@ pub(crate) mod linear_port_tests {
         let sources = [(s.at(feed), ONE)];
         let v = route.midpoint_vectors(&sources);
         let extra = route.extra_rows(&sources);
-        let starts = section_starts(&s.segs, route.path());
+        let starts = section_starts(&s.segs, &route.paths()[0]);
         let (n, sections) = (s.segs.len(), starts.len() - 1);
         let cols = n + 2 * sections;
         assert_eq!(n + extra.len(), cols, "the system is square");
         let mut m = vec![vec![Complex64::new(0.0, 0.0); cols]; cols];
         let mut y = v.rhs.clone();
         for (g, w) in starts.windows(2).enumerate() {
-            for &i in &route.path().segs[w[0]..w[1]] {
+            for &i in &route.paths()[0].segs[w[0]..w[1]] {
                 for (j, e) in m[i].iter_mut().enumerate().take(n) {
                     *e = z.get(i, j);
                 }
@@ -4324,8 +4328,8 @@ pub(crate) mod linear_port_tests {
         let n = s.segs.len();
         let route = PathLinear::new(&s.segs, F, &s.loads).expect("one path");
         let mut z = route.matrix();
-        let path = route.path();
-        let paths = std::slice::from_ref(path);
+        let paths = route.paths();
+        let path = &paths[0];
         crate::stamps::stamp_hallen_load_columns(&mut z, &s.segs, F, &s.loads, Some(paths));
         for &(row, col, x) in route.corner() {
             z.add_to_entry(row, col, x);
@@ -4490,7 +4494,7 @@ pub(crate) mod linear_port_tests {
             let a = solve(&text, HallenBasis::Linear);
             let (segs, sources) = (&a.segs, [(a.at(feed), ONE)]);
             let route = PathLinear::new(segs, F, &[]).expect("one path");
-            let cols = crate::hallen_linear::hat_columns(segs, route.path());
+            let cols = crate::hallen_linear::hat_columns(segs, route.paths());
             let b_with = |points: u32| -> Complex64 {
                 // Entry j of the load's share of a row at `z`.
                 let share = |z: f64, j: usize| -> Complex64 {

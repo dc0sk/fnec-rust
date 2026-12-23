@@ -66,7 +66,8 @@ use crate::matrix::ZMatrix;
 /// own sense.
 pub(crate) type HatColumn = Vec<(usize, [f64; 3])>;
 
-/// The pinned hat columns of one conductor path, by deck index.
+/// The pinned hat columns of the conductor paths `paths`, by deck index. A hat never
+/// leaves its own conductor.
 ///
 /// In walk order, with `v(a, b) = h_a / (h_a + h_b)`, column `j` carries
 /// `[0, 0, v(j−1, j)]` on piece `j − 1`, `[v(j−1, j), 1, v(j+1, j)]` on piece `j` (0 at
@@ -75,10 +76,18 @@ pub(crate) type HatColumn = Vec<(usize, [f64; 3])>;
 /// the two signs, and the start and end swapped on a piece walked in reverse: the only
 /// place a sign enters the fill. The order of the entries — previous neighbour, next
 /// neighbour, own piece — is the order the sums are taken in.
-pub(crate) fn hat_columns(segs: &[Segment], path: &ConductorPath) -> Vec<HatColumn> {
+pub(crate) fn hat_columns(segs: &[Segment], paths: &[ConductorPath]) -> Vec<HatColumn> {
+    let mut cols = vec![HatColumn::new(); segs.len()];
+    for path in paths {
+        path_hats(segs, path, &mut cols);
+    }
+    cols
+}
+
+/// [`hat_columns`] of one path, into `cols`.
+fn path_hats(segs: &[Segment], path: &ConductorPath, cols: &mut [HatColumn]) {
     let n = path.segs.len();
     let h: Vec<f64> = path.segs.iter().map(|&m| segs[m].length).collect();
-    let mut cols = vec![HatColumn::new(); segs.len()];
     for j in 0..n {
         // `w` in walk sense, on the piece at position `p`.
         let entry = |p: usize, w: [f64; 3]| {
@@ -104,7 +113,6 @@ pub(crate) fn hat_columns(segs: &[Segment], path: &ConductorPath) -> Vec<HatColu
         }
         col.push(entry(j, own));
     }
-    cols
 }
 
 /// One row of the linear system at an observer: entry `j` is column `j`'s
@@ -143,28 +151,24 @@ pub(crate) struct ExtraRow {
     pub(crate) rhs: Complex64,
 }
 
-/// The one path of `segs` the linear route solves, or the slug of what it is instead:
-/// `several-conductors` for anything but one open chain of two or more pieces (user
-/// decision D1 of 2026-12-21: no family of several is registered), and
-/// `one-segment-section` for a chain with a straight section of a single piece, one
-/// collocation point for two constants (PR 8 decision D7: unexamined, so refused).
-pub(crate) fn linear_path(segs: &[Segment]) -> Result<ConductorPath, &'static str> {
-    let mut paths = crate::geometry::build_conductor_paths(segs).unwrap_or_default();
-    match paths.pop() {
-        Some(p) if paths.is_empty() && p.segs.len() >= 2 => {
-            let starts = crate::hallen_session::section_starts(segs, &p);
-            if crate::hallen_session::sections_fit(&starts) {
-                Ok(p)
-            } else {
-                Err("one-segment-section")
-            }
-        }
-        _ => Err("several-conductors"),
+/// The conductor paths of `segs`, each an open chain, or the slug of what the linear
+/// route does not solve: `unsupported-topology` where they do not decompose into open
+/// chains (or there is none), and `one-segment-section` where a conductor has a straight
+/// section of a single piece, one collocation point for two constants (PR 8 decision D7:
+/// unexamined, so refused). A conductor of one piece is such a section.
+pub(crate) fn linear_paths(segs: &[Segment]) -> Result<Vec<ConductorPath>, &'static str> {
+    let paths = crate::geometry::build_conductor_paths(segs).unwrap_or_default();
+    if paths.is_empty() {
+        Err("unsupported-topology")
+    } else if has_single_piece_section(segs) {
+        Err("one-segment-section")
+    } else {
+        Ok(paths)
     }
 }
 
 /// Whether a conductor path of `segs` has a straight section of a single piece. Asked of
-/// a grounded deck's own segments, where [`linear_path`] sees the doubled structure's: a
+/// a grounded deck's own segments, where [`linear_paths`] sees the doubled structure's: a
 /// one-piece riser and its image are one section of two pieces there (PR 9 spec §15.9).
 pub(crate) fn has_single_piece_section(segs: &[Segment]) -> bool {
     crate::geometry::build_conductor_paths(segs)
@@ -338,32 +342,33 @@ fn section_corner(
 pub(crate) struct PathLinear<'a> {
     segs: &'a [Segment],
     k: f64,
-    /// The path, its arc lengths measured from the mean of its first and last
-    /// midpoints': the homogeneous origin.
-    path: ConductorPath,
+    /// The conductor paths, the arc lengths of each measured from the mean of its own
+    /// first and last midpoints': its homogeneous origin.
+    paths: Vec<ConductorPath>,
     cols: Vec<HatColumn>,
-    /// The section of each piece, by deck index.
+    /// The section of each piece, by deck index: the sections of every conductor are
+    /// numbered in one sequence, a conductor's after those of the ones before it.
     section_of: Vec<usize>,
     /// The midpoint of each piece, by deck index.
     midpoints: Vec<Site>,
     /// The transverse term of the midpoint rows, `(row, column, value)` in deck order.
     corner: Vec<(usize, usize, Complex64)>,
-    /// The free tips, in walk order, and their rows' entries, loads and transverse term
-    /// included.
-    tips: [(Site, Vec<Complex64>); 2],
-    /// The two rows at each bend, in walk order. No source, load or port enters them:
+    /// The free tips, two per conductor in walk order, and their rows' entries, loads and
+    /// transverse term included.
+    tips: Vec<(Site, Vec<Complex64>)>,
+    /// The two rows at each bend, by conductor in walk order. No source, load or port enters them:
     /// its term is one function along the path, continuous at the node with its slope.
     nodes: Vec<ExtraRow>,
 }
 
 impl<'a> PathLinear<'a> {
-    /// The route for the one conductor path of `segs` with the per-segment series
-    /// impedances `loads` (ohms; the diagonal every frontend builds, `LD` and
-    /// `--loads-config` alike), or [`linear_path`]'s slug.
+    /// The route for the conductors of `segs` with the per-segment series impedances
+    /// `loads` (ohms; the diagonal every frontend builds, `LD` and `--loads-config`
+    /// alike), or [`linear_paths`]'s slug.
     ///
     /// The matrix it is solved with is [`Self::matrix`]'s, its midpoint rows stamped by
     /// the call every Hallén matrix takes ([`crate::stamps::stamp_hallen_load_columns`])
-    /// on [`Self::path`]. The tip rows are not rows of that matrix, so their share is
+    /// on [`Self::paths`]. The tip rows are not rows of that matrix, so their share is
     /// added here: a load is a gap of `−Z_p·I_p` at piece `p`'s midpoint, where the
     /// current is the unknown `I_p` itself, and it enters every row at that piece's
     /// column.
@@ -373,33 +378,68 @@ impl<'a> PathLinear<'a> {
         loads: &[Complex64],
     ) -> Result<Self, &'static str> {
         let k = 2.0 * std::f64::consts::PI * freq_hz / C0;
-        let mut path = linear_path(segs)?;
-        let n = path.segs.len();
-        let origin = (path.s_mid[0] + path.s_mid[n - 1]) / 2.0;
-        path.s_mid.iter_mut().for_each(|s| *s -= origin);
-        let cols = hat_columns(segs, &path);
-        let starts = crate::hallen_session::section_starts(segs, &path);
+        let mut paths = linear_paths(segs)?;
+        for path in &mut paths {
+            let origin = (path.s_mid[0] + path.s_mid[path.segs.len() - 1]) / 2.0;
+            path.s_mid.iter_mut().for_each(|s| *s -= origin);
+        }
+        let cols = hat_columns(segs, &paths);
+        let starts: Vec<Vec<usize>> = paths
+            .iter()
+            .map(|p| crate::hallen_session::section_starts(segs, p))
+            .collect();
         let mut section_of = vec![0; segs.len()];
-        for (x, w) in starts.windows(2).enumerate() {
-            for &m in &path.segs[w[0]..w[1]] {
+        let sections = paths.iter().zip(&starts).flat_map(|(path, starts)| {
+            starts
+                .windows(2)
+                .map(|w| &path.segs[w[0]..w[1]])
+                .collect::<Vec<_>>()
+        });
+        for (x, pieces) in sections.enumerate() {
+            for &m in pieces {
                 section_of[m] = x;
             }
         }
-
-        let site = |i: usize, side: f64| site_at(segs, &path, &section_of, i, side);
-        let mut midpoints = vec![site(0, 0.0); segs.len()];
-        for (i, &m) in path.segs.iter().enumerate() {
-            midpoints[m] = Site {
-                obs: Observer::midpoint_of(&segs[m]),
-                sign: path.signs[i],
-                ..site(i, 0.0)
-            };
+        // Every piece is on a path; the first site only fills the list.
+        let mut midpoints = vec![site_at(segs, &paths[0], &section_of, 0, 0.0); segs.len()];
+        for path in &paths {
+            for (i, &m) in path.segs.iter().enumerate() {
+                midpoints[m] = Site {
+                    obs: Observer::midpoint_of(&segs[m]),
+                    sign: path.signs[i],
+                    ..site_at(segs, path, &section_of, i, 0.0)
+                };
+            }
         }
+        let mut route = Self {
+            segs,
+            k,
+            paths: Vec::new(),
+            cols,
+            section_of,
+            midpoints,
+            corner: Vec::new(),
+            tips: Vec::new(),
+            nodes: Vec::new(),
+        };
+        for (path, starts) in paths.iter().zip(&starts) {
+            route.add_conductor(path, starts, loads);
+        }
+        route.paths = paths;
+        Ok(route)
+    }
+
+    /// The rows of one conductor beyond its midpoints', and the transverse term of all of
+    /// them. `starts` are its [`crate::hallen_session::section_starts`].
+    fn add_conductor(&mut self, path: &ConductorPath, starts: &[usize], loads: &[Complex64]) {
+        let (segs, k, n) = (self.segs, self.k, path.segs.len());
+        let (cols, section_of, midpoints) = (&self.cols, &self.section_of, &self.midpoints);
+        let site = |i: usize, side: f64| site_at(segs, path, section_of, i, side);
         let mut tips = [site(0, -1.0), site(n - 1, 1.0)].map(|t| {
-            let mut row = row_at(&t.obs, segs, &cols, k);
+            let mut row = row_at(&t.obs, segs, cols, k);
             for (p, &z_load) in loads.iter().enumerate().take(n) {
                 if z_load != Complex64::new(0.0, 0.0) {
-                    row[p] += gap_at(&midpoints, &t, p, z_load, k);
+                    row[p] += gap_at(midpoints, &t, p, z_load, k);
                 }
             }
             (t, row)
@@ -410,21 +450,19 @@ impl<'a> PathLinear<'a> {
         // which is a tip or the next bend. A node referenced from both sides has no
         // entry in `far`.
         let zero = Complex64::new(0.0, 0.0);
-        let mut corner = Vec::new();
         let mut far: Vec<Option<(Vec<Complex64>, Vec<Complex64>)>> = Vec::new();
         let last = starts.len() - 2;
         for (x, w) in starts.windows(2).enumerate() {
-            let ends = section_ends(segs, &path, &section_of, &starts, x);
-            let targets = ends.targets(&path, &(w[0]..w[1]), &midpoints);
-            let Some((mut rows, sin)) = section_corner(segs, &cols, &ends.frame, k, &targets)
-            else {
+            let ends = section_ends(segs, path, section_of, starts, x);
+            let targets = ends.targets(path, &(w[0]..w[1]), midpoints);
+            let Some((mut rows, sin)) = section_corner(segs, cols, &ends.frame, k, &targets) else {
                 far.push(None);
                 continue;
             };
             let end = rows.pop().expect("the section's other end");
             for (&m, row) in path.segs[w[0]..w[1]].iter().zip(&rows) {
                 let sign = midpoints[m].sign;
-                corner.extend(
+                self.corner.extend(
                     (0..segs.len())
                         .filter(|&j| row[j] != zero)
                         .map(|j| (m, j, row[j] * sign)),
@@ -441,7 +479,8 @@ impl<'a> PathLinear<'a> {
             far.push((x > 0 && x < last).then_some((end, sin)));
         }
 
-        let mut nodes = Vec::new();
+        // The conductor's first section among all.
+        let base = section_of[path.segs[0]];
         for (a, &start) in starts[1..=last].iter().enumerate() {
             let (before, after) = (site(start - 1, 1.0), site(start, -1.0));
             // One node, one radius: with one tangent the jump row below then vanishes, and
@@ -456,7 +495,7 @@ impl<'a> PathLinear<'a> {
                     dir,
                     radius,
                 };
-                row_at(&obs, segs, &cols, k)
+                row_at(&obs, segs, cols, k)
             };
             let mut jump: Vec<Complex64> = seen(before.obs.dir)
                 .iter()
@@ -472,28 +511,18 @@ impl<'a> PathLinear<'a> {
                 potential.clone_from(sin);
             }
             let (sin, cos) = (k * before.s).sin_cos();
-            nodes.push(ExtraRow {
+            self.nodes.push(ExtraRow {
                 row: potential,
-                terms: vec![(a, sin, -cos), (a + 1, -sin, cos)],
+                terms: vec![(base + a, sin, -cos), (base + a + 1, -sin, cos)],
                 rhs: zero,
             });
-            nodes.push(ExtraRow {
+            self.nodes.push(ExtraRow {
                 row: jump,
-                terms: vec![(a, cos, sin), (a + 1, -cos, -sin)],
+                terms: vec![(base + a, cos, sin), (base + a + 1, -cos, -sin)],
                 rhs: zero,
             });
         }
-        Ok(Self {
-            segs,
-            k,
-            path,
-            cols,
-            section_of,
-            midpoints,
-            corner,
-            tips,
-            nodes,
-        })
+        self.tips.extend(tips);
     }
 
     /// The transverse term of the midpoint rows: what the solve and the residual add to
@@ -502,9 +531,10 @@ impl<'a> PathLinear<'a> {
         &self.corner
     }
 
-    /// The path the route solves on, in its own frame: what the loads are stamped on.
-    pub(crate) fn path(&self) -> &ConductorPath {
-        &self.path
+    /// The paths the route solves on, each in its own frame: what the loads are stamped
+    /// on, so all of them, or a load would reach a conductor it is not on.
+    pub(crate) fn paths(&self) -> &[ConductorPath] {
+        &self.paths
     }
 
     /// The matrix of the route, unloaded: row `i` at piece `i`'s midpoint, column `j`
@@ -560,8 +590,8 @@ impl<'a> PathLinear<'a> {
         out
     }
 
-    /// The rows beyond the matrix's for the delta gaps `sources`: the two tip rows, then
-    /// the two rows of each bend, in walk order.
+    /// The rows beyond the matrix's for the delta gaps `sources`: the two tip rows of
+    /// each conductor, then the two rows of each bend, in walk order.
     pub(crate) fn extra_rows(&self, sources: &[(usize, Complex64)]) -> Vec<ExtraRow> {
         self.tips
             .iter()
@@ -579,10 +609,9 @@ impl<'a> PathLinear<'a> {
 
     /// The residual's row grouping ([`crate::hallen_session::ResidualInputs::grouping`]).
     pub(crate) fn grouping(&self) -> Result<Vec<(usize, usize)>, Vec<usize>> {
-        if self.path.is_trivial(self.segs) {
-            Ok(vec![(0, self.segs.len() - 1)])
-        } else {
-            Err(self.section_of.clone())
+        match self.paths.as_slice() {
+            [p] if p.is_trivial(self.segs) => Ok(vec![(0, self.segs.len() - 1)]),
+            _ => Err(self.section_of.clone()),
         }
     }
 
@@ -669,7 +698,7 @@ mod tests {
     }
 
     fn columns(segs: &[Segment]) -> Vec<HatColumn> {
-        hat_columns(segs, &linear_path(segs).expect("one conductor path"))
+        hat_columns(segs, &linear_paths(segs).expect("one conductor path"))
     }
 
     const FREQ: f64 = 14.0e6;
@@ -830,7 +859,7 @@ mod tests {
                     point: s.midpoint,
                     ..p.tips[0].0.obs
                 },
-                s: p.path.s_mid[i],
+                s: p.paths[0].s_mid[i],
                 ..p.tips[0].0
             };
             let row = row_at(&at.obs, &segs, &p.cols, p.k);
@@ -857,8 +886,8 @@ mod tests {
         let bare = route(&segs, &[]);
         let loaded = route(&segs, &loads);
         let entry = |at: &Site, p: usize| gap_at(&bare.midpoints, at, p, loads[p], bare.k);
-        let paths = std::slice::from_ref(bare.path());
-        let columns = crate::excitation::hallen_load_columns(&segs, FREQ, &loads, Some(paths));
+        let columns =
+            crate::excitation::hallen_load_columns(&segs, FREQ, &loads, Some(bare.paths()));
         assert_eq!(columns.iter().map(|(p, _)| *p).collect::<Vec<_>>(), [1, 7]);
         for (p, column) in &columns {
             for (m, at) in bare.midpoints.iter().enumerate() {

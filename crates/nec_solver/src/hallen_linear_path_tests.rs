@@ -74,7 +74,7 @@ fn uneven_chain() -> Vec<Segment> {
 /// The path-frame value at arc length `s` of the column of piece `j`, 1 A along the
 /// walk at its midpoint, on the piece at position `i`.
 fn phi_on(segs: &[Segment], p: &PathLinear, i: usize, j: usize, s: f64) -> f64 {
-    let path = p.path();
+    let path = &p.paths()[0];
     let sign_j = path.signs[path.segs.iter().position(|&m| m == j).expect("on the path")];
     let m = path.segs[i];
     let Some((_, w)) = p.cols[j].iter().find(|(q, _)| *q == m) else {
@@ -98,7 +98,7 @@ fn phi_on(segs: &[Segment], p: &PathLinear, i: usize, j: usize, s: f64) -> f64 {
 fn the_hats_are_the_interpolant_in_arc_length_across_every_bend() {
     let segs = uneven_chain();
     let p = PathLinear::new(&segs, F, &[]).expect("one path");
-    let path = p.path();
+    let path = &p.paths()[0];
     let n = path.segs.len();
     assert_eq!(p.section_of.iter().max(), Some(&2), "three sections");
     assert!(path.signs.iter().any(|s| *s < 0.0) && path.signs.iter().any(|s| *s > 0.0));
@@ -161,16 +161,16 @@ fn every_kind_of_row_is_the_midpoint_rows_functions_on_a_bent_path() {
         for &(i, j, x) in p.corner() {
             corner[i][j] = x;
         }
-        let starts = crate::hallen_session::section_starts(&segs, p.path());
+        let starts = crate::hallen_session::section_starts(&segs, &p.paths()[0]);
         assert_eq!(starts.len(), 4, "three sections");
         let mut checked = 0;
         for x in 0..3 {
             let pieces = starts[x]..starts[x + 1];
-            let ends = section_ends(&segs, p.path(), &p.section_of, &starts, x);
+            let ends = section_ends(&segs, &p.paths()[0], &p.section_of, &starts, x);
             for i in pieces.clone() {
-                let m = p.path().segs[i];
+                let m = p.paths()[0].segs[i];
                 // A tip's site, moved to the midpoint and written along the walk.
-                let sign = p.path().signs[i];
+                let sign = p.paths()[0].signs[i];
                 let at = Site {
                     obs: Observer {
                         point: segs[m].midpoint,
@@ -178,7 +178,7 @@ fn every_kind_of_row_is_the_midpoint_rows_functions_on_a_bent_path() {
                         radius: segs[m].radius,
                     },
                     section: x,
-                    s: p.path().s_mid[i],
+                    s: p.paths()[0].s_mid[i],
                     sign,
                 };
                 for (j, e) in row_at(&at.obs, &segs, &p.cols, p.k).iter().enumerate() {
@@ -189,7 +189,7 @@ fn every_kind_of_row_is_the_midpoint_rows_functions_on_a_bent_path() {
                 assert_eq!(sn.to_bits(), v.sin_vec[m].to_bits(), "sin {m}");
                 assert_eq!(bits(r), bits(v.rhs[m]), "rhs {m}");
                 // The transverse term, as the last target of the section's pass.
-                let mut targets = ends.targets(p.path(), &pieces, &p.midpoints);
+                let mut targets = ends.targets(&p.paths()[0], &pieces, &p.midpoints);
                 targets.push(ends.target(&at));
                 let (rows, _) = section_corner(&segs, &p.cols, &ends.frame, p.k, &targets)
                     .expect("a bent path has the term");
@@ -219,9 +219,9 @@ fn a_tip_row_carries_the_transverse_term_from_the_bend_to_the_tip() {
     let mut worst = 0.0_f64;
     for segs in [segments(&identity_deck()), uneven_chain()] {
         let p = PathLinear::new(&segs, F, &[]).expect("one path");
-        let starts = crate::hallen_session::section_starts(&segs, p.path());
+        let starts = crate::hallen_session::section_starts(&segs, &p.paths()[0]);
         for (x, (tip, row)) in [0, starts.len() - 2].into_iter().zip(&p.tips) {
-            let ends = section_ends(&segs, p.path(), &p.section_of, &starts, x);
+            let ends = section_ends(&segs, &p.paths()[0], &p.section_of, &starts, x);
             let (frame, reach) = (ends.frame, ends.target(tip).0);
             // Panels growing from the bend, where the term peaks within a radius or so.
             let mut cuts = vec![0.0, 2.5e-4];
