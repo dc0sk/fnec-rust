@@ -93,9 +93,10 @@ outside that scope.
 
 `hallen_basis` selects the Hallén current basis (FND-504): `None` (the default) is
 `"pulse"`, the basis every release has solved in; `"linear"` (experimental) solves one
-conductor in free space, straight or bent and written in any order or direction, fed by
+conductor in free space or standing on perfect ground, straight or bent and written in
+any order or direction, fed by
 voltage sources or a current source (`EX 4`), with any loads and with `TL`/`NT` between
-segments of that wire (on a bent wire those three are covered by identity tests, not by a
+segments of that wire (on a bent or grounded wire those three are covered by identity tests, not by a
 nec2c-referenced gate family), and the result's
 `hallen_basis` reads `"linear"`; its numbers differ from the default. Any other deck, a
 `TL` between two wires included, raises `RuntimeError` naming the deck's route, e.g. `the linear Hallén basis

@@ -17,6 +17,18 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Added
 
+- **`--hallen-basis linear` solves one conductor on perfect ground** (FND-504, FND-505,
+  #816; experimental). A wire that touches a `GN 1` ground — a vertical, an inverted L, a
+  sloping wire — now solves in the linear basis, with voltage sources, `EX 4`, loads and
+  networks; **its results differ from the default**. It is solved as one free-space wire
+  with its image, as `pulse` solves it, and reads what that wire written out by hand
+  reads. On an inverted L (0.15 λ up, 0.10 λ along) it is 0.32 and 0.19 Ω from nec2c's
+  converged value at two meshes, where `pulse` is 0.69 and 0.40 Ω from it. The refusal
+  `pec-contact` is gone: two grounded wires are `several-conductors`, a junction or a wire
+  grounded at both ends is `section-graph`, and a grounded riser of a single segment is
+  refused as `one-segment-section`. The short-tip caveat and FND-278's joined-gaps caveat
+  are not printed under `linear` there either. Pulse results are unchanged.
+
 - **The Hallén gate judges ground contact, ground images, plane waves and arrays, and
   registers the linear basis's predictions for them** (FND-504, FND-505, #815). Twenty
   more rows are judged, among them three new two-wire arrays with nec2c limits (222 rows,

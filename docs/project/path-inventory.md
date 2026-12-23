@@ -322,14 +322,21 @@ where the monopole was plain; its twin the L and its image as one free-space pat
 0.10 λ (DG-a), R8 a wave from 45° (DW-a), R22 as R6 over finite ground (DG-f). No new path.
 Every file that can ask for the basis is listed in `scripts/linear-basis-allowlist.txt`.
 
+PR 9b solves R5 under linear (against its twin to 2.6e-8 Ω, within 0.777 Ω of nec2c's
+limit, `rel_res=n/a` asserted) and adds four grounded cases: R5v a wire 45° off vertical,
+which its image bends (solves, against its twin), R5s a riser of one segment
+(`one-segment-section`), R5p two grounded wires (`several-conductors`) and R5j a junction
+above the ground (`section-graph`). No new path: contact is `solve_ground_contact` inside
+row 1's `solve_hallen_routed`, in both bases.
+
 ## C9 — Which basis a Hallén solve is asked for, and which it answered in
 
 The Hallén current basis (FND-504, FND-505): `--hallen-basis pulse|linear`, default
 `DEFAULT_HALLEN_BASIS` (pulse). Two halves, both per path. The basis asked for must
 reach the session (`solve_hallen_routed`, `plan_hallen_planewave`), which solves
-`linear` on one free-space conductor, straight or bent, with voltage or current feeds,
-loads and networks and refuses it on every other route (`linear_unimplemented`, one of
-seven slugs; PR 6, PR 7, PR 8). Every solve of that route — the deck's gaps, a network port's unit gap, an
+`linear` on one conductor, in free space or standing on perfect ground, straight or bent,
+with voltage or current feeds, loads and networks and refuses it on every other route
+(`linear_unimplemented`, one of six slugs; PR 6, PR 7, PR 8, PR 9b). Every solve of that route — the deck's gaps, a network port's unit gap, an
 `EX 4` source's — goes through `hallen_linear::PathLinear::solve` with its own source list;
 and the basis the session answered in must be checked against the one asked for
 (`HallenBasis::confirm`) before the frontend prints anything — the only way to get the
@@ -341,7 +348,8 @@ and `pulse` are one value. The caveats follow the basis too: FND-505's short-tip
 is produced for `pulse` only (`SolverContext::hallen_basis`, and a `basis` argument to
 `hallen_geometry_caveats` and `_swept`), pinned by `apps/nec-cli/tests/hallen_gate.rs`
 `the_short_tip_caveat_is_not_printed_under_linear` and `crates/nec_solver/src/validate.rs`
-`the_short_tip_caveat_is_the_pulse_basis_only`.
+`the_short_tip_caveat_is_the_pulse_basis_only`; both of them on perfect ground by
+`the_pulse_row_caveats_on_perfect_ground_are_the_pulse_basis_only`.
 
 | # | Path | Asked for → answered in | Covered | Evidence |
 |:--|:-----|:------------------------|:--------|:---------|
