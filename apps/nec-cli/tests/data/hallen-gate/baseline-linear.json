@@ -1,7 +1,7 @@
 {
-  "captured_utc": "2026-12-23T18:31:29Z",
-  "commit": "7a09a1fdf07ef8afdccb3eaf4a81f398256eea6f",
-  "fnec_version": "fnec 0.26.0 (7a09a1fdf07e)",
+  "captured_utc": "2026-12-23T20:54:46Z",
+  "commit": "9c2ce206374ada12b95d62f2c7c4b88802065551",
+  "fnec_version": "fnec 0.26.0 (9c2ce206374a)",
   "rows": {
     "DA-d.U.n15": {
       "route": "plain",
@@ -1123,6 +1123,112 @@
       "value": [
         39.4426805951183,
         22.9549611676386
+      ]
+    },
+    "F13.T27.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        95.60568988220906,
+        76.59026845466458
+      ]
+    },
+    "F13.T27.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        96.06476469392716,
+        76.95365354853912
+      ]
+    },
+    "F13.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        95.57306872103123,
+        76.25746386123345
+      ]
+    },
+    "F13.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        96.00836083834804,
+        76.63807562646204
+      ]
+    },
+    "F14.U.n15": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        91.01233364095512,
+        61.99153675904409
+      ]
+    },
+    "F14.U.n15.somm": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --ground-solver sommerfeld: Z includes the",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        90.19277663588696,
+        60.38346023423662
+      ]
+    },
+    "F14.U.n31": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        91.40166344823912,
+        62.31757625937818
+      ]
+    },
+    "F14.U.n31.somm": {
+      "route": "plain",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --ground-solver sommerfeld: Z includes the",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        90.58239413870024,
+        60.71183417466974
       ]
     },
     "F15L.T27.s15": {
