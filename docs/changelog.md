@@ -17,6 +17,20 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Added
 
+- **The Hallén gate judges ground contact, ground images, plane waves and arrays, and
+  registers the linear basis's predictions for them** (FND-504, FND-505, #815). Twenty
+  more rows are judged, among them three new two-wire arrays with nec2c limits (222 rows,
+  220 decks): `pulse` fails its accuracy bound on all twenty (83 in all) and 18 are
+  claimed (77). `holdout.toml` registers P9C, P9A, P9G and P9W before `linear` can solve
+  any of them. For the monopole in contact and for the plane wave the prediction is exact:
+  the values the first run must read, computed from solves the basis already does, with
+  every bound met. No reserved row is started under `linear` before its one run, the
+  content guard covers every reserved antenna, the route table uses other antennas, and
+  `scripts/check-linear-basis-uses.py` refuses a new file that names the basis without
+  being listed. The two rows on fnec's default ground are printed and not judged, because
+  its model is not nec2c's. Developer tooling; no result changes, and `linear` still
+  refuses all of these routes.
+
 - **`--hallen-basis linear` solves one bent conductor** (FND-504, FND-505, #814;
   experimental). A free-space wire with bends — an inverted V, an L, a U, or a straight
   wire whose `GW` cards are reversed or out of order — now solves in the linear basis,
