@@ -9,7 +9,9 @@
     scripts/nec2c-limit.py check
 
 The families are `apps/nec-cli/tests/data/hallen-gate/families.json`; the result is
-`limits.json` beside it. Each family is one antenna at one frequency. `run` meshes it
+`limits.json` beside it. `--families-file` and `--limits` name another pair: the
+development family DL's, in `../hallen-dev/` (PR 8 spec sec. 8.4), is kept apart from
+the gate's. A deck path is relative to the gate's directory in either. Each family is one antenna at one frequency. `run` meshes it
 on a ladder of segment counts (a uniform template at N, or `nec2c-fine-mesh.py` at
 odd S), runs nec2c on every point, and fits Z(N) by three models (M1 = Z∞ + a/N,
 M2 = Z∞ + a/N + b/N², Mp = Z∞ + a·N^−p on a fixed grid of p) over four windows
@@ -568,13 +570,14 @@ def apply_controls(limits: dict) -> bool:
 # Provenance
 
 
-def provenance() -> dict:
+def provenance(families_file: Path, decks: list) -> dict:
     v = subprocess.run(["nec2c", "-v"], capture_output=True, text=True)
     pkg = subprocess.run(["rpm", "-q", "nec2c"], capture_output=True, text=True) if shutil.which("rpm") else None
     head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True)
     paths = [str(Path(__file__).resolve().relative_to(ROOT)), str(FINE_MESH.relative_to(ROOT)),
              str(SERIES.relative_to(ROOT)), str(DATA.relative_to(ROOT) / "families.json"),
-             str(DATA.relative_to(ROOT) / "families")]
+             str(DATA.relative_to(ROOT) / "families"),
+             *(os.path.relpath(p, ROOT) for p in (families_file, *decks))]
     dirty = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--", *paths],
                            capture_output=True, text=True)
     return {
@@ -683,7 +686,7 @@ def cmd_run(args):
     if missing:
         raise missing
     print(f"nec2c: {len(planned)} runs, {wall:.1f} s wall at {args.jobs} at once", file=sys.stderr)
-    prov = provenance()
+    prov = provenance(args.families_file, [DATA / f["deck"] for f in fams if f["kind"] != "alias"])
     path = args.limits
     limits = json.loads(path.read_text()) if path.is_file() else {"schema": 1, "families": {}}
     if limits.get("provenance"):

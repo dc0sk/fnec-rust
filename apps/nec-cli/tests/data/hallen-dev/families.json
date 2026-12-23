@@ -1,0 +1,56 @@
+{
+ "schema": 1,
+ "about": "Development family DL of FND-504/505 (PR 8 spec sec. 8.4 row 6, user decision D4 of 2026-12-23): not a gate family, not judged by hallen_gate.rs and not under registration P8. PR 8b compares the linear basis with these limits before P8's one run; a result here may stop that run and may not change P8's candidate. The deck paths are relative to ../hallen-gate, as scripts/nec2c-limit.py resolves them.",
+ "families": [
+  {
+   "id": "DL-a",
+   "title": "0.42 + 0.28 lambda, bent 35 deg, 1 mm, fed 0.21 lambda from the bend, segment 11 of 21",
+   "kind": "fine-mesh",
+   "deck": "../hallen-dev/families/DL-a.nec",
+   "feed": null,
+   "observable": "z",
+   "ladder": [
+    3,
+    5,
+    7,
+    9,
+    13,
+    19,
+    27,
+    37,
+    49
+   ],
+   "short": null,
+   "ek_ladder": null,
+   "legacy": null,
+   "alias_of": null,
+   "no_limit_reason": null,
+   "gate": false
+  },
+  {
+   "id": "DL-b",
+   "title": "0.42 + 0.28 lambda, bent 35 deg, 1 mm, fed on the segment beside the bend, segment 21 of 21",
+   "kind": "fine-mesh",
+   "deck": "../hallen-dev/families/DL-b.nec",
+   "feed": null,
+   "observable": "z",
+   "ladder": [
+    3,
+    5,
+    7,
+    9,
+    13,
+    19,
+    27,
+    37,
+    49
+   ],
+   "short": null,
+   "ek_ladder": null,
+   "legacy": null,
+   "alias_of": null,
+   "no_limit_reason": null,
+   "gate": false
+  }
+ ]
+}

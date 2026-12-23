@@ -1,0 +1,9 @@
+CM FND-504 development DL-a: 0.42 + 0.28 lambda, 35 deg bend
+CE
+GW 1 21 0 0 -8.9937737 0 0 0 0.001
+GW 2 14 0 0 0 3.4390778 0 4.9115121 0.001
+GE 0
+EX 0 1 11 0 1 0
+FR 0 1 0 0 14 0
+XQ
+EN

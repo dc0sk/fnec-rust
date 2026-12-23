@@ -1,0 +1,42 @@
+{
+ "schema": 1,
+ "about": "Development rows of FND-504/505 (PR 8 spec sec. 8.4 row 6): the DL family's two feeds at two meshes, 21 + 14 and 63 + 42 segments. Read by scripts/hallen-gate-refs.py --data; not gate rows.",
+ "rows": [
+  {
+   "id": "DL-a.U.s1",
+   "family": "DL-a",
+   "variant": "U",
+   "mesh": "s1",
+   "class": "development",
+   "deck": "decks/DL-a.U.s1.nec",
+   "args": []
+  },
+  {
+   "id": "DL-a.U.s3",
+   "family": "DL-a",
+   "variant": "U",
+   "mesh": "s3",
+   "class": "development",
+   "deck": "decks/DL-a.U.s3.nec",
+   "args": []
+  },
+  {
+   "id": "DL-b.U.s1",
+   "family": "DL-b",
+   "variant": "U",
+   "mesh": "s1",
+   "class": "development",
+   "deck": "decks/DL-b.U.s1.nec",
+   "args": []
+  },
+  {
+   "id": "DL-b.U.s3",
+   "family": "DL-b",
+   "variant": "U",
+   "mesh": "s3",
+   "class": "development",
+   "deck": "decks/DL-b.U.s3.nec",
+   "args": []
+  }
+ ]
+}

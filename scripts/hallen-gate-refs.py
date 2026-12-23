@@ -7,7 +7,9 @@
     scripts/hallen-gate-refs.py run   [--jobs 4]  # nec2c on every deck, writes refs.json
     scripts/hallen-gate-refs.py check             # no nec2c
 
-Data under `apps/nec-cli/tests/data/hallen-gate/`. `rows.json` is the
+Data under `apps/nec-cli/tests/data/hallen-gate/`, or the directory `--data` names:
+`../hallen-dev/` holds the development family DL (PR 8 spec sec. 8.4), which is no gate
+row. A family's deck path is relative to the gate's directory in either. `rows.json` is the
 pre-registered row set; `families.json` and `families/` give each family's base
 deck; `limits.json` (from `nec2c-limit.py`) its limit. `gen` writes one deck per
 row: the uniform deck (U) first, every other variant a split of it, so a feed,
@@ -42,6 +44,7 @@ import hashlib
 import importlib.util
 import json
 import math
+import os
 import shutil
 import subprocess
 import sys
@@ -75,7 +78,7 @@ THIN_LIMIT = lim.THIN_LIMIT
 # The variants of one-wire families: code -> (kind, parameter).
 VARIANTS = {"U": ("uniform", None), "T3": ("T", 3), "T9": ("T", 9), "T27": ("T", 27), "T100": ("T", 100),
             "O9": ("O", 9), "O27": ("O", 27), "E9": ("E", 9), "E27": ("E", 27), "G": ("G", None)}
-MULTI_WIRE = {"F15L", "F15U", "F15Z", "F15V", "F16", "F17"}
+MULTI_WIRE = {"F15L", "F15U", "F15Z", "F15V", "F16", "F17", "DL-a", "DL-b"}
 # Multi-wire T27: which GW end is split, (tag or "last", "A" or "B").
 MULTI_SPLITS = {"F15L": [("last", "B")], "F15U": [("last", "B")], "F15Z": [("last", "B")],
                 "F15V": [("last", "B")], "F17": [(1, "A"), (3, "B")]}
@@ -535,13 +538,14 @@ def parse(rid: str, deck: str, report: str, observable: str, observe) -> complex
     return lim.read_impedance(report, rid)
 
 
-def provenance() -> dict:
+def provenance(data: Path, fams: dict) -> dict:
     v = subprocess.run(["nec2c", "-v"], capture_output=True, text=True)
     pkg = subprocess.run(["rpm", "-q", "nec2c"], capture_output=True, text=True) if shutil.which("rpm") else None
     head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True)
-    paths = [str(p.relative_to(ROOT)) for p in (Path(__file__).resolve(), LIMIT_SCRIPT, FINE_MESH,
-                                                  DATA / "rows.json", DATA / "families.json", DATA / "families",
-                                                  DATA / "limits.json", DATA / "decks")]
+    decks = {DATA / f["deck"] for f in fams.values() if f.get("deck")}
+    paths = [os.path.relpath(p, ROOT) for p in (Path(__file__).resolve(), LIMIT_SCRIPT, FINE_MESH,
+                                                data / "rows.json", data / "families.json", DATA / "families",
+                                                data / "limits.json", data / "decks", *sorted(decks))]
     dirty = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--", *paths],
                            capture_output=True, text=True)
     return {
@@ -552,7 +556,7 @@ def provenance() -> dict:
         "script_sha256": sha256_file(Path(__file__).resolve()),
         "limit_script_sha256": sha256_file(LIMIT_SCRIPT),
         "fine_mesh_sha256": sha256_file(FINE_MESH),
-        "limits_sha256": sha256_file(DATA / "limits.json"),
+        "limits_sha256": sha256_file(data / "limits.json"),
         "generated_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
 
@@ -603,7 +607,7 @@ def cmd_run(args):
         raise Refusal("; ".join(errs[:5]) + (f" (and {len(errs) - 5} more)" if len(errs) > 5 else ""))
     if shutil.which("nec2c") is None:
         raise Missing("nec2c is not on PATH")
-    prov = provenance()
+    prov = provenance(args.data, fams)
     if prov["script_dirty"] is not False:
         raise Refusal("the scripts or the gate data differ from HEAD (script_dirty): commit them first")
     planned = plan(rows, gen, limits)
