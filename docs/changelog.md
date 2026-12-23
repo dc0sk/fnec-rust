@@ -268,8 +268,10 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 - **A finely curved wire is no longer solved as a straight one with a false
   field of its own** (FND-515, #818). **Default results change for a wire written
   as many cards that each turn by less than 0.0026° (4.47e-5 rad) against the one
-  before**, a digitised or computed curve for example; every other deck keeps its
-  result to the last bit. Such a curve was taken as one straight section however
+  before**, a digitised or computed curve for example. Every deck and gate row in the
+  repository keeps its result to the last bit. A straight wire of several cards beside
+  a bend can move too, where rounded coordinates put its end more than 1e-4 of its
+  radius off its first card's line: by 2e-5 Ω with 7 decimals on 1 mm wire. Such a curve was taken as one straight section however
   far it turned, and its own pieces then acted on it from beside its axis, with no
   warning. A λ/2 dipole of 100 cards at 4e-5 rad per join read 75.31 + j2.67 Ω and
   now reads 79.36 + j44.95 (written straight 79.37 + j44.91, nec2c 79.38 + j45.38);
