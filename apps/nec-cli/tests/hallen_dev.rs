@@ -13,13 +13,14 @@
 //!   than half of pulse's own distance, so no clause on it has power.
 //!
 //! PR 9's (PR 9 spec §7, §15.10): contact (DC-L), ground images (DG-a, DG-s, DG-v, an
-//! inverted V, and DG-f over Sommerfeld ground), a plane wave (DW-a) and two arrays (DB-2, a driven wire and its
+//! inverted V, and DG-f over Sommerfeld ground), a plane wave (DW-a, and DW-v, an inverted V, read
+//! on a segment of its second arm) and two arrays (DB-2, a driven wire and its
 //! director, and DB-n, the same with the director turned 45°), two meshes each. On every
 //! row what a bound needs is asserted: the limit, its power against pulse, C1 and C3 as
 //! the spec has them, and pulse red on C1 (not on DC-L). DC-L (PR 9b, A6), the arrays
 //! (PR 9c, A15) and the grounds (PR 9d, A6) solve under the linear basis and are held to
-//! C1. C2 and C3 are printed there and not judged: the spec asks C1 alone. DW-a still
-//! refuses, by name; the PR that opens its route asserts the clauses on its rows.
+//! C1. C2 and C3 are printed there and not judged: the spec asks C1 alone. DW-a and
+//! DW-v still refuse, by name; the PR that opens their route asserts the clauses on them.
 //!
 //! Every distance is printed before anything is asserted.
 
@@ -123,7 +124,7 @@ fn the_linear_basis_on_the_bent_development_families() {
 }
 
 /// One development row of PR 9: its bounds as the spec has them (§7, §15.10), in ohm or,
-/// on DW-a, relative to the limit, and what its linear solve does.
+/// on DW-a and DW-v, relative to the limit, and what its linear solve does.
 struct Dev9 {
     id: &'static str,
     c1: f64,
@@ -174,6 +175,8 @@ fn the_development_antennas_of_pr_9_have_power_and_the_open_routes_meet_c1() {
         dev("DB-n.U.n31", 0.866, 1.756, Linear9::Solve),
         dev("DG-v.U.s1", 1.143, 4.331, Linear9::Solve),
         dev("DG-v.U.s3", 1.376, 1.628, Linear9::Solve),
+        dev("DW-v.U.s1", 0.03900, 0.09091, Linear9::Refuse("plane-wave")),
+        dev("DW-v.U.s3", 0.02594, 0.03454, Linear9::Refuse("plane-wave")),
     ];
     let known: Vec<&str> = table.iter().map(|t| t.id).collect();
     let committed: Vec<&str> = rows["rows"]
