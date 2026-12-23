@@ -24,7 +24,9 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   command and the Python bindings; **its results differ from the default**. On two practice
   antennas in free space, a straight λ/2 wire and an inverted V, the observed current is
   0.65 to 1.84 % of its size from nec2c's converged value at two meshes each, where `pulse`
-  is 2.8 to 10.1 %. The wave is integrated exactly along the wire, not taken at each
+  is 2.8 to 10.1 %. On the gate's four rows, a straight wire under a broadside wave,
+  registered before any was solved and run once, it is 0.33 to 1.04 % away and `pulse`
+  2.7 to 11.7 %. The wave is integrated exactly along the wire, not taken at each
   segment's midpoint as `pulse` does. A 37 × 73 receive sweep on 41 + 41 segments takes 1.2
   to 1.6 times as long as in `pulse` (2.8 to 3.4 s against 2.1 to 2.3 s on 32 threads), a
   single direction on 301 segments 23 to 39 ms against 15 to 22 ms (whole run). The refusal

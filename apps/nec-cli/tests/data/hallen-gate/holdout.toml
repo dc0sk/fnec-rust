@@ -527,3 +527,10 @@ f11 = [
   "F11.U.n15 / n31: d_fix 0.011 / 0.0066 against C1 0.02087 / 0.01439, C3 0.04405 / 0.02377: pass, margin to C1 5.4 / 4.2 u",
   "F11.T27.n15 / n31: d_fix 0.0069 / 0.0033 against C1 0.01272 / 0.00830, C3 0.11338 / 0.06185: pass, margin to C1 3.2 / 2.7 u",
 ]
+
+[registered.result]
+date = "2026-12-23"
+result_commit = "629f293e5c17d12ef224d3fce0677055e774f7cd"
+report_sha256 = "fd1b7ee1e06ca6eeebf6145ed502a40ae3acff1ed7e0daaf8e3a303d308b7b3d"
+values_sha256 = "69259c2e36ee852b411b4f917b487256d611841a22fc112b2c5abed5a63a01b8"
+text = "Judged as Version B: all four rows are green on C1, C2 and C3, no waiver and no listing. d_fix 0.01036 / 0.00639 (F11.U n15, n31) and 0.00719 / 0.00327 (F11.T27) of the limit's size; margin to C1 5.7 / 4.3 and 3.0 / 2.7 u; smallest margin to C3 F11.U.n31, 0.00639 < 0.02377 (9.4 u). Each is nearer the limit than nec2c and pulse at the same mesh, and all are within 6 % of the reported-only forecast. Reported and not judged: the four are 4.141e-3, 9.881e-4, 3.706e-3 and 8.740e-4 of their size from the derived values, inside the tolerances 0.0082, 0.0020, 0.0074 and 0.0018 that were too blunt to bind. The other 218 rows did not move. What these rows cannot see is said at `derived` above: a pass here holds the forcing's size at broadside and no more. DW-a and DW-v were solved first and are inside C1 at both meshes (0.01052 / 0.00647 and 0.01841 / 0.01057)."
