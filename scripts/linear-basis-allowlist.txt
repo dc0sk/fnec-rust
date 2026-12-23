@@ -25,6 +25,7 @@ crates/nec_solver/src/hallen_linear.rs  # guarded: one routed solve, guarded; th
 crates/nec_solver/src/hallen_linear_array_tests.rs  # guarded: solve() asks first
 crates/nec_solver/src/hallen_linear_contact_tests.rs  # guarded: solve() asks first; the one antenna is DC-L
 crates/nec_solver/src/hallen_linear_ground_tests.rs  # guarded: solve() asks first; the solved antennas are DG-a, DG-s and DG-v, their explicit twins and a wire beside DG-a
+crates/nec_solver/src/hallen_linear_wave_tests.rs  # guarded: solve() and parse() ask first; the receiving antennas are DW-a's wire at 45 degrees or more off broadside, DW-v, DC-L, DG-s, a level and a slant wire of 0.35 wavelengths, their explicit twins and reflected waves
 crates/nec_solver/src/hallen_linear_path_tests.rs  # guarded: solve() asks first
 crates/nec_solver/src/hallen_session.rs  # guarded: routed() and try_solve() ask first; each_route_is_refused_by_its_own_slug and every_reserved_gate_row_is_refused_by_its_class classify reserved antennas and solve none
 crates/nec_worker/src/solve.rs  # decks DIPOLE, let pair, let tee: a half-wave wire in free space with one gap, two equal wires 2 m (0.095 wavelengths) apart, and a junction, refused by route

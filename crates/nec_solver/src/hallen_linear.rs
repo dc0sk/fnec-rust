@@ -841,6 +841,10 @@ mod ground_tests;
 mod path_tests;
 
 #[cfg(test)]
+#[path = "hallen_linear_wave_tests.rs"]
+mod wave_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
