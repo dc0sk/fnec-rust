@@ -307,8 +307,8 @@ struct Derived {
 impl Derived {
     /// Whether the one run is held to the values; if not they are reported beside it.
     fn binds(&self) -> bool {
-        self.blind_above_rel
-            .is_none_or(|most| self.tolerance_rel.values().all(|t| *t <= most))
+        let most = self.blind_above_rel.unwrap_or(f64::INFINITY);
+        self.tolerance_rel.values().all(|t| *t <= most)
     }
 }
 
