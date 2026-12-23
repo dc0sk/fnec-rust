@@ -20,10 +20,11 @@
 # `pulse_gap` (R1: [min, max] ohm from the pulse Z of the same deck) or a `ref` with
 # `max_ohm`: "R1" (R1's linear Z), "shunt" (it in parallel with 0.002 S), "twin" (the
 # twin's linear Z) or an earlier row's id (its linear Z). `rel_res = "n/a"` replaces the
-# number on a grounded row, whose residual would be the doubled system's. `limit_ohm` holds
-# the linear Z to the row's `limit`. `r1_gap` (R10, R3b) is a bracket on abs(Z - Z_R1), both linear. `twin_linear`, where present, is the twin's own outcome. The slugs
+# number on a grounded row, whose residual would be the doubled system's. `feeds_ohm` (R6's twin) bounds
+# the distance between its two feeds' Z. `limit_ohm` holds
+# the linear Z to the row's `limit`. `r1_gap` (R10, R3b, R3t, R2p, R9w) is a bracket on abs(Z - Z_R1), both linear. `twin_linear`, where present, is the twin's own outcome. The slugs
 # are written by hand from the specs' tables (PR 4 sec. 4.1, PR 6 sec. 1.2, PR 7 sec. 1.2, PR 8 sec. 1.3), not blessed
-# from output. R11..R22 have only flag outcomes: no pulse
+# from output. R11..R22, R3s, R5s and R5j have only flag outcomes: no pulse
 # spread, and `pulse_flag` is what `--hallen-basis pulse` must do (`solves`: exit 0 and
 # current_basis=pulse; `usage`: as above). `args` replaces `--exec cpu` for them.
 
@@ -62,8 +63,8 @@ linear = { outcome = "solve", ref = "R1", max_ohm = 1e-5 }
 
 # R3o, R3b, R3e, R3x, R3s (PR 8a; PR 8 spec sec. 6, user decisions of 2026-12-23): the
 # conductor-path route past R3's straight wire. recorded_* printed 2026-12-23 by PR 8a's
-# binary (product code = main ef412cb2). The linear halves are PR 8b's: R3, R3o, R3b and
-# R3e solve, R3x and R3s are refused under their own slugs. R3b's r1_gap was set around the
+# binary (product code = main ef412cb2). The linear halves are PR 8b's, R3s refused under
+# its own slug, and R3x's and R3t's are PR 9c's (the note above R2p). R3b's r1_gap was set around the
 # one value its first linear run printed, 6.0828 ohm (2026-12-23; pulse reads 6.111), as
 # R10's was: a wrong sign shows between it and its twin, a wrong bend only here.
 [[route]]
@@ -93,11 +94,20 @@ linear = { outcome = "solve", ref = "R3b", max_ohm = 1e-5 }
 
 [[route]]
 id = "R3x"
-spelling = "R1 and a perpendicular wire of 21, 2 m away, the first fed: two straight conductors that are not parallel"
-args = ["--exec", "cpu"]
+spelling = "R1 and a perpendicular wire of 21, 2 m away, the first fed: each in the other's symmetry plane, so they do not couple"
+ref = "R1"
 diag = { route = "paths" }
-pulse_flag = { outcome = "solves" }
-linear = { outcome = "refuse", route = "several-conductors" }
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 2.7e-09 }
+linear = { outcome = "solve", ref = "R1", max_ohm = 1e-5, recorded_ohm = 4.1e-11 }
+
+[[route]]
+id = "R3t"
+spelling = "R3b's bent wire, fed (1, 11), and a straight 0.35 lambda wire of 15 about 2 m away, parallel to neither arm; twin: the straight wire's card first, it and GW 2 written backwards"
+ref = "twin"
+diag = { route = "paths" }
+twin_diag = { route = "paths" }
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 1.14e-07 }
+linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, recorded_ohm = 1.8e-09, r1_gap = [7.7, 7.95], recorded_r1_gap = 7.8239 }
 
 [[route]]
 id = "R3s"
@@ -151,7 +161,8 @@ twin_linear = { outcome = "solve", diag = { route = "paths", contact = "no" } }
 
 # R5s, R5p, R5j, R5v (PR 9b): what else can stand on perfect ground. The linear basis asks
 # the doubled structure what it is; R5s it asks of the deck's own riser, whose image would
-# hide that it has one segment. recorded_* printed 2026-12-23 by PR 9b's binary.
+# hide that it has one segment. recorded_* printed 2026-12-23 by PR 9b's binary, R5p's and
+# R5g's by PR 9c's.
 [[route]]
 id = "R5s"
 spelling = "a riser of one 0.5 m segment on GE 1 / GN 1 under a 4.8 m top wire of 10, fed (1, 1)"
@@ -162,11 +173,23 @@ linear = { outcome = "refuse", route = "one-segment-section" }
 
 [[route]]
 id = "R5p"
-spelling = "two vertical wires of 0.15 lambda, 6 segments each, 2 m apart on GE 1 / GN 1, the first fed (1, 1)"
-args = ["--exec", "cpu"]
+spelling = "two vertical wires of 0.15 lambda, 6 segments each, 2 m apart on GE 1 / GN 1, the first fed (1, 1); twin: both with their images, two free-space wires of 12, fed (1, 6) and (1, 7)"
+ref = "twin"
 diag = { contact = "yes" }
-pulse_flag = { outcome = "solves" }
-linear = { outcome = "refuse", route = "several-conductors" }
+twin_diag = { route = "plain", contact = "no" }
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 5.3e-11 }
+linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, recorded_ohm = 5.2e-12, rel_res = "n/a", diag = { contact = "yes" } }
+twin_linear = { outcome = "solve", diag = { contact = "no" } }
+
+[[route]]
+id = "R5g"
+spelling = "R5p's fed wire and a free one of 0.21 lambda, 9 segments, sloping above the ground; twin: the first with its image, the second and its image, three free-space wires"
+ref = "twin"
+diag = { contact = "yes" }
+twin_diag = { route = "paths", contact = "no" }
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 1.2e-10 }
+linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, recorded_ohm = 5e-12, rel_res = "n/a", diag = { contact = "yes" } }
+twin_linear = { outcome = "solve", diag = { contact = "no" } }
 
 [[route]]
 id = "R5j"
@@ -196,7 +219,7 @@ diag = { ground = "pec" }
 twin_diag = { ground = "free" }
 pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 7.87e-8 }
 linear = { outcome = "refuse", route = "ground-image" }
-twin_linear = { outcome = "refuse", route = "several-conductors" }
+twin_linear = { outcome = "solve", feeds_ohm = 1e-5, diag = { ground = "free" } }
 
 [[route]]
 id = "R7"
@@ -304,21 +327,29 @@ args = ["--exec", "cpu", "--ground-solver", "sommerfeld"]
 pulse_flag = { outcome = "solves" }
 linear = { outcome = "usage", text = "--hallen-basis linear is not implemented with --ground-solver sommerfeld (FND-504)" }
 
+# The rows with several conductors (PR 9c; PR 9 spec sec. 17 item 7, 17.R R6): R3x, R3t,
+# R5p, R5g, R2p, R9w and R6's twin. None is one of the gate's arrays, by the content guard.
+# recorded_* printed 2026-12-23 by PR 9c's binary; the bounds are the identity rows' 1e-5.
+# R3x is an exact null: it holds the transverse term between square wires to zero and says
+# nothing about coupling between other wires that are not parallel, which R3t has. The
+# r1_gap brackets were set around the first linear values, as R3b's was; pulse reads 7.835
+# (R3t), 60.82 (R2p) and 80.30 (R9w). Without coupling R3t would read R3b's 6.08, R2p 0.
 [[route]]
 id = "R2p"
-spelling = "two parallel wires of 21, R1's and its copy 2 m away, the first fed: the plain route on two conductors"
-args = ["--exec", "cpu"]
+spelling = "two parallel wires of 21, R1's and its copy 2 m away, the first fed: the plain route on two conductors; twin: the parasite's card first and written backwards"
+ref = "twin"
 diag = { route = "plain" }
-pulse_flag = { outcome = "solves" }
-linear = { outcome = "refuse", route = "several-conductors" }
+twin_diag = { route = "plain" }
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 5.7e-09 }
+linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, recorded_ohm = 1.9e-11, r1_gap = [60.0, 60.7], recorded_r1_gap = 60.3349 }
 
 # R9w (PR 7a; PR 7 spec sec. 5, D7): R2p's two wires with a TL between their centres, a
-# network on two conductors (the card's common use), which the linear route refuses as
-# two conductors.
+# network on two conductors, the card's common use.
 [[route]]
 id = "R9w"
-spelling = "R2p's two wires with TL 1 11 2 11 50.0 2.0 0 0 0 0 between their centres, the first fed"
-args = ["--exec", "cpu"]
+spelling = "R2p's two wires with TL 1 11 2 11 50.0 2.0 0 0 0 0 between their centres, the first fed; twin: the line's admittance as an NT, -j cot(bl)/Z0 and +j csc(bl)/Z0"
+ref = "twin"
 diag = { route = "plain" }
-pulse_flag = { outcome = "solves" }
-linear = { outcome = "refuse", route = "several-conductors" }
+twin_diag = { route = "plain" }
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 1e-14 }
+linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, recorded_ohm = 1.6e-14, r1_gap = [82.8, 83.5], recorded_r1_gap = 83.1397 }

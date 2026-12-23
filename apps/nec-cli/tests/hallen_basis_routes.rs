@@ -44,9 +44,16 @@
 //!
 //! R3o, R3b, R3e, R3x and R3s (PR 8a; PR 8 spec §6) are the conductor-path route
 //! beyond R3's straight wire: cards out of order, a 35° bend and its re-spelling, the
-//! bend on a current source, two wires that are not parallel, and a one-segment piece
-//! between two bends. The linear basis solves the first three since PR 8b and refuses
-//! the other two by name.
+//! bend on a current source, two perpendicular wires, and a one-segment piece
+//! between two bends. The linear basis solves the first three since PR 8b, R3x since
+//! PR 9c, and refuses R3s by name.
+//!
+//! PR 9c opened the rows with several conductors: R2p (a parallel pair), R3t (a bent wire
+//! beside a skew one), R5p (two grounded wires), R5g (a grounded wire beside a free one),
+//! R9w (a `TL` between two wires) and R6's twin. R3x is a null: each wire lies in the
+//! other's symmetry plane, so it must read R1's Z, and it says nothing about coupling
+//! between wires that are not parallel. A twin cannot see coupling lost from both of its
+//! spellings either: R2p, R3t and R9w hold their distance from R1 in a bracket too.
 //!
 //! R5, R6, R8 and R22 are development antennas (PR 9 spec §7, §8.3), not the F1 dipole
 //! of the other rows: an inverted L on a perfect ground, a half wave 0.10 λ over one, a
@@ -58,9 +65,8 @@
 //!
 //! R5 solves in the linear basis since PR 9b, held to its hand-doubled twin and to
 //! nec2c's limit, and so does R5v, a grounded wire 45° off vertical, which its image
-//! makes a bent one. R5s (a riser of one segment), R5p (two grounded wires) and R5j (a
-//! junction above the ground) are refused by what the doubled structure is, and R5s by
-//! what the deck's own riser is.
+//! makes a bent one. R5j (a junction above the ground) is refused by what the doubled
+//! structure is, and R5s (a riser of one segment) by what the deck's own riser is.
 //!
 //! R12 and R13 ask for the device; where none is present the CLI's own fallback
 //! answers, and the pulse run asserts only exit 0 and `current_basis=pulse`.
@@ -166,6 +172,14 @@ fn bent_wires(reversed: bool) -> [String; 2] {
     [gw12(1, 14, z(-H), z(node)), upper]
 }
 
+/// R1's wire and its copy 2 m beside it (R2p, R9w).
+fn two_wires() -> [String; 2] {
+    [
+        gw(1, N, z(-H), z(H), "0.001"),
+        gw(2, N, [2.0, 0.0, -H], [2.0, 0.0, H], "0.001"),
+    ]
+}
+
 /// 0.10 λ in metres: the height of DG-a and DG-f, and DC-L's top.
 const LOW: f64 = 2.1413747;
 
@@ -175,17 +189,18 @@ fn spellings(id: &str) -> (String, Option<String>) {
     let plane = "EX 1 1 1 0 45 0 0";
     match id {
         "R1" | "R11" | "R12" | "R13" | "R14" | "R17" | "R18" | "R21" => (r1(), None),
+        // The twin lists the parasite first and writes it top to bottom.
         "R2p" => (
-            deck(
+            deck(&two_wires(), "GE 0", "", "EX 0 1 11 0 1 0"),
+            Some(deck(
                 &[
+                    gw(2, N, [2.0, 0.0, H], [2.0, 0.0, -H], "0.001"),
                     gw(1, N, z(-H), z(H), "0.001"),
-                    gw(2, N, [2.0, 0.0, -H], [2.0, 0.0, H], "0.001"),
                 ],
                 "GE 0",
                 "",
                 "EX 0 1 11 0 1 0",
-            ),
-            None,
+            )),
         ),
         "R22" => (
             deck(
@@ -238,6 +253,18 @@ fn spellings(id: &str) -> (String, Option<String>) {
             ),
             None,
         ),
+        // R3b's bent wire, fed, and a 0.35 λ wire beside it that is parallel to neither
+        // arm. The twin writes the straight one first and both backwards.
+        "R3t" => {
+            let [lower, upper] = bent_wires(false);
+            let [_, reversed] = bent_wires(true);
+            let (a, b) = ([2.0, -2.649816, -1.649816], [2.0, 2.649816, 3.649816]);
+            let ex = "EX 0 1 11 0 1 0";
+            (
+                deck(&[lower.clone(), upper, gw12(3, 15, a, b)], "GE 0", "", ex),
+                Some(deck(&[gw12(3, 15, b, a), reversed, lower], "GE 0", "", ex)),
+            )
+        }
         "R3s" => {
             // R1's 21 segments as 10 + 1 + 10, the single one turned by 35°.
             let d = 2.0 * H / N as f64;
@@ -313,8 +340,48 @@ fn spellings(id: &str) -> (String, Option<String>) {
                 "",
                 "EX 0 1 1 0 1 0",
             ),
-            None,
+            Some(deck(
+                &[
+                    gw(1, 12, z(-3.2120621), z(3.2120621), "0.001"),
+                    gw(
+                        2,
+                        12,
+                        [2.0, 0.0, -3.2120621],
+                        [2.0, 0.0, 3.2120621],
+                        "0.001",
+                    ),
+                ],
+                "GE 0",
+                "",
+                "EX 0 1 6 0 1 0\nEX 0 1 7 0 1 0",
+            )),
         ),
+        // The free wire is 0.21 λ long and slopes, so neither it nor its image is F13's.
+        "R5g" => {
+            let (a, b) = ([2.0, 0.0, 1.0], [3.5, 1.0, 5.0]);
+            let mirror = |p: [f64; 3]| [p[0], p[1], -p[2]];
+            (
+                deck(
+                    &[
+                        gw(1, 6, z(0.0), z(3.2120621), "0.001"),
+                        gw(2, 9, a, b, "0.001"),
+                    ],
+                    "GE 1\nGN 1",
+                    "",
+                    "EX 0 1 1 0 1 0",
+                ),
+                Some(deck(
+                    &[
+                        gw(1, 12, z(-3.2120621), z(3.2120621), "0.001"),
+                        gw(2, 9, a, b, "0.001"),
+                        gw(3, 9, mirror(a), mirror(b), "0.001"),
+                    ],
+                    "GE 0",
+                    "",
+                    "EX 0 1 6 0 1 0\nEX 0 1 7 0 1 0",
+                )),
+            )
+        }
         "R5j" => (
             deck(
                 &[
@@ -402,18 +469,19 @@ fn spellings(id: &str) -> (String, Option<String>) {
                 "EX 0 1 11 0 1 0",
             )),
         ),
-        "R9w" => (
-            deck(
-                &[
-                    gw(1, N, z(-H), z(H), "0.001"),
-                    gw(2, N, [2.0, 0.0, -H], [2.0, 0.0, H], "0.001"),
-                ],
-                "GE 0",
-                "TL 1 11 2 11 50.0 2.0 0 0 0 0\n",
-                "EX 0 1 11 0 1 0",
-            ),
-            None,
-        ),
+        // The twin is the line's own admittance as an NT: Y11 = −j·cot βl / Z0 and
+        // Y12 = +j·csc βl / Z0.
+        "R9w" => {
+            let bl = 2.0 * std::f64::consts::PI * 14e6 / 299_792_458.0 * 2.0;
+            let (y11, y12) = (-1.0 / bl.tan() / 50.0, 1.0 / bl.sin() / 50.0);
+            let net = |card: &str| deck(&two_wires(), "GE 0", card, "EX 0 1 11 0 1 0");
+            (
+                net("TL 1 11 2 11 50.0 2.0 0 0 0 0\n"),
+                Some(net(&format!(
+                    "NT 1 11 2 11 0 {y11:.17} 0 {y12:.17} 0 {y11:.17}\n"
+                ))),
+            )
+        }
         "R10" => (
             deck(
                 &[gw(1, N, z(-H), z(H), "0.001")],
@@ -554,15 +622,15 @@ fn hosts_dir(dir: &Path) -> (PathBuf, String) {
 /// The `info:` line a valid `--hallen-basis linear` run prints before the solve.
 const LINEAR_INFO: &str = "info: --hallen-basis linear is experimental (FND-504, FND-505)";
 
-/// The six route slugs of the session's refusal (PR 8 spec §1.3: `conductor-paths`
+/// The five route slugs of the session's refusal (PR 8 spec §1.3: `conductor-paths`
 /// went when the route became a conductor path, and `one-segment-section` came; PR 9b:
-/// `pec-contact` went when a grounded conductor solved).
-const SLUGS: [&str; 6] = [
+/// `pec-contact` went when a grounded conductor solved; PR 9c: `several-conductors` when
+/// arrays did).
+const SLUGS: [&str; 5] = [
     "unsupported-topology",
     "plane-wave",
     "ground-image",
     "section-graph",
-    "several-conductors",
     "one-segment-section",
 ];
 
@@ -888,7 +956,7 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
     let routes = table["route"].as_array().expect("[[route]]");
 
     // Completeness first: every case has a `linear` outcome, and a refusal names one
-    // of the six slugs — for its twin too, where it has one. A row without one fails
+    // of the five slugs — for its twin too, where it has one. A row without one fails
     // here by name.
     for r in routes {
         let id = r["id"].as_str().expect("id");
@@ -993,6 +1061,20 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
             }
             if want["outcome"].as_str() != Some("solve") {
                 continue;
+            }
+            // R6: the pair fed in opposition is its own mirror image, so its two feeds
+            // read one Z.
+            if let Some(max) = want.get("feeds_ohm").and_then(toml::Value::as_float) {
+                let zs = feeds(&o);
+                assert_eq!(zs.len(), 2, "{id}: two feeds");
+                let d = (zs[0] - zs[1]).norm();
+                println!(
+                    "{id:<4} linear feeds {} and {d:.3e} Ω apart (max {max})",
+                    zs[0]
+                );
+                if d.is_nan() || d > max {
+                    failures.push(format!("{id}: linear feeds {zs:?} are {d:.3e} Ω apart"));
+                }
             }
             // A twin's own table (`twin_linear`) is its outcome; what its Z is compared
             // with is the row's.
@@ -1243,8 +1325,8 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
     }
     let want: Vec<&str> = vec![
         "R1", "R10", "R11", "R12", "R13", "R14", "R17", "R18", "R2", "R21", "R22", "R2p", "R3",
-        "R3b", "R3c", "R3e", "R3o", "R3s", "R3x", "R4", "R4c", "R5", "R5j", "R5p", "R5s", "R5v",
-        "R6", "R7", "R8", "R9", "R9u", "R9w",
+        "R3b", "R3c", "R3e", "R3o", "R3s", "R3t", "R3x", "R4", "R4c", "R5", "R5g", "R5j", "R5p",
+        "R5s", "R5v", "R6", "R7", "R8", "R9", "R9u", "R9w",
     ];
     let mut got: Vec<&str> = routes
         .iter()
