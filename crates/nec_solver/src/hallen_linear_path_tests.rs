@@ -97,7 +97,7 @@ fn phi_on(segs: &[Segment], p: &PathLinear, i: usize, j: usize, s: f64) -> f64 {
 #[test]
 fn the_hats_are_the_interpolant_in_arc_length_across_every_bend() {
     let segs = uneven_chain();
-    let p = PathLinear::new(&segs, F, &[]).expect("one path");
+    let p = PathLinear::new(&segs, &GroundModel::FreeSpace, F, &[]).expect("one path");
     let path = &p.paths()[0];
     let n = path.segs.len();
     assert_eq!(p.section_of.iter().max(), Some(&2), "three sections");
@@ -149,7 +149,7 @@ fn the_hats_are_the_interpolant_in_arc_length_across_every_bend() {
 #[test]
 fn every_kind_of_row_is_the_midpoint_rows_functions_on_a_bent_path() {
     for segs in [segments(&identity_deck()), uneven_chain()] {
-        let p = PathLinear::new(&segs, F, &[]).expect("one path");
+        let p = PathLinear::new(&segs, &GroundModel::FreeSpace, F, &[]).expect("one path");
         let z = p.matrix();
         let sources = vec![
             (6, Complex64::new(1.0, 0.0)),
@@ -182,7 +182,7 @@ fn every_kind_of_row_is_the_midpoint_rows_functions_on_a_bent_path() {
                     s: p.paths()[0].s_mid[i],
                     sign,
                 };
-                for (j, e) in row_at(&at.obs, &segs, &p.cols, p.k).iter().enumerate() {
+                for (j, e) in row_at(&at.obs, &p.sources, &p.cols, p.k).iter().enumerate() {
                     assert_eq!(bits(*e), bits(z.get(m, j)), "Z ({m}, {j})");
                 }
                 let (c, sn, r) = p.sample(&at, &sources);
@@ -193,8 +193,9 @@ fn every_kind_of_row_is_the_midpoint_rows_functions_on_a_bent_path() {
                 let mut targets = ends.targets(&p.paths()[0], &pieces, &p.midpoints);
                 targets.push(ends.target(&at));
                 let own = &p.paths()[0].segs[pieces.clone()];
-                let (rows, _) = section_corner(&segs, &p.cols, &ends.frame, own, p.k, &targets)
-                    .expect("a bent path has the term");
+                let (rows, _) =
+                    section_corner(&p.sources, &p.cols, &ends.frame, own, p.k, &targets)
+                        .expect("a bent path has the term");
                 for (j, e) in rows.last().expect("a row").iter().enumerate() {
                     // An entry that is zero is not in the list.
                     let want = if e.norm() > 0.0 {
@@ -211,35 +212,83 @@ fn every_kind_of_row_is_the_midpoint_rows_functions_on_a_bent_path() {
     }
 }
 
+/// The wires a row sums over, written from the physics: the pieces and, with a
+/// reflection coefficient, their images as current-carrying wires. A current `J` at height
+/// `z` has the image `Γ·(−Jx, −Jy, Jz)` at `−z`, so the image of a piece runs from its
+/// mirrored end to its mirrored start and carries `+Γ` times the current, its hat's two
+/// ends exchanged. The product writes the same image the other way round, from mirrored
+/// start to mirrored end with `−Γ`. Each entry: the pieces, whether ends are exchanged,
+/// the coefficient.
+pub(super) fn copies(
+    segs: &[Segment],
+    gamma: Option<Complex64>,
+) -> Vec<(Vec<Segment>, bool, Complex64)> {
+    let mut out = vec![(segs.to_vec(), false, Complex64::new(1.0, 0.0))];
+    if let Some(g) = gamma {
+        let under = |p: [f64; 3]| [p[0], p[1], -p[2]];
+        let image = |s: &Segment| Segment {
+            start: under(s.end),
+            end: under(s.start),
+            midpoint: under(s.midpoint),
+            direction: [-s.direction[0], -s.direction[1], s.direction[2]],
+            ..s.clone()
+        };
+        out.push((segs.iter().map(image).collect(), true, g));
+    }
+    out
+}
+
+/// A piece's `[start, midpoint, end]` weights on a copy of it.
+pub(super) fn weights_on(w: [f64; 3], exchanged: bool) -> [f64; 3] {
+    if exchanged {
+        [w[2], w[1], w[0]]
+    } else {
+        w
+    }
+}
+
 /// The transverse term of the section of `frame` at `reach` from its reference node, for
-/// every column: `∫ F(s″) cos k(s − s″) ds″` by panels growing from the node, where the
-/// term peaks within a radius or so. Shares only the integrand (`hat_f_n`) with the
-/// product; at reach 0 there is nothing to integrate.
+/// every column, over the ground of `gamma` ([`copies`]): `∫ F(s″) cos k(s − s″) ds″`, and
+/// the same with the sine, by panels growing from both ends: the term peaks within a
+/// radius or so of a bend. Shares only the integrand (`hat_f_n`) with the product; at reach 0 there
+/// is nothing to integrate.
 pub(super) fn transverse_by_quadrature(
     p: &PathLinear,
+    gamma: Option<Complex64>,
     frame: &SectionFrame,
     reach: f64,
     radius: f64,
-) -> Vec<Complex64> {
-    let mut cuts = vec![0.0, 2.5e-4_f64.min(reach)];
-    while cuts[cuts.len() - 1] < reach {
-        let t = cuts[cuts.len() - 1];
-        cuts.push((t * 1.4).min(t + 0.05).min(reach));
+) -> [Vec<Complex64>; 2] {
+    let copies = copies(p.segs, gamma);
+    // From both ends inwards: at a bend the next section's pieces peak too.
+    let mut cuts = vec![0.0, reach];
+    let mut t = 2.5e-4_f64;
+    while t < reach / 2.0 {
+        cuts.extend([t, reach - t]);
+        t = (t * 1.4).min(t + 0.05);
     }
-    let mut want = vec![Complex64::new(0.0, 0.0); p.segs.len()];
+    cuts.sort_by(f64::total_cmp);
+    let zero = vec![Complex64::new(0.0, 0.0); p.segs.len()];
+    let mut want = [zero.clone(), zero];
     for c in cuts.windows(2) {
         let (mid, half) = ((c[0] + c[1]) / 2.0, (c[1] - c[0]) / 2.0);
         for (u, w) in crate::matrix::GL_N8.iter().zip(&crate::matrix::GL_W8) {
             let t = mid + half * u;
             let at = [0, 1, 2].map(|i| frame.pt[i] + frame.dir * t * frame.tan[i]);
-            let kernel = frame.dir * half * w * (p.k * (reach - t)).cos();
-            for (j, col) in p.cols.iter().enumerate() {
-                for &(q, weights) in col {
-                    if crate::corner::parallel(frame.tan, &p.segs[q]) {
-                        continue;
+            // The sine's argument and the step both change sign with the side.
+            let (sin, cos) = (p.k * (reach - t)).sin_cos();
+            let kernels = [frame.dir * half * w * cos, half * w * sin];
+            for (segs, exchanged, g) in &copies {
+                for (j, col) in p.cols.iter().enumerate() {
+                    for &(q, weights) in col {
+                        if crate::corner::parallel(frame.tan, &segs[q]) {
+                            continue;
+                        }
+                        let unit = crate::corner::hat_f_n(at, frame.tan, &segs[q], p.k, radius);
+                        let f = crate::corner::weighted(&unit, weights_on(weights, *exchanged)) * g;
+                        want[0][j] += f * kernels[0];
+                        want[1][j] += f * kernels[1];
                     }
-                    let unit = crate::corner::hat_f_n(at, frame.tan, &p.segs[q], p.k, radius);
-                    want[j] += crate::corner::weighted(&unit, weights) * kernel;
                 }
             }
         }
@@ -256,13 +305,13 @@ pub(super) fn transverse_by_quadrature(
 fn a_tip_row_carries_the_transverse_term_from_the_bend_to_the_tip() {
     let mut worst = 0.0_f64;
     for segs in [segments(&identity_deck()), uneven_chain()] {
-        let p = PathLinear::new(&segs, F, &[]).expect("one path");
+        let p = PathLinear::new(&segs, &GroundModel::FreeSpace, F, &[]).expect("one path");
         let starts = crate::hallen_session::section_starts(&segs, &p.paths()[0]);
         for (x, (tip, row)) in [0, starts.len() - 2].into_iter().zip(&p.tips) {
             let ends = section_ends(&segs, &p.paths()[0], 0, &p.section_of, &starts, x);
             let (frame, reach) = (ends.frame, ends.target(tip).0);
-            let want = transverse_by_quadrature(&p, &frame, reach, tip.obs.radius);
-            let bare = row_at(&tip.obs, &segs, &p.cols, p.k);
+            let [want, _] = transverse_by_quadrature(&p, None, &frame, reach, tip.obs.radius);
+            let bare = row_at(&tip.obs, &p.sources, &p.cols, p.k);
             let scale = want.iter().map(|w| w.norm()).fold(0.0, f64::max);
             assert!(scale > 1e-3 * bare.iter().map(|b| b.norm()).fold(0.0, f64::max));
             for ((e, b), w) in row.iter().zip(&bare).zip(&want) {
@@ -378,7 +427,8 @@ fn t1_a_curved_paths_sections_meet_their_nodes_and_leave_themselves_out() {
     let (mut turned_frames, mut own_off_frame, mut inside) = (0, 0, 0);
     for seed in 0..5 {
         let segs = curve::random_chain(seed);
-        let p = PathLinear::new(&segs, curve::F_HZ, &[]).expect("sections of two pieces");
+        let p = PathLinear::new(&segs, &GroundModel::FreeSpace, curve::F_HZ, &[])
+            .expect("sections of two pieces");
         let path = &p.paths()[0];
         let starts = crate::hallen_session::section_starts(&segs, path);
         curve::check_cuts(
@@ -416,7 +466,7 @@ fn t1_a_curved_paths_sections_meet_their_nodes_and_leave_themselves_out() {
             assert_ne!(home[j], Some(p.section_of[m]), "seed {seed}: ({m}, {j})");
         }
         for (site, row) in &p.tips {
-            let bare = row_at(&site.obs, &segs, &p.cols, p.k);
+            let bare = row_at(&site.obs, &p.sources, &p.cols, p.k);
             for j in (0..segs.len()).filter(|&j| home[j] == Some(site.section)) {
                 inside += 1;
                 assert_eq!(row[j], bare[j], "seed {seed}: a tip, column {j}");

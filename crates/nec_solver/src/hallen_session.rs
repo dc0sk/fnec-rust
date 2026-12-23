@@ -2333,7 +2333,7 @@ fn solve_hallen_routed_inner(
     // `linear_unimplemented` let only what `PathLinear` solves through; its constructor
     // names the route it does not solve rather than trust that.
     let linear = if basis == HallenBasis::Linear {
-        let linear = crate::hallen_linear::PathLinear::new(segs, freq_hz, loads)
+        let linear = crate::hallen_linear::PathLinear::new(segs, &ground, freq_hz, loads)
             .map_err(|route| HallenSessionError::BasisUnimplemented { route })?;
         *z_mat = linear.matrix();
         Some(linear)
@@ -3710,7 +3710,9 @@ mod basis_tests {
         assert_eq!(ri.extra_rows.len(), 2, "both tip rows");
         let (abs, rel) = r.residual.expect("computed");
         // Recomputed independently of `ResidualInputs::residual`.
-        let route = crate::hallen_linear::PathLinear::new(&segs, F, &[]).expect("one path");
+        let route =
+            crate::hallen_linear::PathLinear::new(&segs, &ground_model_from_deck(&deck), F, &[])
+                .expect("one path");
         let fresh = route.matrix();
         let sources = crate::excitation::delta_gap_sources(&deck, &segs).expect("gaps");
         let rhs = route.midpoint_vectors(&sources);
@@ -4191,7 +4193,8 @@ pub(crate) mod linear_port_tests {
     /// The impedance at `feed` of the system the route assembles, solved by Gaussian
     /// elimination with partial pivoting instead of the product's normal equations.
     fn z_by_lu(s: &Solved, feed: (u32, u32)) -> Complex64 {
-        let route = PathLinear::new(&s.segs, F, &s.loads).expect("one path");
+        let route = PathLinear::new(&s.segs, &ground_model_from_deck(&s.deck), F, &s.loads)
+            .expect("one path");
         let mut z = route.matrix();
         let paths = route.paths();
         crate::stamps::stamp_hallen_load_columns(&mut z, &s.segs, F, &s.loads, Some(paths));
@@ -4420,7 +4423,7 @@ pub(crate) mod linear_port_tests {
     #[test]
     fn the_linear_solve_refuses_an_empty_source_list() {
         let s = r1().v("");
-        let e = PathLinear::new(&s.segs, F, &[])
+        let e = PathLinear::new(&s.segs, &ground_model_from_deck(&s.deck), F, &[])
             .expect("one path")
             .solve(&s.z, &[])
             .err()
@@ -4435,7 +4438,8 @@ pub(crate) mod linear_port_tests {
     /// judged with them, not with the homogeneous values the session kept for them.
     fn recomputed(s: &Solved, sources: &[(usize, Complex64)]) -> (f64, f64) {
         let n = s.segs.len();
-        let route = PathLinear::new(&s.segs, F, &s.loads).expect("one path");
+        let route = PathLinear::new(&s.segs, &ground_model_from_deck(&s.deck), F, &s.loads)
+            .expect("one path");
         let mut z = route.matrix();
         let paths = route.paths();
         let path = &paths[0];
@@ -4602,7 +4606,8 @@ pub(crate) mod linear_port_tests {
             );
             let a = solve(&text, HallenBasis::Linear);
             let (segs, sources) = (&a.segs, [(a.at(feed), ONE)]);
-            let route = PathLinear::new(segs, F, &[]).expect("one path");
+            let route =
+                PathLinear::new(segs, &crate::GroundModel::FreeSpace, F, &[]).expect("one path");
             let cols = crate::hallen_linear::hat_columns(segs, route.paths());
             let b_with = |points: u32| -> Complex64 {
                 // Entry j of the load's share of a row at `z`.

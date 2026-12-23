@@ -20,7 +20,7 @@ const ZERO: Complex64 = Complex64::new(0.0, 0.0);
 /// The pieces of [`three_conductors`]: 8, 30 and 6 segments, each free end piece in thirds.
 const PIECES: [usize; 3] = [12, 34, 10];
 
-fn segments(gws: &str) -> Vec<Segment> {
+pub(super) fn segments(gws: &str) -> Vec<Segment> {
     let text = format!("CE\n{gws}GE 0\nEN\n");
     let deck = nec_parser::parse(&text).expect("parses").deck;
     crate::build_geometry(&deck).expect("geometry")
@@ -29,7 +29,7 @@ fn segments(gws: &str) -> Vec<Segment> {
 /// Three conductors no two of which are parallel and none of which mirrors another: a
 /// straight one of two unequal cards, the second written backwards; the bent identity
 /// deck (three sections); and a straight one of a single card.
-fn three_conductors() -> Vec<Segment> {
+pub(super) fn three_conductors() -> Vec<Segment> {
     let bent = port::identity_gws();
     let segs = segments(&format!(
         "GW 7 5 2.5 0.4 -1 2.5 0.4 1.7 0.001\nGW 8 3 2.5 0.4 4.4 2.5 0.4 1.7 0.001\n\
@@ -57,7 +57,7 @@ fn conductor_of(p: &PathLinear) -> Vec<usize> {
 #[test]
 fn a_source_enters_the_rows_of_its_own_conductor_only() {
     let segs = three_conductors();
-    let p = PathLinear::new(&segs, F, &[]).expect("open chains");
+    let p = PathLinear::new(&segs, &GroundModel::FreeSpace, F, &[]).expect("open chains");
     let of = conductor_of(&p);
     let mut own = 0;
     for f in 0..segs.len() {
@@ -94,13 +94,13 @@ fn a_source_enters_the_rows_of_its_own_conductor_only() {
 #[test]
 fn a_load_enters_the_rows_of_its_own_conductor_only() {
     let segs = three_conductors();
-    let bare = PathLinear::new(&segs, F, &[]).expect("open chains");
+    let bare = PathLinear::new(&segs, &GroundModel::FreeSpace, F, &[]).expect("open chains");
     let of = conductor_of(&bare);
     let mut own = 0;
     for f in 0..segs.len() {
         let mut loads = vec![ZERO; segs.len()];
         loads[f] = Complex64::new(50.0, 20.0);
-        let p = PathLinear::new(&segs, F, &loads).expect("open chains");
+        let p = PathLinear::new(&segs, &GroundModel::FreeSpace, F, &loads).expect("open chains");
         let mut z = crate::ZMatrix::linear_from_flat(&segs, vec![ZERO; segs.len() * segs.len()]);
         crate::stamps::stamp_hallen_load_columns(&mut z, &segs, F, &loads, Some(p.paths()));
         for m in 0..segs.len() {
@@ -137,7 +137,7 @@ fn a_load_enters_the_rows_of_its_own_conductor_only() {
 #[test]
 fn every_row_takes_the_constants_of_its_own_conductors_sections() {
     let segs = three_conductors();
-    let p = PathLinear::new(&segs, F, &[]).expect("open chains");
+    let p = PathLinear::new(&segs, &GroundModel::FreeSpace, F, &[]).expect("open chains");
     // The bent conductor's sections are 1 to 3.
     assert_eq!(p.section_of.iter().max(), Some(&4));
     let of = conductor_of(&p);
@@ -173,11 +173,11 @@ fn every_row_takes_the_constants_of_its_own_conductors_sections() {
 #[test]
 fn the_reference_tip_of_a_straight_conductor_takes_no_transverse_term() {
     let segs = three_conductors();
-    let p = PathLinear::new(&segs, F, &[]).expect("open chains");
+    let p = PathLinear::new(&segs, &GroundModel::FreeSpace, F, &[]).expect("open chains");
     for c in [0, 2] {
         let apart = |t: usize| {
             let (site, row) = &p.tips[2 * c + t];
-            let bare = row_at(&site.obs, &segs, &p.cols, p.k);
+            let bare = row_at(&site.obs, &p.sources, &p.cols, p.k);
             let size = bare.iter().map(|b| b.norm()).fold(0.0, f64::max);
             let term = row.iter().zip(&bare).map(|(a, b)| (a - b).norm());
             (row == &bare, term.fold(0.0, f64::max) / size)
@@ -192,9 +192,14 @@ fn the_reference_tip_of_a_straight_conductor_takes_no_transverse_term() {
     }
 }
 
-/// `∫ φ_j(s′) · exp(−jkR)/R · (dir·ŝ′) ds′` at `obs` for every column, by panels that
-/// grow from the point of each piece nearest the observer.
-fn potential_by_quadrature(p: &PathLinear, obs: &Observer) -> Vec<Complex64> {
+/// `∫ φ_j(s′) · exp(−jkR)/R · (dir·ŝ′) ds′` at `obs` for every column, over the ground of
+/// `gamma` ([`path_tests::copies`]), by panels that grow from the point of each piece
+/// nearest the observer.
+fn potential_by_quadrature(
+    p: &PathLinear,
+    gamma: Option<Complex64>,
+    obs: &Observer,
+) -> Vec<Complex64> {
     let dot = |a: [f64; 3], b: [f64; 3]| (0..3).map(|i| a[i] * b[i]).sum::<f64>();
     let unit = |src: &Segment| -> [Complex64; 3] {
         let rel = [0, 1, 2].map(|i| obs.point[i] - src.midpoint[i]);
@@ -230,79 +235,131 @@ fn potential_by_quadrature(p: &PathLinear, obs: &Observer) -> Vec<Complex64> {
         }
         out.map(|o| o * dot(obs.dir, src.direction))
     };
-    let units: Vec<[Complex64; 3]> = p.segs.iter().map(unit).collect();
-    p.cols
-        .iter()
-        .map(|c| {
-            c.iter()
-                .map(|&(q, w)| (0..3).map(|i| units[q][i] * w[i]).sum::<Complex64>())
-                .sum()
-        })
-        .collect()
-}
-
-/// The midpoint and tip rows of two and of three conductors that are not parallel, in
-/// full, against a direct quadrature of what they stand for: the vector potential of
-/// every conductor along the row's own, and its section's transverse term from the
-/// section's reference node to the row, `∫ F(s″) cos k(s − s″) ds″`. The quadrature shares
-/// the integrand of the term with the product (`hat_f_n`) and nothing of the potential.
-#[test]
-fn a_row_is_the_quadrature_of_every_conductors_potential_and_transverse_term() {
-    let skew = segments("GW 1 9 0 0 -3.1 0 0 4.2 0.001\nGW 2 7 2.1 -1.7 -0.4 2.1 2.3 3.6 0.002\n");
-    let mut worst = 0.0_f64;
-    // Every midpoint of the pair, and every fifth of the three conductors.
-    for (segs, every) in [(skew, 1), (three_conductors(), 5)] {
-        let p = PathLinear::new(&segs, F, &[]).expect("open chains");
-        let z = p.matrix();
-        let mut corner = vec![vec![ZERO; segs.len()]; segs.len()];
-        for &(i, j, x) in p.corner() {
-            corner[i][j] += x;
-        }
-        for (c, path) in p.paths().iter().enumerate() {
-            let starts = crate::hallen_session::section_starts(&segs, path);
-            for x in 0..starts.len() - 1 {
-                let ends = section_ends(&segs, path, c, &p.section_of, &starts, x);
-                let mut rows: Vec<(&Site, Vec<Complex64>)> = path.segs[starts[x]..starts[x + 1]]
-                    .iter()
-                    .step_by(every)
-                    .map(|&m| {
-                        let row = (0..segs.len()).map(|j| z.get(m, j) + corner[m][j]);
-                        (&p.midpoints[m], row.collect())
-                    })
-                    .collect();
-                for (t, at) in [(0, 0), (1, starts.len() - 2)] {
-                    if x == at {
-                        let (site, row) = &p.tips[2 * c + t];
-                        rows.push((site, row.clone()));
-                    }
-                }
-                for (site, row) in rows {
-                    let term = path_tests::transverse_by_quadrature(
-                        &p,
-                        &ends.frame,
-                        ends.target(site).0,
-                        site.obs.radius,
-                    );
-                    let potential = potential_by_quadrature(&p, &site.obs);
-                    let size = row.iter().map(|e| e.norm()).fold(0.0, f64::max);
-                    for ((e, a), q) in row.iter().zip(&potential).zip(&term) {
-                        worst = worst.max((e - a - q * site.sign).norm() / size);
-                    }
-                }
+    let mut out = vec![ZERO; p.segs.len()];
+    for (segs, exchanged, g) in path_tests::copies(p.segs, gamma) {
+        let units: Vec<[Complex64; 3]> = segs.iter().map(unit).collect();
+        for (o, col) in out.iter_mut().zip(&p.cols) {
+            for &(q, w) in col {
+                let w = path_tests::weights_on(w, exchanged);
+                *o += (0..3).map(|i| units[q][i] * w[i]).sum::<Complex64>() * g;
             }
         }
     }
-    println!(
-        "the full rows against quadrature: {worst:.1e} of each row's largest entry (tol 1e-9)"
-    );
-    assert!(worst < 1e-9, "{worst:e}");
+    out
+}
+
+/// The largest difference, as a fraction of its row's largest entry, between the rows of
+/// `segs` over `ground` and a direct quadrature of what they stand for with the
+/// reflection coefficient `gamma`: every `every`th midpoint row, every tip row and both
+/// rows of every bend, by kind.
+///
+/// A midpoint's and a tip's row are the vector potential of every conductor along the
+/// row's own, and its section's transverse term from the section's reference node to the
+/// row, `∫ F(s″) cos k(s − s″) ds″`. A bend's two rows are the difference of the potential
+/// along the two sections that meet there and, where the first section is not referenced
+/// at the bend, its term with the cosine and, alone, with the sine. The quadrature shares
+/// the integrand of the term with the product (`hat_f_n`) and nothing of the potential.
+pub(super) fn rows_off_quadrature(
+    segs: &[Segment],
+    ground: &GroundModel,
+    gamma: Option<Complex64>,
+    every: usize,
+) -> [f64; 3] {
+    let p = PathLinear::new(segs, ground, F, &[]).expect("open chains");
+    let z = p.matrix();
+    let mut corner = vec![vec![ZERO; segs.len()]; segs.len()];
+    for &(i, j, x) in p.corner() {
+        corner[i][j] += x;
+    }
+    let off = |row: &[Complex64], want: &[Complex64]| {
+        let size = row.iter().map(|e| e.norm()).fold(0.0, f64::max);
+        let apart = row.iter().zip(want).map(|(e, w)| (e - w).norm());
+        assert!(size > 0.0);
+        apart.fold(0.0, f64::max) / size
+    };
+    let mut worst = [0.0_f64; 3];
+    let mut nodes = p.nodes.chunks(2);
+    for (c, path) in p.paths().iter().enumerate() {
+        let starts = crate::hallen_session::section_starts(segs, path);
+        for x in 0..starts.len() - 1 {
+            let ends = section_ends(segs, path, c, &p.section_of, &starts, x);
+            let term = |site: &Site| {
+                let (reach, radius) = (ends.target(site).0, site.obs.radius);
+                path_tests::transverse_by_quadrature(&p, gamma, &ends.frame, reach, radius)
+            };
+            let mut rows: Vec<(usize, &Site, Vec<Complex64>)> = path.segs[starts[x]..starts[x + 1]]
+                .iter()
+                .step_by(every)
+                .map(|&m| {
+                    let row = (0..segs.len()).map(|j| z.get(m, j) + corner[m][j]);
+                    (0, &p.midpoints[m], row.collect())
+                })
+                .collect();
+            for (t, at) in [(0, 0), (1, starts.len() - 2)] {
+                if x == at {
+                    let (site, row) = &p.tips[2 * c + t];
+                    rows.push((1, site, row.clone()));
+                }
+            }
+            for (kind, site, row) in rows {
+                let [cos, _] = term(site);
+                let want: Vec<Complex64> = potential_by_quadrature(&p, gamma, &site.obs)
+                    .iter()
+                    .zip(&cos)
+                    .map(|(a, q)| a + q * site.sign)
+                    .collect();
+                worst[kind] = worst[kind].max(off(&row, &want));
+            }
+            // The bend at the section's end.
+            if x + 2 < starts.len() {
+                let node = nodes.next().expect("two rows per bend");
+                let side = |i: usize, s: f64| site_at(segs, path, c, &p.section_of, i, s);
+                let (before, after) = (side(starts[x + 1] - 1, 1.0), side(starts[x + 1], -1.0));
+                assert_eq!(before.obs.radius, after.obs.radius);
+                let along = |dir: [f64; 3]| {
+                    let obs = Observer { dir, ..before.obs };
+                    potential_by_quadrature(&p, gamma, &obs)
+                };
+                let (one, two) = (along(before.obs.dir), along(after.obs.dir));
+                let mut jump: Vec<Complex64> = one.iter().zip(&two).map(|(a, b)| a - b).collect();
+                if x == 0 {
+                    // Referenced at this bend: no term, and nothing in the first row.
+                    assert!(node[0].row.iter().all(|e| *e == ZERO));
+                } else {
+                    let [cos, sin] = term(&before);
+                    jump.iter_mut().zip(&cos).for_each(|(e, q)| *e += q);
+                    worst[2] = worst[2].max(off(&node[0].row, &sin));
+                }
+                worst[2] = worst[2].max(off(&node[1].row, &jump));
+            }
+        }
+    }
+    assert!(nodes.next().is_none());
+    worst
+}
+
+/// Every kind of row of two and of three conductors that are not parallel, in full,
+/// against a direct quadrature of what it stands for ([`rows_off_quadrature`]).
+#[test]
+fn a_row_is_the_quadrature_of_every_conductors_potential_and_transverse_term() {
+    let skew = segments("GW 1 9 0 0 -3.1 0 0 4.2 0.001\nGW 2 7 2.1 -1.7 -0.4 2.1 2.3 3.6 0.002\n");
+    // Every midpoint of the pair, and every fifth of the three conductors.
+    for (segs, every) in [(skew, 1), (three_conductors(), 5)] {
+        let worst = rows_off_quadrature(&segs, &GroundModel::FreeSpace, None, every);
+        let shown = worst.map(|w| format!("{w:.1e}"));
+        println!(
+            "the full rows against quadrature, midpoints, tips, bends: {shown:?} of each \
+             row's largest entry (tol 1e-9)"
+        );
+        assert!(worst.iter().all(|w| *w < 1e-9), "{worst:?}");
+    }
 }
 
 /// What is not a set of open chains is refused by name, and never becomes a route of no
 /// conductors (PR 9 spec §17.R7); a conductor of one piece is a section of one piece.
 #[test]
 fn a_geometry_that_is_no_set_of_open_chains_is_refused_by_name() {
-    let slug = |segs: &[Segment]| PathLinear::new(segs, F, &[]).err();
+    let slug = |segs: &[Segment]| PathLinear::new(segs, &GroundModel::FreeSpace, F, &[]).err();
     assert_eq!(slug(&[]), Some("unsupported-topology"));
     let tee = "GW 1 4 0 0 0 0 0 2 0.001\nGW 2 4 0 0 2 1.3 0 2 0.001\nGW 3 4 0 0 2 0 1.1 2 0.001\n";
     assert_eq!(slug(&segments(tee)), Some("unsupported-topology"));

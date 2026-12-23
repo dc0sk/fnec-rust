@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Simon Keimer (DC0SK)
 
-//! The linear ("hat") Hallén basis on conductor paths (FND-504/505, PR 6 to PR 9c of the
+//! The linear ("hat") Hallén basis on conductor paths (FND-504/505, PR 6 to PR 9d of the
 //! Hallén basis redesign; candidate P4c of design v2.1 §6.2).
 //!
 //! The pieces of one open chain in walk order, each with its sign (+1 walked start to
@@ -43,6 +43,18 @@
 //! when another is not parallel to it. A source or a load is a term of its own
 //! conductor's equation only (`gap_at`): along another there is no arc length from it.
 //!
+//! # Over ground
+//!
+//! A conductor above the ground, not touching it, meets the image of every piece, its own
+//! included (PR 9d). [`crate::hallen_session::corner_sources`] is the one list of what a
+//! row sums over: the pieces, then their images, each the geometric mirror of its piece
+//! with the hat's weights in the same order and `−Γ` times its current, which is `Γ` times
+//! the image current `(−Jx, −Jy, Jz)`. `Γ` is 1 over perfect ground and the pulse fill's
+//! coefficient over a finite one, so every entry is affine in it. The images enter in
+//! [`row_at`] and [`section_corner`] and nowhere else: the constants, the source terms,
+//! the loads and the hats are the real wire's. A section's own pieces have no share in its
+//! transverse term; their images have.
+//!
 //! # On perfect ground
 //!
 //! A conductor standing on perfect ground is solved as the one free-space path of itself
@@ -65,8 +77,8 @@ use num_complex::Complex64;
 use crate::constants::C0;
 use crate::corner::SectionFrame;
 use crate::excitation::HallenRhs;
-use crate::geometry::{ConductorPath, Segment};
-use crate::hallen_session::{HallenSessionError, ResidualRow};
+use crate::geometry::{ConductorPath, GroundModel, Segment};
+use crate::hallen_session::{CornerSource, HallenSessionError, ResidualRow};
 use crate::hat_elem::{hat_elem, Observer};
 use crate::matrix::ZMatrix;
 
@@ -125,15 +137,24 @@ fn path_hats(segs: &[Segment], path: &ConductorPath, cols: &mut [HatColumn]) {
 }
 
 /// One row of the linear system at an observer: entry `j` is column `j`'s
-/// vector potential there.
+/// vector potential there, its images' included.
+///
+/// `sources` is [`crate::hallen_session::corner_sources`]' list: the pieces in deck order
+/// and, over a ground, their images in the same order, so each run of `cols.len()` of them
+/// is one copy of the wires at one weight.
 pub(crate) fn row_at(
     obs: &Observer,
-    segs: &[Segment],
+    sources: &[CornerSource],
     cols: &[HatColumn],
     k: f64,
 ) -> Vec<Complex64> {
+    let on = |c: &HatColumn, copy: &[CornerSource]| -> Complex64 {
+        c.iter()
+            .map(|&(p, w)| hat_elem(obs, &copy[p].seg, k, w) * copy[p].weight)
+            .sum()
+    };
     cols.iter()
-        .map(|c| c.iter().map(|&(p, w)| hat_elem(obs, &segs[p], k, w)).sum())
+        .map(|c| sources.chunks(cols.len()).map(|copy| on(c, copy)).sum())
         .collect()
 }
 
@@ -290,14 +311,16 @@ fn section_ends(
 /// target along the walk; and beside them the last target's row with the kernel
 /// `sin k(s − s″)`, what the scalar potential takes at a node (`crate::corner`).
 ///
-/// `own` are the section's own pieces, which are straight by its definition and so no
-/// sources of its term (FND-515). `None` where every other piece is parallel to the
-/// section: a straight path has no such term. One pass per source piece serves every target of one radius
+/// The sources are [`row_at`]'s. `own` are the section's own pieces, which are straight by
+/// its definition and so no sources of its term, though their images are
+/// ([`CornerSource::acts_on`], FND-515). `None` where every other source is parallel to
+/// the section: a straight path in free space, or level or upright over a ground, has no
+/// such term. One pass per source serves every target of one radius
 /// ([`crate::corner::running_hat_cs`]); which other targets are in the list does not
 /// enter a value's bits. The passes run across the rayon pool from
 /// [`crate::section_graph::CORNER_PARALLEL_MIN_ROWS`] pieces.
 fn section_corner(
-    segs: &[Segment],
+    sources: &[CornerSource],
     cols: &[HatColumn],
     frame: &SectionFrame,
     own: &[usize],
@@ -313,40 +336,44 @@ fn section_corner(
             radii.push(a);
         }
     }
-    // Per source piece: the cos-kernel values of its three unit weights at each target,
-    // and the last target's with the sin kernel.
+    // Per source: the cos-kernel values of its three unit weights at each target, and the
+    // last target's with the sin kernel, times the weight its current carries.
     type Units = (Vec<[Complex64; 3]>, [Complex64; 3]);
-    let pass = |(p, src): (usize, &Segment)| -> Option<Units> {
-        if crate::corner::parallel(frame.tan, src) || own.contains(&p) {
+    let pass = |src: &CornerSource| -> Option<Units> {
+        if !src.acts_on(frame.tan, own) {
             return None;
         }
         let mut cos = vec![[zero; 3]; targets.len()];
         let mut sin = [zero; 3];
         for &a in &radii {
-            let pairs = crate::corner::running_hat_cs(frame, src, k, a, &ts);
+            let pairs = crate::corner::running_hat_cs(frame, &src.seg, k, a, &ts);
             for (i, (&(t, radius), pair)) in targets.iter().zip(pairs).enumerate() {
                 if radius == a {
-                    cos[i] = pair.map(|p| crate::corner::cos_kernel(frame.dir, t, p, k));
-                    sin = pair.map(|p| crate::corner::sin_kernel(t, p, k));
+                    cos[i] =
+                        pair.map(|p| crate::corner::cos_kernel(frame.dir, t, p, k) * src.weight);
+                    sin = pair.map(|p| crate::corner::sin_kernel(t, p, k) * src.weight);
                 }
             }
         }
         Some((cos, sin))
     };
-    let units: Vec<Option<Units>> = if segs.len() >= crate::section_graph::CORNER_PARALLEL_MIN_ROWS
-    {
-        segs.par_iter().enumerate().map(pass).collect()
+    let n = cols.len();
+    let units: Vec<Option<Units>> = if n >= crate::section_graph::CORNER_PARALLEL_MIN_ROWS {
+        sources.par_iter().map(pass).collect()
     } else {
-        segs.iter().enumerate().map(pass).collect()
+        sources.iter().map(pass).collect()
     };
     if units.iter().all(Option::is_none) {
         return None;
     }
-    let mut cos = vec![vec![zero; segs.len()]; targets.len()];
-    let mut sin = vec![zero; segs.len()];
+    let mut cos = vec![vec![zero; n]; targets.len()];
+    let mut sin = vec![zero; n];
     for (j, col) in cols.iter().enumerate() {
-        for &(p, w) in col {
-            if let Some((c, s)) = &units[p] {
+        for (copy, &(p, w)) in units
+            .chunks(n)
+            .flat_map(|c| col.iter().map(move |e| (c, e)))
+        {
+            if let Some((c, s)) = &copy[p] {
                 for (row, unit) in cos.iter_mut().zip(c) {
                     row[j] += crate::corner::weighted(unit, w);
                 }
@@ -366,6 +393,9 @@ fn section_corner(
 /// given.
 pub(crate) struct PathLinear<'a> {
     segs: &'a [Segment],
+    /// The pieces and, over a ground, their images: what every row sums over
+    /// ([`crate::hallen_session::corner_sources`]).
+    sources: Vec<CornerSource>,
     k: f64,
     /// The conductor paths, the arc lengths of each measured from the mean of its own
     /// first and last midpoints': its homogeneous origin.
@@ -387,8 +417,8 @@ pub(crate) struct PathLinear<'a> {
 }
 
 impl<'a> PathLinear<'a> {
-    /// The route for the conductors of `segs` with the per-segment series impedances
-    /// `loads` (ohms; the diagonal every frontend builds, `LD` and `--loads-config`
+    /// The route for the conductors of `segs` over `ground` with the per-segment series
+    /// impedances `loads` (ohms; the diagonal every frontend builds, `LD` and `--loads-config`
     /// alike), or [`linear_paths`]'s slug.
     ///
     /// The matrix it is solved with is [`Self::matrix`]'s, its midpoint rows stamped by
@@ -399,6 +429,7 @@ impl<'a> PathLinear<'a> {
     /// column.
     pub(crate) fn new(
         segs: &'a [Segment],
+        ground: &GroundModel,
         freq_hz: f64,
         loads: &[Complex64],
     ) -> Result<Self, &'static str> {
@@ -438,6 +469,7 @@ impl<'a> PathLinear<'a> {
         }
         let mut route = Self {
             segs,
+            sources: crate::hallen_session::corner_sources(segs, ground, freq_hz),
             k,
             paths: Vec::new(),
             cols,
@@ -465,9 +497,10 @@ impl<'a> PathLinear<'a> {
     ) {
         let (segs, k, n) = (self.segs, self.k, path.segs.len());
         let (cols, section_of, midpoints) = (&self.cols, &self.section_of, &self.midpoints);
+        let sources = &self.sources;
         let site = |i: usize, side: f64| site_at(segs, path, c, section_of, i, side);
         let mut tips = [site(0, -1.0), site(n - 1, 1.0)].map(|t| {
-            let mut row = row_at(&t.obs, segs, cols, k);
+            let mut row = row_at(&t.obs, sources, cols, k);
             for (p, &z_load) in loads.iter().enumerate() {
                 if z_load != Complex64::new(0.0, 0.0) {
                     row[p] += gap_at(midpoints, &t, p, z_load, k);
@@ -487,7 +520,7 @@ impl<'a> PathLinear<'a> {
             let ends = section_ends(segs, path, c, section_of, starts, x);
             let targets = ends.targets(path, &(w[0]..w[1]), midpoints);
             let own = &path.segs[w[0]..w[1]];
-            let term = section_corner(segs, cols, &ends.frame, own, k, &targets);
+            let term = section_corner(sources, cols, &ends.frame, own, k, &targets);
             let Some((mut rows, sin)) = term else {
                 far.push(None);
                 continue;
@@ -532,7 +565,7 @@ impl<'a> PathLinear<'a> {
                     dir,
                     radius,
                 };
-                row_at(&obs, segs, cols, k)
+                row_at(&obs, sources, cols, k)
             };
             let mut jump: Vec<Complex64> = seen(before.obs.dir)
                 .iter()
@@ -586,7 +619,7 @@ impl<'a> PathLinear<'a> {
     /// [`Self::matrix`], parallel from `par_min` pieces (a test forces either arm).
     fn matrix_from(&self, par_min: usize) -> ZMatrix {
         use rayon::prelude::*;
-        let row = |i: usize| row_at(&self.midpoints[i].obs, self.segs, &self.cols, self.k);
+        let row = |i: usize| row_at(&self.midpoints[i].obs, &self.sources, &self.cols, self.k);
         let rows: Vec<Vec<Complex64>> = if self.segs.len() >= par_min {
             (0..self.segs.len()).into_par_iter().map(row).collect()
         } else {
@@ -724,6 +757,10 @@ mod array_tests;
 mod contact_tests;
 
 #[cfg(test)]
+#[path = "hallen_linear_ground_tests.rs"]
+mod ground_tests;
+
+#[cfg(test)]
 #[path = "hallen_linear_path_tests.rs"]
 mod path_tests;
 
@@ -733,7 +770,7 @@ mod tests {
 
     /// The route on `segs`, which must be one path.
     fn route<'a>(segs: &'a [Segment], loads: &[Complex64]) -> PathLinear<'a> {
-        PathLinear::new(segs, FREQ, loads).expect("one conductor path")
+        PathLinear::new(segs, &GroundModel::FreeSpace, FREQ, loads).expect("one conductor path")
     }
 
     fn columns(segs: &[Segment]) -> Vec<HatColumn> {
@@ -901,7 +938,7 @@ mod tests {
                 s: p.paths[0].s_mid[i],
                 ..p.tips[0].0
             };
-            let row = row_at(&at.obs, &segs, &p.cols, p.k);
+            let row = row_at(&at.obs, &p.sources, &p.cols, p.k);
             for (j, x) in row.iter().enumerate() {
                 assert_eq!(x.to_bits_pair(), z.get(i, j).to_bits_pair(), "({i}, {j})");
             }
@@ -970,10 +1007,8 @@ mod tests {
     #[test]
     fn the_tip_rows_sample_at_the_physical_ends() {
         let segs = t27_chain();
-        let cols = columns(&segs);
-        let k = 2.0 * std::f64::consts::PI * FREQ / C0;
-        let sources = vec![(6, Complex64::new(1.0, 0.0))];
-        let tips = route(&segs, &[]).extra_rows(&sources);
+        let p = route(&segs, &[]);
+        let tips = p.extra_rows(&[(6, Complex64::new(1.0, 0.0))]);
         assert_eq!(tips.len(), 2);
         let n = segs.len();
         for (t, (point, piece)) in [(segs[0].start, 0), (segs[n - 1].end, n - 1)]
@@ -985,7 +1020,8 @@ mod tests {
                 dir: segs[*piece].direction,
                 radius: segs[*piece].radius,
             };
-            assert_eq!(tips[t].row, row_at(&obs, &segs, &cols, k), "tip {t}");
+            let want = row_at(&obs, &p.sources, &p.cols, p.k);
+            assert_eq!(tips[t].row, want, "tip {t}");
         }
         // A centred feed on a symmetric chain: the two tips see the same source
         // term and cos, and opposite sin.
