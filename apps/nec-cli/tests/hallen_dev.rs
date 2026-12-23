@@ -13,7 +13,8 @@
 //!   than half of pulse's own distance, so no clause on it has power.
 //!
 //! PR 9's (PR 9 spec §7, §15.10): contact (DC-L), ground images (DG-a, DG-s, and DG-f over
-//! Sommerfeld ground), a plane wave (DW-a) and an array (DB-2), two meshes each. On every
+//! Sommerfeld ground), a plane wave (DW-a) and two arrays (DB-2, a driven wire and its
+//! director, and DB-n, the same with the director turned 45°), two meshes each. On every
 //! row what a bound needs is asserted: the limit, its power against pulse, C1 and C3 as
 //! the spec has them, and pulse red on C1 (not on DC-L). DC-L solves under the linear
 //! basis since PR 9b and is held to C1 (A6). C2 and C3 are printed there and not judged:
@@ -175,6 +176,18 @@ fn the_development_antennas_of_pr_9_have_power_and_the_open_routes_meet_c1() {
             "DB-2.U.n31",
             0.966,
             1.758,
+            Linear9::Refuse("several-conductors"),
+        ),
+        dev(
+            "DB-n.U.n15",
+            1.142,
+            3.214,
+            Linear9::Refuse("several-conductors"),
+        ),
+        dev(
+            "DB-n.U.n31",
+            0.866,
+            1.756,
             Linear9::Refuse("several-conductors"),
         ),
     ];

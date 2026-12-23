@@ -38,6 +38,23 @@
     "limits_sha256": "323d9593702e3baa95599daa9cd1308af4e3f9e03dd41879171abd3be31f2304",
     "generated_utc": "2026-12-23T12:21:00Z"
    }
+  },
+  {
+   "rows": [
+    "DB-n.U.n15",
+    "DB-n.U.n31"
+   ],
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "b1367fa823f7b19100d7c1e45c04cceaffafe6f6",
+    "script_dirty": false,
+    "script_sha256": "5faacd2d7a00967e607748085dfd080505013176b2aff6c4455433e5b3f71042",
+    "limit_script_sha256": "0989d8a5bd7facbdf4e02eee994761ae0b64f100bcec08cd9469c35afec78054",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "limits_sha256": "e0b6d26149463162055a92f8728f0701892f313ee7cb66b31fe41f98cffa1435",
+    "generated_utc": "2026-12-23T17:51:05Z"
+   }
   }
  ],
  "rows": {
@@ -498,6 +515,52 @@
      8.641
     ],
     "out_sha256": "2dc83b8294f5ccf81aceffe48e1cd39fc5e85e6efa39f4dd052b5a63bcc7ff0e",
+    "wall_s": 0.002
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DB-n.U.n15": {
+   "family": "DB-n",
+   "limit_family": "DB-n",
+   "observable": "z",
+   "deck_sha256": "24aca15b5104421731eba5a2b39cfd48bc4fc45badfa91d566827b70daf812dc",
+   "segments": 30,
+   "min_ratio": 656.6883,
+   "min_ratio_tag": 2,
+   "feed": {
+    "tag": 1,
+    "seg": 8
+   },
+   "nec2c": {
+    "value": [
+     71.971,
+     22.932
+    ],
+    "out_sha256": "d8c4728f1ba7a4b85e48c5215bf7bdc31e958962af339ca1b0efe0b929a9eb88",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DB-n.U.n31": {
+   "family": "DB-n",
+   "limit_family": "DB-n",
+   "observable": "z",
+   "deck_sha256": "7317c8c736cb1521ef8ee3e490af15a04dc21dd99be3f18000e7add4c8bb51d2",
+   "segments": 62,
+   "min_ratio": 317.7524,
+   "min_ratio_tag": 2,
+   "feed": {
+    "tag": 1,
+    "seg": 16
+   },
+   "nec2c": {
+    "value": [
+     72.012,
+     23.205
+    ],
+    "out_sha256": "f664eb61decb96fc8305cb396b4939d67f1e37fe4c3616a55603631a7738bbc2",
     "wall_s": 0.002
    },
    "no_reference": null,
