@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "about": "Development family DL of FND-504/505 (PR 8 spec sec. 8.4 row 6, user decision D4 of 2026-12-23): not a gate family, not judged by hallen_gate.rs and not under registration P8. PR 8b compares the linear basis with these limits before P8's one run; a result here may stop that run and may not change P8's candidate. The deck paths are relative to ../hallen-gate, as scripts/nec2c-limit.py resolves them.",
+ "about": "Development families of FND-504/505 (PR 8 spec sec. 8.4 row 6 and sec. 17, user decisions on D4 of 2026-12-23): not gate families, not judged by hallen_gate.rs and not under registration P8. PR 8b solves them in the linear basis before P8's one run. DR carries the acceptance (A9a, A9b): a miss there stops that run and may not change P8's candidate. DL is printed only (A9c), no clause: its limits settled, but 2u is more than half pulse's distance on all four of its rows (LOW-POWER). DR is a bent half-wave wire near resonance, the antenna class of F15V. The deck paths are relative to ../hallen-gate, as scripts/nec2c-limit.py resolves them.",
  "families": [
   {
    "id": "DL-a",
@@ -44,6 +44,56 @@
     27,
     37,
     49
+   ],
+   "short": null,
+   "ek_ladder": null,
+   "legacy": null,
+   "alias_of": null,
+   "no_limit_reason": null,
+   "gate": false
+  },
+  {
+   "id": "DR-a",
+   "title": "0.333 + 0.167 lambda, bent 35 deg, 1 mm, fed at the wire's centre, 0.083 lambda from the bend, segment 11 of 14",
+   "kind": "fine-mesh",
+   "deck": "../hallen-dev/families/DR-a.nec",
+   "feed": null,
+   "observable": "z",
+   "ladder": [
+    5,
+    7,
+    9,
+    13,
+    19,
+    27,
+    37,
+    49,
+    57
+   ],
+   "short": null,
+   "ek_ladder": null,
+   "legacy": null,
+   "alias_of": null,
+   "no_limit_reason": null,
+   "gate": false
+  },
+  {
+   "id": "DR-b",
+   "title": "0.333 + 0.167 lambda, bent 35 deg, 1 mm, fed on the segment beside the bend, segment 14 of 14",
+   "kind": "fine-mesh",
+   "deck": "../hallen-dev/families/DR-b.nec",
+   "feed": null,
+   "observable": "z",
+   "ladder": [
+    5,
+    7,
+    9,
+    13,
+    19,
+    27,
+    37,
+    49,
+    57
    ],
    "short": null,
    "ek_ladder": null,

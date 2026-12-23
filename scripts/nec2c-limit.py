@@ -10,8 +10,10 @@
 
 The families are `apps/nec-cli/tests/data/hallen-gate/families.json`; the result is
 `limits.json` beside it. `--families-file` and `--limits` name another pair: the
-development family DL's, in `../hallen-dev/` (PR 8 spec sec. 8.4), is kept apart from
-the gate's. A deck path is relative to the gate's directory in either. Each family is one antenna at one frequency. `run` meshes it
+development families' (DR and DL, in `../hallen-dev/`; PR 8 spec sec. 8.4, 17) is kept
+apart from the gate's. A deck path is relative to the gate's directory in either.
+
+Each family is one antenna at one frequency. `run` meshes it
 on a ladder of segment counts (a uniform template at N, or `nec2c-fine-mesh.py` at
 odd S), runs nec2c on every point, and fits Z(N) by three models (M1 = Z∞ + a/N,
 M2 = Z∞ + a/N + b/N², Mp = Z∞ + a·N^−p on a fixed grid of p) over four windows
