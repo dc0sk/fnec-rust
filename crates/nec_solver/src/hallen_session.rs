@@ -411,23 +411,28 @@ pub fn hallen_route(deck: &NecDeck, segs: &[Segment]) -> HallenRoute {
 /// |---|---|---|
 /// | 0 | `unsupported-topology` | a topology neither basis solves (degree-3+ junction, closed loop, off the section graph) |
 /// | 1 | `plane-wave` | an incident plane wave |
-/// | 2 | `ground-image` | any ground but free space, unless wires touch perfect ground |
-/// | 3 | `section-graph` | the section graph |
-/// | 4 | `one-segment-section` | a conductor has a straight section of a single piece |
-/// | — | `None`: solve | separate conductors in free space or standing on perfect ground, each an open chain, straight or bent, their cards in any order and sense, delta gaps or a current source, with any loads and any networks between their segments |
+/// | 2 | `section-graph` | the section graph |
+/// | 3 | `one-segment-section` | a conductor has a straight section of a single piece |
+/// | — | `None`: solve | separate conductors in free space, over perfect or finite ground or standing on perfect ground, each an open chain, straight or bent, their cards in any order and sense, delta gaps or a current source, with any loads and any networks between their segments |
 ///
 /// Wires touching perfect ground (PR 9b) are solved as the free-space structure of
 /// themselves and their images ([`solve_ground_contact`]), so that structure answers
-/// rows 3 and 4: a wire grounded at both ends is a loop with its image, two grounded
+/// rows 2 and 3: a wire grounded at both ends is a loop with its image, two grounded
 /// wires are two conductors, and a free wire beside a grounded one is two more, itself
 /// and its image. One question is the deck's own and is asked first: a
 /// grounded riser of a single piece is, doubled, a section of two that symmetry makes
-/// one, so row 4 is judged on the sections as the deck has them (PR 9 spec §15.9).
+/// one, so row 3 is judged on the sections as the deck has them (PR 9 spec §15.9).
 ///
-/// Row 4 is [`crate::hallen_linear::linear_paths`]'s, which the route is built from.
-/// `conductor-paths` was a row until PR 8, `pec-contact` until PR 9b, and
-/// `several-conductors` until PR 9c: a deck that is no set of open chains has a junction
-/// or a loop, which is row 3's or, off the section graph, row 0's.
+/// Over a ground no wire touches, finite or perfect, the images are sources of every row
+/// ([`corner_sources`]) and change nothing of what the wires are, so rows 2 and 3 are
+/// the wires' own (PR 9d). What no basis models there, contact with a finite ground or a
+/// wire below it, is refused before a solve ([`crate::validate::geometry_error`]).
+///
+/// Row 3 is [`crate::hallen_linear::linear_paths`]'s, which the route is built from.
+/// `conductor-paths` was a row until PR 8, `pec-contact` until PR 9b,
+/// `several-conductors` until PR 9c, and `ground-image` until PR 9d: a deck that is no
+/// set of open chains has a junction or a loop, which is row 2's or, off the section
+/// graph, row 0's.
 ///
 /// Loads, a current source and networks have no row (PR 7): each is a gap at a
 /// segment midpoint, which the route solves, a `TL` between two wires included. An
@@ -452,8 +457,6 @@ fn linear_unimplemented(deck: &NecDeck, segs: &[Segment]) -> Option<&'static str
             // The image deck has no ground card: this asks once more, in free space.
             linear_unimplemented(&img.deck, &img.segs)
         }
-    } else if !matches!(ground, crate::GroundModel::FreeSpace) {
-        Some("ground-image")
     } else if route.graph {
         Some("section-graph")
     } else {
@@ -3480,7 +3483,7 @@ mod basis_tests {
                 .replace("EX 0 1 11 0 1 0", ex)
                 .replace("GE 0\n", &format!("GE 0\n{extra}"))
         };
-        let cases: [(&str, String); 14] = [
+        let cases: [(&str, String); 13] = [
             ("plane-wave", r1_with(Some("EX 1 1 1 0 90 0 0"), "")),
             // On perfect ground (PR 9b) the doubled structure answers: a plane wave
             // first, a junction, a wire grounded at both ends (a loop with its image). A riser of one piece is the deck's own question.
@@ -3505,11 +3508,10 @@ mod basis_tests {
                 "one-segment-section",
                 ONE_SEGMENT_RISER.replace("EX 0 1 1 0 1 0", "EX 4 1 1 0 1 0"),
             ),
-            ("ground-image", horizontal.to_string()),
-            // An `EX 4` over ground is the ground's to refuse: it has no slug.
+            // Over ground the wires' own rows answer (PR 9d).
             (
-                "ground-image",
-                horizontal.replace("EX 0 1 11 0 1 0", "EX 4 1 11 0 1 0"),
+                "plane-wave",
+                horizontal.replace("EX 0 1 11 0 1 0", "EX 1 1 1 0 45 0 0"),
             ),
             ("section-graph", three_wires(true, "0.001002")),
             // A junction and a loop stay the graph's with a separate wire beside them, and
@@ -3535,8 +3537,10 @@ mod basis_tests {
                 ONE_SEGMENT_SECTION.replace("GE 0", "GW 4 7 3 0 0 3 0 4 0.001\nGE 0"),
             ),
             ("one-segment-section", ONE_SEGMENT_SECTION.to_string()),
-            // Two wires over ground are the ground's.
-            ("ground-image", two_over_ground.clone()),
+            (
+                "one-segment-section",
+                ONE_SEGMENT_SECTION.replace("GE 0", "GM 0 0 0 0 0 1.1 0 7.7 0\nGE 0\nGN 1"),
+            ),
         ];
         // `unsupported-topology` (row 0) is `an_unsupported_topology_is_refused_by_name`:
         // its deck needs `build_deck_geometry`.
@@ -3572,6 +3576,12 @@ mod basis_tests {
             array_with("EX 0 1 11 0 1 0", "TL 1 11 2 11 50 2 0 0 0 0\n"),
             array_with("EX 4 1 11 0 1 0", ""),
             DC_L.replace("GE 1", "GW 3 6 0 2 0 0 2 3.2120621 0.001\nGE 1"),
+            // Since PR 9d over ground: one wire, under a current source, over a finite
+            // ground, and two wires.
+            horizontal.to_string(),
+            horizontal.replace("EX 0 1 11 0 1 0", "EX 4 1 11 0 1 0"),
+            horizontal.replace("GN 1", "GN 2 0 0 0 13 0.005"),
+            two_over_ground.clone(),
         ] {
             assert_eq!(slug(&text), None, "{text}");
         }
@@ -4498,7 +4508,7 @@ pub(crate) mod linear_port_tests {
         (norm(&r), norm(&r) / norm(&rhs))
     }
 
-    fn assert_residual(what: &str, s: &Solved, sources: &[(usize, Complex64)]) {
+    pub(crate) fn assert_residual(what: &str, s: &Solved, sources: &[(usize, Complex64)]) {
         let (abs, rel) = s.r.residual.expect("a linear solve computes its residual");
         let (a, b) = recomputed(s, sources);
         println!(

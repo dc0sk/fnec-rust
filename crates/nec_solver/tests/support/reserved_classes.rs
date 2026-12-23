@@ -9,20 +9,20 @@
 //! linear` on a row of one of these classes without a result or `HALLEN_GATE_ONE_RUN`,
 //! so its linear pass cannot see that such a row still refuses. That is checked here in
 //! process, by classification alone: `hallen_session.rs`'s unit test asks the session's
-//! refusal seam for the slug of every committed deck of these classes. The two
-//! `--ground-solver sommerfeld` rows are refused earlier, by the argument parser, which
-//! `main.rs`' unit test asks.
+//! refusal seam for the slug of every committed deck of these classes. Until PR 9d the two
+//! `--ground-solver sommerfeld` rows were refused earlier, by the argument parser; the
+//! one-run rule holds them since.
 //!
 //! A class whose route solves stays here with `None` for its slug: implementing the route
 //! does not lift the one-run rule.
 
 /// Row class, and the slug its rows refuse with in the linear basis, or `None` once
-/// their route solves (`ground-contact`, PR 9b).
+/// their route solves (`ground-contact`, PR 9b; `array`, 9c; the grounds, 9d).
 pub const RESERVED_CLASSES: &[(&str, Option<&str>)] = &[
     ("plane-wave", Some("plane-wave")),
     ("ground-contact", None),
-    ("ground-image", Some("ground-image")),
-    ("ground-finite", Some("ground-image")),
+    ("ground-image", None),
+    ("ground-finite", None),
     ("junction", Some("section-graph")),
     ("radius-step", Some("section-graph")),
     ("array", None),

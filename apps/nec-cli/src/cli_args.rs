@@ -83,24 +83,16 @@ pub(crate) fn parse_hallen_basis(value: Option<&String>) -> Result<HallenBasis, 
 /// The usage refusals of `--hallen-basis` (FND-504), after every other one:
 /// the flag belongs to the Hallén solver alone (the sinusoidal solver is pinned
 /// to the pulse basis for good, the MPIE and experimental solvers have no Hallén
-/// basis), and the linear basis is not implemented with the Sommerfeld
-/// correction. Shared with `converge`'s parser.
+/// basis). Shared with `converge`'s parser.
 pub(crate) fn hallen_basis_refusal(
     hallen_basis: Option<HallenBasis>,
     solver_mode: SolverMode,
-    ground_solver: GroundSolver,
 ) -> Result<(), String> {
     if hallen_basis.is_some() && solver_mode != SolverMode::Hallen {
         return Err(format!(
             "--hallen-basis applies to --solver hallen only (got --solver {})",
             solver_mode.as_flag()
         ));
-    }
-    if hallen_basis == Some(HallenBasis::Linear) && ground_solver == GroundSolver::Sommerfeld {
-        return Err(
-            "--hallen-basis linear is not implemented with --ground-solver sommerfeld (FND-504)"
-                .to_string(),
-        );
     }
     Ok(())
 }
@@ -380,7 +372,7 @@ pub fn parse_args(args: &[String]) -> Result<ParsedArgs, String> {
             }
         ));
     }
-    hallen_basis_refusal(hallen_basis, solver_mode, ground_solver)?;
+    hallen_basis_refusal(hallen_basis, solver_mode)?;
     Ok(ParsedArgs {
         solver_mode,
         hallen_basis,

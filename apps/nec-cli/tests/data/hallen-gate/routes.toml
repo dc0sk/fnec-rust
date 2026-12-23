@@ -218,7 +218,7 @@ ref = "twin"
 diag = { ground = "pec" }
 twin_diag = { ground = "free" }
 pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 7.87e-8 }
-linear = { outcome = "refuse", route = "ground-image" }
+linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, recorded_ohm = 1.06e-9, diag = { ground = "pec" } }
 twin_linear = { outcome = "solve", feeds_ohm = 1e-5, diag = { ground = "free" } }
 
 [[route]]
@@ -322,10 +322,12 @@ linear = { outcome = "usage", text = "--hallen-basis applies to --solver hallen 
 
 [[route]]
 id = "R22"
-spelling = "DG-f: R6's wire over a finite GN 2 0 0 0 13 0.005, --ground-solver sommerfeld"
+spelling = "DG-f: R6's wire over a finite GN 2 0 0 0 13 0.005, --ground-solver sommerfeld; twin: it in three cards, 10 + 1 + 10"
 args = ["--exec", "cpu", "--ground-solver", "sommerfeld"]
+diag = { ground = "finite", gsolver = "sommerfeld-applied" }
 pulse_flag = { outcome = "solves" }
-linear = { outcome = "usage", text = "--hallen-basis linear is not implemented with --ground-solver sommerfeld (FND-504)" }
+# Refused as a usage error until PR 9d (#819).
+linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, recorded_ohm = 1.07e-8, diag = { ground = "finite", gsolver = "sommerfeld-applied" } }
 
 # The rows with several conductors (PR 9c; PR 9 spec sec. 17 item 7, 17.R R6): R3x, R3t,
 # R5p, R5g, R2p, R9w and R6's twin. None is one of the gate's arrays, by the content guard.

@@ -16,10 +16,10 @@
 //! inverted V, and DG-f over Sommerfeld ground), a plane wave (DW-a) and two arrays (DB-2, a driven wire and its
 //! director, and DB-n, the same with the director turned 45°), two meshes each. On every
 //! row what a bound needs is asserted: the limit, its power against pulse, C1 and C3 as
-//! the spec has them, and pulse red on C1 (not on DC-L). DC-L (PR 9b, A6) and the arrays
-//! (PR 9c, A15) solve under the linear basis and are held to C1. C2 and C3 are printed
-//! there and not judged: the spec asks C1 alone. The other routes still refuse, by name;
-//! the PR that opens one asserts the clauses on its rows.
+//! the spec has them, and pulse red on C1 (not on DC-L). DC-L (PR 9b, A6), the arrays
+//! (PR 9c, A15) and the grounds (PR 9d, A6) solve under the linear basis and are held to
+//! C1. C2 and C3 are printed there and not judged: the spec asks C1 alone. DW-a still
+//! refuses, by name; the PR that opens its route asserts the clauses on its rows.
 //!
 //! Every distance is printed before anything is asserted.
 
@@ -37,11 +37,12 @@ fn pair(v: &serde_json::Value) -> C {
     C::new(v[0].as_f64().expect("re"), v[1].as_f64().expect("im"))
 }
 
-/// The feed impedance of `deck` in `basis`, through the binary, on `route`.
-fn z(deck: &Path, basis: &str, route: &str) -> C {
+/// The feed impedance of `deck` in `basis` under `args`, through the binary, on `route`.
+fn z(deck: &Path, basis: &str, args: &[&str], route: &str) -> C {
     let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
         .args(["--exec", "cpu", "--output-format", "json"])
         .args(["--hallen-basis", basis])
+        .args(args)
         .arg(deck)
         .output()
         .expect("run fnec");
@@ -87,7 +88,10 @@ fn the_linear_basis_on_the_bent_development_families() {
         let limit = pair(&family["limit"]);
         let u = family["u"].as_f64().expect("u");
         let d_nec = (pair(&r["nec2c"]["value"]) - limit).norm();
-        let (linear, pulse) = (z(&deck, "linear", "paths"), z(&deck, "pulse", "paths"));
+        let (linear, pulse) = (
+            z(&deck, "linear", &[], "paths"),
+            z(&deck, "pulse", &[], "paths"),
+        );
         let (d_fix, d_main) = ((linear - limit).norm(), (pulse - limit).norm());
         let (c1, c2, c3) = (d_nec + 2.0 * u, d_main + 2.0 * u, d_main - 2.0 * u);
         let low_power = 2.0 * u > d_main / 2.0;
@@ -132,8 +136,6 @@ enum Linear9 {
     Solve,
     /// Refused by the session with this slug.
     Refuse(&'static str),
-    /// Refused by the parser: Sommerfeld.
-    Usage,
 }
 
 #[test]
@@ -148,12 +150,12 @@ fn the_development_antennas_of_pr_9_have_power_and_the_open_routes_meet_c1() {
     let table = [
         dev("DC-L.U.s1", 0.777, 0.458, Linear9::Solve),
         dev("DC-L.U.s3", 0.540, 0.160, Linear9::Solve),
-        dev("DG-a.U.n15", 2.454, 4.377, Linear9::Refuse("ground-image")),
-        dev("DG-a.U.n31", 1.713, 2.359, Linear9::Refuse("ground-image")),
-        dev("DG-s.U.n15", 1.966, 4.092, Linear9::Refuse("ground-image")),
-        dev("DG-s.U.n31", 1.427, 2.204, Linear9::Refuse("ground-image")),
-        dev("DG-f.U.n15.somm", 2.182, 4.182, Linear9::Usage),
-        dev("DG-f.U.n31.somm", 1.544, 2.237, Linear9::Usage),
+        dev("DG-a.U.n15", 2.454, 4.377, Linear9::Solve),
+        dev("DG-a.U.n31", 1.713, 2.359, Linear9::Solve),
+        dev("DG-s.U.n15", 1.966, 4.092, Linear9::Solve),
+        dev("DG-s.U.n31", 1.427, 2.204, Linear9::Solve),
+        dev("DG-f.U.n15.somm", 2.182, 4.182, Linear9::Solve),
+        dev("DG-f.U.n31.somm", 1.544, 2.237, Linear9::Solve),
         dev(
             "DW-a.U.n15",
             0.02062,
@@ -170,8 +172,8 @@ fn the_development_antennas_of_pr_9_have_power_and_the_open_routes_meet_c1() {
         dev("DB-2.U.n31", 0.966, 1.758, Linear9::Solve),
         dev("DB-n.U.n15", 1.142, 3.214, Linear9::Solve),
         dev("DB-n.U.n31", 0.866, 1.756, Linear9::Solve),
-        dev("DG-v.U.s1", 1.143, 4.331, Linear9::Refuse("ground-image")),
-        dev("DG-v.U.s3", 1.376, 1.628, Linear9::Refuse("ground-image")),
+        dev("DG-v.U.s1", 1.143, 4.331, Linear9::Solve),
+        dev("DG-v.U.s3", 1.376, 1.628, Linear9::Solve),
     ];
     let known: Vec<&str> = table.iter().map(|t| t.id).collect();
     let committed: Vec<&str> = rows["rows"]
@@ -260,16 +262,13 @@ fn the_development_antennas_of_pr_9_have_power_and_the_open_routes_meet_c1() {
             "{id}: pulse red on C1"
         );
 
-        let (code, sentence) = match t.linear {
+        let slug = match t.linear {
             Linear9::Solve => {
-                assert!(observe.is_none() && args.is_empty(), "{id}: `z` reads a Z");
-                // Parallel wires need no transverse term, so DB-2 is the plain route's.
-                let route = if id.starts_with("DB-2") {
-                    "plain"
-                } else {
-                    "paths"
-                };
-                let linear = z(&deck, "linear", route);
+                assert!(observe.is_none(), "{id}: `z` reads a Z");
+                // Parallel wires and a level one over its image need no transverse term.
+                let plain = ["DB-2", "DG-a", "DG-f"].iter().any(|f| id.starts_with(f));
+                let route = if plain { "plain" } else { "paths" };
+                let linear = z(&deck, "linear", &args, route);
                 let d_fix = (linear - limit).norm();
                 println!(
                     "{id}: linear {:.6} + j{:.6}, d_fix {d_fix:.5} Ω; C1 {c1:.5}, C2 {:.5}, \
@@ -283,18 +282,12 @@ fn the_development_antennas_of_pr_9_have_power_and_the_open_routes_meet_c1() {
                 }
                 continue;
             }
-            Linear9::Refuse(slug) => (
-                1,
-                format!("is not implemented for this deck's route ({slug})"),
-            ),
-            Linear9::Usage => (
-                2,
-                "--hallen-basis linear is not implemented with --ground-solver sommerfeld".into(),
-            ),
+            Linear9::Refuse(slug) => slug,
         };
+        let sentence = format!("is not implemented for this deck's route ({slug})");
         let out = run("linear");
         let stderr = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(out.status.code(), Some(code), "{id}: {stderr}");
+        assert_eq!(out.status.code(), Some(1), "{id}: {stderr}");
         assert!(stderr.contains(&sentence), "{id}: {stderr}");
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
