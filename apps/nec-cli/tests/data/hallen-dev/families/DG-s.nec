@@ -1,0 +1,9 @@
+CM FND-504 development DG-s: half-wave sloped 30 deg, 0.30 wl over PEC
+CE
+GW 1 {N} -4.6362123 0 3.7474058 4.6362123 0 9.1008426 0.001
+GE 0
+GN 1
+EX 0 1 {K} 0 1 0
+FR 0 1 0 0 14 0
+XQ
+EN

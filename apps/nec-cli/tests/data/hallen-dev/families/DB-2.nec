@@ -1,0 +1,9 @@
+CM FND-504 development DB-2: half-wave, 0.46 wl director at 0.10 wl
+CE
+GW 1 {N} 0 0 -5.3534368 0 0 5.3534368 0.001
+GW 2 {N} 2.1413747 0 -4.9251619 2.1413747 0 4.9251619 0.001
+GE 0
+EX 0 1 {K} 0 1 0
+FR 0 1 0 0 14 0
+XQ
+EN

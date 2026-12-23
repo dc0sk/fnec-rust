@@ -5,11 +5,13 @@
 
     scripts/hallen-gate-refs.py gen               # writes decks/ from rows.json and families/
     scripts/hallen-gate-refs.py run   [--jobs 4]  # nec2c on every deck, writes refs.json
+    scripts/hallen-gate-refs.py run --new-only    # nec2c on the rows refs.json lacks, adds them
     scripts/hallen-gate-refs.py check             # no nec2c
 
 Data under `apps/nec-cli/tests/data/hallen-gate/`, or the directory `--data` names:
-`../hallen-dev/` holds the development families DR (PR 8b's acceptance) and DL (printed
-only; PR 8 spec sec. 8.4, 17), which are no gate rows. A family's deck path is relative to the gate's directory in either. `rows.json` is the
+`../hallen-dev/` holds the development families DR (PR 8b's acceptance), DL (printed
+only; PR 8 spec sec. 8.4, 17) and PR 9's (DC-L, DG-a, DG-s, DG-f, DW-a, DB-2; PR 9 spec
+sec. 7, 15.10), which are no gate rows. A family's deck path is relative to the gate's directory in either. `rows.json` is the
 pre-registered row set; `families.json` and `families/` give each family's base
 deck; `limits.json` (from `nec2c-limit.py`) its limit. `gen` writes one deck per
 row: the uniform deck (U) first, every other variant a split of it, so a feed,
@@ -27,6 +29,10 @@ F11's centre current) with `nec2c-limit.py`'s own readers. A deck with any wire
 at segment/radius not above 8 is NO-REFERENCE and is not run: a number there
 would be read as a reference. F17 has no limit. F10 (EX 4) takes its twin's
 reading, because nec2c reads EX 4 as a Hertzian source at a point.
+
+`run --new-only` leaves every stored row as it is and records its own provenance, with
+the rows it added, under `added`. A family fed at several sources is read at the one
+its `source` names (`nec2c-limit.py`).
 
 `check` needs no nec2c: decks regenerate byte for byte, `decks/` holds exactly
 the rows' decks, `refs.json` has exactly the rows with the decks' sha256, every
@@ -78,7 +84,7 @@ THIN_LIMIT = lim.THIN_LIMIT
 # The variants of one-wire families: code -> (kind, parameter).
 VARIANTS = {"U": ("uniform", None), "T3": ("T", 3), "T9": ("T", 9), "T27": ("T", 27), "T100": ("T", 100),
             "O9": ("O", 9), "O27": ("O", 27), "E9": ("E", 9), "E27": ("E", 27), "G": ("G", None)}
-MULTI_WIRE = {"F15L", "F15U", "F15Z", "F15V", "F16", "F17", "DL-a", "DL-b", "DR-a", "DR-b"}
+MULTI_WIRE = {"F15L", "F15U", "F15Z", "F15V", "F16", "F17", "DL-a", "DL-b", "DR-a", "DR-b", "DC-L"}
 # Multi-wire T27: which GW end is split, (tag or "last", "A" or "B").
 MULTI_SPLITS = {"F15L": [("last", "B")], "F15U": [("last", "B")], "F15Z": [("last", "B")],
                 "F15V": [("last", "B")], "F17": [(1, "A"), (3, "B")]}
@@ -435,7 +441,7 @@ def feed_of(text: str):
     return None
 
 
-def plan(rows: list, gen: dict, limits: dict) -> dict:
+def plan(rows: list, gen: dict, limits: dict, fams: dict) -> dict:
     """Per row: what refs.json records without nec2c."""
     out = {}
     for r in rows:
@@ -455,6 +461,10 @@ def plan(rows: list, gen: dict, limits: dict) -> dict:
             entry["observe"] = meta["centre"]
         else:
             entry["feed"] = feed_of(text)
+            source = fams[r["family"]].get("source")
+            if source is not None and entry["feed"]["tag"] != source["tag"]:
+                raise Refusal(f"{r['id']}: the read source is tag {source['tag']} and the first EX card "
+                              f"tag {entry['feed']['tag']}; fnec's report is read at the first")
         entry["nec2c"] = None
         entry["no_reference"] = None
         entry["twin"] = None
@@ -506,7 +516,7 @@ def twin_errors(rid: str, mine: list, theirs: list) -> list:
 # nec2c
 
 
-def run_one(rid: str, text: bytes, observable: str, observe, scratch: Path, k: int):
+def run_one(rid: str, text: bytes, observable: str, observe, scratch: Path, k: int, source=None):
     inp, out = f"m{k}.nec", f"m{k}.out"
     (scratch / inp).write_bytes(text)
     t0 = time.monotonic()
@@ -526,16 +536,16 @@ def run_one(rid: str, text: bytes, observable: str, observe, scratch: Path, k: i
     report = (scratch / out).read_bytes()
     (scratch / inp).unlink()
     (scratch / out).unlink()
-    value = parse(rid, text.decode(), report.decode(errors="replace"), observable, observe)
+    value = parse(rid, text.decode(), report.decode(errors="replace"), observable, observe, source)
     return {"value": [value.real, value.imag], "out_sha256": sha256_bytes(report), "wall_s": round(wall, 3)}
 
 
-def parse(rid: str, deck: str, report: str, observable: str, observe) -> complex:
-    exp = lim.expectation(deck, False, observable)
+def parse(rid: str, deck: str, report: str, observable: str, observe, source=None) -> complex:
+    exp = lim.expectation(deck, False, observable, source)
     lim.check_echo(report, exp, rid)
     if observable == "i-centre":
         return lim.read_current(report, observe["abs_seg"], rid, observe["tag"])
-    return lim.read_impedance(report, rid)
+    return lim.read_impedance(report, rid, exp["source"])
 
 
 def provenance(data: Path, fams: dict) -> dict:
@@ -610,7 +620,13 @@ def cmd_run(args):
     prov = provenance(args.data, fams)
     if prov["script_dirty"] is not False:
         raise Refusal("the scripts or the gate data differ from HEAD (script_dirty): commit them first")
-    planned = plan(rows, gen, limits)
+    planned = plan(rows, gen, limits, fams)
+    stored = None
+    if args.new_only:
+        stored = read_json(args.data / "refs.json")
+        planned = {rid: e for rid, e in planned.items() if rid not in stored["rows"]}
+        if not planned:
+            raise Refusal("--new-only: refs.json has every row")
     todo = [(rid, e) for rid, e in planned.items() if e["no_reference"] is None and e["twin"] is None]
     t0 = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="hgr") as tmp:
@@ -618,7 +634,7 @@ def cmd_run(args):
         byid = {r["id"]: r for r in rows}
         with ThreadPoolExecutor(args.jobs) as ex:
             futs = [ex.submit(run_one, rid, (args.data / byid[rid]["deck"]).read_bytes(), e["observable"],
-                              e.get("observe"), scratch, k) for k, (rid, e) in enumerate(todo)]
+                              e.get("observe"), scratch, k, fams[byid[rid]["family"]].get("source")) for k, (rid, e) in enumerate(todo)]
         refusals, missing = [], None
         for (rid, e), f in zip(todo, futs):
             try:
@@ -634,7 +650,12 @@ def cmd_run(args):
         for m in refusals:
             print(f"hallen-gate-refs: refused: {m}", file=sys.stderr)
         return 1
-    doc = {"schema": 1, "provenance": prov, "rows": planned}
+    if stored is None:
+        doc = {"schema": 1, "provenance": prov, "rows": planned}
+    else:
+        doc = {"schema": 1, "provenance": stored["provenance"],
+               "added": stored.get("added", []) + [{"rows": list(planned), "provenance": prov}],
+               "rows": {**stored["rows"], **planned}}
     (args.data / "refs.json").write_text(json.dumps(doc, indent=1) + "\n")
     print(f"hallen-gate-refs: nec2c on {len(todo)} decks, {wall:.1f} s wall at {args.jobs} at once; "
           f"{sum(1 for e in planned.values() if e['no_reference'])} rows without a reference, "
@@ -648,7 +669,7 @@ def cmd_check(args):
     errs = compare_decks(gen, args.data) + check_twins(rows, gen)
     refs = read_json(args.data / "refs.json")
     stored = refs["rows"]
-    want = plan(rows, gen, limits)
+    want = plan(rows, gen, limits, fams)
     if set(stored) != set(want):
         errs.append(f"refs.json rows differ from rows.json: missing {sorted(set(want) - set(stored))[:5]}, "
                     f"extra {sorted(set(stored) - set(want))[:5]}")
@@ -667,6 +688,11 @@ def cmd_check(args):
                         f"where the row {'has' if reading is None else 'has no'} reference of its own")
     if set(want) - set(stored) == set() and refs.get("provenance", {}).get("script_dirty") is not False:
         errs.append("refs.json: provenance script_dirty is not false")
+    apart = [rid for a in refs.get("added", []) for rid in a["rows"]]
+    if len(set(apart)) != len(apart) or not set(apart) <= set(stored):
+        errs.append("refs.json: `added` names a row twice, or one that is not stored")
+    if any(a["provenance"].get("script_dirty") is not False for a in refs.get("added", [])):
+        errs.append("refs.json: an `added` run's script_dirty is not false")
     for m in errs:
         print(f"hallen-gate-refs check: {m}", file=sys.stderr)
     if errs:
@@ -680,6 +706,7 @@ def main(argv=None):
     ap.add_argument("mode", choices=["gen", "run", "check"])
     ap.add_argument("--jobs", type=int, default=MAX_JOBS)
     ap.add_argument("--data", type=Path, default=DATA)
+    ap.add_argument("--new-only", action="store_true", help="run: only the rows refs.json lacks, the stored ones kept")
     args = ap.parse_args(argv)
     try:
         return {"gen": cmd_gen, "run": cmd_run, "check": cmd_check}[args.mode](args)

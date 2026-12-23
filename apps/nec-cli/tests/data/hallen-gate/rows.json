@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "about": "Pre-registered rows of the FND-504/505 Hallen gate (PR 3 spec sec. 2, with the user's decision of 2026-12-20 adding F2.T100 at n11, n15, n31). Read by scripts/hallen-gate-refs.py and apps/nec-cli/tests/hallen_gate.rs; and the holdout family H1 (decision 4 of 2026-12-20, class holdout, prediction in holdout.toml).",
+ "about": "Pre-registered rows of the FND-504/505 Hallen gate (PR 3 spec sec. 2, with the user's decision of 2026-12-20 adding F2.T100 at n11, n15, n31). Read by scripts/hallen-gate-refs.py and apps/nec-cli/tests/hallen_gate.rs; and the holdout family H1 (decision 4 of 2026-12-20, class holdout, prediction in holdout.toml). The array family (class array: DA-y, DA-n, DA-d) is registration P9A's (PR 9 spec sec. 15.10).",
  "rows": [
   {
    "id": "F1.U.n3",
@@ -1950,6 +1950,60 @@
    "mesh": "n31",
    "class": "holdout",
    "deck": "decks/H1.E27.n31.nec",
+   "args": []
+  },
+  {
+   "id": "DA-y.U.n15",
+   "family": "DA-y",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "array",
+   "deck": "decks/DA-y.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "DA-y.U.n31",
+   "family": "DA-y",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "array",
+   "deck": "decks/DA-y.U.n31.nec",
+   "args": []
+  },
+  {
+   "id": "DA-n.U.n15",
+   "family": "DA-n",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "array",
+   "deck": "decks/DA-n.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "DA-n.U.n31",
+   "family": "DA-n",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "array",
+   "deck": "decks/DA-n.U.n31.nec",
+   "args": []
+  },
+  {
+   "id": "DA-d.U.n15",
+   "family": "DA-d",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "array",
+   "deck": "decks/DA-d.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "DA-d.U.n31",
+   "family": "DA-d",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "array",
+   "deck": "decks/DA-d.U.n31.nec",
    "args": []
   }
  ]

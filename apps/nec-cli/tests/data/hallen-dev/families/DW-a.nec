@@ -1,0 +1,8 @@
+CM FND-504 development DW-a: half-wave, plane wave theta 45
+CE
+GW 1 {N} 0 0 -5.3534368 0 0 5.3534368 0.001
+GE 0
+EX 1 1 1 0 45 0 0
+FR 0 1 0 0 14 0
+XQ
+EN
