@@ -13,10 +13,12 @@
 //!   than half of pulse's own distance, so no clause on it has power.
 //!
 //! PR 9's (PR 9 spec §7, §15.10): contact (DC-L), ground images (DG-a, DG-s, and DG-f over
-//! Sommerfeld ground), a plane wave (DW-a) and an array (DB-2), two meshes each. Every
-//! route of theirs still refuses under the linear basis, so only what a bound needs is
-//! asserted: the limit, its power against pulse, C1 and C3 as the spec has them, pulse
-//! red on C1, and the refusal. The PR that opens a route asserts the clauses on its rows.
+//! Sommerfeld ground), a plane wave (DW-a) and an array (DB-2), two meshes each. On every
+//! row what a bound needs is asserted: the limit, its power against pulse, C1 and C3 as
+//! the spec has them, and pulse red on C1 (not on DC-L). DC-L solves under the linear
+//! basis since PR 9b and is held to C1 (A6). C2 and C3 are printed there and not judged:
+//! the spec asks C1 alone of it, and at s3 neither has power. The other routes still
+//! refuse, by name; the PR that opens one asserts the clauses on its rows.
 //!
 //! Every distance is printed before anything is asserted.
 
@@ -116,41 +118,65 @@ fn the_linear_basis_on_the_bent_development_families() {
 }
 
 /// One development row of PR 9: its bounds as the spec has them (§7, §15.10), in ohm or,
-/// on DW-a, relative to the limit, and the slug its linear solve is refused with (`None`:
-/// refused by the parser, Sommerfeld).
+/// on DW-a, relative to the limit, and what its linear solve does.
 struct Dev9 {
     id: &'static str,
     c1: f64,
     c3: f64,
-    refusal: Option<&'static str>,
+    linear: Linear9,
+}
+
+enum Linear9 {
+    /// Solves, and is held to C1.
+    Solve,
+    /// Refused by the session with this slug.
+    Refuse(&'static str),
+    /// Refused by the parser: Sommerfeld.
+    Usage,
 }
 
 #[test]
-fn the_development_antennas_of_the_refused_routes_have_power() {
+fn the_development_antennas_of_pr_9_have_power_and_the_open_routes_meet_c1() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/hallen-dev");
     let json = |name: &str| -> serde_json::Value {
         serde_json::from_str(&std::fs::read_to_string(dir.join(name)).expect("data")).expect("json")
     };
     let (refs, limits, rows) = (json("refs.json"), json("limits.json"), json("rows.json"));
-    let dev = |id, c1, c3, refusal| Dev9 {
-        id,
-        c1,
-        c3,
-        refusal,
-    };
+    let dev = |id, c1, c3, linear| Dev9 { id, c1, c3, linear };
+    let mut failures = Vec::new();
     let table = [
-        dev("DC-L.U.s1", 0.777, 0.458, Some("pec-contact")),
-        dev("DC-L.U.s3", 0.540, 0.160, Some("pec-contact")),
-        dev("DG-a.U.n15", 2.454, 4.377, Some("ground-image")),
-        dev("DG-a.U.n31", 1.713, 2.359, Some("ground-image")),
-        dev("DG-s.U.n15", 1.966, 4.092, Some("ground-image")),
-        dev("DG-s.U.n31", 1.427, 2.204, Some("ground-image")),
-        dev("DG-f.U.n15.somm", 2.182, 4.182, None),
-        dev("DG-f.U.n31.somm", 1.544, 2.237, None),
-        dev("DW-a.U.n15", 0.02062, 0.04491, Some("plane-wave")),
-        dev("DW-a.U.n31", 0.01445, 0.02405, Some("plane-wave")),
-        dev("DB-2.U.n15", 1.386, 3.204, Some("several-conductors")),
-        dev("DB-2.U.n31", 0.966, 1.758, Some("several-conductors")),
+        dev("DC-L.U.s1", 0.777, 0.458, Linear9::Solve),
+        dev("DC-L.U.s3", 0.540, 0.160, Linear9::Solve),
+        dev("DG-a.U.n15", 2.454, 4.377, Linear9::Refuse("ground-image")),
+        dev("DG-a.U.n31", 1.713, 2.359, Linear9::Refuse("ground-image")),
+        dev("DG-s.U.n15", 1.966, 4.092, Linear9::Refuse("ground-image")),
+        dev("DG-s.U.n31", 1.427, 2.204, Linear9::Refuse("ground-image")),
+        dev("DG-f.U.n15.somm", 2.182, 4.182, Linear9::Usage),
+        dev("DG-f.U.n31.somm", 1.544, 2.237, Linear9::Usage),
+        dev(
+            "DW-a.U.n15",
+            0.02062,
+            0.04491,
+            Linear9::Refuse("plane-wave"),
+        ),
+        dev(
+            "DW-a.U.n31",
+            0.01445,
+            0.02405,
+            Linear9::Refuse("plane-wave"),
+        ),
+        dev(
+            "DB-2.U.n15",
+            1.386,
+            3.204,
+            Linear9::Refuse("several-conductors"),
+        ),
+        dev(
+            "DB-2.U.n31",
+            0.966,
+            1.758,
+            Linear9::Refuse("several-conductors"),
+        ),
     ];
     let known: Vec<&str> = table.iter().map(|t| t.id).collect();
     let committed: Vec<&str> = rows["rows"]
@@ -239,19 +265,36 @@ fn the_development_antennas_of_the_refused_routes_have_power() {
             "{id}: pulse red on C1"
         );
 
-        let out = run("linear");
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        let (code, sentence) = match t.refusal {
-            Some(slug) => (
+        let (code, sentence) = match t.linear {
+            Linear9::Solve => {
+                assert!(observe.is_none() && args.is_empty(), "{id}: `z` reads a Z");
+                let linear = z(&deck, "linear");
+                let d_fix = (linear - limit).norm();
+                println!(
+                    "{id}: linear {:.6} + j{:.6}, d_fix {d_fix:.5} Ω; C1 {c1:.5}, C2 {:.5}, \
+                     C3 {c3:.5} (C2, C3 not judged)",
+                    linear.re,
+                    linear.im,
+                    d_main + 2.0 * u
+                );
+                if d_fix.is_nan() || d_fix > c1 {
+                    failures.push(format!("{id}: A6 C1, {d_fix:.5} above {c1:.5} Ω"));
+                }
+                continue;
+            }
+            Linear9::Refuse(slug) => (
                 1,
                 format!("is not implemented for this deck's route ({slug})"),
             ),
-            None => (
+            Linear9::Usage => (
                 2,
                 "--hallen-basis linear is not implemented with --ground-solver sommerfeld".into(),
             ),
         };
+        let out = run("linear");
+        let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(code), "{id}: {stderr}");
         assert!(stderr.contains(&sentence), "{id}: {stderr}");
     }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

@@ -42,8 +42,8 @@
 //! **The linear pass** (PR 6; FND-504/505). Every row is solved a second time with
 //! `--hallen-basis linear`, subject `linear`, judged as a fix and always enforced: no
 //! red pair, no failure. A row's class says what the pass must see (`linear_expect`):
-//! the classes of one conductor, straight or bent, solve, labelled linear; every other is refused
-//! with its route's slug. The solved rows' values are pinned in
+//! the classes of one conductor, straight or bent, in free space or standing on perfect
+//! ground (PR 9b), solve, labelled linear; every other is refused with its route's slug. The solved rows' values are pinned in
 //! `baseline-linear.json` (bless `HALLEN_GATE_BLESS=baseline-linear`, from a clean
 //! build of the commit it names) to the pulse baseline's tolerance.
 //! `HALLEN_GATE_HOLDOUT=defer` skips the linear pass on the registered rows and fails
@@ -76,7 +76,7 @@
 //! **The reserved classes** (PR 9a; PR 9 spec §8.2, §16). The rule above holds for every
 //! row of a class in [`RESERVED_CLASSES`] whether or not a registration lists it: a
 //! reserved row that no registration lists is never started, by any name. That these
-//! rows still refuse is checked in process, by classification (`nec_solver`'s
+//! rows still refuse, or in `ground-contact`'s case no longer do, is checked in process, by classification (`nec_solver`'s
 //! `every_reserved_gate_row_is_refused_by_its_class` and, for the Sommerfeld rows,
 //! `nec-cli`'s `the_reserved_sommerfeld_rows_are_refused_by_the_parser`).
 
@@ -92,7 +92,7 @@ mod common;
 
 #[path = "../../../crates/nec_solver/tests/support/reserved_classes.rs"]
 mod reserved_classes;
-use reserved_classes::{reserved_slug, RESERVED_CLASSES};
+use reserved_classes::{reserved_refusal, RESERVED_CLASSES};
 
 const RUN_TIMEOUT: Duration = Duration::from_secs(120);
 /// `d_ohm` and `bound_ohm` in `expected-red.toml` and the exception file's pinned
@@ -164,7 +164,7 @@ fn registered(row: &Row) -> bool {
     row.class == HOLDOUT
         || P7_CLASSES.contains(&row.class.as_str())
         || row.class == P8_CLASS
-        || reserved_slug(&row.class).is_some()
+        || reserved_refusal(&row.class).is_some()
 }
 
 /// The reserved classes no registration in `holdout.toml` lists yet; test 13 pins it.
@@ -804,8 +804,10 @@ fn linear_expect(row: &Row) -> Expect {
         "load-lumped" | "load-distributed" | "current-source" => Expect::Solve,
         // PR 8b (PR 8 spec §8.2): one bent conductor.
         P8_CLASS => Expect::Solve,
-        // PR 9: the PR that implements a route flips its classes here.
-        other => match reserved_slug(other) {
+        // PR 9b: one conductor on perfect ground, its slug gone from the table.
+        // The PR that implements a route flips its classes here.
+        "ground-contact" => Expect::Solve,
+        other => match reserved_refusal(other).flatten() {
             Some(slug) => Expect::Refuse(slug),
             None => panic!("{}: class {other:?} has no linear expectation", row.id),
         },
@@ -3441,9 +3443,8 @@ fn the_linear_outcome_table_and_its_checker() {
         *count.entry(key).or_default() += 1;
     }
     let want: BTreeMap<String, usize> = [
-        ("solve", 196),
+        ("solve", 200),
         ("plane-wave", 4),
-        ("pec-contact", 4),
         ("ground-image", 6),
         ("usage", 2),
         ("section-graph", 4),
@@ -3779,6 +3780,17 @@ fn an_unresulted_registration_is_not_run_without_its_name() {
             derived: None,
             resulted,
         });
+        // An open registration dropped above takes its rows with it where their route
+        // solves (P9C's from PR 9b to its one run): solving rows of a reserved class
+        // that nobody lists are a failure of their own, `one_run_state`'s.
+        let orphans: BTreeSet<String> = g
+            .rows
+            .iter()
+            .filter(|r| registered(r) && registration_of(&g, &r.id).is_none())
+            .filter(|r| linear_expect(r) == Expect::Solve)
+            .map(|r| r.id.clone())
+            .collect();
+        g.rows.retain(|r| !orphans.contains(&r.id));
         let ran: BTreeSet<String> = linear_pass_rows(&g, false, one_run)
             .iter()
             .map(|r| r.id.clone())
@@ -3907,8 +3919,20 @@ fn no_reserved_row_is_started_without_a_result_or_its_one_run() {
     let names = ["H1", "P8", "P9C", "P9A", "P9G", "P9W", "array", ""];
     for name in std::iter::once(None).chain(names.map(Some)) {
         let ran = started(&g, name);
-        let hit: Vec<&String> = open.iter().filter(|id| ran.contains(*id)).collect();
-        assert!(hit.is_empty(), "started under {name:?}: {hit:?}");
+        let hit: BTreeSet<&String> = open.iter().filter(|id| ran.contains(*id)).collect();
+        // A name starts its own rows, once their route solves, and nobody else's.
+        let own: BTreeSet<&String> = g
+            .rows
+            .iter()
+            .filter(|r| open.contains(&r.id) && linear_expect(r) == Expect::Solve)
+            .filter(|r| registration_of(&g, &r.id).is_some_and(|h| Some(h.id.as_str()) == name))
+            .map(|r| &r.id)
+            .collect();
+        assert_eq!(hit, own, "started under {name:?}");
+        assert!(
+            own.is_empty() || name == Some("P9C"),
+            "the one open registration whose route solves: {name:?} {own:?}"
+        );
     }
 
     // One injected row per class, listed by nobody, then by an open registration, then

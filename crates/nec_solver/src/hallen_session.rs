@@ -411,15 +411,21 @@ pub fn hallen_route(deck: &NecDeck, segs: &[Segment]) -> HallenRoute {
 /// |---|---|---|
 /// | 0 | `unsupported-topology` | a topology neither basis solves (degree-3+ junction, closed loop, off the section graph) |
 /// | 1 | `plane-wave` | an incident plane wave |
-/// | 2 | `pec-contact` | wires touching PEC ground (the image problem) |
-/// | 3 | `ground-image` | any ground but free space |
-/// | 4 | `section-graph` | the section graph |
-/// | 5 | `several-conductors` | anything but one open chain of two or more pieces |
-/// | 6 | `one-segment-section` | that chain has a straight section of a single piece |
-/// | — | `None`: solve | one conductor in free space, straight or bent, its cards in any order and sense, delta gaps or a current source, with any loads and any networks between its segments |
+/// | 2 | `ground-image` | any ground but free space, unless wires touch perfect ground |
+/// | 3 | `section-graph` | the section graph |
+/// | 4 | `several-conductors` | anything but one open chain of two or more pieces |
+/// | 5 | `one-segment-section` | that chain has a straight section of a single piece |
+/// | — | `None`: solve | one conductor in free space or standing on perfect ground, straight or bent, its cards in any order and sense, delta gaps or a current source, with any loads and any networks between its segments |
 ///
-/// Rows 5 and 6 are [`crate::hallen_linear::linear_path`]'s, which the route is built
-/// from. `conductor-paths` was row 5 until PR 8.
+/// Wires touching perfect ground (PR 9b) are solved as the free-space structure of
+/// themselves and their images ([`solve_ground_contact`]), so that structure answers
+/// rows 3 to 5: a wire grounded at both ends is a loop with its image, two grounded
+/// wires are two conductors. One question is the deck's own and is asked first: a
+/// grounded riser of a single piece is, doubled, a section of two that symmetry makes
+/// one, so row 5 is judged on the sections as the deck has them (PR 9 spec §15.9).
+///
+/// Rows 4 and 5 are [`crate::hallen_linear::linear_path`]'s, which the route is built
+/// from. `conductor-paths` was a row until PR 8, `pec-contact` until PR 9b.
 ///
 /// Loads, a current source and networks have no row (PR 7): each is a gap at a
 /// segment midpoint, which the route solves. A `TL` between two wires is
@@ -437,11 +443,13 @@ fn linear_unimplemented(deck: &NecDeck, segs: &[Segment]) -> Option<&'static str
         Some("unsupported-topology")
     } else if route.drive == HallenDrive::PlaneWave {
         Some("plane-wave")
-    } else if matches!(
-        crate::ground_contact::pec_ground_contact(deck, segs, &ground),
-        Ok(Some(_))
-    ) {
-        Some("pec-contact")
+    } else if let Ok(Some(img)) = crate::ground_contact::pec_ground_contact(deck, segs, &ground) {
+        if crate::hallen_linear::has_single_piece_section(segs) {
+            Some("one-segment-section")
+        } else {
+            // The image deck has no ground card: this asks once more, in free space.
+            linear_unimplemented(&img.deck, &img.segs)
+        }
     } else if !matches!(ground, crate::GroundModel::FreeSpace) {
         Some("ground-image")
     } else if route.graph {
@@ -3320,6 +3328,16 @@ mod basis_tests {
          GW 3 7 0.1533 0 2.2707 2.2 0 5.1942 0.001\nGE 0\n\
          EX 0 1 11 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
 
+    /// The development antenna DC-L (PR 9 spec §7): an inverted L on perfect ground.
+    const DC_L: &str = "CE\nGW 1 6 0 0 0 0 0 3.2120621 0.001\n\
+         GW 2 4 0 0 3.2120621 2.1413747 0 3.2120621 0.001\nGE 1\nGN 1\n\
+         EX 0 1 1 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
+
+    /// A riser of one segment under a long top wire (PR 9 spec §15.9).
+    const ONE_SEGMENT_RISER: &str = "CE\nGW 1 1 0 0 0 0 0 0.5 0.001\n\
+         GW 2 10 0 0 0.5 4.8 0 0.5 0.001\nGE 1\nGN 1\n\
+         EX 0 1 1 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
+
     fn r1_with(ex: Option<&str>, extra: &str) -> String {
         let ex = ex.unwrap_or("EX 0 1 11 0 1 0");
         format!(
@@ -3363,9 +3381,36 @@ mod basis_tests {
                 .replace("EX 0 1 11 0 1 0", ex)
                 .replace("GE 0\n", &format!("GE 0\n{extra}"))
         };
-        let cases: [(&str, String); 10] = [
+        let cases: [(&str, String); 15] = [
             ("plane-wave", r1_with(Some("EX 1 1 1 0 90 0 0"), "")),
-            ("pec-contact", monopole.to_string()),
+            // On perfect ground (PR 9b) the doubled structure answers: a plane wave
+            // first, two grounded wires, a junction, a wire grounded at both ends (a
+            // loop with its image). A riser of one piece is the deck's own question.
+            (
+                "plane-wave",
+                DC_L.replace("EX 0 1 1 0 1 0", "EX 1 1 1 0 45 0 0"),
+            ),
+            (
+                "several-conductors",
+                DC_L.replace("GE 1", "GW 3 6 0 2 0 0 2 3.2120621 0.001\nGE 1"),
+            ),
+            (
+                "section-graph",
+                DC_L.replace("GE 1", "GW 3 4 0 0 3.2120621 -1.5 0 3.2120621 0.001\nGE 1"),
+            ),
+            (
+                "section-graph",
+                DC_L.replace(
+                    "GE 1",
+                    "GW 3 6 2.1413747 0 3.2120621 2.1413747 0 0 0.001\nGE 1",
+                ),
+            ),
+            ("one-segment-section", ONE_SEGMENT_RISER.to_string()),
+            // The one-piece riser under a current source: the drive changes nothing.
+            (
+                "one-segment-section",
+                ONE_SEGMENT_RISER.replace("EX 0 1 1 0 1 0", "EX 4 1 1 0 1 0"),
+            ),
             ("ground-image", horizontal.to_string()),
             // An `EX 4` over ground is the ground's to refuse: it has no slug.
             (
@@ -3409,16 +3454,22 @@ mod basis_tests {
             r1_with(None, "NT 1 11 1 11 0.002 0 0 0 0 0\n"),
             r1_with(None, "TL 1 4 1 18 50 2 0 0 0 0\n"),
             r1_with(None, "LD 0 1 6 6 50 0 0\n"),
+            // Since PR 9b on perfect ground. The first is F12-like, which only
+            // classifies: nothing in this test solves.
+            monopole.to_string(),
+            DC_L.to_string(),
+            DC_L.replace("EX 0 1 1 0 1 0", "EX 4 1 1 0 1 0"),
+            DC_L.replace("EX 0", "TL 1 3 2 2 50 1.5 0 0 0 0\nEX 0"),
         ] {
             assert_eq!(slug(&text), None, "{text}");
         }
     }
 
     /// Every committed deck of the Hallén gate's reserved classes is refused by the slug
-    /// its class names (PR 9 spec §8.2). The gate never starts these rows under the
+    /// its class names, or, where its route solves, by none (PR 9 spec §8.2). The gate never starts these rows under the
     /// linear basis before their one run, so this is where their refusal is checked, and
     /// it only classifies: `linear_unimplemented` reads the geometry and solves nothing.
-    /// A route PR moves its classes out of this list when it drops the slug.
+    /// A route PR sets its classes' slug to `None` in `RESERVED_CLASSES`.
     #[test]
     fn every_reserved_gate_row_is_refused_by_its_class() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -3430,12 +3481,12 @@ mod basis_tests {
         let mut seen = std::collections::BTreeMap::new();
         for r in rows["rows"].as_array().expect("rows") {
             let class = r["class"].as_str().expect("class");
-            let Some(want) = crate::reserved_classes::reserved_slug(class) else {
+            let Some(want) = crate::reserved_classes::reserved_refusal(class) else {
                 continue;
             };
             let deck = r["deck"].as_str().expect("deck");
             let text = std::fs::read_to_string(dir.join(deck)).expect("the deck");
-            assert_eq!(slug(&text), Some(want), "{}: class {class}", r["id"]);
+            assert_eq!(slug(&text), want, "{}: class {class}", r["id"]);
             *seen.entry(class.to_string()).or_insert(0) += 1;
         }
         let total: i32 = seen.values().sum();
