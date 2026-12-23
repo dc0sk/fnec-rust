@@ -163,7 +163,8 @@ run "check-findings-ledger" python3 scripts/check-findings-ledger.py \
 for c in check-changelog-headings check-path-inventory \
          check-release-tags check-binding-version check-hooks-take-lock \
          check-physical-constants check-scratch-paths \
-         check-json-string-interpolation check-env-var; do
+         check-json-string-interpolation check-env-var \
+         check-linear-basis-uses; do
     run "$c" python3 "scripts/$c.py"
 done
 # Local too: the hooks and this script lint with the `rustc` on PATH, so a
@@ -221,6 +222,7 @@ run "findings-ledger self-test" python3 scripts/test-check-findings-ledger.py
 run "scratch-paths self-test" python3 scripts/test-check-scratch-paths.py
 run "json-string-interpolation self-test" python3 scripts/test-check-json-string-interpolation.py
 run "env-var self-test" python3 scripts/test-check-env-var.py
+run "linear-basis-uses self-test" python3 scripts/test-check-linear-basis-uses.py
 run "gpu-host self-test" python3 scripts/test-gpu-host.py
 # The Hallén gate's nec2c limits (FND-504): the self-test, then `check`, which
 # refits the committed limits.json from its points; neither needs nec2c.

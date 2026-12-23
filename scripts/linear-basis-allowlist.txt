@@ -1,0 +1,51 @@
+# FND-504/505: every file of the repository that names the linear Hallén basis, and how
+# its decks are kept off the antennas the Hallén gate reserves (PR 9 spec sec. 7, 15.14,
+# 16). scripts/check-linear-basis-uses.py fails on a file that is not here and on an entry
+# whose file no longer names it; its docstring says what each kind means and what of it is
+# checked.
+#
+# <path>  # <kind>: <reason>
+
+# The product.
+apps/nec-cli/src/cli_args.rs  # product: parses the flag
+apps/nec-cli/src/converge_cmd.rs  # no-solve: the refinement command passes the flag through; its tests build no linear request
+apps/nec-cli/src/main.rs  # no-solve: passes the flag through; the_reserved_sommerfeld_rows_are_refused_by_the_parser only parses arguments
+apps/nec-cli/src/match_cmd.rs  # no-solve: checks the basis a child process reports; its tests read report lines
+apps/nec-cli/src/solve_session.rs  # no-solve: passes the basis through; its tests ask for the pulse basis
+crates/nec_solver/src/hallen_basis.rs  # no-solve: the type; its tests compare labels
+crates/nec_solver/src/linear.rs  # no-solve: the linear solve itself; its tests see a mismatched matrix refused
+crates/nec_solver/src/matrix.rs  # no-solve: tags a matrix with its basis
+crates/nec_solver/src/section_graph.rs  # no-solve: its test sees a linear-tagged matrix refused
+crates/nec_solver/src/validate.rs  # no-solve: its tests read the caveats of a deck and solve nothing
+crates/nec_worker/src/pool.rs  # no-solve: compares the basis a worker's reply names
+crates/nec_worker/src/protocol.rs  # no-solve: the wire strings; its tests round-trip messages
+
+# Unit tests that solve in the linear basis.
+crates/nec_solver/src/hallen_linear.rs  # guarded: one routed solve, guarded; the_linear_solve_refuses_an_excitation_in_the_homogeneous_span solves one free wire with one gap from bare segments
+crates/nec_solver/src/hallen_linear_path_tests.rs  # guarded: solve() asks first
+crates/nec_solver/src/hallen_session.rs  # guarded: routed() and try_solve() ask first; each_route_is_refused_by_its_own_slug and every_reserved_gate_row_is_refused_by_its_class classify reserved antennas and solve none
+crates/nec_worker/src/solve.rs  # decks DIPOLE, let pair: a half-wave wire in free space with one gap, and two equal wires 2 m (0.095 wavelengths) apart, refused by route
+
+# Integration tests.
+apps/nec-cli/tests/core_flags_contract.rs  # no-solve: usage errors only, refused before the deck is read
+apps/nec-cli/tests/hallen_basis_routes.rs  # decks "R5", "R6", "R8", "R22": every spelling asks the guard; these four rows are F12's, F13's, F11's and F14's antennas and are to be respelled
+apps/nec-cli/tests/hallen_dev.rs  # guarded: every development deck asks first
+apps/nec-cli/tests/hallen_gate.rs  # one-run: the gate's harness: no reserved row is started without a result or HALLEN_GATE_ONE_RUN
+apps/nec-cli/tests/worker_basis.rs  # no-solve: stand-in shell workers that answer fixed replies
+crates/nec_solver/tests/gpu_resident_decline.rs  # no-solve: asks which requests the GPU path declines
+crates/nec_solver/tests/support/reserved_classes.rs  # no-solve: the table of reserved classes
+bindings/fnec_py/tests/test_smoke.py  # decks DIPOLE_14MHZ, SWEEP_3FREQ, TWO_PARALLEL_WIRES: a 10 m wire in free space with one gap at 14 to 16 MHz, and two equal wires 2 m (0.093 wavelengths) apart, refused by route
+
+# Data.
+apps/nec-cli/tests/data/hallen-gate/baseline-linear.json  # data: hallen_gate.rs, its linear baseline
+apps/nec-cli/tests/data/hallen-gate/routes.toml  # data: hallen_basis_routes.rs, its route table
+
+# Prose.
+docs/changelog.md  # docs: release history
+docs/cli-guide.md  # docs: the flag's description
+docs/distributed-execution-design.md  # docs: the worker's basis string
+docs/json-output-schema.md  # docs: the hallen_basis field
+docs/project/findings-ledger.md  # docs: FND-504 and FND-505
+docs/project/path-inventory.md  # docs: what each file is
+docs/project/test-catalog.md  # docs: what each test covers
+docs/worker-deployment.md  # docs: workers that predate the linear basis
