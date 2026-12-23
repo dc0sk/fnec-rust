@@ -226,10 +226,16 @@ run "gpu-host self-test" python3 scripts/test-gpu-host.py
 # refits the committed limits.json from its points; neither needs nec2c.
 run "nec2c-limit self-test" python3 scripts/test-nec2c-limit.py
 run "nec2c limits fresh" python3 scripts/nec2c-limit.py check
+# The development family DL's, beside the gate's (PR 8a): not gate rows.
+run "nec2c development limits fresh" python3 scripts/nec2c-limit.py check \
+    --families-file apps/nec-cli/tests/data/hallen-dev/families.json \
+    --limits apps/nec-cli/tests/data/hallen-dev/limits.json
 # Its per-deck references (PR 3): the generator's self-test, then `check`, which
 # regenerates every deck byte for byte and re-derives refs.json's verdicts; no nec2c.
 run "hallen-gate-refs self-test" python3 scripts/test-hallen-gate-refs.py
 run "hallen-gate decks and refs fresh" python3 scripts/hallen-gate-refs.py check
+run "hallen-dev decks and refs fresh" python3 scripts/hallen-gate-refs.py check \
+    --data apps/nec-cli/tests/data/hallen-dev
 
 # Against the merge base, so it sees the doc-regression half — a doc comment can
 # only come adrift from an item *relative to* where that item was documented.
