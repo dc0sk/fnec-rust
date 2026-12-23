@@ -121,6 +121,37 @@ fn the_bent_dipole_of_fnd_270_panics_at_one_radian() {
     assert!(panics(&bent(2e-4), 28.4e6).is_none(), "a vanishing bend");
 }
 
+/// The bent decks the tree's other tests hold that are F15V-like, found by running this
+/// rule over every deck the test suites build and every `.nec` file (2026-12-23), beside
+/// `SPLIT_V` and FND-270's dipole above. All are solved in the pulse basis or by the
+/// MPIE; none may be taken for a linear solve before P8's one run.
+#[test]
+fn the_other_bent_decks_of_the_tree_that_are_f15v_like_panic() {
+    let v = |a: [f64; 3], apex: [f64; 3], b: [f64; 3]| {
+        deck(&[gw(1, 11, a, apex, 0.001), gw(2, 11, apex, b, 0.001)])
+    };
+    for (whose, segs, freq_hz) in [
+        (
+            "current_source_junction, general_junction, planewave_junction",
+            v([-4.46, 0.0, 2.42], [0.0, 0.0, 5.0], [4.46, 0.0, 2.42]),
+            14.2e6,
+        ),
+        (
+            "end_segment_source",
+            v([-2.0, 0.0, 0.0], [0.0, 0.0, 1.5], [2.0, 0.0, 0.0]),
+            29.98e6,
+        ),
+        (
+            "mpie_loads",
+            v([3.6, 0.0, 5.0], [0.0, 0.0, 8.0], [-3.6, 0.0, 5.0]),
+            14.2e6,
+        ),
+    ] {
+        let m = panics(&segs, freq_hz).unwrap_or_else(|| panic!("{whose} passes the guard"));
+        assert!(m.contains("F15V-like"), "{whose}: {m}");
+    }
+}
+
 /// What does not exempt a deck: F15V re-spelled, moved, mirrored, re-meshed, thicker,
 /// rescaled with the frequency, bent the other way, and beside another wire.
 #[test]
