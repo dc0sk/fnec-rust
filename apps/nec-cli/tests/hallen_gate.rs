@@ -53,9 +53,10 @@
 //! of predictions, each committed before any candidate solve of its rows: H1 (the
 //! holdout family, its top-level keys) and P7 (`[[registered]]`: the twelve rows of
 //! the classes in [`P7_CLASSES`], loaded and current-driven, judged from PR 7a on in
-//! both passes). Every registered row has H1's guards: an exception approved before
-//! its registration's date is refused, `waives_c2` only on a LOW-POWER row, and
-//! `defer` skips it. A claimed row the linear pass must solve and has no value for is
+//! both passes) and P8 (PR 8a; PR 8 spec §5.2, §8.2: the sixteen F15 rows of class
+//! [`P8_CLASS`], bent wires, judged from PR 8a on; no result yet). Every registered row
+//! has H1's guards: an exception approved before its registration's date is refused,
+//! `waives_c2` only on a LOW-POWER row, and `defer` skips it. A claimed row the linear pass must solve and has no value for is
 //! a failure, not a silent skip.
 //!
 //! **A registration's one run** (PR 8a; PR 8 spec §8.2). While a registration has no
@@ -87,17 +88,25 @@ const SCOPE_IN_CONTROL: &str = "F1.U.n11";
 const CLAIMABLE: [&str; 6] = ["U", "T9", "T27", "T100", "O9", "O27"];
 /// F9a, F9b and F10 from PR 7a (PR 7 spec §4.3, user decision D4 of 2026-12-22),
 /// before any linear solve of their rows.
-const CLAIMABLE_FAMILIES: [&str; 5] = ["F1", "F2", "F9a", "F9b", "F10"];
+/// The F15 families from PR 8a (PR 8 spec §5.3, user decision D2 of 2026-12-23), before
+/// any linear solve of their rows.
+const CLAIMABLE_FAMILIES: [&str; 9] = [
+    "F1", "F2", "F9a", "F9b", "F10", "F15L", "F15U", "F15Z", "F15V",
+];
 /// The row class of the holdout family: judged like `straight`.
 const HOLDOUT: &str = "holdout";
 /// The row classes of registration P7 (`holdout.toml`): judged like `straight` from
 /// PR 7a on (PR 7 spec §4.2 item 1, user decision D3 of 2026-12-22).
 const P7_CLASSES: [&str; 3] = ["load-lumped", "load-distributed", "current-source"];
 
-/// Whether a row is under a registered prediction (H1 or P7), by its class; test 13
-/// pins that `holdout.toml`'s registrations list exactly these rows.
+/// The row class of registration P8 (`holdout.toml`), the bent wires: judged like
+/// `straight` from PR 8a on (PR 8 spec §5.2 item 1).
+const P8_CLASS: &str = "bend";
+
+/// Whether a row is under a registered prediction (H1, P7 or P8), by its class; test
+/// 13 pins that `holdout.toml`'s registrations list exactly these rows.
 fn registered(row: &Row) -> bool {
-    row.class == HOLDOUT || P7_CLASSES.contains(&row.class.as_str())
+    row.class == HOLDOUT || P7_CLASSES.contains(&row.class.as_str()) || row.class == P8_CLASS
 }
 
 fn data_dir() -> PathBuf {
@@ -662,7 +671,7 @@ fn linear_expect(row: &Row) -> Expect {
         "plane-wave" => Expect::Refuse("plane-wave"),
         "ground-contact" => Expect::Refuse("pec-contact"),
         "ground-image" | "ground-finite" => Expect::Refuse("ground-image"),
-        "bend" => Expect::Refuse("conductor-paths"),
+        P8_CLASS => Expect::Refuse("conductor-paths"),
         "junction" | "radius-step" => Expect::Refuse("section-graph"),
         other => panic!("{}: class {other:?} has no linear expectation", row.id),
     }
@@ -902,7 +911,11 @@ fn class_of(row_class: &str, fam_status: &str, has_nec: bool, scope_out: bool) -
         Class::OutOfScope
     } else if fam_status == "unsettled" {
         Class::Unsettled
-    } else if row_class != "straight" && row_class != HOLDOUT && !P7_CLASSES.contains(&row_class) {
+    } else if row_class != "straight"
+        && row_class != HOLDOUT
+        && !P7_CLASSES.contains(&row_class)
+        && row_class != P8_CLASS
+    {
         Class::Reported(row_class.to_string())
     } else {
         Class::Judged
@@ -1367,6 +1380,28 @@ fn registered_entry_date(id: &str, approved: &str, h: Option<&Registration>) -> 
     }
 }
 
+/// Whether the pulse basis is no farther from the limit on a T27 row than on its U
+/// twin at the same mesh (PR 8 spec §5.3, user decision D2 (d) of 2026-12-23). There
+/// pulse's tip error cancels part of its smooth-wire error, and C3, a clause on
+/// distance, would ask the repair of the tip to beat that cancellation.
+///
+/// Variant T27 only. Of the rows claimed before this rule none is excluded by it, but
+/// nine T9 and O27 rows also have pulse closer than their U twin: F1.T9 and F1.O27 at
+/// n11, n15, n21 and n31, and H1.T9.n31. They were claimed before and stay claimed.
+fn t27_not_above_its_u_twin(j: &Judgement, row: &Row) -> bool {
+    if row.variant != "T27" {
+        return false;
+    }
+    let d = |id: &str| {
+        j.rows
+            .iter()
+            .find(|v| v.id == id)
+            .and_then(|v| v.d_main)
+            .unwrap_or_else(|| panic!("{}: no pulse distance for {id}", row.id))
+    };
+    d(&row.id) <= d(&row.id.replacen(".T27.", ".U.", 1))
+}
+
 /// The claimed rows the rule gives (spec §7.2), with their ledger rows.
 fn claimed_by_rule(g: &Gate, j: &Judgement) -> BTreeMap<String, String> {
     let fam_of: BTreeMap<&str, &Row> = g.rows.iter().map(|r| (r.id.as_str(), r)).collect();
@@ -1378,6 +1413,7 @@ fn claimed_by_rule(g: &Gate, j: &Judgement) -> BTreeMap<String, String> {
                 && CLAIMABLE.contains(&r.variant.as_str())
                 && v.class == Class::Judged
                 && !v.low_power
+                && !t27_not_above_its_u_twin(j, r)
         })
         .map(|v| {
             let ledger = if fam_of[v.id.as_str()].variant == "U" {
@@ -1391,6 +1427,7 @@ fn claimed_by_rule(g: &Gate, j: &Judgement) -> BTreeMap<String, String> {
 }
 
 fn claimed_errors(
+    g: &Gate,
     rule: &BTreeMap<String, String>,
     file: &BTreeMap<String, String>,
     j: &Judgement,
@@ -1410,6 +1447,12 @@ fn claimed_errors(
                             v.class.label()
                         } else if v.low_power {
                             "LOW-POWER".into()
+                        } else if g
+                            .rows
+                            .iter()
+                            .any(|r| &r.id == id && t27_not_above_its_u_twin(j, r))
+                        {
+                            "T27 with pulse no farther than its U twin".into()
                         } else {
                             "not a claimable variant".into()
                         }
@@ -1792,9 +1835,14 @@ fn write_expected_red(commit: &str, red: &[Red]) {
 fn write_claimed(claimed: &BTreeMap<String, String>, g: &Gate) {
     let mut s = String::from(
         "# The pre-registered claimed-fix list (design v2.1 sec. 3; PR 3 spec sec. 7.2): variants\n\
-         # U, T9, T27, T100, O9, O27 of F1, F2, F9a, F9b, F10 (from PR 7a, PR 7 spec sec. 4.3)\n\
-         # and the holdout (class holdout) that are JUDGED and not LOW-POWER on the pulse\n\
-         # baseline. C3 (d_main - d_fix > 2u) is evaluated on them for a fix subject.\n\
+         # U, T9, T27, T100, O9, O27 of F1, F2, F9a, F9b, F10 (from PR 7a, PR 7 spec sec. 4.3),\n\
+         # F15L, F15U, F15Z, F15V (from PR 8a, PR 8 spec sec. 5.3) and the holdout (class\n\
+         # holdout) that are JUDGED and not LOW-POWER on the pulse baseline, less a T27 row on\n\
+         # which pulse is no farther from the limit than on its U twin at the same mesh (user\n\
+         # decision D2 (d) of 2026-12-23): it drops F15Z.T27.s1 and F15V.T27.s1. The exclusion\n\
+         # is scoped to T27: nine T9/O27 rows also have pulse closer than their U twin (F1.T9\n\
+         # and F1.O27 at n11, n15, n21, n31; H1.T9.n31); they were claimed before this rule and\n\
+         # stay claimed. C3 (d_main - d_fix > 2u) is evaluated on them for a fix subject.\n\
          # Written by HALLEN_GATE_BLESS=claimed.\n",
     );
     let _ = writeln!(s, "schema = 1");
@@ -1924,6 +1972,7 @@ fn pulse_red_set_equals_expected_red() {
         errs.join("\n")
     );
     let errs = claimed_errors(
+        &g,
         &rule,
         g.claimed.as_ref().expect("claimed.toml is committed"),
         &j,
@@ -2004,7 +2053,7 @@ fn pulse_red_set_equals_expected_red() {
     assert!(
         !defer,
         "holdout deferred (HALLEN_GATE_HOLDOUT=defer): the linear pass skipped the \
-         registered rows (H1, P7), so this run cannot pass"
+         registered rows (H1, P7, P8), so this run cannot pass"
     );
     println!(
         "hallen_gate: {} rows solved in {solve_s:.2} s, {:.2} s in all",
@@ -2283,8 +2332,8 @@ fn classes_follow_the_table() {
         Class::Unsettled
     );
     assert_eq!(
-        class_of("bend", "settled", true, false),
-        Class::Reported("bend".into())
+        class_of("junction", "settled", true, false),
+        Class::Reported("junction".into())
     );
     assert_eq!(class_of("straight", "settled", true, false), Class::Judged);
     assert_eq!(class_of("straight", "short", true, false), Class::Judged);
@@ -2305,6 +2354,8 @@ fn classes_follow_the_table() {
         class_of("current-source", "settled", true, true),
         Class::OutOfScope
     );
+    // P8's class from PR 8a on (PR 8 spec §5.2 item 1).
+    assert_eq!(class_of("bend", "settled", true, false), Class::Judged);
     assert_eq!(
         class_of("plane-wave", "settled", true, false),
         Class::Reported("plane-wave".into())
@@ -2681,14 +2732,17 @@ fn the_port_forecast_reproduces() {
     );
 }
 
-/// Test 9: the claimed list follows its rule, and each way it can be wrong fails.
+/// Test 9: the claimed list follows its rule, and each way it can be wrong fails. The
+/// T27 exclusion (PR 8 spec §5.3, D2 (d)) on both sides: the two rows it drops are not
+/// claimable and say why, a T27 row above its U twin is claimed, and a T9 row below its
+/// twin stays claimed, since the rule is T27's alone.
 #[test]
 fn claimed_rows_follow_the_rule() {
     let g = load();
     let j = pulse_judgement(&g);
     let rule = claimed_by_rule(&g, &j);
     let file = g.claimed.clone().expect("claimed.toml");
-    assert!(claimed_errors(&rule, &file, &j).is_empty());
+    assert!(claimed_errors(&g, &rule, &file, &j).is_empty());
     let lp = j
         .rows
         .iter()
@@ -2696,7 +2750,7 @@ fn claimed_rows_follow_the_rule() {
         .expect("a LOW-POWER row");
     let mut a = file.clone();
     a.insert(lp.id.clone(), "FND-505".into());
-    let e = claimed_errors(&rule, &a, &j);
+    let e = claimed_errors(&g, &rule, &a, &j);
     assert!(e.iter().any(|m| m.contains("LOW-POWER")), "{e:?}");
     let nr = j
         .rows
@@ -2705,13 +2759,44 @@ fn claimed_rows_follow_the_rule() {
         .expect("a NO-REF row");
     let mut b = file.clone();
     b.insert(nr.id.clone(), "FND-505".into());
-    let e = claimed_errors(&rule, &b, &j);
+    let e = claimed_errors(&g, &rule, &b, &j);
     assert!(e.iter().any(|m| m.contains("NO-REF")), "{e:?}");
     let mut c = file.clone();
     let first = c.keys().next().expect("a claimed row").clone();
     c.remove(&first);
-    let e = claimed_errors(&rule, &c, &j);
+    let e = claimed_errors(&g, &rule, &c, &j);
     assert!(e.iter().any(|m| m.contains(&first)), "{e:?}");
+
+    let d = |id: &str| {
+        j.rows
+            .iter()
+            .find(|v| v.id == id)
+            .and_then(|v| v.d_main)
+            .expect("a pulse distance")
+    };
+    for id in ["F15Z.T27.s1", "F15V.T27.s1"] {
+        let v = j.rows.iter().find(|v| v.id == id).expect("row");
+        assert!(v.class == Class::Judged && !v.low_power, "{id}");
+        assert!(d(id) < d(&id.replace("T27", "U")), "{id} below its twin");
+        assert!(!rule.contains_key(id), "{id} is claimed by the rule");
+        let mut f = file.clone();
+        f.insert(id.into(), "FND-505".into());
+        assert_eq!(
+            claimed_errors(&g, &rule, &f, &j),
+            vec![format!(
+                "claimed {id}: not claimable (T27 with pulse no farther than its U twin)"
+            )]
+        );
+    }
+    for id in ["F15L.T27.s5", "F15L.T27.s15", "F1.T27.n11"] {
+        assert!(d(id) > d(&id.replace("T27", "U")), "{id} above its twin");
+        assert!(rule.contains_key(id), "{id} is not claimed by the rule");
+    }
+    assert!(d("F1.T9.n11") < d("F1.U.n11"));
+    assert!(
+        rule.contains_key("F1.T9.n11"),
+        "the exclusion is T27's alone"
+    );
 }
 
 /// Test 10: the baseline check can fail.
@@ -2876,9 +2961,10 @@ fn waives_c1_is_guarded() {
 }
 
 /// Test 13: the registrations (H1: user decision 4, 2026-12-20; P7: user decisions
-/// D3-D5, 2026-12-22). `holdout.toml`'s H1 names exactly the rows of class `holdout`,
-/// all of its family, and P7 exactly the rows of [`P7_CLASSES`]; no row is in two.
-/// Both are judged and their claimable rows claimed (P7: all twelve). An exception on
+/// D3-D5, 2026-12-22; P8: user decisions of 2026-12-23). `holdout.toml`'s H1 names
+/// exactly the rows of class `holdout`, all of its family, P7 exactly the rows of
+/// [`P7_CLASSES`] and P8 those of [`P8_CLASS`]; no row is in two. All are judged and
+/// their claimable rows claimed (P7: all twelve; P8: the six of D2). An exception on
 /// a registered row approved before its registration's date, or without a date, is
 /// refused.
 #[test]
@@ -2900,6 +2986,7 @@ fn the_registrations_are_listed_and_guarded() {
     };
     let h = by_id("H1");
     let p7 = by_id("P7");
+    let p8 = by_id("P8");
     assert_eq!(h.family.as_deref(), Some("H1"));
     assert_eq!(p7.family, None);
     let mut seen = BTreeSet::new();
@@ -2921,6 +3008,12 @@ fn the_registrations_are_listed_and_guarded() {
         "P7's rows against rows.json's classes"
     );
     assert_eq!(listed(&p7).len(), 12, "P7 registers the twelve rows");
+    assert_eq!(
+        ids(&|r: &Row| r.class == P8_CLASS),
+        listed(&p8),
+        "P8's rows against rows.json's class"
+    );
+    assert_eq!(listed(&p8).len(), 16, "P8 registers the sixteen rows");
     assert_eq!(
         seen,
         ids(&|r: &Row| registered(r)),
@@ -2944,8 +3037,10 @@ fn the_registrations_are_listed_and_guarded() {
         if r.class == HOLDOUT {
             assert!(v.flags.iter().any(|f| f == "HOLDOUT"), "{}", v.id);
         }
-        let want =
-            v.class == Class::Judged && !v.low_power && CLAIMABLE.contains(&r.variant.as_str());
+        let want = v.class == Class::Judged
+            && !v.low_power
+            && CLAIMABLE.contains(&r.variant.as_str())
+            && !t27_not_above_its_u_twin(&j, r);
         assert_eq!(
             rule.contains_key(&v.id),
             want,
@@ -2960,6 +3055,34 @@ fn the_registrations_are_listed_and_guarded() {
         assert!(!v.low_power, "{id} is LOW-POWER");
         assert!(rule.contains_key(id), "{id} is not claimed by the rule");
     }
+    // PR 8 spec §5.1, §5.3 and user decision D2 of 2026-12-23: fifteen of P8 are JUDGED
+    // (F15V.T27.s3 has no nec2c reading) and these six are claimed.
+    for id in &p8.rows {
+        let v = j.rows.iter().find(|v| &v.id == id).expect("row");
+        let want = if id == "F15V.T27.s3" {
+            Class::NoReference
+        } else {
+            Class::Judged
+        };
+        assert_eq!(v.class, want, "{id}");
+    }
+    let claimed: Vec<(&str, &str)> = p8
+        .rows
+        .iter()
+        .filter_map(|id| rule.get(id).map(|l| (id.as_str(), l.as_str())))
+        .collect();
+    assert_eq!(
+        claimed,
+        [
+            ("F15L.T27.s5", "FND-505"),
+            ("F15L.T27.s15", "FND-505"),
+            ("F15U.U.s1", "FND-504"),
+            ("F15Z.U.s1", "FND-504"),
+            ("F15V.U.s1", "FND-504"),
+            ("F15V.U.s3", "FND-504"),
+        ],
+        "P8's claims"
+    );
     assert!(report(&g, &j, "pulse").contains(" HO "));
     // The date guard, through the judge on a fix subject, on a row of each.
     let (main, scope) = base_values(&g);
@@ -2990,7 +3113,11 @@ fn the_registrations_are_listed_and_guarded() {
         .into_iter()
         .any(|m| m.contains("an exception on a registered row"))
     };
-    for (reg, before) in [(&h, "2026-12-19 user"), (&p7, "2026-12-21 user")] {
+    for (reg, before) in [
+        (&h, "2026-12-19 user"),
+        (&p7, "2026-12-21 user"),
+        (&p8, "2026-12-22 user"),
+    ] {
         let id = &reg.rows[0];
         assert!(before < reg.date.as_str());
         assert!(date_fail(id, before), "{id}: approved before {}", reg.id);
@@ -3106,7 +3233,7 @@ fn the_linear_outcome_table_and_its_checker() {
     assert!(linear_outcome("r", Expect::Usage, true, &run(false, 1, "", usage)).is_err());
 }
 
-/// Test 15: on a registered row (H1 or P7), `waives_c2` is allowed only where the row
+/// Test 15: on a registered row (H1, P7 or P8), `waives_c2` is allowed only where the row
 /// is LOW-POWER (PR 6 spec §3, PR 7 spec §6 item 3); an unregistered row is not
 /// guarded by this rule.
 #[test]
@@ -3162,6 +3289,19 @@ fn waives_c2_on_the_holdout_only_where_low_power() {
     {
         assert!(fails(&r.id), "{}: waives_c2 on a P7 row", r.id);
     }
+    // P8 has both kinds.
+    let mut kinds = BTreeSet::new();
+    for r in g.rows.iter().filter(|r| r.class == P8_CLASS) {
+        let v = j.rows.iter().find(|v| v.id == r.id).expect("row");
+        assert_eq!(
+            fails(&r.id),
+            !v.low_power,
+            "{}: waives_c2 on a P8 row",
+            r.id
+        );
+        kinds.insert(v.low_power);
+    }
+    assert_eq!(kinds.len(), 2, "P8 has LOW-POWER rows and others");
     // F1.U.n11 is JUDGED, not LOW-POWER and registered nowhere: not this guard's.
     assert!(!fails("F1.U.n11"), "an unregistered row");
 }
@@ -3216,8 +3356,9 @@ fn the_short_tip_caveat_is_not_printed_under_linear() {
 
 /// Test 17: a claimed row the linear pass must solve and has no value for fails the
 /// judge, where before PR 7a every clause skipped it (PR 7 spec §4.2 item 5).
-/// `defer` skips exactly the registered rows (H1 and P7), and `linear_must_solve` is
-/// the outcome table's `Solve` rows among those run.
+/// `defer` skips exactly the registered rows (H1, P7 and P8), a registration without a
+/// result is not run either way (test 18), and `linear_must_solve` is the outcome
+/// table's `Solve` rows among those run.
 #[test]
 fn a_claimed_row_without_a_linear_value_fails() {
     let g = load();
@@ -3233,14 +3374,15 @@ fn a_claimed_row_without_a_linear_value_fails() {
     };
     let (all, ran_deferred) = (ran(false), ran(true));
     for r in &g.rows {
-        assert!(all.contains(&r.id), "{}: the pass skips it", r.id);
+        let held = awaiting(&g, &r.id).is_some();
+        assert_eq!(all.contains(&r.id), !held, "{}: run by the pass", r.id);
         assert_eq!(
             ran_deferred.contains(&r.id),
             !registered(r),
             "{}: run under defer",
             r.id
         );
-        let solve = linear_expect(r) == Expect::Solve;
+        let solve = linear_expect(r) == Expect::Solve && !held;
         assert_eq!(must.contains(&r.id), solve, "{}", r.id);
         assert_eq!(
             deferred.contains(&r.id),
@@ -3403,8 +3545,15 @@ fn an_unresulted_registration_is_not_run_without_its_name() {
     let (_, _, errs) = state(solve, true, Some(ID));
     assert!(errs.iter().any(|e| e.contains("names no registration")));
 
-    // The committed registrations whose result is recorded.
+    // The committed registrations: H1 and P7 have their result; no row of one without
+    // a result (P8, until its one run) is in the pass.
     let g = load();
+    let ran = linear_pass_rows(&g, false, None);
+    for h in g.registrations.iter().filter(|h| !h.resulted) {
+        assert!(!h.rows.is_empty(), "{}", h.id);
+        let started = ran.iter().filter(|r| h.rows.contains(&r.id)).count();
+        assert_eq!(started, 0, "{}'s rows without its name", h.id);
+    }
     for id in ["H1", "P7"] {
         assert!(
             g.registrations.iter().any(|r| r.id == id && r.resulted),

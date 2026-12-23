@@ -127,3 +127,73 @@ result_commit = "ec91d18af2b0037725a49199ab98a6d8869fb742"
 report_sha256 = "6cb0e6d8ed588c6e003e3691592d8d802cca7978ba5e0e6628dc73dce38ea5f7"
 values_sha256 = "b66103011e7e627e7b13b7c69ec2f6d541ab78233f6c83d14971483aa47fd70e"
 text = "The prediction holds. 12 rows JUDGED, all green on C1, C2, C3 and C4'; no waiver, no listing required. The four F10 rows equal their F1 twins' pinned linear Z within 1.6e-14 ohm. Smallest C3 margin F9a.U.n45, d_fix 1.806 < 2.900. The 168 rows pinned before are bit-equal. Against the reported-only forecast: F10 as forecast; F9b 0.904 / 0.664 / 0.584 / 0.417 against 0.94-1.09 / 0.62-0.66 / 0.47-0.85 / 0.34-0.42; F9a worse than its weak estimate on every row, 3.057 / 1.806 / 2.569 / 1.346 against 2.4 / 1.2 / 1.0-1.8 / 0.3-0.6."
+
+# ---------------------------------------------------------------------------
+# Registration P8 (PR 8a; FND-504/505 PR 8 spec fnd504-505-pr8-conductor-paths.md
+# sec. 5, 8.2; user decisions D1-D12 of 2026-12-23): the sixteen bent rows, F15L (a
+# right angle), F15U and F15Z (two), F15V (60 degrees), for the conductor-path route
+# PR 8b implements. Fifteen are judged; F15V.T27.s3 has no nec2c reading (tag 4 at 6.01
+# radii per segment) and is printed only.
+#
+# Committed in PR 8a, cut from `made_at`, BEFORE any linear or hat candidate was solved
+# on a bent deck, in the product or a model: the product refuses every one
+# (`conductor-paths`), and no model of the route exists. Only the pulse basis has been
+# solved on them (baseline.json, and from PR 8a expected-red.toml's three C1 rows on
+# them and claimed.toml's six claims).
+#
+# The claims are user decision D2 (d): the existing rule, less a T27 row on which pulse
+# is no farther from the limit than on its U twin at the same mesh. That drops
+# F15Z.T27.s1 and F15V.T27.s1. It was proposed after the forecast below was seen, and
+# F15Z.T27.s1 is the row the forecast called a coin flip; the user was told so.
+#
+# The guards of H1 and P7 hold here: an exceptions.toml entry approved before `date` (or
+# without a leading ISO date) is refused; `waives_c2` only on a LOW-POWER row;
+# HALLEN_GATE_HOLDOUT=defer covers these rows. And while there is no [registered.result]
+# below, the linear pass does not start fnec on them unless HALLEN_GATE_ONE_RUN=P8.
+# Until that run's report is saved and hashed, no process solves an F15-like deck with a
+# linear or hat candidate (spec sec. 8.3; assert_not_f15_like in
+# crates/nec_solver/tests/support/f15_like.rs says what F15-like is).
+[[registered]]
+id = "P8"
+date = "2026-12-23"
+made_at = "ef412cb2448abb9885b54a83343e4e84bd18cf60"
+decision = "user decisions D1-D12 of 2026-12-23 (fnd504-505-pr8-conductor-paths.md, end): D2 (d) the six claims, D3 (a) the wording below, D4 (a) the development family DL (../hallen-dev), D9 the one-run rule and the content guard"
+candidate = "PR 6's pinned hats in arc length along one conductor path, spanning each bend; one (C, D) per straight section; tip rows with the section's corner entries; at each bend the equal-potential row and the tangential-potential jump row; the corner term in its hat form"
+prediction = "All 15 judged rows pass C1, C2 and C4′ with no `waives_c1` and no `waives_c2`; every claimed row passes C3. Corner-definite listings are allowed. Anything else sends the design back to review."
+rows = [
+  "F15L.U.s5", "F15L.U.s15", "F15L.T27.s5", "F15L.T27.s15",
+  "F15U.U.s1", "F15U.U.s3", "F15U.T27.s1", "F15U.T27.s3",
+  "F15Z.U.s1", "F15Z.U.s3", "F15Z.T27.s1", "F15Z.T27.s3",
+  "F15V.U.s1", "F15V.U.s3", "F15V.T27.s1", "F15V.T27.s3",
+]
+
+# The secondary forecast (PR 8 spec sec. 5.4). REPORTED ONLY: not part of the prediction,
+# not read by the harness; a reading outside it is not a miss by itself. d_fix =
+# abs(Z_linear - Z_limit) in ohm; bounds from committed numbers.
+[registered.forecast]
+status = "reported-only"
+basis = "weak estimate: no candidate has been solved on a bend. Each line takes the ratio d_linear / d_main of straight families from baseline-linear.json (U rows: 0.23-0.26 on F1 and F7, 0.39-0.44 on F5, 0.36-0.42 on F6; a T27 row from its U row) and assumes the bend adds no error of its own, which is what PR 8 tests"
+f15v = [
+  "F15V.U.s1: d_fix 0.76-0.79 against C1 1.155, C3 2.839: pass, margin about 1.6 u",
+  "F15V.U.s3: d_fix 0.38-0.41 against C1 1.080, C3 1.093: pass",
+  "F15V.T27.s1: d_fix 0.5-0.77 against C1 0.845: pass, margin 0.3-1.5 u, AT RISK",
+  "F15V.T27.s3: not judged, printed only",
+]
+f15l = [
+  "F15L.U.s5 / s15: d_fix 2.8-5.1 / 1.7-3.1 against C2 18.6 / 14.1: pass",
+  "F15L.T27.s5 / s15: as the U rows, against C3 30.1 / 10.6: pass, s15 margin about 2 u",
+]
+f15u = [
+  "F15U.U.s1: d_fix 108-126 against C3 189.5: pass, margin 1.1-1.5 u, AT RISK",
+  "F15U.U.s3, T27.s1, T27.s3: d_fix 50, 108-126, 36-50 against C2 229, 327, 196: pass",
+]
+f15z = [
+  "F15Z.U.s1: d_fix 129-150 against C3 243.9: pass, margin about 1.7 u",
+  "F15Z.T27.s1: d_fix 129-150 against C1 1204.5, C2 366.5: pass (not claimed; its C3 bound would have been 139.3, a coin flip)",
+  "F15Z.U.s3, T27.s3: d_fix 57, 41-57 against C2 249, 210: pass",
+]
+notes = [
+  "C4' can fail only on F15V.U.s1 or U.s3, with a definite negative G error (below -0.77 %); every linear U reading so far is positive",
+  "F15V rows may need a worse-than-nec2c listing: nec2c is 0.37-0.68 ohm from the limit, the estimates 0.4-0.8",
+  "power: C1 is a real bound on F15V only (0.85-1.16 ohm); on the other twelve rows nec2c at the same mesh is 24-1095 ohm from the limit, C1 is 1.7-5.9 times pulse's own distance, and only the claims under C3 ask for more than 'not clearly worse than pulse'",
+]

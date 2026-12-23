@@ -294,6 +294,24 @@ d_ohm = 6.73
 bound_ohm = 0.90
 
 [[red]]
+deck = "F15V.U.s1"
+clause = "C1"
+d_ohm = 3.32
+bound_ohm = 1.15
+
+[[red]]
+deck = "F15V.U.s3"
+clause = "C1"
+d_ohm = 1.57
+bound_ohm = 1.08
+
+[[red]]
+deck = "F15V.T27.s1"
+clause = "C1"
+d_ohm = 2.82
+bound_ohm = 0.85
+
+[[red]]
 deck = "H1.U.n11"
 clause = "C1"
 d_ohm = 5.31
