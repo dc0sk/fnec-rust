@@ -25,8 +25,9 @@
 //!    `routes.toml` gives (a usage row: exit 2 and its usage text); on a `solve` row
 //!    (PR 6) exit 0, the `info:` line, `current_basis=linear`, a `rel_res` number and
 //!    the basis in the record, and the Z pinned: R1's at a distance from its pulse Z,
-//!    the others within `max_ohm` of R1's linear Z, of it shunted (R9) or of the
-//!    twin's (R9u, R10), and R10's load at a distance from R1.
+//!    the others within `max_ohm` of R1's linear Z, of it shunted (R9), of the
+//!    twin's (R9u, R10, R3b) or of an earlier row's (R3e), and R10's load and R3b's
+//!    bend at a distance from R1.
 //!
 //! How a frontend that ignores the flag shows: on a `refuse` row, if it drops the
 //! flag before the session, run 3 exits 0 with a number (red on the exit status); if
@@ -43,9 +44,8 @@
 //! R3o, R3b, R3e, R3x and R3s (PR 8a; PR 8 spec §6) are the conductor-path route
 //! beyond R3's straight wire: cards out of order, a 35° bend and its re-spelling, the
 //! bend on a current source, two wires that are not parallel, and a one-segment piece
-//! between two bends. The linear basis refuses every one today, and R3b with its twin
-//! and R3e are where the binary's refusal of a bend is run: the gate's own bent rows
-//! are under a registration and are not started. Every spelling passes
+//! between two bends. The linear basis solves the first three since PR 8b and refuses
+//! the other two by name. Every spelling passes
 //! `assert_not_f15_like` first, so no row can become a linear solve of one of them.
 //!
 //! R12 and R13 ask for the device; where none is present the CLI's own fallback
@@ -465,16 +465,16 @@ fn hosts_dir(dir: &Path) -> (PathBuf, String) {
 /// The `info:` line a valid `--hallen-basis linear` run prints before the solve.
 const LINEAR_INFO: &str = "info: --hallen-basis linear is experimental (FND-504, FND-505)";
 
-/// The seven route slugs of the session's refusal (PR 7 spec §1.2: `current-source`,
-/// `networks` and `loads` went when the plain route gained them).
+/// The seven route slugs of the session's refusal (PR 8 spec §1.3: `conductor-paths`
+/// went when the route became a conductor path, and `one-segment-section` came).
 const SLUGS: [&str; 7] = [
     "unsupported-topology",
     "plane-wave",
     "pec-contact",
     "ground-image",
     "section-graph",
-    "conductor-paths",
     "several-conductors",
+    "one-segment-section",
 ];
 
 /// One `fnec` run of a case: its spelling or its twin, with the arguments that go
@@ -858,6 +858,8 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
     let mut z_pulse: BTreeMap<String, C> = BTreeMap::new();
     let mut failures = Vec::new();
     let mut z1_lin: Option<C> = None;
+    // Each earlier row's linear Z, which a row may name as its linear `ref`.
+    let mut z_linear: BTreeMap<String, C> = BTreeMap::new();
     for r in routes {
         let id = r["id"].as_str().expect("id");
         let invs = invocations(id, r, &dir, &hosts);
@@ -886,6 +888,7 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
             let zl = first_z(id, &o);
             if !inv.twin {
                 zl_case = Some(zl);
+                z_linear.insert(id.to_string(), zl);
                 // R10: the load is there, which a twin that dropped it too would not show.
                 if let Some(b) = want.get("r1_gap").and_then(toml::Value::as_array) {
                     let (lo, hi) = (
@@ -934,6 +937,9 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
                             continue;
                         };
                         (z, "the spelling's")
+                    }
+                    Some(earlier) if earlier != id && z_linear.contains_key(earlier) => {
+                        (z_linear[earlier], "an earlier row's linear")
                     }
                     other => panic!("{id}: unknown linear ref {other:?}"),
                 };

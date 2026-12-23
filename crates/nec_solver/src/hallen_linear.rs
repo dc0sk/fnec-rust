@@ -1,66 +1,104 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Simon Keimer (DC0SK)
 
-//! The linear ("hat") Hallén basis on one straight conductor (FND-504/505, PR 6
+//! The linear ("hat") Hallén basis on one conductor path (FND-504/505, PR 6 to PR 8
 //! of the Hallén basis redesign; candidate P4c of design v2.1 §6.2).
 //!
-//! Pieces `0 … n−1` of one merged conductor, in index order. Column `j` is the
-//! piecewise-linear current that is 1 at piece `j`'s midpoint, 0 at every other
-//! midpoint and **0 at both free tips** (pinned). The unknown `I_j` stays the
-//! current at midpoint `j`, so every consumer of the currents keeps its meaning.
+//! The pieces of one open chain in walk order, each with its sign (+1 walked start to
+//! end) and the arc length of its midpoint. Column `j` is the piecewise-linear current
+//! that is 1 at piece `j`'s midpoint, 0 at every other midpoint and **0 at both free
+//! tips** (pinned), linear in arc length between them. The unknown `I_j` stays the
+//! current at midpoint `j` in piece `j`'s own sense, so every consumer of the currents
+//! keeps its meaning and the matrix stays in deck order.
 //!
-//! Hallén's equation is matched at the `n` midpoints and at the two tips: the
-//! tip rows ([`TipRow`]) are full rows, the same sums as a midpoint row with the
-//! observer at the tip, and they take the place of the pulse basis's free-end
-//! rows. The system is solved by [`crate::linear::solve_hallen_linear`].
+//! Hallén's equation is matched at the `n` midpoints and at the two tips: the tip rows
+//! are full rows, the same sums as a midpoint row with the observer at the tip, and
+//! they take the place of the pulse basis's free-end rows. The system is solved by
+//! [`crate::linear::solve_hallen_linear`].
 //!
-//! Every entry is [`crate::hat_elem::hat_elem`]: the matrix ([`assemble_linear_matrix`])
-//! and the tip rows both go through [`row_at`], so a tip row and a midpoint row
-//! cannot be integrated two ways. The excitation and homogeneous samples come from
-//! [`crate::excitation::hallen_sample_at`], the function the midpoint rows' vectors
-//! are built by, and a load's entries from [`crate::excitation::hallen_load_entry_at`],
-//! which is that function too: a load, an `EX 4` source and a network port are each a
-//! gap at a piece's midpoint, a node of this basis ([`PlainLinear`], PR 7).
+//! # A bent path
+//!
+//! Hallén's equation holds on each straight section with its own constants `(C, D)` and
+//! the transverse term of the sources not parallel to it (`crate::corner`), here in its
+//! hat form. A hat spans a bend as it spans any other piece boundary, so the current is
+//! continuous there by construction. The two rows a bend needs are conditions on the
+//! potentials at the node, between the section `a` before it and `b` after it:
+//!
+//! 1. the scalar potential is the same from both sides (the pulse basis's row);
+//! 2. the vector potential is one vector seen along two tangents:
+//!    `A·t̂_a − A·t̂_b` from the currents is the same difference of the two sections'
+//!    Hallén forms.
+//!
+//! With `t̂_a = t̂_b` the pair gives `C_a = C_b` and `D_a = D_b`, and what is left is the
+//! straight wire's system: a vanishing bend is the straight wire, where the pulse
+//! basis's continuity row steps by up to 0.55 Ω (PR 8 spec §2.3, §7). A feed, load or
+//! port beside a bend needs no rule of its own (FND-270, FND-278 are the pulse row's).
+//!
+//! # One of each
+//!
+//! Every row is one [`Site`], a point on the path with the tangent it is seen along:
+//! its entries are [`row_at`]'s, its transverse term [`section_corner`]'s, its `cos`,
+//! `sin` and source term [`PathLinear::sample`]'s, so no kind of row can be integrated
+//! or sampled two ways. A
+//! load, an `EX 4` source and a network port are each a gap at a piece's midpoint, a
+//! node of this basis (PR 7), and enter through
+//! [`crate::excitation::path_gap_entry`], the function the pulse basis's path vectors
+//! are built by.
 
 use num_complex::Complex64;
 
 use crate::constants::C0;
-use crate::geometry::Segment;
+use crate::corner::SectionFrame;
+use crate::excitation::HallenRhs;
+use crate::geometry::{ConductorPath, Segment};
 use crate::hallen_session::{HallenSessionError, ResidualRow};
 use crate::hat_elem::{hat_elem, Observer};
 use crate::matrix::ZMatrix;
 
 /// One basis column: the pieces it covers, each with its weight at the piece's
-/// start, midpoint and end (linear between, kinked at the midpoint).
+/// start, midpoint and end (linear between, kinked at the midpoint), in the piece's
+/// own sense.
 pub(crate) type HatColumn = Vec<(usize, [f64; 3])>;
 
-/// The pinned hat columns of one conductor whose pieces are `segs`, in order.
+/// The pinned hat columns of one conductor path, by deck index.
 ///
-/// With `v(a, b) = h_a / (h_a + h_b)`, column `j` carries `[0, 0, v(j−1, j)]` on
-/// piece `j − 1`, `[v(j−1, j), 1, v(j+1, j)]` on piece `j` (0 at a tip side) and
-/// `[v(j+1, j), 0, 0]` on piece `j + 1`. The order of the entries — left
-/// neighbour, right neighbour, own piece — is the order the sums are taken in.
-pub(crate) fn hat_columns(segs: &[Segment]) -> Vec<HatColumn> {
-    let n = segs.len();
-    let h: Vec<f64> = segs.iter().map(|s| s.length).collect();
-    (0..n)
-        .map(|j| {
-            let mut own = [0.0, 1.0, 0.0];
-            let mut col = Vec::with_capacity(3);
-            if j > 0 {
-                let v = h[j - 1] / (h[j - 1] + h[j]);
-                own[0] = v;
-                col.push((j - 1, [0.0, 0.0, v]));
-            }
-            if j + 1 < n {
-                let v = h[j + 1] / (h[j] + h[j + 1]);
-                own[2] = v;
-                col.push((j + 1, [v, 0.0, 0.0]));
-            }
-            col.push((j, own));
-            col
-        })
-        .collect()
+/// In walk order, with `v(a, b) = h_a / (h_a + h_b)`, column `j` carries
+/// `[0, 0, v(j−1, j)]` on piece `j − 1`, `[v(j−1, j), 1, v(j+1, j)]` on piece `j` (0 at
+/// a tip side) and `[v(j+1, j), 0, 0]` on piece `j + 1`, whether or not the wire bends
+/// between them. In a piece's own sense those weights are multiplied by the product of
+/// the two signs, and the start and end swapped on a piece walked in reverse: the only
+/// place a sign enters the fill. The order of the entries — previous neighbour, next
+/// neighbour, own piece — is the order the sums are taken in.
+pub(crate) fn hat_columns(segs: &[Segment], path: &ConductorPath) -> Vec<HatColumn> {
+    let n = path.segs.len();
+    let h: Vec<f64> = path.segs.iter().map(|&m| segs[m].length).collect();
+    let mut cols = vec![HatColumn::new(); segs.len()];
+    for j in 0..n {
+        // `w` in walk sense, on the piece at position `p`.
+        let entry = |p: usize, w: [f64; 3]| {
+            let sign = path.signs[p] * path.signs[j];
+            let w = if path.signs[p] < 0.0 {
+                [w[2], w[1], w[0]]
+            } else {
+                w
+            };
+            (path.segs[p], w.map(|x| x * sign))
+        };
+        let mut own = [0.0, 1.0, 0.0];
+        let col = &mut cols[path.segs[j]];
+        if j > 0 {
+            let v = h[j - 1] / (h[j - 1] + h[j]);
+            own[0] = v;
+            col.push(entry(j - 1, [0.0, 0.0, v]));
+        }
+        if j + 1 < n {
+            let v = h[j + 1] / (h[j] + h[j + 1]);
+            own[2] = v;
+            col.push(entry(j + 1, [v, 0.0, 0.0]));
+        }
+        col.push(entry(j, own));
+    }
+    cols
 }
 
 /// One row of the linear system at an observer: entry `j` is column `j`'s
@@ -76,155 +114,458 @@ pub(crate) fn row_at(
         .collect()
 }
 
-/// The linear-basis matrix of one conductor: row `i` at piece `i`'s midpoint,
-/// column `j` hat `j`. Tagged [`crate::HallenBasis::Linear`].
-///
-/// The only builder of a linear matrix; parallel over rows from
-/// [`crate::matrix::FILL_PARALLEL_MIN_SEGS`] pieces, as the pulse fill.
-pub(crate) fn assemble_linear_matrix(segs: &[Segment], freq_hz: f64) -> ZMatrix {
-    assemble_linear_matrix_from(segs, freq_hz, crate::matrix::FILL_PARALLEL_MIN_SEGS)
+/// A point on the path at which Hallén's equation is written.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Site {
+    /// The point, the direction the vector potential is taken along, and the radius.
+    obs: Observer,
+    /// The straight section whose `(C, D)` the row takes.
+    section: usize,
+    /// Arc length, from the path's homogeneous origin.
+    s: f64,
+    /// `obs.dir` against the walk: −1 at the midpoint of a piece walked in reverse,
+    /// whose row is written in its own sense; +1 at a tip.
+    sign: f64,
 }
 
-/// [`assemble_linear_matrix`], parallel from `par_min` pieces (a test forces
-/// either arm).
-fn assemble_linear_matrix_from(segs: &[Segment], freq_hz: f64, par_min: usize) -> ZMatrix {
-    use rayon::prelude::*;
-    let k = 2.0 * std::f64::consts::PI * freq_hz / C0;
-    let cols = hat_columns(segs);
-    let row = |i: usize| row_at(&Observer::midpoint_of(&segs[i]), segs, &cols, k);
-    let rows: Vec<Vec<Complex64>> = if segs.len() >= par_min {
-        (0..segs.len()).into_par_iter().map(row).collect()
-    } else {
-        (0..segs.len()).map(row).collect()
-    };
-    ZMatrix::linear_from_flat(segs, rows.into_iter().flatten().collect())
-}
-
-/// Hallén's equation at a free tip: `row · I − cos·C − sin·D = rhs`.
+/// A row of the linear system that is not a row of its matrix:
+/// `row · I − Σ (cos·C_g + sin·D_g) = rhs` over `terms`, each `(section g, cos, sin)`.
 #[derive(Debug, Clone)]
-pub(crate) struct TipRow {
-    /// Each hat's vector potential at the tip ([`row_at`]).
+pub(crate) struct ExtraRow {
     pub(crate) row: Vec<Complex64>,
-    /// `cos(k·s)` at the tip, `s` in the conductor's frame.
-    pub(crate) cos: f64,
-    /// `sin(k·s)` at the tip.
-    pub(crate) sin: f64,
-    /// The source term at the tip.
+    pub(crate) terms: Vec<(usize, f64, f64)>,
     pub(crate) rhs: Complex64,
 }
 
-/// A tip row less its source term: its entries, loads included, and its
-/// homogeneous samples. The same for every excitation of one frequency.
-#[derive(Debug, Clone)]
-struct TipGeometry {
-    point: [f64; 3],
-    row: Vec<Complex64>,
-    cos: f64,
-    sin: f64,
-}
-
-/// The plain linear route at one frequency: every solve of it — the deck's own
-/// response, each network port's unit-gap response, an `EX 4` deck's unit solve —
-/// goes through [`PlainLinear::solve`] with its own list of gaps (FND-504, PR 7).
-///
-/// The two tip rows are built once, with the loads in them; only their source
-/// terms belong to one excitation, and `solve` takes those from the list it is given.
-pub(crate) struct PlainLinear<'a> {
-    segs: &'a [Segment],
-    freq_hz: f64,
-    k: f64,
-    components: Vec<(usize, usize)>,
-    comp_of_seg: Vec<usize>,
-    tips: [TipGeometry; 2],
-}
-
-impl<'a> PlainLinear<'a> {
-    /// The route for the one conductor `segs` with the per-segment series
-    /// impedances `loads` (ohms; the diagonal every frontend builds, `LD` and
-    /// `--loads-config` alike).
-    ///
-    /// The matrix it is solved with is [`assemble_linear_matrix`]'s, its midpoint
-    /// rows stamped by the call every Hallén matrix takes
-    /// ([`crate::stamps::stamp_hallen_load_columns`]). The tip rows are not rows of
-    /// that matrix, so their share is added here: a load is a gap of `−Z_p·I_p` at
-    /// piece `p`'s midpoint, where the current is the unknown `I_p` itself, and it
-    /// enters every row at that piece's column.
-    pub(crate) fn new(segs: &'a [Segment], freq_hz: f64, loads: &[Complex64]) -> Self {
-        let n = segs.len();
-        let k = 2.0 * std::f64::consts::PI * freq_hz / C0;
-        let cols = hat_columns(segs);
-        let (components, comp_of_seg) = crate::excitation::merged_components(segs);
-        let tip = |point: [f64; 3], piece: usize| {
-            // The observer is the tip on the end piece's axis, at its radius.
-            let obs = Observer {
-                point,
-                dir: segs[piece].direction,
-                radius: segs[piece].radius,
-            };
-            let comp = comp_of_seg[piece];
-            let mut row = row_at(&obs, segs, &cols, k);
-            for (p, &z_load) in loads.iter().enumerate().take(n) {
-                if z_load != Complex64::new(0.0, 0.0) {
-                    row[p] += crate::excitation::hallen_load_entry_at(
-                        segs,
-                        &components,
-                        &comp_of_seg,
-                        comp,
-                        point,
-                        k,
-                        p,
-                        z_load,
-                    );
-                }
+/// The one path of `segs` the linear route solves, or the slug of what it is instead:
+/// `several-conductors` for anything but one open chain of two or more pieces (user
+/// decision D1 of 2026-12-21: no family of several is registered), and
+/// `one-segment-section` for a chain with a straight section of a single piece, one
+/// collocation point for two constants (PR 8 decision D7: unexamined, so refused).
+pub(crate) fn linear_path(segs: &[Segment]) -> Result<ConductorPath, &'static str> {
+    let mut paths = crate::geometry::build_conductor_paths(segs).unwrap_or_default();
+    match paths.pop() {
+        Some(p) if paths.is_empty() && p.segs.len() >= 2 => {
+            let starts = crate::hallen_session::section_starts(segs, &p);
+            if crate::hallen_session::sections_fit(&starts) {
+                Ok(p)
+            } else {
+                Err("one-segment-section")
             }
-            let (cos, sin, _) = crate::excitation::hallen_sample_at(
-                segs,
-                &components,
-                &comp_of_seg,
-                comp,
-                point,
-                k,
-                &[],
-            );
-            TipGeometry {
-                point,
-                row,
-                cos,
-                sin,
-            }
-        };
-        let tips = [tip(segs[0].start, 0), tip(segs[n - 1].end, n - 1)];
-        Self {
-            segs,
-            freq_hz,
-            k,
-            components,
-            comp_of_seg,
-            tips,
         }
+        _ => Err("several-conductors"),
+    }
+}
+
+/// The site at position `i`'s midpoint (`side` 0), entry (−1) or exit (+1), seen along
+/// the walk.
+fn site_at(
+    segs: &[Segment],
+    path: &ConductorPath,
+    section_of: &[usize],
+    i: usize,
+    side: f64,
+) -> Site {
+    let sg = &segs[path.segs[i]];
+    let sign = path.signs[i];
+    let point = if side == 0.0 {
+        sg.midpoint
+    } else if side * sign > 0.0 {
+        sg.end
+    } else {
+        sg.start
+    };
+    Site {
+        obs: Observer {
+            point,
+            dir: sg.direction.map(|d| d * sign),
+            radius: sg.radius,
+        },
+        section: section_of[path.segs[i]],
+        s: path.s_mid[i] + side * sg.length / 2.0,
+        sign: 1.0,
+    }
+}
+
+/// A section between its two ends: the frame its transverse term is measured in, and
+/// the end that is not its reference.
+struct SectionEnds {
+    frame: SectionFrame,
+    other: Site,
+}
+
+impl SectionEnds {
+    /// What [`section_corner`] asks of a site of this section.
+    fn target(&self, at: &Site) -> (f64, f64) {
+        (self.frame.dir * (at.s - self.frame.s_ref), at.obs.radius)
     }
 
-    /// The two tip rows for the delta gaps `sources`, start tip first.
-    pub(crate) fn tip_rows(&self, sources: &[(usize, Complex64)]) -> [TipRow; 2] {
-        let comp = [0, self.segs.len() - 1].map(|piece| self.comp_of_seg[piece]);
-        [0, 1].map(|t| {
-            let g = &self.tips[t];
-            let (_, _, rhs) = crate::excitation::hallen_sample_at(
-                self.segs,
-                &self.components,
-                &self.comp_of_seg,
-                comp[t],
-                g.point,
-                self.k,
-                sources,
-            );
-            TipRow {
-                row: g.row.clone(),
-                cos: g.cos,
-                sin: g.sin,
-                rhs,
+    /// The section's midpoints, then its other end.
+    fn targets(
+        &self,
+        path: &ConductorPath,
+        pieces: &std::ops::Range<usize>,
+        midpoints: &[Site],
+    ) -> Vec<(f64, f64)> {
+        path.segs[pieces.clone()]
+            .iter()
+            .map(|&m| &midpoints[m])
+            .chain([&self.other])
+            .map(|at| self.target(at))
+            .collect()
+    }
+}
+
+/// Section `x` of the path: referenced at its start node, the first at its end node, so
+/// that a tip is never a reference.
+fn section_ends(
+    segs: &[Segment],
+    path: &ConductorPath,
+    section_of: &[usize],
+    starts: &[usize],
+    x: usize,
+) -> SectionEnds {
+    let (first, last) = (starts[x], starts[x + 1] - 1);
+    let site = |i: usize, side: f64| site_at(segs, path, section_of, i, side);
+    let (reference, other) = if x == 0 {
+        (site(last, 1.0), site(first, -1.0))
+    } else {
+        (site(first, -1.0), site(last, 1.0))
+    };
+    let origin = (reference.s, reference.obs.point, site(first, 0.0).obs.dir);
+    SectionEnds {
+        frame: crate::hallen_session::path_frame(segs, path, first..last + 1, origin),
+        other,
+    }
+}
+
+/// The transverse term of one straight section, in its hat form, at `targets`: per
+/// target `(t, radius)` — `t` from the section's reference node, the observer's radius
+/// — the row `∫ F(s″) cos k(s − s″) ds″` over the columns, from the reference to the
+/// target along the walk; and beside them the last target's row with the kernel
+/// `sin k(s − s″)`, what the scalar potential takes at a node (`crate::corner`).
+///
+/// `None` where every piece is parallel to the section: a straight path has no such
+/// term. One pass per source piece serves every target of one radius
+/// ([`crate::corner::running_hat_cs`]); which other targets are in the list does not
+/// enter a value's bits. The passes run across the rayon pool from
+/// [`crate::section_graph::CORNER_PARALLEL_MIN_ROWS`] pieces.
+fn section_corner(
+    segs: &[Segment],
+    cols: &[HatColumn],
+    frame: &SectionFrame,
+    k: f64,
+    targets: &[(f64, f64)],
+) -> Option<(Vec<Vec<Complex64>>, Vec<Complex64>)> {
+    use rayon::prelude::*;
+    let zero = Complex64::new(0.0, 0.0);
+    let ts: Vec<f64> = targets.iter().map(|t| t.0).collect();
+    let mut radii: Vec<f64> = Vec::new();
+    for &(_, a) in targets {
+        if !radii.contains(&a) {
+            radii.push(a);
+        }
+    }
+    // Per source piece: the cos-kernel values of its three unit weights at each target,
+    // and the last target's with the sin kernel.
+    type Units = (Vec<[Complex64; 3]>, [Complex64; 3]);
+    let pass = |src: &Segment| -> Option<Units> {
+        if crate::corner::parallel(frame.tan, src) {
+            return None;
+        }
+        let mut cos = vec![[zero; 3]; targets.len()];
+        let mut sin = [zero; 3];
+        for &a in &radii {
+            let pairs = crate::corner::running_hat_cs(frame, src, k, a, &ts);
+            for (i, (&(t, radius), pair)) in targets.iter().zip(pairs).enumerate() {
+                if radius == a {
+                    cos[i] = pair.map(|p| crate::corner::cos_kernel(frame.dir, t, p, k));
+                    sin = pair.map(|p| crate::corner::sin_kernel(t, p, k));
+                }
             }
+        }
+        Some((cos, sin))
+    };
+    let units: Vec<Option<Units>> = if segs.len() >= crate::section_graph::CORNER_PARALLEL_MIN_ROWS
+    {
+        segs.par_iter().map(pass).collect()
+    } else {
+        segs.iter().map(pass).collect()
+    };
+    if units.iter().all(Option::is_none) {
+        return None;
+    }
+    let mut cos = vec![vec![zero; segs.len()]; targets.len()];
+    let mut sin = vec![zero; segs.len()];
+    for (j, col) in cols.iter().enumerate() {
+        for &(p, w) in col {
+            if let Some((c, s)) = &units[p] {
+                for (row, unit) in cos.iter_mut().zip(c) {
+                    row[j] += crate::corner::weighted(unit, w);
+                }
+                sin[j] += crate::corner::weighted(s, w);
+            }
+        }
+    }
+    Some((cos, sin))
+}
+
+/// The linear route at one frequency: every solve of it — the deck's own response, each
+/// network port's unit-gap response, an `EX 4` deck's unit solve — goes through
+/// [`PathLinear::solve`] with its own list of gaps (FND-504, PR 7).
+///
+/// The rows beyond the matrix's are built once, with the loads in them; only their
+/// source terms belong to one excitation, and `solve` takes those from the list it is
+/// given.
+pub(crate) struct PathLinear<'a> {
+    segs: &'a [Segment],
+    k: f64,
+    /// The path, its arc lengths measured from the mean of its first and last
+    /// midpoints': the homogeneous origin.
+    path: ConductorPath,
+    cols: Vec<HatColumn>,
+    /// The section of each piece, by deck index.
+    section_of: Vec<usize>,
+    /// The midpoint of each piece, by deck index.
+    midpoints: Vec<Site>,
+    /// The transverse term of the midpoint rows, `(row, column, value)` in deck order.
+    corner: Vec<(usize, usize, Complex64)>,
+    /// The free tips, in walk order, and their rows' entries, loads and transverse term
+    /// included.
+    tips: [(Site, Vec<Complex64>); 2],
+    /// The two rows at each bend, in walk order. No source, load or port enters them:
+    /// its term is one function along the path, continuous at the node with its slope.
+    nodes: Vec<ExtraRow>,
+}
+
+impl<'a> PathLinear<'a> {
+    /// The route for the one conductor path of `segs` with the per-segment series
+    /// impedances `loads` (ohms; the diagonal every frontend builds, `LD` and
+    /// `--loads-config` alike), or [`linear_path`]'s slug.
+    ///
+    /// The matrix it is solved with is [`Self::matrix`]'s, its midpoint rows stamped by
+    /// the call every Hallén matrix takes ([`crate::stamps::stamp_hallen_load_columns`])
+    /// on [`Self::path`]. The tip rows are not rows of that matrix, so their share is
+    /// added here: a load is a gap of `−Z_p·I_p` at piece `p`'s midpoint, where the
+    /// current is the unknown `I_p` itself, and it enters every row at that piece's
+    /// column.
+    pub(crate) fn new(
+        segs: &'a [Segment],
+        freq_hz: f64,
+        loads: &[Complex64],
+    ) -> Result<Self, &'static str> {
+        let k = 2.0 * std::f64::consts::PI * freq_hz / C0;
+        let mut path = linear_path(segs)?;
+        let n = path.segs.len();
+        let origin = (path.s_mid[0] + path.s_mid[n - 1]) / 2.0;
+        path.s_mid.iter_mut().for_each(|s| *s -= origin);
+        let cols = hat_columns(segs, &path);
+        let starts = crate::hallen_session::section_starts(segs, &path);
+        let mut section_of = vec![0; segs.len()];
+        for (x, w) in starts.windows(2).enumerate() {
+            for &m in &path.segs[w[0]..w[1]] {
+                section_of[m] = x;
+            }
+        }
+
+        let site = |i: usize, side: f64| site_at(segs, &path, &section_of, i, side);
+        let mut midpoints = vec![site(0, 0.0); segs.len()];
+        for (i, &m) in path.segs.iter().enumerate() {
+            midpoints[m] = Site {
+                obs: Observer::midpoint_of(&segs[m]),
+                sign: path.signs[i],
+                ..site(i, 0.0)
+            };
+        }
+        let mut tips = [site(0, -1.0), site(n - 1, 1.0)].map(|t| {
+            let mut row = row_at(&t.obs, segs, &cols, k);
+            for (p, &z_load) in loads.iter().enumerate().take(n) {
+                if z_load != Complex64::new(0.0, 0.0) {
+                    row[p] += gap_at(&midpoints, &t, p, z_load, k);
+                }
+            }
+            (t, row)
+        });
+
+        // Each section's transverse term, referenced at its start node, the first
+        // section's at its end node: at the midpoints and at the section's other end,
+        // which is a tip or the next bend. A node referenced from both sides has no
+        // entry in `far`.
+        let zero = Complex64::new(0.0, 0.0);
+        let mut corner = Vec::new();
+        let mut far: Vec<Option<(Vec<Complex64>, Vec<Complex64>)>> = Vec::new();
+        let last = starts.len() - 2;
+        for (x, w) in starts.windows(2).enumerate() {
+            let ends = section_ends(segs, &path, &section_of, &starts, x);
+            let targets = ends.targets(&path, &(w[0]..w[1]), &midpoints);
+            let Some((mut rows, sin)) = section_corner(segs, &cols, &ends.frame, k, &targets)
+            else {
+                far.push(None);
+                continue;
+            };
+            let end = rows.pop().expect("the section's other end");
+            for (&m, row) in path.segs[w[0]..w[1]].iter().zip(&rows) {
+                let sign = midpoints[m].sign;
+                corner.extend(
+                    (0..segs.len())
+                        .filter(|&j| row[j] != zero)
+                        .map(|j| (m, j, row[j] * sign)),
+                );
+            }
+            for (at, tip) in [(0, 0), (last, 1)] {
+                // One section alone has no transverse term at all.
+                if x == at {
+                    for (e, c) in tips[tip].1.iter_mut().zip(&end) {
+                        *e += c;
+                    }
+                }
+            }
+            far.push((x > 0 && x < last).then_some((end, sin)));
+        }
+
+        let mut nodes = Vec::new();
+        for (a, &start) in starts[1..=last].iter().enumerate() {
+            let (before, after) = (site(start - 1, 1.0), site(start, -1.0));
+            // One node, one radius: with one tangent the jump row below then vanishes, and
+            // a vanishing bend is the straight wire. The mean of two sides within the
+            // junction tolerance is the choice that does not depend on the walk's
+            // direction. No test holds it: one side's radius instead moves Z by 6e-7 Ω at
+            // a 0.9 µm step, under the bound two spellings are held to.
+            let radius = (before.obs.radius + after.obs.radius) / 2.0;
+            let seen = |dir: [f64; 3]| {
+                let obs = Observer {
+                    point: before.obs.point,
+                    dir,
+                    radius,
+                };
+                row_at(&obs, segs, &cols, k)
+            };
+            let mut jump: Vec<Complex64> = seen(before.obs.dir)
+                .iter()
+                .zip(seen(after.obs.dir))
+                .map(|(p, q)| p - q)
+                .collect();
+            let mut potential = vec![zero; segs.len()];
+            // Section `a`'s term where it is not referenced here.
+            if let Some((cos, sin)) = &far[a] {
+                for (e, c) in jump.iter_mut().zip(cos) {
+                    *e += c;
+                }
+                potential.clone_from(sin);
+            }
+            let (sin, cos) = (k * before.s).sin_cos();
+            nodes.push(ExtraRow {
+                row: potential,
+                terms: vec![(a, sin, -cos), (a + 1, -sin, cos)],
+                rhs: zero,
+            });
+            nodes.push(ExtraRow {
+                row: jump,
+                terms: vec![(a, cos, sin), (a + 1, -cos, -sin)],
+                rhs: zero,
+            });
+        }
+        Ok(Self {
+            segs,
+            k,
+            path,
+            cols,
+            section_of,
+            midpoints,
+            corner,
+            tips,
+            nodes,
         })
+    }
+
+    /// The transverse term of the midpoint rows: what the solve and the residual add to
+    /// the matrix ([`crate::hallen_session::ResidualInputs::corner`]).
+    pub(crate) fn corner(&self) -> &[(usize, usize, Complex64)] {
+        &self.corner
+    }
+
+    /// The path the route solves on, in its own frame: what the loads are stamped on.
+    pub(crate) fn path(&self) -> &ConductorPath {
+        &self.path
+    }
+
+    /// The matrix of the route, unloaded: row `i` at piece `i`'s midpoint, column `j`
+    /// hat `j`. Tagged [`crate::HallenBasis::Linear`].
+    ///
+    /// The only builder of a linear matrix; parallel over rows from
+    /// [`crate::matrix::FILL_PARALLEL_MIN_SEGS`] pieces, as the pulse fill.
+    pub(crate) fn matrix(&self) -> ZMatrix {
+        self.matrix_from(crate::matrix::FILL_PARALLEL_MIN_SEGS)
+    }
+
+    /// [`Self::matrix`], parallel from `par_min` pieces (a test forces either arm).
+    fn matrix_from(&self, par_min: usize) -> ZMatrix {
+        use rayon::prelude::*;
+        let row = |i: usize| row_at(&self.midpoints[i].obs, self.segs, &self.cols, self.k);
+        let rows: Vec<Vec<Complex64>> = if self.segs.len() >= par_min {
+            (0..self.segs.len()).into_par_iter().map(row).collect()
+        } else {
+            (0..self.segs.len()).map(row).collect()
+        };
+        ZMatrix::linear_from_flat(self.segs, rows.into_iter().flatten().collect())
+    }
+
+    /// `(cos(k·s), sin(k·s), P(s))` of Hallén's equation at a site, each times the
+    /// site's sign: `P` is the source term of the delta gaps `sources` (segment,
+    /// volts), one function of arc length along the whole path.
+    pub(crate) fn sample(
+        &self,
+        at: &Site,
+        sources: &[(usize, Complex64)],
+    ) -> (f64, f64, Complex64) {
+        let mut rhs = Complex64::new(0.0, 0.0);
+        for &(f, v) in sources {
+            rhs += gap_at(&self.midpoints, at, f, v, self.k);
+        }
+        let (sin, cos) = (self.k * at.s).sin_cos();
+        (at.sign * cos, at.sign * sin, rhs)
+    }
+
+    /// The midpoint rows' vectors for the delta gaps `sources`.
+    pub(crate) fn midpoint_vectors(&self, sources: &[(usize, Complex64)]) -> HallenRhs {
+        let mut out = HallenRhs {
+            rhs: Vec::new(),
+            cos_vec: Vec::new(),
+            sin_vec: Vec::new(),
+        };
+        for m in &self.midpoints {
+            let (c, s, r) = self.sample(m, sources);
+            out.cos_vec.push(c);
+            out.sin_vec.push(s);
+            out.rhs.push(r);
+        }
+        out
+    }
+
+    /// The rows beyond the matrix's for the delta gaps `sources`: the two tip rows, then
+    /// the two rows of each bend, in walk order.
+    pub(crate) fn extra_rows(&self, sources: &[(usize, Complex64)]) -> Vec<ExtraRow> {
+        self.tips
+            .iter()
+            .map(|(t, row)| {
+                let (cos, sin, rhs) = self.sample(t, sources);
+                ExtraRow {
+                    row: row.clone(),
+                    terms: vec![(t.section, cos, sin)],
+                    rhs,
+                }
+            })
+            .chain(self.nodes.iter().cloned())
+            .collect()
+    }
+
+    /// The residual's row grouping ([`crate::hallen_session::ResidualInputs::grouping`]).
+    pub(crate) fn grouping(&self) -> Result<Vec<(usize, usize)>, Vec<usize>> {
+        if self.path.is_trivial(self.segs) {
+            Ok(vec![(0, self.segs.len() - 1)])
+        } else {
+            Err(self.section_of.clone())
+        }
     }
 
     /// The response to the delta gaps `sources` (segment, volts); `z` is the linear
@@ -242,26 +583,28 @@ impl<'a> PlainLinear<'a> {
                 "the linear Hallén route was asked for the response to no source".into(),
             ));
         }
-        let rhs =
-            crate::excitation::build_hallen_rhs_from_sources(self.segs, self.freq_hz, sources);
-        let tips = self.tip_rows(sources);
-        let sol =
-            crate::linear::solve_hallen_linear(z, &rhs.rhs, &rhs.cos_vec, &rhs.sin_vec, &tips)
-                .map_err(HallenSessionError::Solve)?;
-        let (c, d) = (sol.c_hom_per_wire[0], sol.c_hom_per_wire[1]);
+        let v = self.midpoint_vectors(sources);
+        let extra = self.extra_rows(sources);
+        let sol = crate::linear::solve_hallen_linear(z, &v, &self.section_of, &self.corner, &extra)
+            .map_err(HallenSessionError::Solve)?;
+        let c = &sol.c_hom_per_wire;
+        let sections = c.len() / 2;
         Ok(LinearResponse {
-            homogeneous: crate::linear::hallen_homogeneous(
-                &rhs.cos_vec,
-                &rhs.sin_vec,
-                &sol.c_hom_per_wire,
-                &[(0, self.segs.len() - 1)],
-                &[],
+            homogeneous: crate::linear::hallen_homogeneous_paths(
+                &v.cos_vec,
+                &v.sin_vec,
+                c,
+                &self.section_of,
             ),
-            rhs: rhs.rhs,
-            tips: tips
+            rhs: v.rhs,
+            extra_rows: extra
                 .into_iter()
                 .map(|t| ResidualRow {
-                    homogeneous: c * t.cos + d * t.sin,
+                    homogeneous: t
+                        .terms
+                        .iter()
+                        .map(|&(g, cos, sin)| c[g] * cos + c[sections + g] * sin)
+                        .sum(),
                     entries: t.row,
                     rhs: t.rhs,
                 })
@@ -271,22 +614,41 @@ impl<'a> PlainLinear<'a> {
     }
 }
 
-/// What one solve of the plain linear route returns: the currents, and what the
-/// residual needs of the system they solve.
+/// The source term of a gap of `volts` across piece `f`'s midpoint, in its own sense,
+/// at the site `at`. A load `Z_p` there is a gap of `Z_p` volts per ampere.
+fn gap_at(midpoints: &[Site], at: &Site, f: usize, volts: Complex64, k: f64) -> Complex64 {
+    let src = &midpoints[f];
+    crate::excitation::path_gap_entry(k, (at.s - src.s).abs(), volts, at.sign * src.sign)
+}
+
+/// What one solve of the linear route returns: the currents, and what the residual
+/// needs of the system they solve.
 pub(crate) struct LinearResponse {
     pub(crate) currents: Vec<Complex64>,
-    /// `cos(k·s)·C + sin(k·s)·D` at each midpoint.
+    /// `cos(k·s)·C + sin(k·s)·D` of each midpoint's section.
     pub(crate) homogeneous: Vec<Complex64>,
     /// The source term at each midpoint.
     pub(crate) rhs: Vec<Complex64>,
-    /// The two tip rows as solved.
-    pub(crate) tips: Vec<ResidualRow>,
+    /// The rows beyond the matrix's, as solved ([`PathLinear::extra_rows`]).
+    pub(crate) extra_rows: Vec<ResidualRow>,
 }
+
+#[cfg(test)]
+#[path = "hallen_linear_path_tests.rs"]
+mod path_tests;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::excitation::build_hallen_rhs_from_sources;
+
+    /// The route on `segs`, which must be one path.
+    fn route<'a>(segs: &'a [Segment], loads: &[Complex64]) -> PathLinear<'a> {
+        PathLinear::new(segs, FREQ, loads).expect("one conductor path")
+    }
+
+    fn columns(segs: &[Segment]) -> Vec<HatColumn> {
+        hat_columns(segs, &linear_path(segs).expect("one conductor path"))
+    }
 
     const FREQ: f64 = 14.0e6;
     const RADIUS: f64 = 1e-3;
@@ -356,7 +718,7 @@ mod tests {
     #[test]
     fn hats_are_a_partition_of_unity_between_the_end_midpoints_and_zero_at_the_tips() {
         let segs = t27_chain();
-        let cols = hat_columns(&segs);
+        let cols = columns(&segs);
         for z in samples(&segs) {
             let sum: f64 = cols.iter().map(|c| phi(&segs, c, z)).sum();
             assert!((sum - 1.0).abs() < 1e-12, "Σφ({z}) = {sum}");
@@ -370,7 +732,7 @@ mod tests {
     #[test]
     fn hat_j_is_one_at_its_own_midpoint_and_zero_at_every_other() {
         let segs = t27_chain();
-        let cols = hat_columns(&segs);
+        let cols = columns(&segs);
         for (j, c) in cols.iter().enumerate() {
             for (i, s) in segs.iter().enumerate() {
                 let want = if i == j { 1.0 } else { 0.0 };
@@ -383,7 +745,7 @@ mod tests {
     #[test]
     fn hats_reproduce_a_linear_function_between_the_end_midpoints() {
         let segs = t27_chain();
-        let cols = hat_columns(&segs);
+        let cols = columns(&segs);
         for z in samples(&segs) {
             let sum: f64 = cols
                 .iter()
@@ -397,7 +759,7 @@ mod tests {
     #[test]
     fn each_hat_is_continuous_across_every_piece_boundary() {
         let segs = t27_chain();
-        for (j, c) in hat_columns(&segs).iter().enumerate() {
+        for (j, c) in columns(&segs).iter().enumerate() {
             let weight = |p: usize, side: usize| {
                 c.iter()
                     .find(|(q, _)| *q == p)
@@ -417,7 +779,7 @@ mod tests {
     #[test]
     fn the_end_hats_are_pinned_to_zero_at_their_tips() {
         let segs = t27_chain();
-        let cols = hat_columns(&segs);
+        let cols = columns(&segs);
         let n = segs.len();
         let at = |c: &HatColumn, p: usize, side: usize| {
             c.iter().find(|(q, _)| *q == p).map(|(_, w)| w[side])
@@ -426,38 +788,37 @@ mod tests {
         assert_eq!(at(&cols[n - 1], n - 1, 2), Some(0.0));
     }
 
-    /// The tip rows are [`row_at`] and [`hallen_sample_at`] at a point: called at
-    /// a midpoint they must return that midpoint's matrix row and vectors bit for
-    /// bit, or the two kinds of row are not one equation sampled twice.
+    /// Every kind of row is [`row_at`] and [`PathLinear::sample`] at a site. Called at a
+    /// midpoint they must return that midpoint's matrix row and vectors bit for bit, or
+    /// the kinds of row are not one equation sampled twice.
     #[test]
     fn a_row_at_a_midpoint_is_the_assembled_row_and_vectors_bit_for_bit() {
         let segs = t27_chain();
-        let cols = hat_columns(&segs);
-        let k = 2.0 * std::f64::consts::PI * FREQ / C0;
-        let z = assemble_linear_matrix(&segs, FREQ);
+        let p = route(&segs, &[]);
+        let z = p.matrix();
         let sources = vec![
             (6, Complex64::new(1.0, 0.0)),
             (2, Complex64::new(0.3, -0.2)),
         ];
-        let rhs = build_hallen_rhs_from_sources(&segs, FREQ, &sources);
-        let (components, comp_of_seg) = crate::excitation::merged_components(&segs);
+        let v = p.midpoint_vectors(&sources);
         for (i, s) in segs.iter().enumerate() {
-            let row = row_at(&Observer::midpoint_of(s), &segs, &cols, k);
-            for (j, v) in row.iter().enumerate() {
-                assert_eq!(v.to_bits_pair(), z.get(i, j).to_bits_pair(), "({i}, {j})");
+            // A tip's site, moved to the midpoint.
+            let at = Site {
+                obs: Observer {
+                    point: s.midpoint,
+                    ..p.tips[0].0.obs
+                },
+                s: p.path.s_mid[i],
+                ..p.tips[0].0
+            };
+            let row = row_at(&at.obs, &segs, &p.cols, p.k);
+            for (j, x) in row.iter().enumerate() {
+                assert_eq!(x.to_bits_pair(), z.get(i, j).to_bits_pair(), "({i}, {j})");
             }
-            let (c, sn, r) = crate::excitation::hallen_sample_at(
-                &segs,
-                &components,
-                &comp_of_seg,
-                comp_of_seg[i],
-                s.midpoint,
-                k,
-                &sources,
-            );
-            assert_eq!(c.to_bits(), rhs.cos_vec[i].to_bits(), "cos {i}");
-            assert_eq!(sn.to_bits(), rhs.sin_vec[i].to_bits(), "sin {i}");
-            assert_eq!(r.to_bits_pair(), rhs.rhs[i].to_bits_pair(), "rhs {i}");
+            let (c, sn, r) = p.sample(&at, &sources);
+            assert_eq!(c.to_bits(), v.cos_vec[i].to_bits(), "cos {i}");
+            assert_eq!(sn.to_bits(), v.sin_vec[i].to_bits(), "sin {i}");
+            assert_eq!(r.to_bits_pair(), v.rhs[i].to_bits_pair(), "rhs {i}");
         }
     }
 
@@ -467,42 +828,31 @@ mod tests {
     #[test]
     fn a_load_entry_at_a_midpoint_is_the_stamped_columns_and_the_tips_take_it() {
         let segs = t27_chain();
-        let k = 2.0 * std::f64::consts::PI * FREQ / C0;
-        let (components, comp_of_seg) = crate::excitation::merged_components(&segs);
         let zero = Complex64::new(0.0, 0.0);
         let mut loads = vec![zero; segs.len()];
         loads[1] = Complex64::new(50.0, 0.0);
         loads[7] = Complex64::new(2.0, 176.0);
-        let entry = |point: [f64; 3], p: usize| {
-            crate::excitation::hallen_load_entry_at(
-                &segs,
-                &components,
-                &comp_of_seg,
-                0,
-                point,
-                k,
-                p,
-                loads[p],
-            )
-        };
-        let columns = crate::excitation::hallen_load_columns(&segs, FREQ, &loads, None);
+        let bare = route(&segs, &[]);
+        let loaded = route(&segs, &loads);
+        let entry = |at: &Site, p: usize| gap_at(&bare.midpoints, at, p, loads[p], bare.k);
+        let paths = std::slice::from_ref(bare.path());
+        let columns = crate::excitation::hallen_load_columns(&segs, FREQ, &loads, Some(paths));
         assert_eq!(columns.iter().map(|(p, _)| *p).collect::<Vec<_>>(), [1, 7]);
         for (p, column) in &columns {
-            for (m, s) in segs.iter().enumerate() {
-                assert_eq!(entry(s.midpoint, *p), column[m], "row {m}, load {p}");
+            for (m, at) in bare.midpoints.iter().enumerate() {
+                assert_eq!(entry(at, *p), column[m], "row {m}, load {p}");
             }
         }
-        let bare = PlainLinear::new(&segs, FREQ, &[]);
-        let loaded = PlainLinear::new(&segs, FREQ, &loads);
-        for (t, point) in [segs[0].start, segs[segs.len() - 1].end].iter().enumerate() {
+        for t in 0..2 {
+            let at = &bare.tips[t].0;
             for (j, load) in loads.iter().enumerate() {
                 let want = if *load == zero {
-                    bare.tips[t].row[j]
+                    bare.tips[t].1[j]
                 } else {
-                    assert!(entry(*point, j).norm() > 0.0);
-                    bare.tips[t].row[j] + entry(*point, j)
+                    assert!(entry(at, j).norm() > 0.0);
+                    bare.tips[t].1[j] + entry(at, j)
                 };
-                assert_eq!(loaded.tips[t].row[j], want, "tip {t}, column {j}");
+                assert_eq!(loaded.tips[t].1[j], want, "tip {t}, column {j}");
             }
         }
     }
@@ -510,8 +860,9 @@ mod tests {
     #[test]
     fn serial_and_parallel_fills_are_bit_equal_and_tagged_linear() {
         let segs = t27_chain();
-        let serial = assemble_linear_matrix_from(&segs, FREQ, usize::MAX);
-        let parallel = assemble_linear_matrix_from(&segs, FREQ, 0);
+        let p = route(&segs, &[]);
+        let serial = p.matrix_from(usize::MAX);
+        let parallel = p.matrix_from(0);
         assert_eq!(serial.basis(), crate::HallenBasis::Linear);
         assert_eq!(parallel.basis(), crate::HallenBasis::Linear);
         assert_eq!(serial.seg_lengths().len(), segs.len());
@@ -529,10 +880,11 @@ mod tests {
     #[test]
     fn the_tip_rows_sample_at_the_physical_ends() {
         let segs = t27_chain();
-        let cols = hat_columns(&segs);
+        let cols = columns(&segs);
         let k = 2.0 * std::f64::consts::PI * FREQ / C0;
         let sources = vec![(6, Complex64::new(1.0, 0.0))];
-        let tips = PlainLinear::new(&segs, FREQ, &[]).tip_rows(&sources);
+        let tips = route(&segs, &[]).extra_rows(&sources);
+        assert_eq!(tips.len(), 2);
         let n = segs.len();
         for (t, (point, piece)) in [(segs[0].start, 0), (segs[n - 1].end, n - 1)]
             .iter()
@@ -548,8 +900,9 @@ mod tests {
         // A centred feed on a symmetric chain: the two tips see the same source
         // term and cos, and opposite sin.
         assert!((tips[0].rhs - tips[1].rhs).norm() < 1e-15);
-        assert!((tips[0].cos - tips[1].cos).abs() < 1e-15);
-        assert!((tips[0].sin + tips[1].sin).abs() < 1e-15);
+        let [(_, c0, s0), (_, c1, s1)] = [tips[0].terms[0], tips[1].terms[0]];
+        assert!((c0 - c1).abs() < 1e-15);
+        assert!((s0 + s1).abs() < 1e-15);
     }
 
     /// A10 (v2.1 §5.3; PR 6 spec §4.8): the far field reads the currents as pulses
@@ -580,7 +933,7 @@ mod tests {
         .expect("solves");
         let i = &r.currents;
         let k = 2.0 * std::f64::consts::PI * FREQ / crate::constants::C0;
-        let cols = hat_columns(&segs);
+        let cols = columns(&segs);
         let current_at = |zz: f64| -> Complex64 {
             cols.iter()
                 .zip(i)
@@ -642,37 +995,31 @@ mod tests {
     fn the_linear_solve_refuses_an_excitation_in_the_homogeneous_span() {
         use crate::linear::{solve_hallen_linear, SolveError};
         let segs = chain(-3.0, &[0.6; 10]);
-        let n = segs.len();
-        let k = 2.0 * std::f64::consts::PI * FREQ / C0;
-        let z = assemble_linear_matrix(&segs, FREQ);
-        let s_of = |zz: f64| k * zz;
-        let cos_vec: Vec<f64> = segs.iter().map(|s| s_of(s.midpoint[2]).cos()).collect();
-        let sin_vec: Vec<f64> = segs.iter().map(|s| s_of(s.midpoint[2]).sin()).collect();
-        let mut tips = PlainLinear::new(&segs, FREQ, &[]).tip_rows(&[]);
-        for (t, zz) in [(0, segs[0].start[2]), (1, segs[n - 1].end[2])] {
-            tips[t].cos = s_of(zz).cos();
-            tips[t].sin = s_of(zz).sin();
-        }
-        let hom = |c: f64, d: f64, cs: f64, sn: f64| Complex64::new(c * cs + d * sn, 0.0);
-        let mut in_span = tips.clone();
-        for t in &mut in_span {
-            t.rhs = hom(1.0, 2.0, t.cos, t.sin);
-        }
-        let rhs: Vec<Complex64> = cos_vec
+        let p = route(&segs, &[]);
+        let z = p.matrix();
+        // Every term, midpoints and tips, set to a combination of the two.
+        let hom = |c: f64, s: f64| Complex64::new(c + 2.0 * s, 0.0);
+        let mut v = p.midpoint_vectors(&[]);
+        v.rhs = v
+            .cos_vec
             .iter()
-            .zip(&sin_vec)
-            .map(|(&c, &s)| hom(1.0, 2.0, c, s))
+            .zip(&v.sin_vec)
+            .map(|(&c, &s)| hom(c, s))
             .collect();
-        let err = solve_hallen_linear(&z, &rhs, &cos_vec, &sin_vec, &in_span);
+        let mut tips = p.extra_rows(&[]);
+        for t in &mut tips {
+            let (_, c, s) = t.terms[0];
+            t.rhs = hom(c, s);
+        }
+        let err = solve_hallen_linear(&z, &v, &p.section_of, &p.corner, &tips);
         assert!(
             matches!(err, Err(SolveError::ExcitationInHomogeneousSpan)),
             "{:?}",
             err.map(|s| s.currents)
         );
         // A gap at the centre is not in the span: it solves.
-        let mut gap = vec![Complex64::new(0.0, 0.0); n];
-        gap[n / 2] = Complex64::new(1.0, 0.0);
-        assert!(solve_hallen_linear(&z, &gap, &cos_vec, &sin_vec, &tips).is_ok());
+        let gap = [(segs.len() / 2, Complex64::new(1.0, 0.0))];
+        assert!(p.solve(&z, &gap).is_ok());
     }
 
     trait Bits {

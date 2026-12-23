@@ -310,18 +310,20 @@ device's decline. Which basis is asked for and answered in is concern C9.
 
 PR 8a adds five spellings of row 1's conductor-path route (R3o R1's wire in three `GW`s,
 R3b a 35° bend, R3e its `EX 4`, R3x two perpendicular wires, R3s a one-segment piece
-between two bends), each `route=paths` on pulse and refused as `conductor-paths` under
-linear. No new path.
+between two bends), each `route=paths` on pulse. PR 8b solves the first three under
+linear (R3, R3o within 1e-5 Ω of R1's linear Z, R3b against its twin and 6.0–6.2 Ω from
+R1, R3e against R3b) and refuses R3x as `several-conductors` and R3s as
+`one-segment-section`. No new path.
 
 ## C9 — Which basis a Hallén solve is asked for, and which it answered in
 
 The Hallén current basis (FND-504, FND-505): `--hallen-basis pulse|linear`, default
 `DEFAULT_HALLEN_BASIS` (pulse). Two halves, both per path. The basis asked for must
 reach the session (`solve_hallen_routed`, `plan_hallen_planewave`), which solves
-`linear` on one straight free-space conductor with voltage or current feeds, loads and
-networks and refuses it on every other route (`linear_unimplemented`, one of seven slugs;
-PR 6, PR 7). Every solve of that route — the deck's gaps, a network port's unit gap, an
-`EX 4` source's — goes through `hallen_linear::PlainLinear::solve` with its own source list;
+`linear` on one free-space conductor, straight or bent, with voltage or current feeds,
+loads and networks and refuses it on every other route (`linear_unimplemented`, one of
+seven slugs; PR 6, PR 7, PR 8). Every solve of that route — the deck's gaps, a network port's unit gap, an
+`EX 4` source's — goes through `hallen_linear::PathLinear::solve` with its own source list;
 and the basis the session answered in must be checked against the one asked for
 (`HallenBasis::confirm`) before the frontend prints anything — the only way to get the
 printable label, `ConfirmedBasis`. A frontend that passes the flag to its check but not

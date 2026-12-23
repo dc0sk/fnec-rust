@@ -116,6 +116,130 @@ pub(crate) fn f_n(r: [f64; 3], tan: [f64; 3], src: &Segment, k: f64, obs_radius:
     val
 }
 
+/// [`f_n`] for a current that is linear on each half of the source piece
+/// (FND-504/505, PR 8): the value for a unit weight at the piece's start, at its
+/// midpoint and at its end, in that order. The term is linear in the weights, so a
+/// basis column's value on this piece is [`weighted`] with the column's weights.
+///
+/// The same integral as [`f_n`]'s, with the weight `w` under it, and the same split:
+///
+/// ```text
+/// F(r) = ∫ w G′(R) [(ŝ − cos α t̂)·(r − r′)]/R dl′
+///      = (1 − cos²α)·(−[w G]_start^end + Σ_halves β_h ∫_h G dl′)
+///        − cos α ∫ w G′(R) (t⊥·(r − r′))/R dl′,      t⊥ = t̂ − cos α ŝ
+/// ```
+///
+/// `β_h` is the slope of `w` on a half. With flat weights `β = 0`, and what is left is
+/// `f_n`'s formula. A hat has no edge charge: summed over one column the `[w G]` of
+/// adjacent collinear pieces cancel, and the distributed charge `β∫G` remains.
+///
+/// Unlike `f_n` the last integral is not left to 8 points: `t⊥·ŝ = 0` makes
+/// `t⊥·(r − r′)` constant along the piece, and the near part of `G′(R)/R` has a closed
+/// form ([`green_prime_over_r_moments`]).
+pub(crate) fn hat_f_n(
+    r: [f64; 3],
+    tan: [f64; 3],
+    src: &Segment,
+    k: f64,
+    obs_radius: f64,
+) -> [Complex64; 3] {
+    let h = 0.5 * src.length;
+    let rel = dist(r, src.midpoint);
+    // Foot of the perpendicular, along the piece, and the kernel's width there.
+    let ax = dot(rel, src.direction);
+    let perp = [
+        rel[0] - ax * src.direction[0],
+        rel[1] - ax * src.direction[1],
+        rel[2] - ax * src.direction[2],
+    ];
+    let b = (dot(perp, perp) + obs_radius * obs_radius).sqrt();
+    let ca = dot(src.direction, tan);
+    let sin2 = 1.0 - ca * ca;
+    let g_start = green((-h - ax).hypot(b), k);
+    let g_end = green((h - ax).hypot(b), k);
+    // ∫ G over each half, over the half's length: the slope of a unit weight is ±1/h.
+    let int_g = [(-h, 0.0), (0.0, h)]
+        .map(|(l0, l1)| crate::hat_elem::half_piece(l0, l1, 1.0, 0.0, ax, b, k) / h);
+    let mut out = [
+        sin2 * (g_start - int_g[0]),
+        sin2 * (int_g[0] - int_g[1]),
+        sin2 * (int_g[1] - g_end),
+    ];
+    // `t⊥·(r − r′) = t⊥·perp`: `t⊥` is normal to the piece. `t̂·perp` is the same
+    // number, `perp` being normal to it too.
+    let across = dot(tan, perp);
+    if ca.abs() > 1e-12 {
+        let [(p0, p1), (q0, q1)] =
+            [(-h, 0.0), (0.0, h)].map(|(l0, l1)| green_prime_over_r_moments(l0, l1, ax, b, k));
+        // Unit weights: start −l/h on the first half, end l/h on the second, the
+        // midpoint 1 less those.
+        let start = -p1 / h;
+        let end = q1 / h;
+        let whole = p0 + q0;
+        for (slot, m) in out.iter_mut().zip([start, whole - start - end, end]) {
+            *slot -= ca * across * m;
+        }
+    }
+    out
+}
+
+/// A piece's corner term for the weights `w` from its unit values ([`hat_f_n`]).
+pub(crate) fn weighted(unit: &[Complex64; 3], w: [f64; 3]) -> Complex64 {
+    unit[0] * w[0] + unit[1] * w[1] + unit[2] * w[2]
+}
+
+/// `(∫ G′(R)/R dl, ∫ l·G′(R)/R dl)` over `[l0, l1]`, `R = √((l − ax)² + b²)`.
+///
+/// `G′(R)/R = −(1 + jkR)e^{−jkR}/R³ = −[1/R³ + (k²/2)/R − jk³/3 − (k⁴/8)R + …]`. Near
+/// the piece the three terms that are not smooth there are integrated in closed form
+/// and the 8-point rule sees the remainder, as in [`crate::hat_elem::half_piece`]; far
+/// from it the rule takes the integrand whole, by the same switch.
+fn green_prime_over_r_moments(l0: f64, l1: f64, ax: f64, b: f64, k: f64) -> (Complex64, Complex64) {
+    let hh = 0.5 * (l1 - l0);
+    let lc = 0.5 * (l0 + l1);
+    let far = (lc - ax).hypot(b) >= crate::hat_elem::FAR_PANEL_RATIO * hh;
+    let (k2, k4) = (0.5 * k * k, 0.125 * k * k * k * k);
+    let mut m0 = Complex64::new(0.0, 0.0);
+    let mut m1 = Complex64::new(0.0, 0.0);
+    for &(x, w) in &GL8 {
+        let l = lc + x * hh;
+        let r = (l - ax).hypot(b);
+        let mut v = green_prime(r, k) / r;
+        if !far {
+            v += 1.0 / (r * r * r) + k2 / r - k4 * r;
+        }
+        m0 += w * v;
+        m1 += w * v * l;
+    }
+    m0 *= hh;
+    m1 *= hh;
+    if !far {
+        let (u0, u1) = (l0 - ax, l1 - ax);
+        let (r0, r1) = (u0.hypot(b), u1.hypot(b));
+        let (a0, a1) = ((u0 / b).asinh(), (u1 / b).asinh());
+        // ∫ du/R³ = u/(b²R), written so that two ends on one side of the foot do not
+        // cancel: u/(b²R) = sgn(u)·[1/b² − 1/(R(R + |u|))].
+        let tail = |u: f64, r: f64| u.signum() / (r * (r + u.abs()));
+        let sides = if u0.signum() == u1.signum() {
+            0.0
+        } else {
+            (u1.signum() - u0.signum()) / (b * b)
+        };
+        let inv_r3 = sides - (tail(u1, r1) - tail(u0, r0));
+        let inv_r = a1 - a0;
+        let r_int = 0.5 * ((u1 * r1 + b * b * a1) - (u0 * r0 + b * b * a0));
+        // The same three with the weight u = l − ax.
+        let u_inv_r3 = 1.0 / r0 - 1.0 / r1;
+        let u_inv_r = r1 - r0;
+        let u_r = (r1 * r1 * r1 - r0 * r0 * r0) / 3.0;
+        let c0 = inv_r3 + k2 * inv_r - k4 * r_int;
+        let c1 = u_inv_r3 + k2 * u_inv_r - k4 * u_r;
+        m0 -= c0;
+        m1 -= c1 + ax * c0;
+    }
+    (m0, m1)
+}
+
 /// `∫_{from}^{to} g(s) ds` along a section, with the integrand's width-`a` peaks
 /// at either end resolved: each half of the interval is mapped by
 /// `u = a·sinh t` toward its end, then integrated with composite 8-point
@@ -250,6 +374,38 @@ pub(crate) fn running_cs(
     obs_radius: f64,
     targets: &[f64],
 ) -> Vec<(Complex64, Complex64)> {
+    running(frame, src, k, targets, |r| {
+        [f_n(r, frame.tan, src, k, obs_radius)]
+    })
+    .into_iter()
+    .map(|[pair]| pair)
+    .collect()
+}
+
+/// [`running_cs`] of [`hat_f_n`]: at every target the pair of a unit weight at the
+/// source piece's start, midpoint and end (FND-504/505, PR 8), so one pass per source
+/// piece serves the two or three columns that cover it.
+pub(crate) fn running_hat_cs(
+    frame: &SectionFrame,
+    src: &Segment,
+    k: f64,
+    obs_radius: f64,
+    targets: &[f64],
+) -> Vec<[(Complex64, Complex64); 3]> {
+    running(frame, src, k, targets, |r| {
+        hat_f_n(r, frame.tan, src, k, obs_radius)
+    })
+}
+
+/// The pass of [`running_cs`], for `N` integrands taken at the same nodes.
+fn running<const N: usize>(
+    frame: &SectionFrame,
+    src: &Segment,
+    k: f64,
+    targets: &[f64],
+    f: impl Fn([f64; 3]) -> [Complex64; N],
+) -> Vec<[(Complex64, Complex64); N]> {
+    let zero = Complex64::new(0.0, 0.0);
     let a = src.radius;
     let SectionFrame {
         s_ref,
@@ -287,11 +443,10 @@ pub(crate) fn running_cs(
             pt[1] + dir * t * tan[1],
             pt[2] + dir * t * tan[2],
         ];
-        f_n(r, tan, src, k, obs_radius)
+        f(r)
     };
-    let mut c = Complex64::new(0.0, 0.0);
-    let mut s = Complex64::new(0.0, 0.0);
-    let mut out = vec![(Complex64::new(0.0, 0.0), Complex64::new(0.0, 0.0)); targets.len()];
+    let mut pairs = [(zero, zero); N];
+    let mut out = vec![pairs; targets.len()];
     let mut prev = 0.0;
     for &(t, idx) in &cuts {
         if t > prev {
@@ -302,16 +457,18 @@ pub(crate) fn running_cs(
                 let lo = prev + q as f64 * step;
                 let hi = if q + 1 == parts { t } else { lo + step };
                 piece(lo, hi, a, &peaks, &mut |x: f64, w: f64| {
-                    let v = g(x) * w;
                     let (sn, cs) = (k * x).sin_cos();
-                    c += v * cs;
-                    s += v * sn;
+                    for ((c, s), v) in pairs.iter_mut().zip(g(x)) {
+                        let v = v * w;
+                        *c += v * cs;
+                        *s += v * sn;
+                    }
                 });
             }
             prev = t;
         }
         if let Some(i) = idx {
-            out[i] = (c, s);
+            out[i] = pairs;
         }
     }
     out
@@ -474,6 +631,227 @@ mod tests {
         }
     }
 
+    /// The hat corner element (FND-504/505, PR 8 spec §10 A3) against an independent
+    /// reference: 400 Gauss–Legendre points per panel on the defining line of
+    /// [`hat_f_n`], the weight and the vector taken as they stand there (no split, no
+    /// closed form, no near/far switch), the piece cut at its midpoint and at the foot
+    /// of the perpendicular, `l − ax = b·sinh t`.
+    mod hat {
+        use super::*;
+        use std::f64::consts::PI;
+
+        const F: f64 = 14.0e6;
+        const DELTA: f64 = 0.9734;
+        const TOL: f64 = 1e-9;
+        const WEIGHTS: [[f64; 3]; 5] = [
+            [0.0, 1.0, 0.75],
+            [0.2, 1.0, 0.9],
+            [0.0, 0.0, 0.5],
+            [0.5, 0.0, 0.0],
+            [1.0, 1.0, 1.0],
+        ];
+
+        fn k() -> f64 {
+            2.0 * PI * F / crate::constants::C0
+        }
+
+        fn gauss_legendre(n: usize) -> Vec<(f64, f64)> {
+            let legendre = |t: f64| {
+                let (mut p0, mut p1) = (1.0, t);
+                for j in 2..=n {
+                    let jf = j as f64;
+                    let p2 = ((2.0 * jf - 1.0) * t * p1 - (jf - 1.0) * p0) / jf;
+                    p0 = p1;
+                    p1 = p2;
+                }
+                (p1, n as f64 * (t * p1 - p0) / (t * t - 1.0))
+            };
+            (0..n)
+                .map(|i| {
+                    let mut t = -(PI * (i as f64 + 0.75) / (n as f64 + 0.5)).cos();
+                    for _ in 0..100 {
+                        let (p, dp) = legendre(t);
+                        t -= p / dp;
+                        if (p / dp).abs() < 1e-16 {
+                            break;
+                        }
+                    }
+                    let (_, dp) = legendre(t);
+                    (t, 2.0 / ((1.0 - t * t) * dp * dp))
+                })
+                .collect()
+        }
+
+        /// The source: a piece of `length` along z whose end is the node at the origin.
+        fn piece(length: f64, radius: f64) -> Segment {
+            Segment {
+                start: [0.0, 0.0, -length],
+                midpoint: [0.0, 0.0, -length / 2.0],
+                length,
+                radius,
+                ..source()
+            }
+        }
+
+        fn reference(
+            rule: &[(f64, f64)],
+            r: [f64; 3],
+            tan: [f64; 3],
+            src: &Segment,
+            a: f64,
+            w: [f64; 3],
+        ) -> Complex64 {
+            let h = src.length / 2.0;
+            let e = src.direction;
+            let ca = e[0] * tan[0] + e[1] * tan[1] + e[2] * tan[2];
+            let v = [e[0] - ca * tan[0], e[1] - ca * tan[1], e[2] - ca * tan[2]];
+            let m: Vec<f64> = (0..3).map(|i| r[i] - src.midpoint[i]).collect();
+            let ax = m[0] * e[0] + m[1] * e[1] + m[2] * e[2];
+            let p2: f64 = (0..3).map(|i| (m[i] - ax * e[i]).powi(2)).sum();
+            let b = (p2 + a * a).sqrt();
+            let mut cuts = vec![-h, 0.0, h];
+            if ax > -h && ax < h {
+                cuts.push(ax);
+            }
+            cuts.sort_by(f64::total_cmp);
+            cuts.dedup();
+            let mut total = Complex64::new(0.0, 0.0);
+            for c in cuts.windows(2) {
+                let (t0, t1) = (((c[0] - ax) / b).asinh(), ((c[1] - ax) / b).asinh());
+                let (tm, th) = ((t0 + t1) / 2.0, (t1 - t0) / 2.0);
+                let first = c[0] + c[1] < 0.0;
+                for &(x, wt) in rule {
+                    let t = tm + th * x;
+                    let l = ax + b * t.sinh();
+                    let big_r = b * t.cosh();
+                    let weight = if first {
+                        w[1] + (w[1] - w[0]) * l / h
+                    } else {
+                        w[1] + (w[2] - w[1]) * l / h
+                    };
+                    // (v·(r − r′)), G′ = −(1 + jkR)e^{−jkR}/R², dl = R dt.
+                    let along: f64 = (0..3).map(|i| v[i] * (m[i] - l * e[i])).sum();
+                    let kr = k() * big_r;
+                    let phase = Complex64::new(kr.cos(), -kr.sin());
+                    let g1 = -Complex64::new(1.0, kr) * phase / (big_r * big_r);
+                    total += wt * th * weight * g1 * along;
+                }
+            }
+            total
+        }
+
+        /// (what, observer, tangent, source, radius) of the spec's run 7: two pieces at
+        /// 20°, 75°, 130° (and 90°, where cos α is 0), 2 radii to 3 lengths apart.
+        type Case = (String, [f64; 3], [f64; 3], Segment, f64);
+
+        fn cases() -> Vec<Case> {
+            let mut out = Vec::new();
+            for deg in [20.0_f64, 75.0, 90.0, 130.0] {
+                let tan = tangent(deg.to_radians());
+                for a in [1e-4, 1e-3, 1e-2] {
+                    for length in [DELTA, DELTA / 81.0] {
+                        for d in [
+                            2.0 * a,
+                            10.0 * a,
+                            0.25 * length,
+                            0.5 * length,
+                            length,
+                            3.0 * length,
+                        ] {
+                            out.push((
+                                format!("{deg}°, a = {a}, L = {length:.4}, {d:.4} m out"),
+                                [d * tan[0], 0.0, d * tan[2]],
+                                tan,
+                                piece(length, a),
+                                a,
+                            ));
+                        }
+                    }
+                }
+            }
+            out
+        }
+
+        #[test]
+        fn hat_corner_element_matches_the_reference() {
+            let (rule, half) = (gauss_legendre(400), gauss_legendre(200));
+            let mut worst = (0.0, String::new());
+            for (what, r, tan, src, a) in cases() {
+                let unit = hat_f_n(r, tan, &src, k(), a);
+                for w in WEIGHTS {
+                    let want = reference(&rule, r, tan, &src, a, w);
+                    let coarser = reference(&half, r, tan, &src, a, w);
+                    assert!(
+                        (coarser - want).norm() <= 1e-11 * want.norm(),
+                        "{what}, {w:?}: the reference is not converged"
+                    );
+                    let e = (weighted(&unit, w) - want).norm() / want.norm();
+                    if e > worst.0 {
+                        worst = (e, format!("{what}, w {w:?}"));
+                    }
+                    assert!(e <= TOL, "{what}, w {w:?}: rel {e:.2e}");
+                }
+            }
+            println!(
+                "A3 hat corner element: worst {:.2e} on {}",
+                worst.0, worst.1
+            );
+        }
+
+        /// Flat weights are [`f_n`], to rounding where its 8 points resolve the
+        /// piece; nearer the node `f_n` is the one that is off, by the amount printed
+        /// (FND-513).
+        #[test]
+        fn flat_weights_are_f_n_where_its_eight_points_are_converged() {
+            let rule = gauss_legendre(400);
+            let (mut apart, mut near) = (0.0_f64, 0.0_f64);
+            for (what, r, tan, src, a) in cases() {
+                let flat = weighted(&hat_f_n(r, tan, &src, k(), a), [1.0; 3]);
+                let pulse = f_n(r, tan, &src, k(), a);
+                let e = (flat - pulse).norm() / pulse.norm();
+                let d = dot(r, r).sqrt();
+                if d >= 3.0 * src.length {
+                    apart = apart.max(e);
+                    assert!(e <= 1e-12, "{what}: rel {e:.2e}");
+                } else {
+                    let want = reference(&rule, r, tan, &src, a, [1.0; 3]);
+                    near = near.max((pulse - want).norm() / want.norm());
+                }
+            }
+            println!("A3 flat weights against f_n: {apart:.2e} at 3 lengths; f_n itself is {near:.2e} off the reference nearer");
+        }
+
+        #[test]
+        fn a_parallel_piece_gives_zero() {
+            for tan in [[0.0, 0.0, 1.0], [0.0, 0.0, -1.0]] {
+                for r in [[0.0, 0.0, 0.002], [0.05, 0.0, -0.3], [0.0, 0.0, 2.0]] {
+                    let unit = hat_f_n(r, tan, &piece(DELTA, 1e-3), k(), 1e-3);
+                    assert_eq!(unit, [Complex64::new(0.0, 0.0); 3], "{tan:?} {r:?}");
+                }
+            }
+        }
+
+        /// FND-281's test, for the hat: the term vanishes as sin α.
+        #[test]
+        fn the_hat_corner_term_vanishes_with_the_bend() {
+            let src = source();
+            for theta in [2e-4, 2e-2] {
+                let tan = tangent(theta);
+                for dist_out in [2.0 * A, 10.0 * A, H / 2.0] {
+                    let r = [dist_out * tan[0], 0.0, dist_out * tan[2]];
+                    let unit = hat_f_n(r, tan, &src, K, src.radius);
+                    for w in WEIGHTS {
+                        let got = weighted(&unit, w);
+                        assert!(
+                            got.norm() < 1e-2 * theta * (1.0 / A),
+                            "θ = {theta}, {dist_out} m out, w {w:?}: {got}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     /// FND-456: a section on the x axis from arc length `S_REF` (the node at the
     /// origin) to `len`, `n` equal segments, and sources around it.
     mod running {
@@ -550,6 +928,18 @@ mod tests {
         /// graded toward both its ends ([`graded`]).
         fn reference(frame: &SectionFrame, src: &Segment, tm: f64, obs: f64) -> Complex64 {
             let k = k();
+            reference_of(frame, src, tm, f64::cos, |r| f_n(r, frame.tan, src, k, obs))
+        }
+
+        /// [`reference`] for any integrand `f` under the kernel `kernel(k(s_m − s))`.
+        fn reference_of(
+            frame: &SectionFrame,
+            src: &Segment,
+            tm: f64,
+            kernel: impl Fn(f64) -> f64,
+            f: impl Fn([f64; 3]) -> Complex64,
+        ) -> Complex64 {
+            let k = k();
             let lambda = 2.0 * std::f64::consts::PI / k;
             let g = |t: f64| {
                 let r = [
@@ -557,7 +947,7 @@ mod tests {
                     frame.pt[1] + frame.dir * t * frame.tan[1],
                     frame.pt[2] + frame.dir * t * frame.tan[2],
                 ];
-                f_n(r, frame.tan, src, k, obs) * (k * (tm - t)).cos()
+                f(r) * kernel(k * (tm - t))
             };
             let mut edges: Vec<f64> = peaks(frame, src)
                 .into_iter()
@@ -699,6 +1089,54 @@ mod tests {
                     "{name}: running is {e:e} of the row maximum off the reference"
                 );
             }
+        }
+
+        /// FND-504, PR 8: the running form of the hat element ([`running_hat_cs`])
+        /// against the same independent reference, for the weights of a hat's three
+        /// kinds of piece, at the rows and at the section's far node, both kernels.
+        #[test]
+        fn the_hat_form_runs_to_the_reference() {
+            let k = k();
+            let lambda = 2.0 * std::f64::consts::PI / k;
+            let mut found: f64 = 0.0;
+            for dir in [1.0, -1.0] {
+                for (len, n) in [(0.33 * lambda, 7), (1.0 * lambda, 11)] {
+                    let (frame, mut ts) = section(len, n, dir);
+                    ts.push(frame.t_far);
+                    for (name, src) in sources(len, n) {
+                        let src = if dir < 0.0 {
+                            let m = |p: [f64; 3]| [len - p[0], p[1], p[2]];
+                            seg(m(src.start), m(src.end), A)
+                        } else {
+                            src
+                        };
+                        let got = running_hat_cs(&frame, &src, k, A, &ts);
+                        for w in [[0.2, 1.0, 0.9], [0.0, 0.0, 0.5], [0.5, 0.0, 0.0]] {
+                            let f = |r| weighted(&hat_f_n(r, frame.tan, &src, k, A), w);
+                            let (mut err, mut peak) = (0.0_f64, 0.0_f64);
+                            for (&t, pair) in ts.iter().zip(&got) {
+                                let want = reference_of(&frame, &src, t, f64::cos, f);
+                                let v = weighted(&pair.map(|p| cos_kernel(dir, t, p, k)), w);
+                                err = err.max((v - want).norm());
+                                peak = peak.max(want.norm());
+                                if t == frame.t_far {
+                                    // `dt = dir·ds` and the odd kernel's sign cancel.
+                                    let want = dir * reference_of(&frame, &src, t, f64::sin, f);
+                                    let v = weighted(&pair.map(|p| sin_kernel(t, p, k)), w);
+                                    err = err.max((v - want).norm());
+                                }
+                            }
+                            found = found.max(err / peak);
+                            assert!(
+                                err < 1e-11 * peak,
+                                "{name}, {len:.1} m, dir {dir}, w {w:?}: {:e}",
+                                err / peak
+                            );
+                        }
+                    }
+                }
+            }
+            println!("the hat's running form: worst {found:.2e} of the row maximum");
         }
 
         /// FND-456: the running form computes the per-row form's quantity

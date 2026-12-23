@@ -86,7 +86,15 @@ pub(crate) fn hat_elem(obs: &Observer, src: &Segment, k: f64, w: [f64; 3]) -> Co
 }
 
 /// `∫_{l0}^{l1} (mid + beta·l) · exp(−jkR)/R dl` with `R = sqrt((l − ax)² + b²)`.
-fn half_piece(l0: f64, l1: f64, mid: f64, beta: f64, ax: f64, b: f64, k: f64) -> Complex64 {
+pub(crate) fn half_piece(
+    l0: f64,
+    l1: f64,
+    mid: f64,
+    beta: f64,
+    ax: f64,
+    b: f64,
+    k: f64,
+) -> Complex64 {
     let hh = 0.5 * (l1 - l0);
     let lc = 0.5 * (l0 + l1);
     let rc = (lc - ax).hypot(b);

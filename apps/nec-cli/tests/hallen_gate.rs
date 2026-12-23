@@ -41,7 +41,7 @@
 //! **The linear pass** (PR 6; FND-504/505). Every row is solved a second time with
 //! `--hallen-basis linear`, subject `linear`, judged as a fix and always enforced: no
 //! red pair, no failure. A row's class says what the pass must see (`linear_expect`):
-//! the plain route's classes solve, labelled linear; every other class is refused
+//! the classes of one conductor, straight or bent, solve, labelled linear; every other is refused
 //! with its route's slug. The solved rows' values are pinned in
 //! `baseline-linear.json` (bless `HALLEN_GATE_BLESS=baseline-linear`, from a clean
 //! build of the commit it names) to the pulse baseline's tolerance.
@@ -54,7 +54,7 @@
 //! holdout family, its top-level keys) and P7 (`[[registered]]`: the twelve rows of
 //! the classes in [`P7_CLASSES`], loaded and current-driven, judged from PR 7a on in
 //! both passes) and P8 (PR 8a; PR 8 spec §5.2, §8.2: the sixteen F15 rows of class
-//! [`P8_CLASS`], bent wires, judged from PR 8a on; no result yet). Every registered row
+//! [`P8_CLASS`], bent wires, judged from PR 8a on, run once in PR 8b). Every registered row
 //! has H1's guards: an exception approved before its registration's date is refused,
 //! `waives_c2` only on a LOW-POWER row, and `defer` skips it. A claimed row the linear
 //! pass must solve and has no value for is a failure, not a silent skip.
@@ -671,7 +671,8 @@ fn linear_expect(row: &Row) -> Expect {
         "plane-wave" => Expect::Refuse("plane-wave"),
         "ground-contact" => Expect::Refuse("pec-contact"),
         "ground-image" | "ground-finite" => Expect::Refuse("ground-image"),
-        P8_CLASS => Expect::Refuse("conductor-paths"),
+        // PR 8b (PR 8 spec §8.2): one bent conductor.
+        P8_CLASS => Expect::Solve,
         "junction" | "radius-step" => Expect::Refuse("section-graph"),
         other => panic!("{}: class {other:?} has no linear expectation", row.id),
     }
@@ -3147,12 +3148,11 @@ fn the_linear_outcome_table_and_its_checker() {
         *count.entry(key).or_default() += 1;
     }
     let want: BTreeMap<String, usize> = [
-        ("solve", 180),
+        ("solve", 196),
         ("plane-wave", 4),
         ("pec-contact", 4),
         ("ground-image", 6),
         ("usage", 2),
-        ("conductor-paths", 16),
         ("section-graph", 4),
     ]
     .into_iter()
@@ -3545,8 +3545,8 @@ fn an_unresulted_registration_is_not_run_without_its_name() {
     let (_, _, errs) = state(solve, true, Some(ID));
     assert!(errs.iter().any(|e| e.contains("names no registration")));
 
-    // The committed registrations: H1 and P7 have their result; no row of one without
-    // a result (P8, until its one run) is in the pass.
+    // The committed registrations: no row of one without a result is in the pass (H1,
+    // P7 and P8 have theirs).
     let g = load();
     let ran = linear_pass_rows(&g, false, None);
     for h in g.registrations.iter().filter(|h| !h.resulted) {

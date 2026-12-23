@@ -540,9 +540,9 @@ pub(crate) fn merged_components(segs: &[Segment]) -> (Vec<(usize, usize)>, Vec<u
 /// `−j·(2π/η₀)·V·sin(k·|s_f|)` over the conductor's own sources, `s_f` measured
 /// from each source segment's midpoint along its axis, in source order.
 ///
-/// The one copy of that arithmetic: [`build_hallen_rhs_from_sources`] samples it
-/// at every segment midpoint and the linear basis's tip rows at a free tip
-/// (FND-504). `cos` and `sin` do not depend on `sources`; with none, `b` is 0.
+/// [`build_hallen_rhs_from_sources`] samples it at every segment midpoint. `cos` and
+/// `sin` do not depend on `sources`; with none, `b` is 0. The conductor-path form, in
+/// arc length, is [`path_gap_entry`].
 pub(crate) fn hallen_sample_at(
     segs: &[Segment],
     components: &[(usize, usize)],
@@ -588,9 +588,7 @@ pub(crate) fn hallen_sample_at(
 /// Hallén's equation at `point` on merged conductor `comp`: the source term of a gap
 /// of `z_load` volts there, `−j·(2π/η₀)·Z_p·sin(k·|s − s_p|)` (FND-122).
 ///
-/// The one copy of that arithmetic: [`hallen_load_columns`]' merged arm samples it at
-/// the segment midpoints and the linear basis's tip rows at a free tip (FND-504), so
-/// the two kinds of row cannot integrate a load two ways.
+/// [`hallen_load_columns`]' merged arm samples it at the segment midpoints.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn hallen_load_entry_at(
     segs: &[Segment],
@@ -612,6 +610,18 @@ pub(crate) fn hallen_load_entry_at(
         &[(p, z_load)],
     )
     .2
+}
+
+/// The source term of a gap of `volts` on a conductor path, `ds` metres of arc length
+/// from it: `−j·(2π/η₀)·V·sin(k·ds)`, times `sign`, the product of the observer's and
+/// the gap segment's walk signs. A lumped load `Z_p` is a gap of `Z_p` volts per
+/// ampere (FND-122).
+///
+/// The one copy of the arc-length form: the pulse basis's path vectors and load columns
+/// and every row of the linear basis take it from here (FND-504).
+pub(crate) fn path_gap_entry(k: f64, ds: f64, volts: Complex64, sign: f64) -> Complex64 {
+    let scale = 2.0 * std::f64::consts::PI / ETA0;
+    Complex64::new(0.0, -scale * (k * ds).sin()) * volts * sign
 }
 
 /// Build Hallén RHS data over **conductor paths** — the general-junction delta-gap
@@ -640,7 +650,6 @@ pub fn build_hallen_rhs_paths(
 ) -> Result<HallenRhs, ExcitationError> {
     let n = segs.len();
     let k = 2.0 * std::f64::consts::PI * freq_hz / C0;
-    let scale = 2.0 * std::f64::consts::PI / ETA0;
 
     // Per-segment path index, sign, and signed arc-length.
     let mut path_of = vec![0usize; n];
@@ -678,8 +687,7 @@ pub fn build_hallen_rhs_paths(
                 continue;
             }
             let ds = (s_of[m] - s_src).abs();
-            rhs[m] +=
-                Complex64::new(0.0, -scale * (k * ds).sin()) * vsrc * (sign_of[m] * feed_sign);
+            rhs[m] += path_gap_entry(k, ds, vsrc, sign_of[m] * feed_sign);
         }
     }
 
@@ -842,7 +850,6 @@ pub fn hallen_load_columns(
 ) -> Vec<(usize, Vec<Complex64>)> {
     let n = segs.len();
     let k = 2.0 * std::f64::consts::PI * freq_hz / C0;
-    let scale = 2.0 * std::f64::consts::PI / ETA0;
     let zero = Complex64::new(0.0, 0.0);
     let mut out = Vec::new();
 
@@ -874,9 +881,7 @@ pub fn hallen_load_columns(
                         continue;
                     }
                     let ds = (s_of[m] - s_of[p_idx]).abs();
-                    *slot = Complex64::new(0.0, -scale * (k * ds).sin())
-                        * z_load
-                        * (sign_of[m] * load_sign);
+                    *slot = path_gap_entry(k, ds, z_load, sign_of[m] * load_sign);
                 }
                 out.push((p_idx, col));
             }

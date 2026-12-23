@@ -1545,8 +1545,9 @@ pub fn low_finite_ground_warning(
 /// none): a caveat about loads is about the loads the run solves with, not the
 /// deck's cards alone (FND-288).
 ///
-/// `basis` is the Hallén basis the run solves in: FND-505's short-tip caveat is
-/// the pulse basis's and is left out under `linear` (FND-504, PR 6 decision D7).
+/// `basis` is the Hallén basis the run solves in: FND-505's short-tip caveat and
+/// FND-278's joined-gaps caveat are the pulse basis's and are left out under `linear`
+/// (FND-504, PR 6 decision D7, PR 8 decision D6).
 #[allow(clippy::too_many_arguments)]
 pub fn hallen_geometry_caveats(
     deck: &NecDeck,
@@ -1559,17 +1560,18 @@ pub fn hallen_geometry_caveats(
     basis: crate::HallenBasis,
 ) -> Vec<String> {
     let mut out = frequency_independent_caveats(deck, segs, ground, remedies.mpie);
-    out.extend(joined_gaps_at_a_bend_warning(
-        deck,
-        segs,
-        laplace,
-        freq_hz,
-        remedies.mpie,
-    ));
-    // FND-505's short-tip caveat is about the pulse basis: under `linear` it would
-    // say the conductance reads low where the linear basis reads it on nec2c's
-    // side (PR 6 decision D7).
+    // Two caveats about a row of the pulse basis, which `linear` does not have.
+    // FND-278's joined row drops the jump of `A·t̂` at a bend, which the linear basis
+    // carries (PR 8 decision D6). FND-505's short-tip caveat would say the conductance
+    // reads low where the linear basis reads it on nec2c's side (PR 6 decision D7).
     if basis == crate::HallenBasis::Pulse {
+        out.extend(joined_gaps_at_a_bend_warning(
+            deck,
+            segs,
+            laplace,
+            freq_hz,
+            remedies.mpie,
+        ));
         out.extend(short_free_end_warnings(deck, freq_hz, remedies.mpie));
     }
     if let Some(w) = low_finite_ground_warning(segs, ground, freq_hz, surface_wave_modelled) {
@@ -2215,8 +2217,9 @@ pub fn unpriceable_feedpoint_error(deck: &NecDeck, remedy: &str) -> String {
 /// **lowest** swept frequency is the worst case — if it does not trip there it
 /// trips nowhere.
 ///
-/// `basis` is the Hallén basis the run solves in: FND-505's short-tip caveat is
-/// the pulse basis's and is left out under `linear` (FND-504, PR 6 decision D7).
+/// `basis` is the Hallén basis the run solves in: FND-505's short-tip caveat and
+/// FND-278's joined-gaps caveat are the pulse basis's and are left out under `linear`
+/// (FND-504, PR 6 decision D7, PR 8 decision D6).
 #[allow(clippy::too_many_arguments)]
 pub fn hallen_geometry_caveats_swept(
     deck: &NecDeck,
@@ -2232,7 +2235,10 @@ pub fn hallen_geometry_caveats_swept(
     // The gaps are the run's loads at a frequency; a load's step is the same at
     // every swept point short of a load that vanishes at one, so the lowest
     // usable point stands for the sweep, as it does for the ground caveat.
-    if let Some(f) = crate::frequency::lowest_usable_hz(freqs_hz) {
+    // Pulse basis only, as in `hallen_geometry_caveats` (D6 of PR 8).
+    if let Some(f) =
+        crate::frequency::lowest_usable_hz(freqs_hz).filter(|_| basis == crate::HallenBasis::Pulse)
+    {
         out.extend(joined_gaps_at_a_bend_warning(
             deck,
             segs,
@@ -5198,6 +5204,80 @@ mod short_tip_basis_tests {
         let parsed = nec_parser::parse(src).expect("deck parses");
         let segs = crate::build_geometry(&parsed.deck).expect("geometry builds");
         (parsed.deck, segs)
+    }
+
+    /// FND-278's joined-gaps caveat describes a pulse row the linear basis does not have
+    /// (PR 8 decision D6): not printed under `linear` by either producer or `diagnose`,
+    /// and nothing else goes with it. No solve is made.
+    #[test]
+    fn the_joined_gaps_caveat_is_the_pulse_basis_only() {
+        let (deck, segs) = deck_and_segs(
+            "GW 1 14 0 0 -5.3534368 0 0 1.7844789 0.001\n\
+             GW 2 7 0 0 1.7844789 2.0470701 0 4.7079981 0.001\nGE 0\n\
+             LD 4 2 1 1 0 1000\nEX 0 1 14 0 1 0\nFR 0 1 0 0 14 0\nEN\n",
+        );
+        let remedies = SolverContext::cli_hallen().remedies();
+        let all = |basis| -> [Vec<String>; 3] {
+            let free = GroundModel::FreeSpace;
+            let ctx = SolverContext {
+                hallen_basis: basis,
+                ..SolverContext::cli_hallen()
+            };
+            [
+                hallen_geometry_caveats(&deck, &segs, &[], &free, 14e6, false, remedies, basis),
+                hallen_geometry_caveats_swept(
+                    &deck,
+                    &segs,
+                    &[],
+                    &free,
+                    &[13e6, 14e6],
+                    false,
+                    remedies,
+                    basis,
+                ),
+                diagnose(&deck, &segs, &free, 14e6, ctx)
+                    .into_iter()
+                    .map(|d| d.message)
+                    .collect(),
+            ]
+        };
+        let pulse = all(crate::HallenBasis::Pulse);
+        let linear = all(crate::HallenBasis::Linear);
+        for (p, l) in pulse.iter().zip(&linear) {
+            let joined = |w: &[String]| w.iter().filter(|w| w.contains("FND-278")).count();
+            assert_eq!(joined(p), 1, "{p:?}");
+            assert_eq!(joined(l), 0, "{l:?}");
+            assert_eq!(p.len() - l.len(), 1, "only that one goes: {p:?} {l:?}");
+        }
+    }
+
+    /// The short-tip caveat on a bent path (#796) is the pulse basis's too (D6): a tip
+    /// piece of Δ/27 on R3b's lower arm.
+    #[test]
+    fn the_short_tip_caveat_on_a_path_is_the_pulse_basis_only() {
+        let (deck, segs) = deck_and_segs(
+            "GW 1 1 0 0 -5.3534368 0 0 -5.3345537 0.001\n\
+             GW 2 13 0 0 -5.3345537 0 0 1.7844789 0.001\n\
+             GW 3 7 0 0 1.7844789 2.0470701 0 4.7079981 0.001\nGE 0\n\
+             EX 0 2 10 0 1 0\nFR 0 1 0 0 14 0\nEN\n",
+        );
+        let count = |basis| {
+            hallen_geometry_caveats(
+                &deck,
+                &segs,
+                &[],
+                &GroundModel::FreeSpace,
+                14e6,
+                false,
+                SolverContext::cli_hallen().remedies(),
+                basis,
+            )
+            .iter()
+            .filter(|w| w.contains("FND-505"))
+            .count()
+        };
+        assert_eq!(count(crate::HallenBasis::Pulse), 1);
+        assert_eq!(count(crate::HallenBasis::Linear), 0);
     }
 
     /// FND-505's short-tip caveat describes the pulse basis's error at a short end

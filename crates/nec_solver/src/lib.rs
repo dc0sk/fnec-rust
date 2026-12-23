@@ -117,3 +117,9 @@ pub use stamps::{
 };
 pub use taper::{leeson_equivalent_element, EquivalentElement, TaperSection};
 pub use tl::line_admittance;
+
+/// The content guard of registration P8, for this crate's own tests that solve a bent
+/// deck in the linear basis (PR 8 spec §8.4).
+#[cfg(test)]
+#[path = "../tests/support/f15_like.rs"]
+mod f15_like;
