@@ -71,7 +71,7 @@ fn the_linear_basis_on_the_bent_development_families() {
         let text = std::fs::read_to_string(&deck).expect("the deck");
         let parsed = nec_parser::parse(&text).expect("parses").deck;
         let segs: Vec<Segment> = nec_solver::build_geometry(&parsed).expect("geometry");
-        f15_like::assert_not_f15_like(&segs, 14e6);
+        f15_like::assert_not_family_like(&parsed, &segs, 14e6);
         let family = &limits["families"][r["limit_family"].as_str().expect("family")];
         let limit = pair(&family["limit"]);
         let u = family["u"].as_f64().expect("u");

@@ -60,6 +60,7 @@ use std::process::Command;
 mod common;
 
 use nec_solver::Segment;
+#[allow(dead_code)] // The wires-only half, until R5, R6, R8 and R22 are respelled.
 #[path = "../../../crates/nec_solver/tests/support/f15_like.rs"]
 mod f15_like;
 

@@ -1,16 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Simon Keimer (DC0SK)
 
-//! The content guard of registration P8 can fail and can pass (FND-504/505; PR 8 spec
-//! §8.4): the registered bent antennas and their re-spellings panic, every bent deck
-//! the spec clears for a linear run passes, and each tolerance has a deck on both sides
-//! of each edge. Geometry only: nothing here is solved.
+//! The content guard of the Hallén gate's registrations can fail and can pass
+//! (FND-504/505; PR 8 spec §8.4, PR 9 spec §7, §15.10): the registered bent antennas,
+//! PR 9's reserved ones and their re-spellings panic, every deck the specs clear for a
+//! linear run passes, and each tolerance has a deck on both sides of each edge.
+//! Geometry and cards only: nothing here is solved.
 
 use nec_solver::{build_geometry, Segment};
 
 #[path = "support/f15_like.rs"]
 mod f15_like;
-use f15_like::{assert_not_f15_like, chains, family_of, FAMILIES};
+use f15_like::{
+    assert_not_f15_like, assert_not_family_like, chains, family_of, reserved_family_of, FAMILIES,
+};
+
+#[path = "support/reserved_classes.rs"]
+mod reserved_classes;
 
 const F_MHZ: f64 = 14.0;
 /// λ at 14 MHz, metres.
@@ -362,4 +368,559 @@ fn the_section_count_must_match_and_only_a_path_counts() {
     assert_eq!(c.len(), 1);
     assert_eq!(c[0].sections.len(), 1);
     assert_eq!(family_of(&c[0]), None);
+}
+
+// --- PR 9's reserved families -------------------------------------------------
+
+/// The reserved family a deck is like, by its short name, or `None`. `freq_hz` is the
+/// deck's; the full guard must panic exactly when this names one.
+fn reserved(deck: &str, freq_hz: f64) -> Option<String> {
+    let parsed = nec_parser::parse(deck).expect("deck parses").deck;
+    let segs = build_geometry(&parsed).expect("geometry builds");
+    let what = reserved_family_of(&parsed, &segs, freq_hz);
+    let panicked =
+        std::panic::catch_unwind(|| assert_not_family_like(&parsed, &segs, freq_hz)).is_err();
+    let bent = panics(&segs, freq_hz).is_some();
+    assert_eq!(panicked, what.is_some() || bent, "{what:?}\n{deck}");
+    what.map(|w| w.split(':').next().expect("a name").to_string())
+}
+
+/// Wires given by their ends in λ, `after` the geometry, at 14 MHz.
+fn cards(wires: &[([f64; 3], [f64; 3])], n: usize, after: &str) -> String {
+    let gws: Vec<String> = wires
+        .iter()
+        .enumerate()
+        .map(|(i, (a, b))| {
+            gw(
+                i + 1,
+                n,
+                a.map(|x| x * LAMBDA),
+                b.map(|x| x * LAMBDA),
+                0.001,
+            )
+        })
+        .collect();
+    format!("CE\n{}\n{after}\nEN\n", gws.join("\n"))
+}
+
+fn named(wires: &[([f64; 3], [f64; 3])], n: usize, after: &str) -> Option<String> {
+    reserved(&cards(wires, n, after), 14e6)
+}
+
+/// A wire of `len` λ centred at height `h` λ, sloped `deg` from level in the x–z plane.
+fn sloped(len: f64, h: f64, deg: f64) -> ([f64; 3], [f64; 3]) {
+    let (s, c) = deg.to_radians().sin_cos();
+    let (x, z) = (0.5 * len * c, 0.5 * len * s);
+    ([-x, 0.0, h - z], [x, 0.0, h + z])
+}
+
+/// A vertical wire of `len` λ centred on the origin.
+fn upright(len: f64) -> ([f64; 3], [f64; 3]) {
+    sloped(len, 0.0, 90.0)
+}
+
+/// Two wires `d` λ apart along x, the second turned `deg` about that axis.
+fn pair(len: [f64; 2], d: f64, deg: f64) -> Vec<([f64; 3], [f64; 3])> {
+    let (s, c) = deg.to_radians().sin_cos();
+    let h = 0.5 * len[1];
+    vec![upright(len[0]), ([d, -h * s, -h * c], [d, h * s, h * c])]
+}
+
+const PEC: &str = "GE 0\nGN 1\nEX 0 1 8 0 1 0";
+const FINITE: &str = "GE 0\nGN 2 0 0 0 13 0.005\nEX 0 1 8 0 1 0";
+const CONTACT: &str = "GE 1\nGN 1\nEX 0 1 1 0 1 0";
+const FED: &str = "GE 0\nEX 0 1 8 0 1 0";
+
+/// Every deck of the gate's reserved classes, as committed, is like its own family.
+#[test]
+fn every_reserved_gate_deck_panics() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../apps/nec-cli/tests/data/hallen-gate");
+    let rows: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("rows.json")).expect("rows.json"))
+            .expect("json");
+    let mut seen = std::collections::BTreeSet::new();
+    for r in rows["rows"].as_array().expect("rows") {
+        if reserved_classes::reserved_slug(r["class"].as_str().expect("class")).is_none() {
+            continue;
+        }
+        let text =
+            std::fs::read_to_string(dir.join(r["deck"].as_str().expect("deck"))).expect("the deck");
+        let family = r["family"].as_str().expect("family");
+        let mhz = if family == "F17" { 29.9 } else { 14.0 };
+        assert_eq!(
+            reserved(&text, mhz * 1e6).as_deref(),
+            Some(family),
+            "{}",
+            r["id"]
+        );
+        seen.insert(family.to_string());
+    }
+    for family in ["F11", "F12", "F13", "F14", "F16", "F17"] {
+        assert!(seen.contains(family), "{family}: {seen:?}");
+    }
+}
+
+/// The two explicit twins and the array family, which no gate deck spells yet or ever:
+/// F12's image problem as route row R5's twin wrote it, F13's as two wires fed in
+/// opposition (PR 9 spec §15.2), and DA-y, DA-n and DA-d (§15.10).
+#[test]
+fn the_explicit_twins_and_the_arrays_panic() {
+    let h = 0.25;
+    let doubled = "CE\nGW 1 22 0 0 -5.3534368 0 0 5.3534368 0.001\nGE 0\n\
+                   EX 0 1 11 0 1 0\nEX 0 1 12 0 1 0\nEN\n";
+    assert_eq!(reserved(doubled, 14e6).as_deref(), Some("F12"));
+    // Written as two cards from the middle out, one of them backwards: the image's gap
+    // has the opposite sign on its card and the same along the wire.
+    let halves = "CE\nGW 1 11 0 0 0 0 0 5.3534368 0.001\nGW 2 11 0 0 0 0 0 -5.3534368 0.001\n\
+                  GE 0\nEX 0 1 1 0 1 0\nEX 0 2 1 0 -1 0\nEN\n";
+    assert_eq!(reserved(halves, 14e6).as_deref(), Some("F12"));
+    let twin = |second: &str| {
+        named(
+            &[sloped(0.5, h, 0.0), sloped(0.5, -h, 0.0)],
+            15,
+            &format!("GE 0\nEX 0 1 8 0 1 0\n{second}"),
+        )
+    };
+    assert_eq!(twin("EX 0 2 8 0 -1 0").as_deref(), Some("F13"));
+    assert_eq!(
+        twin("EX 0 2 8 0 1 0"),
+        None,
+        "fed alike it is another antenna"
+    );
+    assert_eq!(twin(""), None, "one of the two fed");
+    // The second card backwards turns its gap round.
+    let (a, b) = sloped(0.5, -h, 0.0);
+    let back = |v: &str| {
+        named(
+            &[sloped(0.5, h, 0.0), (b, a)],
+            15,
+            &format!("GE 0\nEX 0 1 8 0 1 0\nEX 0 2 8 0 {v} 0"),
+        )
+    };
+    assert_eq!(back("1").as_deref(), Some("F13"));
+    assert_eq!(back("-1"), None);
+    for (name, wires) in [
+        ("DA-y", pair([0.5, 0.525], 0.15, 0.0)),
+        ("DA-n", pair([0.5, 0.525], 0.15, 45.0)),
+        ("DA-n", pair([0.5, 0.525], 0.15, -45.0)),
+        ("DA-d", pair([0.5, 0.5], 0.25, 0.0)),
+    ] {
+        assert_eq!(named(&wires, 15, FED).as_deref(), Some(name));
+        let other = FED.replace("EX 0 1", "EX 0 2");
+        assert_eq!(
+            named(&wires, 15, &other).as_deref(),
+            Some(name),
+            "fed there"
+        );
+        let swapped = [wires[1], wires[0]];
+        assert_eq!(named(&swapped, 7, FED).as_deref(), Some(name), "swapped");
+    }
+}
+
+/// The development antennas of PR 9 (spec §7, §15.10) and what the linear tests solve
+/// today are not like a reserved family.
+#[test]
+fn the_development_antennas_and_single_dipoles_pass() {
+    let pass = |what: &str, deck: &str, mhz: f64| {
+        assert_eq!(reserved(deck, mhz * 1e6), None, "{what}");
+    };
+    pass(
+        "DC-L",
+        "CE\nGW 1 6 0 0 0 0 0 3.2120621 0.001\nGW 2 4 0 0 3.2120621 2.1413747 0 3.2120621 0.001\n\
+         GE 1\nGN 1\nEX 0 1 1 0 1 0\nEN\n",
+        14.0,
+    );
+    // Its hand-doubled free-space deck, route row R5's twin.
+    pass(
+        "DC-L doubled",
+        "CE\nGW 1 4 2.1413747 0 -3.2120621 0 0 -3.2120621 0.001\n\
+         GW 2 12 0 0 -3.2120621 0 0 3.2120621 0.001\n\
+         GW 3 4 0 0 3.2120621 2.1413747 0 3.2120621 0.001\n\
+         GE 0\nEX 0 2 6 0 1 0\nEX 0 2 7 0 1 0\nEN\n",
+        14.0,
+    );
+    let (low, slope) = (
+        "GW 1 15 -5.3534368 0 2.1413747 5.3534368 0 2.1413747 0.001",
+        "GW 1 15 -4.6362123 0 3.7474058 4.6362123 0 9.1008426 0.001",
+    );
+    pass("DG-a", &format!("CE\n{low}\n{PEC}\nEN\n"), 14.0);
+    pass("DG-s", &format!("CE\n{slope}\n{PEC}\nEN\n"), 14.0);
+    pass("DG-f", &format!("CE\n{low}\n{FINITE}\nEN\n"), 14.0);
+    // DG-a's explicit two-conductor deck, route row R6's twin.
+    pass(
+        "DG-a's twin",
+        &format!(
+            "CE\n{low}\nGW 2 15 -5.3534368 0 -2.1413747 5.3534368 0 -2.1413747 0.001\n\
+             GE 0\nEX 0 1 8 0 1 0\nEX 0 2 8 0 -1 0\nEN\n"
+        ),
+        14.0,
+    );
+    let r1 = "GW 1 21 0 0 -5.3534368 0 0 5.3534368 0.001";
+    pass(
+        "DW-a",
+        &format!("CE\n{r1}\nGE 0\nEX 1 1 1 0 45 0 0\nEN\n"),
+        14.0,
+    );
+    pass(
+        "F1, one gap",
+        &format!("CE\n{r1}\nGE 0\nEX 0 1 11 0 1 0\nEN\n"),
+        14.0,
+    );
+    pass(
+        "F10, a current",
+        &format!("CE\n{r1}\nGE 0\nEX 4 1 11 0 1 0\nEN\n"),
+        14.0,
+    );
+    pass(
+        "DB-2",
+        "CE\nGW 1 15 0 0 -5.3534368 0 0 5.3534368 0.001\n\
+         GW 2 15 2.1413747 0 -4.9251619 2.1413747 0 4.9251619 0.001\n\
+         GE 0\nEX 0 1 8 0 1 0\nEN\n",
+        14.0,
+    );
+    // The pairs the tree asks linear for, to see them refused (spec §15.10, §15.14).
+    pass(
+        "R3x",
+        "CE\nGW 1 21 0 0 -5.3534368 0 0 5.3534368 0.001\n\
+         GW 2 21 2 -5.3534368 0 2 5.3534368 0 0.001\nGE 0\nEX 0 1 11 0 1 0\nEN\n",
+        14.0,
+    );
+    pass(
+        "two equal wires 2 m apart",
+        "CE\nGW 1 21 0 0 -5.3534368 0 0 5.3534368 0.001\n\
+         GW 2 21 2 0 -5.3534368 2 0 5.3534368 0.001\nGE 0\nEX 0 1 11 0 1 0\nEN\n",
+        14.0,
+    );
+}
+
+/// What does not exempt a reserved antenna: a re-spelling, the feed, a load, a move
+/// along the ground, a turn about the vertical, the radius, the mesh, a rescaling, a
+/// wire beside it, a bend within 20°.
+#[test]
+fn a_respelled_reserved_antenna_panics() {
+    let f13 = |gws: &str, after: &str, mhz: f64| {
+        reserved(&format!("CE\n{gws}\n{after}\nEN\n"), mhz * 1e6)
+    };
+    let is = |got: Option<String>, want: &str| assert_eq!(got.as_deref(), Some(want));
+    is(
+        f13(
+            "GW 1 9 3 7 5.35 3 -3.7 5.35 0.004",
+            "GE 0\nGN 1\nEX 0 1 2 0 1 0\nLD 4 1 2 2 50 0",
+            14.0,
+        ),
+        "F13",
+    );
+    is(
+        f13(
+            "GW 1 4 0 0 5.35 -5.35 0 5.35 0.001\nGW 2 6 0 0 5.35 5.35 0 5.35 0.001",
+            "GE 0\nGN 1\nEX 4 1 1 0 1 0",
+            14.0,
+        ),
+        "F13",
+    );
+    is(
+        f13(
+            "GW 1 9 0 0 2.675 5.35 0 2.675 0.001",
+            "GE 0\nGN 1\nEX 0 1 5 0 1 0",
+            28.0,
+        ),
+        "F13",
+    );
+    assert_eq!(
+        f13(
+            "GW 1 9 0 0 2.675 5.35 0 2.675 0.001",
+            "GE 0\nGN 1\nEX 0 1 5 0 1 0",
+            14.0
+        ),
+        None,
+        "λ/4 at 14 MHz"
+    );
+    // The last GN decides, as the solver reads it.
+    is(
+        f13(
+            "GW 1 9 0 0 5.35 10.7 0 5.35 0.001",
+            "GE 0\nGN 1\nGN 0 0 0 0 13 0.005\nEX 0 1 5 0 1 0",
+            14.0,
+        ),
+        "F14",
+    );
+    // Beside another wire.
+    is(
+        f13(
+            "GW 1 9 0 0 5.35 10.7 0 5.35 0.001\nGW 2 5 0 30 9 1 30 9 0.001",
+            "GE 0\nGN 1\nEX 0 1 5 0 1 0",
+            14.0,
+        ),
+        "F13",
+    );
+    // An incidence sweep with one direction near broadside.
+    let r1 = "GW 1 21 0 0 -5.3534368 0 0 5.3534368 0.001";
+    is(f13(r1, "GE 0\nEX 1 4 1 0 0 0 0 30", 14.0), "F11");
+    assert_eq!(
+        f13(r1, "GE 0\nEX 1 3 1 0 0 0 0 30", 14.0),
+        None,
+        "0, 30, 60°"
+    );
+    // Two cards of one monopole, written tip first.
+    is(
+        f13(
+            "GW 1 3 0 0 5.35 0 0 2 0.001\nGW 2 3 0 0 2 0 0 0 0.001",
+            "GE 1\nGN 1\nEX 0 2 3 0 1 0",
+            14.0,
+        ),
+        "F12",
+    );
+}
+
+/// 25 % on every length, height and spacing: a deck on each side of each edge.
+#[test]
+fn the_reserved_lengths_have_two_edges() {
+    let edges = |what: &str, name: &str, at: &dyn Fn(f64) -> Option<String>| {
+        for (k, inside) in [(0.749, false), (0.751, true), (1.249, true), (1.251, false)] {
+            let got = at(k);
+            assert_eq!(
+                got.as_deref() == Some(name),
+                inside,
+                "{what} × {k}: {got:?}"
+            );
+        }
+    };
+    let wave = "GE 0\nEX 1 1 1 0 90 0 0";
+    edges("F11's length", "F11", &|k| {
+        named(&[upright(0.5 * k)], 15, wave)
+    });
+    let mono = |l: f64| ([0.0; 3], [0.0, 0.0, l]);
+    edges("F12's length", "F12", &|k| {
+        named(&[mono(0.25 * k)], 7, CONTACT)
+    });
+    let gaps = "GE 0\nEX 0 1 7 0 1 0\nEX 0 1 8 0 1 0";
+    edges("F12's image's length", "F12", &|k| {
+        named(&[upright(0.5 * k)], 14, gaps)
+    });
+    for (name, over) in [("F13", PEC), ("F14", FINITE)] {
+        edges("the length", name, &|k| {
+            named(&[sloped(0.5 * k, 0.25, 0.0)], 15, over)
+        });
+        edges("the height", name, &|k| {
+            named(&[sloped(0.5, 0.25 * k, 0.0)], 15, over)
+        });
+    }
+    let twin = "GE 0\nEX 0 1 8 0 1 0\nEX 0 2 8 0 -1 0";
+    edges("the twin's half-spacing", "F13", &|k| {
+        named(
+            &[sloped(0.5, 0.25 * k, 0.0), sloped(0.5, -0.25 * k, 0.0)],
+            15,
+            twin,
+        )
+    });
+    edges("the twin's length", "F13", &|k| {
+        named(
+            &[sloped(0.5, 0.25, 0.0), sloped(0.5 * k, -0.25, 0.0)],
+            15,
+            twin,
+        )
+    });
+    for (name, len, d, deg) in [
+        ("DA-y", [0.5, 0.525], 0.15, 0.0),
+        ("DA-n", [0.5, 0.525], 0.15, 45.0),
+        ("DA-d", [0.5, 0.5], 0.25, 0.0),
+    ] {
+        // DA-y's and DA-d's spacings share an edge region: each names its own.
+        edges("the spacing", name, &|k| {
+            named(&pair(len, d * k, deg), 15, FED)
+        });
+        // The second wire, in either of the pair's two roles: from 0.75 of the shorter
+        // to 1.25 of the longer.
+        let longest = 1.25 * len[1];
+        for (l, inside) in [
+            (0.3745, false),
+            (0.3755, true),
+            (longest - 5e-4, true),
+            (longest + 5e-4, false),
+        ] {
+            let got = named(&pair([len[0], l], d, deg), 15, FED);
+            assert_eq!(got.as_deref() == Some(name), inside, "{name} × {l} λ");
+        }
+    }
+    let tee = |a: f64, c: f64| {
+        named(
+            &[
+                ([-0.25 * a, 0.0, 0.0], [0.0; 3]),
+                ([0.0; 3], [0.25, 0.0, 0.0]),
+                ([0.0; 3], [0.0, 0.0, 0.125 * c]),
+            ],
+            5,
+            "GE 0\nEX 0 1 3 0 1 0",
+        )
+    };
+    edges("F16's arm", "F16", &|k| tee(k, 1.0));
+    edges("F16's stub", "F16", &|k| tee(1.0, k));
+    let stepped = |outer: f64, inner: f64| {
+        let (a, b) = (0.12467 * LAMBDA, 0.12467 * inner * LAMBDA);
+        reserved(
+            &format!(
+                "CE\n{}\n{}\n{}\nGE 0\nEX 0 2 4 0 1 0\nEN\n",
+                gw(1, 3, [0.0, -b - a * outer, 0.0], [0.0, -b, 0.0], 0.003),
+                gw(2, 7, [0.0, -b, 0.0], [0.0, b, 0.0], 0.006),
+                gw(3, 3, [0.0, b, 0.0], [0.0, b + a, 0.0], 0.003),
+            ),
+            14e6,
+        )
+    };
+    edges("F17's outer run", "F17", &|k| stepped(k, 1.0));
+    edges("F17's inner run", "F17", &|k| stepped(1.0, k));
+}
+
+/// 20° on every slope, incidence, turn and bend: a deck on each side of each edge.
+#[test]
+fn the_reserved_angles_have_edges() {
+    let edge = |what: &str, name: &str, at: &dyn Fn(f64) -> Option<String>| {
+        for (off, inside) in [(19.9, true), (-19.9, true), (20.1, false), (-20.1, false)] {
+            let got = at(off);
+            assert_eq!(
+                got.as_deref() == Some(name),
+                inside,
+                "{what} {off}°: {got:?}"
+            );
+        }
+    };
+    edge("F11's incidence", "F11", &|a| {
+        named(
+            &[upright(0.5)],
+            15,
+            &format!("GE 0\nEX 1 1 1 0 {} 0 0", 90.0 + a),
+        )
+    });
+    edge("F12 off vertical", "F12", &|a| {
+        let (s, c) = a.to_radians().sin_cos();
+        named(&[([0.0; 3], [0.25 * s, 0.0, 0.25 * c])], 7, CONTACT)
+    });
+    for (name, over) in [("F13", PEC), ("F14", FINITE)] {
+        edge("the slope", name, &|a| {
+            named(&[sloped(0.5, 0.25, a)], 15, over)
+        });
+    }
+    let twin = "GE 0\nEX 0 1 8 0 1 0\nEX 0 2 8 0 -1 0";
+    edge("the twin's slope", "F13", &|a| {
+        named(&[sloped(0.5, 0.25, a), sloped(0.5, -0.25, -a)], 15, twin)
+    });
+    edge("the twin's turn", "F13", &|a| {
+        let (s, c) = a.to_radians().sin_cos();
+        let turned = ([-0.25 * c, -0.25 * s, -0.25], [0.25 * c, 0.25 * s, -0.25]);
+        named(&[sloped(0.5, 0.25, 0.0), turned], 15, twin)
+    });
+    edge("DA-y's turn", "DA-y", &|a| {
+        named(&pair([0.5, 0.525], 0.15, a), 15, FED)
+    });
+    edge("DA-n's turn", "DA-n", &|a| {
+        named(&pair([0.5, 0.525], 0.15, 45.0 + a), 15, FED)
+    });
+    edge("DA-d's turn", "DA-d", &|a| {
+        named(&pair([0.5, 0.5], 0.25, a), 15, FED)
+    });
+    // A conductor bent within 20° counts as straight; beyond, it is two sections.
+    edge("a bend in F13's wire", "F13", &|a| {
+        let (s, c) = a.to_radians().sin_cos();
+        let node = [0.0, 0.0, 0.25];
+        named(
+            &[
+                ([-0.25, 0.0, 0.25], node),
+                (node, [0.25 * c, 0.25 * s, 0.25]),
+            ],
+            7,
+            "GE 0\nGN 1\nEX 0 1 7 0 1 0",
+        )
+    });
+    let tee = |a: f64, c: f64| {
+        let ((sa, ca), (sc, cc)) = (a.to_radians().sin_cos(), c.to_radians().sin_cos());
+        named(
+            &[
+                // The bent arm leaves the stub's plane, so one angle moves at a time.
+                ([-0.25 * ca, 0.25 * sa, 0.0], [0.0; 3]),
+                ([0.0; 3], [0.25, 0.0, 0.0]),
+                ([0.0; 3], [0.125 * sc, 0.0, 0.125 * cc]),
+            ],
+            5,
+            "GE 0\nEX 0 1 3 0 1 0",
+        )
+    };
+    edge("F16's arms", "F16", &|a| tee(a, 0.0));
+    edge("F16's stub", "F16", &|a| tee(0.0, a));
+}
+
+/// DG-a's image problem (route row R6's twin) is DA-d's wires at 0.20 λ fed in
+/// opposition: cleared as the image of a cleared antenna. The exemption is narrow, a sum
+/// within 25 % of one gap, and for DA-d alone.
+#[test]
+fn a_pair_fed_in_opposition_is_not_da_d() {
+    let at = |d: f64, len: [f64; 2], v: &str| {
+        named(
+            &pair(len, d, 0.0),
+            15,
+            &format!("GE 0\nEX 0 1 8 0 1 0\nEX 0 2 8 0 {v}"),
+        )
+    };
+    let half = [0.5, 0.5];
+    assert_eq!(at(0.2, half, "-1 0"), None);
+    assert_eq!(at(0.2, half, "-0.751 0"), None);
+    assert_eq!(at(0.2, half, "-0.749 0").as_deref(), Some("DA-d"));
+    assert_eq!(
+        at(0.2, half, "0 -1").as_deref(),
+        Some("DA-d"),
+        "its own feed"
+    );
+    assert_eq!(at(0.2, half, "1 0").as_deref(), Some("DA-d"));
+    assert_eq!(at(0.15, [0.5, 0.525], "-1 0").as_deref(), Some("DA-y"));
+}
+
+/// What each family needs beside its wires: a ground of its kind, a plane wave, two gaps
+/// in phase, a contact, a radius step, nothing else in the air for a pair.
+#[test]
+fn what_a_reserved_family_needs_beside_its_wires() {
+    let level = [sloped(0.5, 0.25, 0.0)];
+    assert_eq!(named(&level, 15, FED), None, "no ground");
+    assert_eq!(named(&level, 15, "GE 0\nGN -1\nEX 0 1 8 0 1 0"), None);
+    let two = |v: &str| {
+        named(
+            &[upright(0.5)],
+            14,
+            &format!("GE 0\nEX 0 1 7 0 1 0\nEX 0 1 8 0 {v}"),
+        )
+    };
+    assert_eq!(two("1 0").as_deref(), Some("F12"));
+    assert_eq!(
+        two("0.1 0.9").as_deref(),
+        Some("F12"),
+        "within 90° in phase"
+    );
+    assert_eq!(two("-1 0"), None, "in opposition");
+    let same = "GE 0\nEX 0 1 7 0 1 0\nEX 0 1 7 0 1 0";
+    assert_eq!(
+        named(&[upright(0.5)], 14, same),
+        None,
+        "one gap named twice"
+    );
+    // A monopole held off the ground, and one standing on nothing.
+    let raised = [([0.0, 0.0, 0.01], [0.0, 0.0, 0.26])];
+    assert_eq!(named(&raised, 7, CONTACT), None);
+    assert_eq!(named(&[([0.0; 3], [0.0, 0.0, 0.25])], 7, FED), None);
+    // A third wire makes an array another topology; a loop beside a pair does too.
+    let mut three = pair([0.5, 0.525], 0.15, 0.0);
+    three.push(([3.0, 0.0, 0.0], [3.0, 0.0, 0.2]));
+    assert_eq!(named(&three, 15, FED), None);
+    let mut loops = pair([0.5, 0.525], 0.15, 0.0);
+    let ring = [[3.0, 0.0, 0.0], [3.2, 0.0, 0.0], [3.2, 0.0, 0.2]];
+    loops.extend([(ring[0], ring[1]), (ring[1], ring[2]), (ring[2], ring[0])]);
+    assert_eq!(named(&loops, 15, FED), None);
+    // Over a ground a pair is no longer P9A's.
+    let over: Vec<_> = pair([0.5, 0.525], 0.15, 0.0)
+        .into_iter()
+        .map(|(a, b)| ([a[0], a[1], a[2] + 2.0], [b[0], b[1], b[2] + 2.0]))
+        .collect();
+    assert_eq!(named(&over, 15, PEC), None);
+    // Three runs of one radius are one.
+    let plain = "CE\nGW 1 10 0 -2.5 0 0 -1.25 0 0.003\nGW 2 21 0 -1.25 0 0 1.25 0 0.003\n\
+                 GW 3 10 0 1.25 0 0 2.5 0 0.003\nGE 0\nEX 0 2 11 0 1 0\nEN\n";
+    assert_eq!(reserved(plain, 29.9e6), None);
 }

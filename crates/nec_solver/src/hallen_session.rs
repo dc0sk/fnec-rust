@@ -3490,6 +3490,9 @@ mod basis_tests {
     fn routed(text: &str, basis: HallenBasis) -> (HallenRouted, ZMatrix, Vec<Segment>, NecDeck) {
         let deck = nec_parser::parse(text).expect("parses").deck;
         let segs = build_geometry(&deck).expect("geometry");
+        if basis == HallenBasis::Linear {
+            crate::f15_like::assert_not_family_like(&deck, &segs, F);
+        }
         let ground = ground_model_from_deck(&deck);
         let zero = vec![Complex64::new(0.0, 0.0); segs.len()];
         let mut z = assemble_z_matrix_with_ground(&segs, F, &ground);
@@ -3883,7 +3886,7 @@ pub(crate) mod linear_port_tests {
         let deck = nec_parser::parse(text).expect("parses").deck;
         let segs = build_geometry(&deck).expect("geometry");
         if basis == HallenBasis::Linear {
-            crate::f15_like::assert_not_f15_like(&segs, F);
+            crate::f15_like::assert_not_family_like(&deck, &segs, F);
         }
         let mut z = assemble_z_matrix_with_ground(&segs, F, &ground_model_from_deck(&deck));
         let loads = crate::stamps::build_deck_stamps(&deck, &segs, F).diagonal;
