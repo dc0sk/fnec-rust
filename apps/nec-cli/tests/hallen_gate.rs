@@ -294,23 +294,36 @@ struct Bound {
 /// Values the one run must read, written before it.
 #[derive(Clone, Debug)]
 struct Derived {
-    /// As a fraction of the value's size; `None` while it is still to be measured.
-    tolerance_rel: Option<f64>,
+    /// By row, as a fraction of the value's size; absent while it is still to be measured.
+    tolerance_rel: BTreeMap<String, f64>,
+    /// The registration's own bound on those: with any above it the prediction is too
+    /// blunt to hold a run to, and the clauses alone judge (PR 9 spec §15.17, Version B).
+    blind_above_rel: Option<f64>,
     values: BTreeMap<String, C>,
+}
+
+impl Derived {
+    /// Whether the one run is held to the values; if not they are reported beside it.
+    fn binds(&self) -> bool {
+        self.blind_above_rel
+            .is_none_or(|most| self.tolerance_rel.values().all(|t| *t <= most))
+    }
 }
 
 impl Registration {
     /// What a derived prediction still lacks before a run may be made; `None`: nothing.
     fn incomplete(&self) -> Option<String> {
         let d = self.derived.as_ref()?;
-        if d.tolerance_rel.is_none() {
-            return Some("its derived prediction has no tolerance".into());
+        let without = |has: &dyn Fn(&String) -> bool| -> Vec<&String> {
+            self.rows.iter().filter(|r| !has(r)).collect()
+        };
+        let open = without(&|r| d.tolerance_rel.contains_key(r));
+        if !open.is_empty() {
+            return Some(format!(
+                "its derived prediction has no tolerance for {open:?}"
+            ));
         }
-        let missing: Vec<&String> = self
-            .rows
-            .iter()
-            .filter(|r| !d.values.contains_key(*r))
-            .collect();
+        let missing = without(&|r| d.values.contains_key(r));
         (!missing.is_empty())
             .then(|| format!("its derived prediction has no value for {missing:?}"))
     }
@@ -602,6 +615,9 @@ fn load() -> Gate {
             .collect(),
         derived: t.get("derived").map(|d| {
             let mut values = BTreeMap::new();
+            // One tolerance for every row, or each value's own (P9W, PR 9e).
+            let common = d.get("tolerance_rel").and_then(toml::Value::as_float);
+            let mut tolerance_rel = BTreeMap::new();
             for v in d
                 .get("value")
                 .and_then(toml::Value::as_array)
@@ -614,9 +630,16 @@ fn load() -> Gate {
                     v["im"].as_float().expect("im"),
                 );
                 assert!(values.insert(row.clone(), x).is_none(), "{row}: two values");
+                let own = v.get("tolerance_rel").and_then(toml::Value::as_float);
+                assert!(own.is_none() || common.is_none(), "{row}: two tolerances");
+                if let Some(t) = own.or(common) {
+                    assert!(t > 0.0, "{row}: tolerance {t}");
+                    tolerance_rel.insert(row, t);
+                }
             }
             Derived {
-                tolerance_rel: d.get("tolerance_rel").and_then(toml::Value::as_float),
+                tolerance_rel,
+                blind_above_rel: d.get("blind_above_rel").and_then(toml::Value::as_float),
                 values,
             }
         }),
@@ -946,15 +969,16 @@ fn one_run_state(g: &Gate, one_run: Option<&str>) -> (Vec<String>, Vec<String>) 
     (notes, errs)
 }
 
-/// Where a registration's one run does not read its derived prediction (PR 9 spec §15.17,
-/// §16): every solved row of a registration without a result, against the value written
-/// before the run. Once the result is committed `baseline-linear.json` pins the rows.
-fn derived_errors(g: &Gate, lin: &BTreeMap<String, C>) -> Vec<String> {
-    let mut errs = Vec::new();
+/// A registration's one run beside its derived prediction (PR 9 spec §15.17, §16): every
+/// solved row of a registration without a result, against the value written before the run.
+/// The distances to print, and those that are errors: beyond the row's tolerance, where the
+/// prediction binds. Once the result is committed `baseline-linear.json` pins the rows.
+fn derived_check(g: &Gate, lin: &BTreeMap<String, C>) -> (Vec<String>, Vec<String>) {
+    let (mut notes, mut errs) = (Vec::new(), Vec::new());
     for h in g.registrations.iter().filter(|h| !h.resulted) {
         let Some(d) = &h.derived else { continue };
         for id in h.rows.iter().filter(|r| lin.contains_key(*r)) {
-            let (Some(tol), Some(want)) = (d.tolerance_rel, d.values.get(id)) else {
+            let (Some(tol), Some(want)) = (d.tolerance_rel.get(id), d.values.get(id)) else {
                 errs.push(format!(
                     "{id}: solved while {}'s prediction is incomplete",
                     h.id
@@ -962,15 +986,19 @@ fn derived_errors(g: &Gate, lin: &BTreeMap<String, C>) -> Vec<String> {
                 continue;
             };
             let off = (lin[id] - want).norm() / want.norm();
-            if off > tol || off.is_nan() {
-                errs.push(format!(
-                    "{id}: {} is {off:.3e} of its size from {}'s derived {want}, tolerance {tol:.1e}",
-                    lin[id], h.id
-                ));
+            let line = format!(
+                "{id}: {} is {off:.3e} of its size from {}'s derived {want}, tolerance {tol:.1e}",
+                lin[id], h.id
+            );
+            if d.binds() && (off > *tol || off.is_nan()) {
+                errs.push(line);
+            } else {
+                let how = if d.binds() { "within" } else { "reported only" };
+                notes.push(format!("{line} ({how})"));
             }
         }
     }
-    errs
+    (notes, errs)
 }
 
 /// The rows the linear pass must return a value for: those it runs whose outcome
@@ -2283,7 +2311,11 @@ fn pulse_red_set_equals_expected_red() {
         }
     }
     let values: BTreeMap<String, C> = lin.iter().map(|(k, o)| (k.clone(), o.value)).collect();
-    errs.extend(derived_errors(&g, &values));
+    let (notes, off) = derived_check(&g, &values);
+    for n in notes {
+        println!("{n}");
+    }
+    errs.extend(off);
     let jl = judge(
         &g,
         &scope,
@@ -4225,13 +4257,15 @@ fn the_pr9_registrations_carry_their_rows_bounds_and_claims() {
 }
 
 /// Test 23: a derived prediction (PR 9 spec §15.17, §16). While it lacks its tolerance or
-/// a row's value no name starts a run; complete, the one run is held to it; after the
-/// result it is not (the linear baseline is). With an injected registration.
+/// a row's value no name starts a run; complete, the one run is held to it, each row to
+/// its own tolerance; after the result it is not (the linear baseline is). A prediction
+/// with one tolerance above its registration's bound starts, and is reported and not
+/// judged (PR 9e, Version B). With an injected registration.
 #[test]
 fn a_derived_prediction_gates_its_run_and_is_checked_by_it() {
     let rows = ["F1.U.n11", "F1.T27.n11"];
     let z = |k: f64| C::new(80.0 * k, 45.0 * k);
-    let gate = |tolerance_rel: Option<f64>, valued: &[&str], resulted: bool| {
+    let gate = |tols: &[f64], valued: &[&str], resulted: bool, blind_above_rel: Option<f64>| {
         let mut g = load();
         g.registrations.retain(|r| r.resulted);
         g.registrations.push(Registration {
@@ -4243,7 +4277,12 @@ fn a_derived_prediction_gates_its_run_and_is_checked_by_it() {
             claims: Vec::new(),
             bounds: Vec::new(),
             derived: Some(Derived {
-                tolerance_rel,
+                tolerance_rel: rows
+                    .map(String::from)
+                    .into_iter()
+                    .zip(tols.to_vec())
+                    .collect(),
+                blind_above_rel,
                 values: valued.iter().map(|r| (r.to_string(), z(1.0))).collect(),
             }),
             resulted,
@@ -4257,8 +4296,12 @@ fn a_derived_prediction_gates_its_run_and_is_checked_by_it() {
             .count()
     };
     for (g, why) in [
-        (gate(None, &rows, false), "has no tolerance"),
-        (gate(Some(1e-9), &rows[..1], false), "has no value for"),
+        (gate(&[], &rows, false, None), "has no tolerance"),
+        (gate(&[1e-9], &rows, false, None), "has no tolerance"),
+        (
+            gate(&[1e-9; 2], &rows[..1], false, None),
+            "has no value for",
+        ),
     ] {
         assert_eq!(started(&g), 0, "{why}");
         let (_, errs) = one_run_state(&g, Some("PX"));
@@ -4268,9 +4311,9 @@ fn a_derived_prediction_gates_its_run_and_is_checked_by_it() {
         );
         // A value that appears all the same is an error, not a pass.
         let solved: BTreeMap<String, C> = [(rows[1].to_string(), z(1.0))].into();
-        assert_eq!(derived_errors(&g, &solved).len(), 1, "{why}");
+        assert_eq!(derived_check(&g, &solved).1.len(), 1, "{why}");
     }
-    let g = gate(Some(1e-9), &rows, false);
+    let g = gate(&[1e-9; 2], &rows, false, None);
     assert_eq!(started(&g), 2);
     assert!(!one_run_state(&g, Some("PX"))
         .1
@@ -4279,19 +4322,30 @@ fn a_derived_prediction_gates_its_run_and_is_checked_by_it() {
     let run = |k: f64| -> BTreeMap<String, C> {
         [(rows[0].to_string(), z(1.0)), (rows[1].to_string(), z(k))].into()
     };
-    assert!(derived_errors(&g, &run(1.0 + 0.9e-9)).is_empty());
-    let errs = derived_errors(&g, &run(1.0 + 1.1e-9));
+    let errors = |g: &Gate, k: f64| derived_check(g, &run(k)).1;
+    assert!(errors(&g, 1.0 + 0.9e-9).is_empty());
+    let errs = errors(&g, 1.0 + 1.1e-9);
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert!(errs[0].starts_with(rows[1]), "{errs:?}");
-    assert!(derived_errors(&gate(Some(1e-9), &rows, true), &run(2.0)).is_empty());
+    assert!(errors(&gate(&[1e-9; 2], &rows, true, None), 2.0).is_empty());
+    // Each row by its own: the second is wider than the first.
+    let g = gate(&[1e-9, 1e-3], &rows, false, Some(1e-3));
+    assert!(errors(&g, 1.0 + 0.9e-3).is_empty());
+    assert_eq!(errors(&g, 1.0 + 1.1e-3).len(), 1);
+    // One of the two above the bound: a run starts, no distance is an error, both are said.
+    let g = gate(&[1e-9, 1.1e-3], &rows, false, Some(1e-3));
+    assert_eq!(started(&g), 2);
+    let (notes, errs) = derived_check(&g, &run(2.0));
+    assert!(errs.is_empty(), "{errs:?}");
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(notes.iter().all(|n| n.contains("reported only")));
     // P9C is complete, its four values from PR 9a's derived run; P9W has its values and
     // no tolerance until PR 9e measures it.
     let g = load();
     let of = |id: &str| g.registrations.iter().find(|r| r.id == id).expect("a P9");
-    assert_eq!(
-        of("P9C").derived.as_ref().and_then(|d| d.tolerance_rel),
-        Some(1e-9)
-    );
+    let d = of("P9C").derived.as_ref().expect("derived");
+    assert!(d.binds() && d.tolerance_rel.len() == 4);
+    assert!(d.tolerance_rel.values().all(|t| *t == 1e-9));
     assert_eq!(of("P9C").incomplete(), None);
     assert_eq!(of("P9W").derived.as_ref().map(|d| d.values.len()), Some(4));
     assert!(of("P9W")
