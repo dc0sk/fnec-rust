@@ -3984,31 +3984,171 @@ pub(crate) mod linear_port_tests {
         assert!((bare.z_in((3, 5)) - a).norm() > 1.0, "the load is there");
     }
 
-    /// I5 on the bent deck: its middle card, which carries the feed and the load,
-    /// written the other way, and the three cards in another order.
-    #[test]
-    fn i5_a_loaded_bent_path_answers_the_same_in_any_spelling() {
-        let w = identity();
-        let (lt, ls) = w.off;
-        let a = w.v(&format!("LD 4 {lt} {ls} {ls} 50 20\n")).z_in(w.feed);
-        for (reversed, order) in [(true, [3, 1, 2]), (false, [1, 2, 3]), (false, [2, 3, 1])] {
-            let there = |s: u32| if reversed { s } else { 15 - s };
-            let other = Wire {
-                gws: identity_cards(reversed, order),
-                feed: (2, there(w.feed.1)),
-                ..identity()
-            };
-            let q = there(ls);
-            let b = other
-                .v(&format!("LD 4 {lt} {q} {q} 50 20\n"))
-                .z_in(other.feed);
-            let err = (a - b).norm();
-            println!(
-                "I5 bent, middle reversed {reversed}, order {order:?}: {err:.3e} Ω (tol 1e-9)"
-            );
-            assert!(err <= 1e-9, "{a} against {b}");
+    /// The impedance at `feed` of the system the route assembles, solved by Gaussian
+    /// elimination with partial pivoting instead of the product's normal equations.
+    fn z_by_lu(s: &Solved, feed: (u32, u32)) -> Complex64 {
+        let route = PathLinear::new(&s.segs, F, &s.loads).expect("one path");
+        let mut z = route.matrix();
+        let paths = std::slice::from_ref(route.path());
+        crate::stamps::stamp_hallen_load_columns(&mut z, &s.segs, F, &s.loads, Some(paths));
+        for &(row, col, x) in route.corner() {
+            z.add_to_entry(row, col, x);
         }
-        assert!((w.v("").z_in(w.feed) - a).norm() > 1.0, "the load is there");
+        let sources = [(s.at(feed), ONE)];
+        let v = route.midpoint_vectors(&sources);
+        let extra = route.extra_rows(&sources);
+        let starts = section_starts(&s.segs, route.path());
+        let (n, sections) = (s.segs.len(), starts.len() - 1);
+        let cols = n + 2 * sections;
+        assert_eq!(n + extra.len(), cols, "the system is square");
+        let mut m = vec![vec![Complex64::new(0.0, 0.0); cols]; cols];
+        let mut y = v.rhs.clone();
+        for (g, w) in starts.windows(2).enumerate() {
+            for &i in &route.path().segs[w[0]..w[1]] {
+                for (j, e) in m[i].iter_mut().enumerate().take(n) {
+                    *e = z.get(i, j);
+                }
+                m[i][n + g] = Complex64::new(-v.cos_vec[i], 0.0);
+                m[i][n + sections + g] = Complex64::new(-v.sin_vec[i], 0.0);
+            }
+        }
+        for (row, x) in m[n..].iter_mut().zip(&extra) {
+            row[..n].copy_from_slice(&x.row);
+            for &(g, cos, sin) in &x.terms {
+                row[n + g] -= cos;
+                row[n + sections + g] -= sin;
+            }
+            y.push(x.rhs);
+        }
+        for c in 0..cols {
+            let pivot = (c..cols)
+                .max_by(|&i, &j| m[i][c].norm().total_cmp(&m[j][c].norm()))
+                .expect("a row");
+            m.swap(c, pivot);
+            y.swap(c, pivot);
+            for i in c + 1..cols {
+                let f = m[i][c] / m[c][c];
+                let (above, below) = m.split_at_mut(i);
+                for (e, u) in below[0][c..].iter_mut().zip(&above[c][c..]) {
+                    *e -= f * u;
+                }
+                let t = y[c];
+                y[i] -= f * t;
+            }
+        }
+        for c in (0..cols).rev() {
+            let known: Complex64 = (c + 1..cols).map(|j| m[c][j] * y[j]).sum();
+            y[c] = (y[c] - known) / m[c][c];
+        }
+        ONE / y[s.at(feed)]
+    }
+
+    /// I5 on the bent deck (PR 8 spec §18): its middle card, which carries the feed and
+    /// the load, written either way, and the three cards in other orders.
+    ///
+    /// - I5a: the assembled system answers alike by a pivoted LU, 1e-11 of `|Z|`: the
+    ///   formulation does not depend on the spelling.
+    /// - I5b: so does the product, 1e-9 of `|Z|`. Its normal equations square the
+    ///   condition number; to be tightened with `SAME_REL` when FND-509 is fixed.
+    /// - I5c: the two are one system, 1e-6 of `|Z|`.
+    ///
+    /// The mirror image takes I5b's bound.
+    #[test]
+    fn i5_a_bent_path_answers_the_same_in_any_spelling() {
+        let mut fed = Vec::new();
+        for load in [true, false] {
+            let mut lu = Vec::new();
+            let mut product = Vec::new();
+            for (reversed, order) in [
+                (true, [1, 2, 3]),
+                (true, [3, 1, 2]),
+                (false, [1, 2, 3]),
+                (false, [2, 3, 1]),
+                (true, [2, 1, 3]),
+                (true, [3, 2, 1]),
+            ] {
+                let there = |s: u32| if reversed { s } else { 15 - s };
+                let w = Wire {
+                    gws: identity_cards(reversed, order),
+                    feed: (2, there(identity().feed.1)),
+                    ..identity()
+                };
+                let q = there(identity().off.1);
+                let card = format!("LD 4 2 {q} {q} 50 20\n");
+                let s = w.v(if load { &card } else { "" });
+                product.push(s.z_in(w.feed));
+                lu.push(z_by_lu(&s, w.feed));
+            }
+            let size = product[0].norm();
+            let spread = |z: &[Complex64]| {
+                z.iter()
+                    .flat_map(|a| z.iter().map(move |b| (a - b).norm()))
+                    .fold(0.0, f64::max)
+                    / size
+            };
+            let (a, b) = (spread(&lu), spread(&product));
+            let c = lu
+                .iter()
+                .zip(&product)
+                .map(|(a, b)| (a - b).norm() / size)
+                .fold(0.0, f64::max);
+            println!(
+                "I5 bent, load {load}, |Z| {size:.1}: I5a {a:.2e} (tol 1e-11), \
+                 I5b {b:.2e} (tol 1e-9), I5c {c:.2e} (tol 1e-6) of |Z|"
+            );
+            assert!(a <= 1e-11, "I5a, load {load}: {a:e}");
+            assert!(b <= 1e-9, "I5b, load {load}: {b:e}");
+            assert!(c <= 1e-6, "I5c, load {load}: {c:e}");
+            fed.push(product[0]);
+        }
+        assert!((fed[0] - fed[1]).norm() > 1.0, "the load is there");
+
+        // The mirror image in the plane y = 0: the second bend turns the other way.
+        let mirrored: String = identity_gws()
+            .lines()
+            .map(|l| {
+                let mut f: Vec<String> = l.split_whitespace().map(String::from).collect();
+                for y in [4, 7] {
+                    f[y] = format!("{:.12}", -f[y].parse::<f64>().expect("a coordinate"));
+                }
+                f.join(" ") + "\n"
+            })
+            .collect();
+        assert_ne!(mirrored, identity_gws());
+        let w = Wire {
+            gws: mirrored,
+            ..identity()
+        };
+        let apart = (w.v("").z_in(w.feed) - fed[1]).norm() / fed[1].norm();
+        println!("I5 bent, mirror image: {apart:.2e} of |Z| (tol 1e-9)");
+        assert!(apart <= 1e-9, "the mirror image: {apart:e} of |Z|");
+    }
+
+    /// PR 8 spec §18: a node row takes one radius, the mean of the two beside it, so it
+    /// does not depend on the end the path is walked from. R3b with 1.0000 and 1.0009 mm
+    /// either side of the bend, a step inside the route's tolerance, against the same
+    /// wire written from the other end, at clause N4's bound.
+    #[test]
+    fn a_node_between_two_radii_answers_the_same_from_either_end() {
+        let fwd = Wire {
+            gws: "GW 1 14 0 0 -5.3534368 0 0 1.7844789 0.0010000\n\
+                  GW 2 7 0 0 1.7844789 2.0470701 0 4.7079981 0.0010009\n"
+                .into(),
+            ..r3b()
+        };
+        let rev = Wire {
+            gws: "GW 1 7 2.0470701 0 4.7079981 0 0 1.7844789 0.0010009\n\
+                  GW 2 14 0 0 1.7844789 0 0 -5.3534368 0.0010000\n"
+                .into(),
+            feed: (2, 4),
+            ..r3b()
+        };
+        let (a, b) = (fwd.v("").z_in(fwd.feed), rev.v("").z_in(rev.feed));
+        let (apart, tol) = ((a - b).norm(), 1e-6 + 1e-9 * a.norm());
+        println!("two radii at the node, from either end: {apart:.2e} Ω (tol {tol:.1e})");
+        assert!(apart <= tol, "{a} against {b}");
+        let one = r3b().v("").z_in((1, 11));
+        assert!((a - one).norm() > 1e-6, "the second radius does something");
     }
 
     /// I7: what the linear basis refuses about an `EX 4` deck, by which sentence. A
