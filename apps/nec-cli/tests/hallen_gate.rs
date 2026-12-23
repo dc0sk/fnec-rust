@@ -57,6 +57,15 @@
 //! its registration's date is refused, `waives_c2` only on a LOW-POWER row, and
 //! `defer` skips it. A claimed row the linear pass must solve and has no value for is
 //! a failure, not a silent skip.
+//!
+//! **A registration's one run** (PR 8a; PR 8 spec §8.2). While a registration has no
+//! result in `holdout.toml`, the linear pass never starts `fnec` on its rows unless
+//! `HALLEN_GATE_ONE_RUN=<id>` names it, whatever `linear_expect` says of them: a tree
+//! where the refusal is half removed would otherwise solve them while checking that
+//! they refuse. Not run and expected to refuse: printed `DEFERRED`, green. Not run and
+//! expected to solve: red, the registration awaits its one run. Named and expected to
+//! refuse: red, nothing is run. Once the result is committed the rows run like any
+//! other.
 
 use num_complex::Complex64 as C;
 use std::collections::{BTreeMap, BTreeSet};
@@ -193,6 +202,8 @@ struct Registration {
     date: String,
     prediction: String,
     rows: Vec<String>,
+    /// Whether its one run is recorded (H1's `[result]`, `[registered.result]`).
+    resulted: bool,
 }
 
 /// The registration that lists a row.
@@ -200,6 +211,11 @@ fn registration_of<'a>(g: &'a Gate, id: &str) -> Option<&'a Registration> {
     g.registrations
         .iter()
         .find(|r| r.rows.iter().any(|x| x == id))
+}
+
+/// The registration that lists a row and has no result yet.
+fn awaiting<'a>(g: &'a Gate, id: &str) -> Option<&'a Registration> {
+    registration_of(g, id).filter(|r| !r.resulted)
 }
 
 fn read(path: &Path) -> String {
@@ -439,6 +455,7 @@ fn load() -> Gate {
             .iter()
             .map(|r| r.as_str().expect("a row id").to_string())
             .collect(),
+        resulted: t.get("result").is_some(),
     };
     let mut registrations = Vec::new();
     if let Some(t) = toml_file(&dir.join("holdout.toml")) {
@@ -702,12 +719,16 @@ fn linear_outcome(id: &str, expect: Expect, json_out: bool, run: &Run) -> Result
 
 /// The linear pass: every row with `--hallen-basis linear`. Returns the solved rows'
 /// observations and every row whose outcome is not `linear_expect`'s. `defer` skips
-/// the registered rows.
-fn solve_linear(g: &Gate, defer: bool) -> (BTreeMap<String, Obs>, Vec<String>) {
+/// the registered rows; `one_run` is `HALLEN_GATE_ONE_RUN` ([`linear_pass_rows`]).
+fn solve_linear(
+    g: &Gate,
+    defer: bool,
+    one_run: Option<&str>,
+) -> (BTreeMap<String, Obs>, Vec<String>) {
     let dir = data_dir();
     let mut out = BTreeMap::new();
     let mut errs = Vec::new();
-    for row in linear_pass_rows(g, defer) {
+    for row in linear_pass_rows(g, defer, one_run) {
         let expect = linear_expect(row);
         let args = row_args(g, row, &["--hallen-basis", "linear"]);
         let run = run_fnec(&row.id, &args, &dir.join(&row.deck), &[]);
@@ -723,18 +744,56 @@ fn solve_linear(g: &Gate, defer: bool) -> (BTreeMap<String, Obs>, Vec<String>) {
     (out, errs)
 }
 
-/// The rows the linear pass runs: every row, less the registered rows under `defer`.
-fn linear_pass_rows(g: &Gate, defer: bool) -> Vec<&Row> {
+/// The rows the linear pass runs: every row, less the registered rows under `defer`,
+/// and less the rows of a registration without a result unless `one_run` names it and
+/// they are expected to solve (PR 8 spec §8.2).
+fn linear_pass_rows<'a>(g: &'a Gate, defer: bool, one_run: Option<&str>) -> Vec<&'a Row> {
     g.rows
         .iter()
         .filter(|r| !(defer && registered(r)))
+        .filter(|r| match awaiting(g, &r.id) {
+            None => true,
+            Some(h) => one_run == Some(h.id.as_str()) && linear_expect(r) == Expect::Solve,
+        })
         .collect()
+}
+
+/// What the linear pass says of the registrations without a result (PR 8 spec §8.2):
+/// the lines to print, and the failures.
+fn one_run_state(g: &Gate, one_run: Option<&str>) -> (Vec<String>, Vec<String>) {
+    let (mut notes, mut errs) = (Vec::new(), Vec::new());
+    for h in g.registrations.iter().filter(|h| !h.resulted) {
+        let solve = g
+            .rows
+            .iter()
+            .filter(|r| h.rows.contains(&r.id))
+            .any(|r| linear_expect(r) == Expect::Solve);
+        let id = &h.id;
+        match (solve, one_run == Some(id.as_str())) {
+            (false, false) => notes.push(format!("DEFERRED ({id}: refusal not run)")),
+            (false, true) => errs.push(format!(
+                "{id}'s rows are expected to refuse; there is nothing to run"
+            )),
+            (true, false) => errs.push(format!(
+                "{id} awaits its one run (HALLEN_GATE_ONE_RUN={id}); its rows were not run"
+            )),
+            (true, true) => {}
+        }
+    }
+    if let Some(id) = one_run {
+        if !g.registrations.iter().any(|h| h.id == id && !h.resulted) {
+            errs.push(format!(
+                "HALLEN_GATE_ONE_RUN={id:?} names no registration without a result"
+            ));
+        }
+    }
+    (notes, errs)
 }
 
 /// The rows the linear pass must return a value for: those it runs whose outcome
 /// table says `Solve`.
-fn linear_must_solve(g: &Gate, defer: bool) -> BTreeSet<String> {
-    linear_pass_rows(g, defer)
+fn linear_must_solve(g: &Gate, defer: bool, one_run: Option<&str>) -> BTreeSet<String> {
+    linear_pass_rows(g, defer, one_run)
         .into_iter()
         .filter(|r| linear_expect(r) == Expect::Solve)
         .map(|r| r.id.clone())
@@ -1878,7 +1937,14 @@ fn pulse_red_set_equals_expected_red() {
         Ok(other) => panic!("HALLEN_GATE_HOLDOUT={other:?}: the only value is `defer`"),
         Err(_) => false,
     };
-    let (lin, mut errs) = solve_linear(&g, defer);
+    let one_run = std::env::var("HALLEN_GATE_ONE_RUN").ok();
+    let one_run = one_run.as_deref();
+    let (notes, one_run_errs) = one_run_state(&g, one_run);
+    for n in &notes {
+        println!("{n}");
+    }
+    let (lin, mut errs) = solve_linear(&g, defer, one_run);
+    errs.extend(one_run_errs);
     write_values(&live, &lin);
     if bless == "baseline-linear" {
         assert!(errs.is_empty(), "linear outcomes:\n{}", errs.join("\n"));
@@ -1886,7 +1952,7 @@ fn pulse_red_set_equals_expected_red() {
         write_baseline(&g, &lin, "baseline-linear.json");
         panic!("baseline-linear.json written; re-run without HALLEN_GATE_BLESS");
     }
-    let must = linear_must_solve(&g, defer);
+    let must = linear_must_solve(&g, defer, one_run);
     let solved: Vec<&Row> = g.rows.iter().filter(|r| must.contains(&r.id)).collect();
     // A missing pin is a failure, not a panic: the run still prints its report (the
     // holdout's one run comes before the pin is blessed, PR 6 spec §4.4).
@@ -3157,10 +3223,10 @@ fn a_claimed_row_without_a_linear_value_fails() {
     let g = load();
     let (main, scope) = base_values(&g);
     let claimed = claimed_set(&g);
-    let must = linear_must_solve(&g, false);
-    let deferred = linear_must_solve(&g, true);
+    let must = linear_must_solve(&g, false, None);
+    let deferred = linear_must_solve(&g, true, None);
     let ran = |defer: bool| -> BTreeSet<String> {
-        linear_pass_rows(&g, defer)
+        linear_pass_rows(&g, defer, None)
             .iter()
             .map(|r| r.id.clone())
             .collect()
@@ -3243,4 +3309,106 @@ fn a_claimed_row_without_a_linear_value_fails() {
         &claimed,
     );
     assert!(!pulse.failures.iter().any(|f| f.contains("has no value")));
+}
+
+/// Test 18: the rows of a registration without a result are not run in the linear pass
+/// unless `HALLEN_GATE_ONE_RUN` names it (PR 8 spec §8.2): the four cells of its table,
+/// a registration with a result, and a name that fits none. On the row filter with an
+/// injected registration; nothing here starts `fnec`.
+#[test]
+fn an_unresulted_registration_is_not_run_without_its_name() {
+    const ID: &str = "INJECTED";
+    // The outcome table refuses the one kind and solves the other; neither row is
+    // under a committed registration.
+    let refuse = ["F11.U.n15", "F11.T27.n15"];
+    let solve = ["F1.U.n11", "F1.T27.n11"];
+    let state = |rows: [&str; 2], resulted: bool, one_run: Option<&str>| {
+        let mut g = load();
+        for id in rows {
+            assert!(registration_of(&g, id).is_none(), "{id} is registered");
+            let r = g.rows.iter().find(|r| r.id == id).expect("row");
+            assert_eq!(linear_expect(r) == Expect::Solve, rows == solve, "{id}");
+        }
+        g.registrations.retain(|r| r.resulted);
+        g.registrations.push(Registration {
+            id: ID.into(),
+            family: None,
+            date: "2026-12-23".into(),
+            prediction: "injected".into(),
+            rows: rows.map(String::from).to_vec(),
+            resulted,
+        });
+        let ran: BTreeSet<String> = linear_pass_rows(&g, false, one_run)
+            .iter()
+            .map(|r| r.id.clone())
+            .collect();
+        let others = g.rows.iter().filter(|r| !rows.contains(&r.id.as_str()));
+        for r in others {
+            assert!(ran.contains(&r.id), "{}: not the registration's", r.id);
+        }
+        let must = linear_must_solve(&g, false, one_run);
+        let n = rows.iter().filter(|id| ran.contains(**id)).count();
+        assert_eq!(
+            rows.iter().filter(|id| must.contains(**id)).count(),
+            if rows == solve { n } else { 0 }
+        );
+        let (notes, errs) = one_run_state(&g, one_run);
+        (n, notes, errs)
+    };
+    let none: Vec<String> = Vec::new();
+
+    // Expected to refuse, not named: not run, printed, green.
+    assert_eq!(
+        state(refuse, false, None),
+        (
+            0,
+            vec![format!("DEFERRED ({ID}: refusal not run)")],
+            none.clone()
+        ),
+        "refuse, unset"
+    );
+    // Expected to refuse, named: not run, red.
+    let (n, notes, errs) = state(refuse, false, Some(ID));
+    assert_eq!((n, notes), (0, none.clone()), "refuse, named");
+    assert_eq!(
+        errs,
+        vec![format!(
+            "{ID}'s rows are expected to refuse; there is nothing to run"
+        )]
+    );
+    // Expected to solve, not named: not run, red.
+    let (n, notes, errs) = state(solve, false, None);
+    assert_eq!((n, notes), (0, none.clone()), "solve, unset");
+    assert_eq!(errs.len(), 1, "{errs:?}");
+    assert!(errs[0].contains(&format!("{ID} awaits its one run")));
+    // Expected to solve, named: the one run.
+    assert_eq!(
+        state(solve, false, Some(ID)),
+        (2, none.clone(), none.clone()),
+        "solve, named"
+    );
+
+    // With a result the rows run, whatever they are expected to do.
+    for rows in [refuse, solve] {
+        assert_eq!(
+            state(rows, true, None),
+            (2, none.clone(), none.clone()),
+            "{rows:?} with a result"
+        );
+    }
+    // A name that fits no open registration is red, and opens none.
+    let (n, _, errs) = state(solve, false, Some("OTHER"));
+    assert_eq!(n, 0);
+    assert!(errs.iter().any(|e| e.contains("names no registration")));
+    let (_, _, errs) = state(solve, true, Some(ID));
+    assert!(errs.iter().any(|e| e.contains("names no registration")));
+
+    // The committed registrations whose result is recorded.
+    let g = load();
+    for id in ["H1", "P7"] {
+        assert!(
+            g.registrations.iter().any(|r| r.id == id && r.resulted),
+            "{id} has its result"
+        );
+    }
 }
