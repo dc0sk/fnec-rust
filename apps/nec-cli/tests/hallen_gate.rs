@@ -4243,14 +4243,82 @@ fn a_derived_prediction_gates_its_run_and_is_checked_by_it() {
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert!(errs[0].starts_with(rows[1]), "{errs:?}");
     assert!(derived_errors(&gate(Some(1e-9), &rows, true), &run(2.0)).is_empty());
-    // P9C's values follow PR 9a's derived run; P9W's tolerance stays open until PR 9e.
+    // P9C is complete, its four values from PR 9a's derived run; P9W has its values and
+    // no tolerance until PR 9e measures it.
     let g = load();
     let of = |id: &str| g.registrations.iter().find(|r| r.id == id).expect("a P9");
     assert_eq!(
         of("P9C").derived.as_ref().and_then(|d| d.tolerance_rel),
         Some(1e-9)
     );
+    assert_eq!(of("P9C").incomplete(), None);
+    assert_eq!(of("P9W").derived.as_ref().map(|d| d.values.len()), Some(4));
     assert!(of("P9W")
         .incomplete()
         .is_some_and(|w| w.contains("no tolerance")));
+}
+
+/// Test 24: the derived values of P9C and P9W judged openly (PR 9 spec §15.17, §16): as a
+/// fix subject they pass every clause of theirs, claims included, and the one listing they
+/// require is the one `holdout.toml` reports.
+#[test]
+fn the_derived_values_pass_the_gates_clauses() {
+    let g = load();
+    let (main, scope) = base_values(&g);
+    let values: BTreeMap<String, C> = g
+        .registrations
+        .iter()
+        .filter_map(|h| h.derived.as_ref())
+        .flat_map(|d| d.values.clone())
+        .collect();
+    let of_classes: BTreeSet<&str> = g
+        .rows
+        .iter()
+        .filter(|r| r.class == "ground-contact" || r.class == "plane-wave")
+        .map(|r| r.id.as_str())
+        .collect();
+    assert_eq!(
+        values.keys().map(String::as_str).collect::<BTreeSet<_>>(),
+        of_classes
+    );
+    assert_eq!(values.len(), 8);
+    let j = judge(
+        &g,
+        &scope,
+        &main,
+        &Subject {
+            values: &values,
+            is_fix: true,
+            must_have: None,
+        },
+        &claimed_set(&g),
+    );
+    let mut required = Vec::new();
+    for v in j.rows.iter().filter(|v| values.contains_key(&v.id)) {
+        println!(
+            "{}: d_fix {:.5}, d_nec {:.5}, d_pulse {:.5}, 2u {:.5}, {:?}",
+            v.id,
+            v.d_fix.expect("d_fix"),
+            v.d_nec.expect("d_nec"),
+            v.d_main.expect("d_main"),
+            v.two_u,
+            v.clauses
+        );
+        assert_eq!(v.class, Class::Judged, "{}", v.id);
+        let current = v.id.starts_with("F11");
+        let clauses: Vec<&str> = v.clauses.iter().map(|(c, _)| *c).collect();
+        let want: &[&str] = if current {
+            &["C1", "C2", "C3"]
+        } else {
+            &["C1", "C2", "C3", "C4'"]
+        };
+        assert_eq!(clauses, want, "{}", v.id);
+        for (kind, _, _, state) in &v.listing {
+            if *state == State::Required {
+                required.push((v.id.as_str(), *kind));
+            }
+        }
+    }
+    assert!(j.red.is_empty(), "{:?}", j.red);
+    assert_eq!(required, [("F12.T27.n7", "worse-than-nec2c")]);
 }

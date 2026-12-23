@@ -268,14 +268,41 @@ bounds = [
 ]
 
 # The derived prediction: Z at the +V gap of each row's hand-doubled free-space deck,
-# solved once under linear by the product binary of the commit that adds this
-# registration. Values are written after that run's output is saved and hashed. The
+# solved once under linear by the product binary of the commit that added this
+# registration, before which no value was known. The
 # tolerance's size: 1e-9 of 45.87 ohm is 4.6e-8 ohm; the comparison's floor is 0 in pulse
 # (the same system in the same card order, on DC-L), and 4.6e-12 of abs(Z) for the
 # product's solver over re-orderings (PR 8 spec sec. 18, abs(Z) 1003 ohm).
 [registered.derived]
 quantity = "Z (ohm) of the hand-doubled free-space deck at its +V gap"
 tolerance_rel = 1e-9
+# The one run: the product binary of `run_commit` (a clean build, exactly the tree that
+# registered this), its output hashed before it was read. In pulse the four doubled decks
+# read the grounded decks' Z to the last bit.
+run_date = "2026-12-23"
+run_commit = "2895de1a0f251f2883fabced6ae68991cf2f2dff"
+values_sha256 = "151e86991972cf4668d8fe2fa2dd0901f17ff6a4099660f74753c15a4a4e5a07"
+text = "All four rows pass C1, C2, C3 and C4'. d_fix 0.3366 / 0.3124 / 0.4043 / 0.2821 ohm (U.n7, U.n15, T27.n7, T27.n15); margin to C1 2.08 / 2.89 / 1.51 / 2.24 u, to C3 8.24 u and more except U.n15, 3.96 u. One corner-definite listing required: F12.T27.n7 worse-than-nec2c, 0.4043 against 0.3316 (+0.067 to +0.075 ohm over the corners); it is the user's to approve before PR 9b's run. F12.U.n7 needs none (0.3366 against 0.3486). Against the forecast: U.n7 better (0.42-0.51), U.n15 and T27.n7 as forecast, T27.n15 worse (0.17-0.18)."
+
+[[registered.derived.value]]
+row = "F12.U.n7"
+re = 39.4426805951183
+im = 22.9549611676386
+
+[[registered.derived.value]]
+row = "F12.U.n15"
+re = 39.46915256589369
+im = 22.76773416385662
+
+[[registered.derived.value]]
+row = "F12.T27.n7"
+re = 39.45083249690338
+im = 23.115913277092904
+
+[[registered.derived.value]]
+row = "F12.T27.n15"
+re = 39.48957162424606
+im = 22.91710100139754
 
 # REPORTED ONLY, tier estimate (F1's linear-to-pulse ratio at the comparable mesh and
 # taper; the second figure is half of F1's linear distance at twice the mesh): a reading
@@ -418,6 +445,35 @@ bounds = [
 [registered.derived]
 quantity = "I (ampere) on the centre segment, from F1's linear transmit currents at 1 V"
 tolerance_open = "tau, measured on DW-a in PR 9e"
+# F1's four rows solved under linear by the binary of `run_commit`, each on its pinned Z
+# (baseline-linear.json); the printed currents (six digits) integrated as the hats have
+# them, linear between the segment midpoints and to zero at the tips. The reading is minus
+# the integral: in pulse, whose current is a step per segment, minus the sum of I times
+# length is 1.77e-3, 3.5e-4, 1.38e-3 and 4.4e-4 of abs(I) from F11's own reading.
+run_date = "2026-12-23"
+run_commit = "2895de1a0f251f2883fabced6ae68991cf2f2dff"
+values_sha256 = "151e86991972cf4668d8fe2fa2dd0901f17ff6a4099660f74753c15a4a4e5a07"
+text = "All four rows pass C1, C2 and C3, no listing required. d_fix 0.00767 / 0.00581 / 0.00442 / 0.00271 of the limit's size (U.n15, U.n31, T27.n15, T27.n31); margin to C1 7.17 / 4.66 / 4.51 / 3.04 u, to C3 9.76 u and more. Better than the forecast on every row (0.011 / 0.0066 / 0.0069 / 0.0033). The run's own distances differ from these by up to tau."
+
+[[registered.derived.value]]
+row = "F11.U.n15"
+re = -0.06621713159542997
+im = 0.04119616651526191
+
+[[registered.derived.value]]
+row = "F11.U.n31"
+re = -0.06609862736005595
+im = 0.04128271325653852
+
+[[registered.derived.value]]
+row = "F11.T27.n15"
+re = -0.06600413300890036
+im = 0.041334480594169845
+
+[[registered.derived.value]]
+row = "F11.T27.n31"
+re = -0.06588224611932895
+im = 0.041388270486617584
 
 # REPORTED ONLY, tier estimate (F1's ratios), fractions of the limit's size.
 [registered.forecast]
