@@ -265,6 +265,22 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A finely curved wire is no longer solved as a straight one with a false
+  field of its own** (FND-515, #818). **Default results change for a wire written
+  as many cards that each turn by less than 0.0026° (4.47e-5 rad) against the one
+  before**, a digitised or computed curve for example; every other deck keeps its
+  result to the last bit. Such a curve was taken as one straight section however
+  far it turned, and its own pieces then acted on it from beside its axis, with no
+  warning. A λ/2 dipole of 100 cards at 4e-5 rad per join read 75.31 + j2.67 Ω and
+  now reads 79.36 + j44.95 (written straight 79.37 + j44.91, nec2c 79.38 + j45.38);
+  under `--hallen-basis linear` 75.39 + j3.12 is now 79.48 + j45.43, the straight
+  wire's to 1e-4 Ω. A U whose middle arm is such a curve moves by 3.5 Ω in the
+  default basis (61.69 + j186.36 to 60.65 + j182.99), and a T with a curved top by
+  16.7 Ω (9.91 − j566.71 to 9.78 − j583.38, written straight 9.78 − j583.39). The
+  default basis still reads such a curve up to about 1.3 Ω from the straight wire,
+  the step it has at every bend (FND-512), and a turn too small to be a bend still
+  costs up to 0.024 Ω on a curved arm between two bends (FND-514).
+
 - **The 4-point Gauss–Legendre table had two wrong digits** (FND-507). The outer
   node read 0.861 136 311 594 953 (exact 0.861 136 311 594 052 6) and the inner
   weight 0.652 145 154 862 626 (exact 1/2 + √30/36 = 0.652 145 154 862 546), errors

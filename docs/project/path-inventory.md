@@ -337,6 +337,14 @@ which do not couple and read R1's Z. Two are new: R3t a bent wire beside a skew 
 grounded wire beside a free one. R2p, R3t and R9w also hold their distance from R1 in a
 bracket, since a twin loses the same coupling its spelling does. No new path.
 
+FND-515 (#818): where a wire is cut into straight sections is one function,
+`hallen_session::straight_runs`, read by the conductor-path route in both bases
+(`section_starts`) and by the section graph (`section_graph`), and so is each section's
+frame (`section_tangent`). The third reader of a wire's straightness, the plain route's
+collinear merge, has no sections in pulse; the linear basis cuts there too. Held on each by
+T1 in `hallen_curved_tests.rs`, `hallen_linear_path_tests.rs` and `section_graph.rs`. No new
+path.
+
 ## C9 — Which basis a Hallén solve is asked for, and which it answered in
 
 The Hallén current basis (FND-504, FND-505): `--hallen-basis pulse|linear`, default
