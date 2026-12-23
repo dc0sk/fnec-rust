@@ -1498,6 +1498,9 @@ pub fn solve_hallen(
 /// sections. Midpoint row `r` takes the constants of `section_of[r]`, an extra row
 /// those its terms name.
 ///
+/// `corner` are the transverse term's entries of the midpoint rows, added to `z`'s here
+/// as [`solve_hallen_paths`] adds [`BendLayout`]'s; an extra row carries its own.
+///
 /// The mirror of [`solve_hallen_paths`] for a matrix of [`HallenBasis::Linear`]: its
 /// first act is to refuse any other ([`SolveError::BasisMismatch`]). There are no
 /// free-end rows — the pinned hats carry `I = 0` at both tips. The system is square:
@@ -1509,6 +1512,7 @@ pub(crate) fn solve_hallen_linear(
     z: &ZMatrix,
     v: &crate::excitation::HallenRhs,
     section_of: &[usize],
+    corner: &[(usize, usize, Complex64)],
     extra: &[crate::hallen_linear::ExtraRow],
 ) -> Result<HallenSolution, SolveError> {
     if z.basis() != HallenBasis::Linear {
@@ -1543,6 +1547,9 @@ pub(crate) fn solve_hallen_linear(
         m[r][n + g] = Complex64::new(-v.cos_vec[r], 0.0);
         m[r][n + sections + g] = Complex64::new(-v.sin_vec[r], 0.0);
         y[r] = v.rhs[r];
+    }
+    for &(r, c, value) in corner {
+        m[r][c] += value;
     }
     for (t, x) in extra.iter().enumerate() {
         let row = &mut m[n + t];

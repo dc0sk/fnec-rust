@@ -136,7 +136,6 @@ pub(crate) fn f_n(r: [f64; 3], tan: [f64; 3], src: &Segment, k: f64, obs_radius:
 /// Unlike `f_n` the last integral is not left to 8 points: `t⊥·ŝ = 0` makes
 /// `t⊥·(r − r′)` constant along the piece, and the near part of `G′(R)/R` has a closed
 /// form ([`green_prime_over_r_moments`]).
-#[cfg_attr(not(test), allow(dead_code))] // until the path route takes it
 pub(crate) fn hat_f_n(
     r: [f64; 3],
     tan: [f64; 3],
@@ -185,7 +184,6 @@ pub(crate) fn hat_f_n(
 }
 
 /// A piece's corner term for the weights `w` from its unit values ([`hat_f_n`]).
-#[cfg_attr(not(test), allow(dead_code))] // until the path route takes it
 pub(crate) fn weighted(unit: &[Complex64; 3], w: [f64; 3]) -> Complex64 {
     unit[0] * w[0] + unit[1] * w[1] + unit[2] * w[2]
 }
@@ -376,6 +374,38 @@ pub(crate) fn running_cs(
     obs_radius: f64,
     targets: &[f64],
 ) -> Vec<(Complex64, Complex64)> {
+    running(frame, src, k, targets, |r| {
+        [f_n(r, frame.tan, src, k, obs_radius)]
+    })
+    .into_iter()
+    .map(|[pair]| pair)
+    .collect()
+}
+
+/// [`running_cs`] of [`hat_f_n`]: at every target the pair of a unit weight at the
+/// source piece's start, midpoint and end (FND-504/505, PR 8), so one pass per source
+/// piece serves the two or three columns that cover it.
+pub(crate) fn running_hat_cs(
+    frame: &SectionFrame,
+    src: &Segment,
+    k: f64,
+    obs_radius: f64,
+    targets: &[f64],
+) -> Vec<[(Complex64, Complex64); 3]> {
+    running(frame, src, k, targets, |r| {
+        hat_f_n(r, frame.tan, src, k, obs_radius)
+    })
+}
+
+/// The pass of [`running_cs`], for `N` integrands taken at the same nodes.
+fn running<const N: usize>(
+    frame: &SectionFrame,
+    src: &Segment,
+    k: f64,
+    targets: &[f64],
+    f: impl Fn([f64; 3]) -> [Complex64; N],
+) -> Vec<[(Complex64, Complex64); N]> {
+    let zero = Complex64::new(0.0, 0.0);
     let a = src.radius;
     let SectionFrame {
         s_ref,
@@ -413,11 +443,10 @@ pub(crate) fn running_cs(
             pt[1] + dir * t * tan[1],
             pt[2] + dir * t * tan[2],
         ];
-        f_n(r, tan, src, k, obs_radius)
+        f(r)
     };
-    let mut c = Complex64::new(0.0, 0.0);
-    let mut s = Complex64::new(0.0, 0.0);
-    let mut out = vec![(Complex64::new(0.0, 0.0), Complex64::new(0.0, 0.0)); targets.len()];
+    let mut pairs = [(zero, zero); N];
+    let mut out = vec![pairs; targets.len()];
     let mut prev = 0.0;
     for &(t, idx) in &cuts {
         if t > prev {
@@ -428,16 +457,18 @@ pub(crate) fn running_cs(
                 let lo = prev + q as f64 * step;
                 let hi = if q + 1 == parts { t } else { lo + step };
                 piece(lo, hi, a, &peaks, &mut |x: f64, w: f64| {
-                    let v = g(x) * w;
                     let (sn, cs) = (k * x).sin_cos();
-                    c += v * cs;
-                    s += v * sn;
+                    for ((c, s), v) in pairs.iter_mut().zip(g(x)) {
+                        let v = v * w;
+                        *c += v * cs;
+                        *s += v * sn;
+                    }
                 });
             }
             prev = t;
         }
         if let Some(i) = idx {
-            out[i] = (c, s);
+            out[i] = pairs;
         }
     }
     out
@@ -711,7 +742,9 @@ mod tests {
 
         /// (what, observer, tangent, source, radius) of the spec's run 7: two pieces at
         /// 20°, 75°, 130° (and 90°, where cos α is 0), 2 radii to 3 lengths apart.
-        fn cases() -> Vec<(String, [f64; 3], [f64; 3], Segment, f64)> {
+        type Case = (String, [f64; 3], [f64; 3], Segment, f64);
+
+        fn cases() -> Vec<Case> {
             let mut out = Vec::new();
             for deg in [20.0_f64, 75.0, 90.0, 130.0] {
                 let tan = tangent(deg.to_radians());
@@ -894,6 +927,18 @@ mod tests {
         /// graded toward both its ends ([`graded`]).
         fn reference(frame: &SectionFrame, src: &Segment, tm: f64, obs: f64) -> Complex64 {
             let k = k();
+            reference_of(frame, src, tm, f64::cos, |r| f_n(r, frame.tan, src, k, obs))
+        }
+
+        /// [`reference`] for any integrand `f` under the kernel `kernel(k(s_m − s))`.
+        fn reference_of(
+            frame: &SectionFrame,
+            src: &Segment,
+            tm: f64,
+            kernel: impl Fn(f64) -> f64,
+            f: impl Fn([f64; 3]) -> Complex64,
+        ) -> Complex64 {
+            let k = k();
             let lambda = 2.0 * std::f64::consts::PI / k;
             let g = |t: f64| {
                 let r = [
@@ -901,7 +946,7 @@ mod tests {
                     frame.pt[1] + frame.dir * t * frame.tan[1],
                     frame.pt[2] + frame.dir * t * frame.tan[2],
                 ];
-                f_n(r, frame.tan, src, k, obs) * (k * (tm - t)).cos()
+                f(r) * kernel(k * (tm - t))
             };
             let mut edges: Vec<f64> = peaks(frame, src)
                 .into_iter()
@@ -1043,6 +1088,54 @@ mod tests {
                     "{name}: running is {e:e} of the row maximum off the reference"
                 );
             }
+        }
+
+        /// FND-504, PR 8: the running form of the hat element ([`running_hat_cs`])
+        /// against the same independent reference, for the weights of a hat's three
+        /// kinds of piece, at the rows and at the section's far node, both kernels.
+        #[test]
+        fn the_hat_form_runs_to_the_reference() {
+            let k = k();
+            let lambda = 2.0 * std::f64::consts::PI / k;
+            let mut found: f64 = 0.0;
+            for dir in [1.0, -1.0] {
+                for (len, n) in [(0.33 * lambda, 7), (1.0 * lambda, 11)] {
+                    let (frame, mut ts) = section(len, n, dir);
+                    ts.push(frame.t_far);
+                    for (name, src) in sources(len, n) {
+                        let src = if dir < 0.0 {
+                            let m = |p: [f64; 3]| [len - p[0], p[1], p[2]];
+                            seg(m(src.start), m(src.end), A)
+                        } else {
+                            src
+                        };
+                        let got = running_hat_cs(&frame, &src, k, A, &ts);
+                        for w in [[0.2, 1.0, 0.9], [0.0, 0.0, 0.5], [0.5, 0.0, 0.0]] {
+                            let f = |r| weighted(&hat_f_n(r, frame.tan, &src, k, A), w);
+                            let (mut err, mut peak) = (0.0_f64, 0.0_f64);
+                            for (&t, pair) in ts.iter().zip(&got) {
+                                let want = reference_of(&frame, &src, t, f64::cos, f);
+                                let v = weighted(&pair.map(|p| cos_kernel(dir, t, p, k)), w);
+                                err = err.max((v - want).norm());
+                                peak = peak.max(want.norm());
+                                if t == frame.t_far {
+                                    // `dt = dir·ds` and the odd kernel's sign cancel.
+                                    let want = dir * reference_of(&frame, &src, t, f64::sin, f);
+                                    let v = weighted(&pair.map(|p| sin_kernel(t, p, k)), w);
+                                    err = err.max((v - want).norm());
+                                }
+                            }
+                            found = found.max(err / peak);
+                            assert!(
+                                err < 1e-11 * peak,
+                                "{name}, {len:.1} m, dir {dir}, w {w:?}: {:e}",
+                                err / peak
+                            );
+                        }
+                    }
+                }
+            }
+            println!("the hat's running form: worst {found:.2e} of the row maximum");
         }
 
         /// FND-456: the running form computes the per-row form's quantity

@@ -1,0 +1,304 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Simon Keimer (DC0SK)
+
+//! The linear basis on a bent conductor path (FND-504/505, PR 8 spec §7, §10): the
+//! basis's properties in arc length, one function for every kind of row, and the nudge
+//! through collinearity. Every deck solved here is one the spec's §8.4 clears, and
+//! [`solve`] asks the content guard first: a deck like the gate's bent families is
+//! registered (P8) and is not solved by a test.
+
+use super::*;
+use crate::HallenBasis;
+
+const F: f64 = 14e6;
+
+fn segments(gws: &str) -> Vec<Segment> {
+    let text = format!("CE\n{gws}GE 0\nEN\n");
+    let deck = nec_parser::parse(&text).expect("parses").deck;
+    crate::build_geometry(&deck).expect("geometry")
+}
+
+/// The feed impedance of `gws` fed at `(tag, segment)`, in `basis`.
+fn solve(gws: &str, (tag, seg): (u32, u32), basis: HallenBasis) -> Complex64 {
+    let text = format!("CE\n{gws}GE 0\nEX 0 {tag} {seg} 0 1 0\nFR 0 1 0 0 14 0\nEN\n");
+    let deck = nec_parser::parse(&text).expect("parses").deck;
+    let segs = crate::build_geometry(&deck).expect("geometry");
+    if basis == HallenBasis::Linear {
+        crate::f15_like::assert_not_f15_like(&segs, F);
+    }
+    let zero = vec![Complex64::new(0.0, 0.0); segs.len()];
+    let mut z = crate::assemble_z_matrix(&segs, F);
+    let r = crate::solve_hallen_routed(&deck, &segs, &mut z, F, &zero, basis).expect("solves");
+    assert_eq!(r.basis, basis);
+    let feed = crate::find_deck_segment(&segs, tag, seg).expect("a deck segment");
+    Complex64::new(1.0, 0.0) / r.currents[feed]
+}
+
+/// The identity deck of the spec's §8.4 (run 5): 0.21, 0.33 and 0.17 λ, bends of 50°
+/// and, out of plane, 125°, the middle card written backwards.
+fn identity_deck() -> String {
+    crate::hallen_session::linear_port_tests::identity_gws()
+}
+
+/// Three sections, each of unequal pieces, two cards written backwards and the cards
+/// out of order: 40° and 100° bends.
+fn uneven_chain() -> Vec<Segment> {
+    let at = |p: [f64; 3], l: f64, t: [f64; 3]| [0, 1, 2].map(|i| p[i] + l * t[i]);
+    let (s, c) = 40.0_f64.to_radians().sin_cos();
+    let t = [s, 0.0, c];
+    let p0 = [0.0, 0.0, -2.0];
+    let p1 = [0.0, 0.0, -0.4];
+    let p2 = [0.0; 3];
+    let p3 = at(p2, 1.3, t);
+    let p4 = at(p3, 0.35, t);
+    let (s, c) = 100.0_f64.to_radians().sin_cos();
+    let p5 = at(p4, 1.1, [c * t[0], s, c * t[2]]);
+    let gw = |tag: u32, n: u32, a: [f64; 3], b: [f64; 3]| {
+        format!(
+            "GW {tag} {n} {:.15} {:.15} {:.15} {:.15} {:.15} {:.15} 0.001\n",
+            a[0], a[1], a[2], b[0], b[1], b[2]
+        )
+    };
+    segments(
+        &[
+            gw(1, 3, p3, p2),
+            gw(2, 4, p0, p1),
+            gw(3, 1, p3, p4),
+            gw(4, 1, p2, p1),
+            gw(5, 5, p4, p5),
+        ]
+        .concat(),
+    )
+}
+
+/// The path-frame value at arc length `s` of the column of piece `j`, 1 A along the
+/// walk at its midpoint, on the piece at position `i`.
+fn phi_on(segs: &[Segment], p: &PathLinear, i: usize, j: usize, s: f64) -> f64 {
+    let path = p.path();
+    let sign_j = path.signs[path.segs.iter().position(|&m| m == j).expect("on the path")];
+    let m = path.segs[i];
+    let Some((_, w)) = p.cols[j].iter().find(|(q, _)| *q == m) else {
+        return 0.0;
+    };
+    // Along the piece's own sense, −1 at its start and 1 at its end.
+    let u = path.signs[i] * (s - path.s_mid[i]) / (0.5 * segs[m].length);
+    let own = if u <= 0.0 {
+        w[1] + (w[0] - w[1]) * -u
+    } else {
+        w[1] + (w[2] - w[1]) * u
+    };
+    own * path.signs[i] * sign_j
+}
+
+/// A2: on a bent, partly reversed, unequal chain the hats sum to one between the end
+/// midpoints, reproduce the arc length, are one at their own midpoint and zero at every
+/// other, are continuous at every piece boundary, bends included, and are zero at both
+/// tips.
+#[test]
+fn the_hats_are_the_interpolant_in_arc_length_across_every_bend() {
+    let segs = uneven_chain();
+    let p = PathLinear::new(&segs, F, &[]).expect("one path");
+    let path = p.path();
+    let n = path.segs.len();
+    assert_eq!(p.section_of.iter().max(), Some(&2), "three sections");
+    assert!(path.signs.iter().any(|s| *s < 0.0) && path.signs.iter().any(|s| *s > 0.0));
+    let half = |i: usize| 0.5 * segs[path.segs[i]].length;
+    let (lo, hi) = (path.s_mid[0], path.s_mid[n - 1]);
+    let mut worst = [0.0_f64; 4];
+    for i in 0..n {
+        for q in 0..=20 {
+            let s = path.s_mid[i] + half(i) * (f64::from(q) / 10.0 - 1.0);
+            if s < lo || s > hi {
+                continue;
+            }
+            let phi: Vec<f64> = (0..n)
+                .map(|j| phi_on(&segs, &p, i, path.segs[j], s))
+                .collect();
+            let one: f64 = phi.iter().sum();
+            let arc: f64 = phi.iter().zip(&path.s_mid).map(|(f, x)| f * x).sum();
+            worst[0] = worst[0].max((one - 1.0).abs());
+            worst[1] = worst[1].max((arc - s).abs());
+        }
+        for j in 0..n {
+            let want = if i == j { 1.0 } else { 0.0 };
+            let got = phi_on(&segs, &p, i, path.segs[j], path.s_mid[i]);
+            worst[2] = worst[2].max((got - want).abs());
+            if i + 1 < n {
+                let node = path.s_mid[i] + half(i);
+                let before = phi_on(&segs, &p, i, path.segs[j], node);
+                let after = phi_on(&segs, &p, i + 1, path.segs[j], node);
+                worst[3] = worst[3].max((before - after).abs());
+            }
+        }
+    }
+    println!(
+        "A2: unity {:.1e}, arc length {:.1e}, nodal {:.1e}, continuity {:.1e} (tol 1e-12)",
+        worst[0], worst[1], worst[2], worst[3]
+    );
+    assert!(worst.iter().all(|w| *w < 1e-12), "{worst:?}");
+    for (i, side) in [(0, -1.0), (n - 1, 1.0)] {
+        for &j in &path.segs {
+            let tip = phi_on(&segs, &p, i, j, path.s_mid[i] + side * half(i));
+            assert!(tip.abs() < 1e-12, "piece {j} at the tip: {tip}");
+        }
+    }
+}
+
+/// A4: the functions the tip and node rows are formed by, called at a midpoint, return
+/// that midpoint's assembled row, transverse term and vectors, bit for bit.
+#[test]
+fn every_kind_of_row_is_the_midpoint_rows_functions_on_a_bent_path() {
+    for segs in [segments(&identity_deck()), uneven_chain()] {
+        let p = PathLinear::new(&segs, F, &[]).expect("one path");
+        let z = p.matrix();
+        let sources = vec![
+            (6, Complex64::new(1.0, 0.0)),
+            (2, Complex64::new(0.3, -0.2)),
+        ];
+        let v = p.midpoint_vectors(&sources);
+        let bits = |c: Complex64| (c.re.to_bits(), c.im.to_bits());
+        let mut corner = vec![vec![Complex64::new(0.0, 0.0); segs.len()]; segs.len()];
+        for &(i, j, x) in p.corner() {
+            corner[i][j] = x;
+        }
+        let starts = crate::hallen_session::section_starts(&segs, p.path());
+        assert_eq!(starts.len(), 4, "three sections");
+        let mut checked = 0;
+        for x in 0..3 {
+            let pieces = starts[x]..starts[x + 1];
+            let ends = section_ends(&segs, p.path(), &p.section_of, &starts, x);
+            for i in pieces.clone() {
+                let m = p.path().segs[i];
+                // A tip's site, moved to the midpoint and written along the walk.
+                let sign = p.path().signs[i];
+                let at = Site {
+                    obs: Observer {
+                        point: segs[m].midpoint,
+                        dir: segs[m].direction,
+                        radius: segs[m].radius,
+                    },
+                    section: x,
+                    s: p.path().s_mid[i],
+                    sign,
+                };
+                for (j, e) in row_at(&at.obs, &segs, &p.cols, p.k).iter().enumerate() {
+                    assert_eq!(bits(*e), bits(z.get(m, j)), "Z ({m}, {j})");
+                }
+                let (c, sn, r) = p.sample(&at, &sources);
+                assert_eq!(c.to_bits(), v.cos_vec[m].to_bits(), "cos {m}");
+                assert_eq!(sn.to_bits(), v.sin_vec[m].to_bits(), "sin {m}");
+                assert_eq!(bits(r), bits(v.rhs[m]), "rhs {m}");
+                // The transverse term, as the last target of the section's pass.
+                let mut targets = ends.targets(p.path(), &pieces, &p.midpoints);
+                targets.push(ends.target(&at));
+                let (rows, _) = section_corner(&segs, &p.cols, &ends.frame, p.k, &targets)
+                    .expect("a bent path has the term");
+                for (j, e) in rows.last().expect("a row").iter().enumerate() {
+                    // An entry that is zero is not in the list.
+                    let want = if e.norm() > 0.0 {
+                        checked += 1;
+                        e * sign
+                    } else {
+                        Complex64::new(0.0, 0.0)
+                    };
+                    assert_eq!(bits(want), bits(corner[m][j]), "Q ({m}, {j})");
+                }
+            }
+        }
+        assert!(checked > 100, "{checked} entries of the transverse term");
+    }
+}
+
+/// R1's wire with its upper 7 segments turned by `theta` in the x–z plane, 14 below.
+fn nudged(theta: f64, reversed: bool) -> String {
+    const NODE: f64 = 1.784_478_933_333;
+    const UPPER: f64 = 3.568_957_866_667;
+    let (x, z) = (UPPER * theta.sin(), NODE + UPPER * theta.cos());
+    let upper = if reversed {
+        format!("{x:.15} 0 {z:.15} 0 0 {NODE:.12}")
+    } else {
+        format!("0 0 {NODE:.12} {x:.15} 0 {z:.15}")
+    };
+    format!("GW 1 14 0 0 -5.3534368 0 0 {NODE:.12} 0.001\nGW 2 7 {upper} 0.001\n")
+}
+
+/// A7, PR 8 spec §7: the wire bent through collinearity, two feeds.
+///
+/// - N1: below the angle at which the solve sees two sections, Z does not move.
+/// - N2: it does not step where the second section appears. The pulse basis does, by
+///   0.111 and 0.553 Ω, and is asserted to: the clause can fail.
+/// - N3: from there to 0.03 rad it is never further from the straight wire than the
+///   pulse basis is.
+/// - N4: a bend to either side, and the upper card written from its tip, answer alike.
+/// - N5: printed, not judged: 0.1 rad, and the bend's own effect in both bases.
+#[test]
+fn a_vanishing_bend_is_the_straight_wire() {
+    const ANGLES: [f64; 15] = [
+        1e-7, 5e-7, 9e-7, 1.1e-6, 2e-6, 1e-5, 4e-5, 5e-5, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 0.1,
+    ];
+    for (feed, pulse_step) in [((1, 11), 0.111), ((1, 14), 0.553)] {
+        let lin = |t: f64, rev: bool| solve(&nudged(t, rev), feed, HallenBasis::Linear);
+        let pulse = |t: f64| solve(&nudged(t, false), feed, HallenBasis::Pulse);
+        let (l0, p0) = (lin(0.0, false), pulse(0.0));
+        if feed == (1, 11) {
+            // Known pass: two collinear cards are R1, the route table's recorded value.
+            let r1 = Complex64::new(79.178_763_296_679_24, 44.968_635_845_973_98);
+            println!("theta = 0 against R1: {:.2e} Ω", (l0 - r1).norm());
+            assert!((l0 - r1).norm() < 1e-5, "{l0} against R1's {r1}");
+        }
+        let tol4 = |z: Complex64| 1e-6 + 1e-9 * z.norm();
+        let mut n4 = (l0 - lin(0.0, true)).norm();
+        assert!(n4 <= tol4(l0), "N4 at 0: {n4:e}");
+        let mut l = Vec::new();
+        let mut p = Vec::new();
+        for t in ANGLES {
+            let z = lin(t, false);
+            for other in [lin(-t, false), lin(t, true), lin(-t, true)] {
+                let apart = (z - other).norm();
+                assert!(apart <= tol4(z), "N4 {feed:?} at {t:e}: {apart:e} Ω");
+                n4 = n4.max(apart);
+            }
+            println!(
+                "{feed:?} theta {t:7.1e}: D linear {:.3e}, pulse {:.3e} Ω",
+                (z - l0).norm(),
+                (pulse(t) - p0).norm()
+            );
+            l.push(z);
+            p.push(pulse(t));
+        }
+        let at = |t: f64| ANGLES.iter().position(|a| *a == t).expect("in the series");
+        let n1 = (0..=at(4e-5))
+            .map(|i| (l[i] - l0).norm())
+            .fold(0.0, f64::max);
+        let step = |z: &[Complex64]| (z[at(5e-5)] - z[at(4e-5)]).norm();
+        println!(
+            "{feed:?} N1 {n1:.2e}, N2 {:.2e} (pulse {:.4}), N4 {n4:.2e} Ω",
+            step(&l),
+            step(&p)
+        );
+        for t in [1e-3, 1e-2, 3e-2, 0.1] {
+            let bend = |z: &[Complex64]| (z[at(t)] - z[at(5e-5)]).norm();
+            println!(
+                "{feed:?} N5 the bend's effect at {t:.0e}: linear {:.4e}, pulse {:.4e} Ω, ratio {:.3}",
+                bend(&l),
+                bend(&p),
+                bend(&l) / bend(&p)
+            );
+        }
+        assert!(n1 <= 1e-5, "N1 {feed:?}: {n1:e} Ω");
+        assert!(step(&l) <= 1e-5, "N2 {feed:?}: {:e} Ω", step(&l));
+        assert!(
+            step(&p) > 1e-5 && (step(&p) - pulse_step).abs() < 2e-3,
+            "N2 on the pulse basis is its known step: {}",
+            step(&p)
+        );
+        for i in at(5e-5)..=at(3e-2) {
+            let (dl, dp) = ((l[i] - l0).norm(), (p[i] - p0).norm());
+            assert!(
+                dl <= dp,
+                "N3 {feed:?} at {:e}: {dl} against {dp}",
+                ANGLES[i]
+            );
+        }
+    }
+}

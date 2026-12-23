@@ -16,9 +16,30 @@
 //! they take the place of the pulse basis's free-end rows. The system is solved by
 //! [`crate::linear::solve_hallen_linear`].
 //!
+//! # A bent path
+//!
+//! Hallén's equation holds on each straight section with its own constants `(C, D)` and
+//! the transverse term of the sources not parallel to it (`crate::corner`), here in its
+//! hat form. A hat spans a bend as it spans any other piece boundary, so the current is
+//! continuous there by construction. The two rows a bend needs are conditions on the
+//! potentials at the node, between the section `a` before it and `b` after it:
+//!
+//! 1. the scalar potential is the same from both sides (the pulse basis's row);
+//! 2. the vector potential is one vector seen along two tangents:
+//!    `A·t̂_a − A·t̂_b` from the currents is the same difference of the two sections'
+//!    Hallén forms.
+//!
+//! With `t̂_a = t̂_b` the pair gives `C_a = C_b` and `D_a = D_b`, and what is left is the
+//! straight wire's system: a vanishing bend is the straight wire, where the pulse
+//! basis's continuity row steps by up to 0.55 Ω (PR 8 spec §2.3, §7). A feed, load or
+//! port beside a bend needs no rule of its own (FND-270, FND-278 are the pulse row's).
+//!
+//! # One of each
+//!
 //! Every row is one [`Site`], a point on the path with the tangent it is seen along:
-//! its entries are [`row_at`]'s, its `cos`, `sin` and source term
-//! [`PathLinear::sample`]'s, so no kind of row can be integrated or sampled two ways. A
+//! its entries are [`row_at`]'s, its transverse term [`section_corner`]'s, its `cos`,
+//! `sin` and source term [`PathLinear::sample`]'s, so no kind of row can be integrated
+//! or sampled two ways. A
 //! load, an `EX 4` source and a network port are each a gap at a piece's midpoint, a
 //! node of this basis (PR 7), and enter through
 //! [`crate::excitation::path_gap_entry`], the function the pulse basis's path vectors
@@ -27,6 +48,7 @@
 use num_complex::Complex64;
 
 use crate::constants::C0;
+use crate::corner::SectionFrame;
 use crate::excitation::HallenRhs;
 use crate::geometry::{ConductorPath, Segment};
 use crate::hallen_session::{HallenSessionError, ResidualRow};
@@ -117,18 +139,175 @@ pub(crate) struct ExtraRow {
 
 /// The one path of `segs` the linear route solves, or the slug of what it is instead:
 /// `several-conductors` for anything but one open chain of two or more pieces (user
-/// decision D1 of 2026-12-21: no family of several is registered).
+/// decision D1 of 2026-12-21: no family of several is registered), and
+/// `one-segment-section` for a chain with a straight section of a single piece, one
+/// collocation point for two constants (PR 8 decision D7: unexamined, so refused).
 pub(crate) fn linear_path(segs: &[Segment]) -> Result<ConductorPath, &'static str> {
     let mut paths = crate::geometry::build_conductor_paths(segs).unwrap_or_default();
     match paths.pop() {
         Some(p) if paths.is_empty() && p.segs.len() >= 2 => {
-            if crate::hallen_session::section_starts(segs, &p).len() > 2 {
-                return Err("conductor-paths");
+            let starts = crate::hallen_session::section_starts(segs, &p);
+            if crate::hallen_session::sections_fit(&starts) {
+                Ok(p)
+            } else {
+                Err("one-segment-section")
             }
-            Ok(p)
         }
         _ => Err("several-conductors"),
     }
+}
+
+/// The site at position `i`'s midpoint (`side` 0), entry (−1) or exit (+1), seen along
+/// the walk.
+fn site_at(
+    segs: &[Segment],
+    path: &ConductorPath,
+    section_of: &[usize],
+    i: usize,
+    side: f64,
+) -> Site {
+    let sg = &segs[path.segs[i]];
+    let sign = path.signs[i];
+    let point = if side == 0.0 {
+        sg.midpoint
+    } else if side * sign > 0.0 {
+        sg.end
+    } else {
+        sg.start
+    };
+    Site {
+        obs: Observer {
+            point,
+            dir: sg.direction.map(|d| d * sign),
+            radius: sg.radius,
+        },
+        section: section_of[path.segs[i]],
+        s: path.s_mid[i] + side * sg.length / 2.0,
+        sign: 1.0,
+    }
+}
+
+/// A section between its two ends: the frame its transverse term is measured in, and
+/// the end that is not its reference.
+struct SectionEnds {
+    frame: SectionFrame,
+    other: Site,
+}
+
+impl SectionEnds {
+    /// What [`section_corner`] asks of a site of this section.
+    fn target(&self, at: &Site) -> (f64, f64) {
+        (self.frame.dir * (at.s - self.frame.s_ref), at.obs.radius)
+    }
+
+    /// The section's midpoints, then its other end.
+    fn targets(
+        &self,
+        path: &ConductorPath,
+        pieces: &std::ops::Range<usize>,
+        midpoints: &[Site],
+    ) -> Vec<(f64, f64)> {
+        path.segs[pieces.clone()]
+            .iter()
+            .map(|&m| &midpoints[m])
+            .chain([&self.other])
+            .map(|at| self.target(at))
+            .collect()
+    }
+}
+
+/// Section `x` of the path: referenced at its start node, the first at its end node, so
+/// that a tip is never a reference.
+fn section_ends(
+    segs: &[Segment],
+    path: &ConductorPath,
+    section_of: &[usize],
+    starts: &[usize],
+    x: usize,
+) -> SectionEnds {
+    let (first, last) = (starts[x], starts[x + 1] - 1);
+    let site = |i: usize, side: f64| site_at(segs, path, section_of, i, side);
+    let (reference, other) = if x == 0 {
+        (site(last, 1.0), site(first, -1.0))
+    } else {
+        (site(first, -1.0), site(last, 1.0))
+    };
+    let origin = (reference.s, reference.obs.point, site(first, 0.0).obs.dir);
+    SectionEnds {
+        frame: crate::hallen_session::path_frame(segs, path, first..last + 1, origin),
+        other,
+    }
+}
+
+/// The transverse term of one straight section, in its hat form, at `targets`: per
+/// target `(t, radius)` — `t` from the section's reference node, the observer's radius
+/// — the row `∫ F(s″) cos k(s − s″) ds″` over the columns, from the reference to the
+/// target along the walk; and beside them the last target's row with the kernel
+/// `sin k(s − s″)`, what the scalar potential takes at a node (`crate::corner`).
+///
+/// `None` where every piece is parallel to the section: a straight path has no such
+/// term. One pass per source piece serves every target of one radius
+/// ([`crate::corner::running_hat_cs`]); which other targets are in the list does not
+/// enter a value's bits. The passes run across the rayon pool from
+/// [`crate::section_graph::CORNER_PARALLEL_MIN_ROWS`] pieces.
+fn section_corner(
+    segs: &[Segment],
+    cols: &[HatColumn],
+    frame: &SectionFrame,
+    k: f64,
+    targets: &[(f64, f64)],
+) -> Option<(Vec<Vec<Complex64>>, Vec<Complex64>)> {
+    use rayon::prelude::*;
+    let zero = Complex64::new(0.0, 0.0);
+    let ts: Vec<f64> = targets.iter().map(|t| t.0).collect();
+    let mut radii: Vec<f64> = Vec::new();
+    for &(_, a) in targets {
+        if !radii.contains(&a) {
+            radii.push(a);
+        }
+    }
+    // Per source piece: the cos-kernel values of its three unit weights at each target,
+    // and the last target's with the sin kernel.
+    type Units = (Vec<[Complex64; 3]>, [Complex64; 3]);
+    let pass = |src: &Segment| -> Option<Units> {
+        if crate::corner::parallel(frame.tan, src) {
+            return None;
+        }
+        let mut cos = vec![[zero; 3]; targets.len()];
+        let mut sin = [zero; 3];
+        for &a in &radii {
+            let pairs = crate::corner::running_hat_cs(frame, src, k, a, &ts);
+            for (i, (&(t, radius), pair)) in targets.iter().zip(pairs).enumerate() {
+                if radius == a {
+                    cos[i] = pair.map(|p| crate::corner::cos_kernel(frame.dir, t, p, k));
+                    sin = pair.map(|p| crate::corner::sin_kernel(t, p, k));
+                }
+            }
+        }
+        Some((cos, sin))
+    };
+    let units: Vec<Option<Units>> = if segs.len() >= crate::section_graph::CORNER_PARALLEL_MIN_ROWS
+    {
+        segs.par_iter().map(pass).collect()
+    } else {
+        segs.iter().map(pass).collect()
+    };
+    if units.iter().all(Option::is_none) {
+        return None;
+    }
+    let mut cos = vec![vec![zero; segs.len()]; targets.len()];
+    let mut sin = vec![zero; segs.len()];
+    for (j, col) in cols.iter().enumerate() {
+        for &(p, w) in col {
+            if let Some((c, s)) = &units[p] {
+                for (row, unit) in cos.iter_mut().zip(c) {
+                    row[j] += crate::corner::weighted(unit, w);
+                }
+                sin[j] += crate::corner::weighted(s, w);
+            }
+        }
+    }
+    Some((cos, sin))
 }
 
 /// The linear route at one frequency: every solve of it — the deck's own response, each
@@ -149,8 +328,14 @@ pub(crate) struct PathLinear<'a> {
     section_of: Vec<usize>,
     /// The midpoint of each piece, by deck index.
     midpoints: Vec<Site>,
-    /// The free tips, in walk order, and their rows' entries, loads included.
+    /// The transverse term of the midpoint rows, `(row, column, value)` in deck order.
+    corner: Vec<(usize, usize, Complex64)>,
+    /// The free tips, in walk order, and their rows' entries, loads and transverse term
+    /// included.
     tips: [(Site, Vec<Complex64>); 2],
+    /// The two rows at each bend, in walk order. No source, load or port enters them:
+    /// its term is one function along the path, continuous at the node with its slope.
+    nodes: Vec<ExtraRow>,
 }
 
 impl<'a> PathLinear<'a> {
@@ -175,31 +360,15 @@ impl<'a> PathLinear<'a> {
         let origin = (path.s_mid[0] + path.s_mid[n - 1]) / 2.0;
         path.s_mid.iter_mut().for_each(|s| *s -= origin);
         let cols = hat_columns(segs, &path);
-        let section_of = vec![0; segs.len()];
-
-        // The site at position `i`'s midpoint (0), entry (−1) or exit (+1), along the
-        // walk.
-        let site = |i: usize, side: f64| {
-            let sg = &segs[path.segs[i]];
-            let sign = path.signs[i];
-            let point = if side == 0.0 {
-                sg.midpoint
-            } else if side * sign > 0.0 {
-                sg.end
-            } else {
-                sg.start
-            };
-            Site {
-                obs: Observer {
-                    point,
-                    dir: sg.direction.map(|d| d * sign),
-                    radius: sg.radius,
-                },
-                section: section_of[path.segs[i]],
-                s: path.s_mid[i] + side * sg.length / 2.0,
-                sign: 1.0,
+        let starts = crate::hallen_session::section_starts(segs, &path);
+        let mut section_of = vec![0; segs.len()];
+        for (x, w) in starts.windows(2).enumerate() {
+            for &m in &path.segs[w[0]..w[1]] {
+                section_of[m] = x;
             }
-        };
+        }
+
+        let site = |i: usize, side: f64| site_at(segs, &path, &section_of, i, side);
         let mut midpoints = vec![site(0, 0.0); segs.len()];
         for (i, &m) in path.segs.iter().enumerate() {
             midpoints[m] = Site {
@@ -208,7 +377,7 @@ impl<'a> PathLinear<'a> {
                 ..site(i, 0.0)
             };
         }
-        let tips = [site(0, -1.0), site(n - 1, 1.0)].map(|t| {
+        let mut tips = [site(0, -1.0), site(n - 1, 1.0)].map(|t| {
             let mut row = row_at(&t.obs, segs, &cols, k);
             for (p, &z_load) in loads.iter().enumerate().take(n) {
                 if z_load != Complex64::new(0.0, 0.0) {
@@ -217,6 +386,81 @@ impl<'a> PathLinear<'a> {
             }
             (t, row)
         });
+
+        // Each section's transverse term, referenced at its start node, the first
+        // section's at its end node: at the midpoints and at the section's other end,
+        // which is a tip or the next bend. A node referenced from both sides has no
+        // entry in `far`.
+        let zero = Complex64::new(0.0, 0.0);
+        let mut corner = Vec::new();
+        let mut far: Vec<Option<(Vec<Complex64>, Vec<Complex64>)>> = Vec::new();
+        let last = starts.len() - 2;
+        for (x, w) in starts.windows(2).enumerate() {
+            let ends = section_ends(segs, &path, &section_of, &starts, x);
+            let targets = ends.targets(&path, &(w[0]..w[1]), &midpoints);
+            let Some((mut rows, sin)) = section_corner(segs, &cols, &ends.frame, k, &targets)
+            else {
+                far.push(None);
+                continue;
+            };
+            let end = rows.pop().expect("the section's other end");
+            for (&m, row) in path.segs[w[0]..w[1]].iter().zip(&rows) {
+                let sign = midpoints[m].sign;
+                corner.extend(
+                    (0..segs.len())
+                        .filter(|&j| row[j] != zero)
+                        .map(|j| (m, j, row[j] * sign)),
+                );
+            }
+            for (at, tip) in [(0, 0), (last, 1)] {
+                // One section alone has no transverse term at all.
+                if x == at {
+                    for (e, c) in tips[tip].1.iter_mut().zip(&end) {
+                        *e += c;
+                    }
+                }
+            }
+            far.push((x > 0 && x < last).then_some((end, sin)));
+        }
+
+        let mut nodes = Vec::new();
+        for (a, &start) in starts[1..=last].iter().enumerate() {
+            let (before, after) = (site(start - 1, 1.0), site(start, -1.0));
+            // One node, one radius: with one tangent the two rows below are then equal.
+            let radius = (before.obs.radius + after.obs.radius) / 2.0;
+            let seen = |dir: [f64; 3]| {
+                let obs = Observer {
+                    point: before.obs.point,
+                    dir,
+                    radius,
+                };
+                row_at(&obs, segs, &cols, k)
+            };
+            let mut jump: Vec<Complex64> = seen(before.obs.dir)
+                .iter()
+                .zip(seen(after.obs.dir))
+                .map(|(p, q)| p - q)
+                .collect();
+            let mut potential = vec![zero; segs.len()];
+            // Section `a`'s term where it is not referenced here.
+            if let Some((cos, sin)) = &far[a] {
+                for (e, c) in jump.iter_mut().zip(cos) {
+                    *e += c;
+                }
+                potential.clone_from(sin);
+            }
+            let (sin, cos) = (k * before.s).sin_cos();
+            nodes.push(ExtraRow {
+                row: potential,
+                terms: vec![(a, sin, -cos), (a + 1, -sin, cos)],
+                rhs: zero,
+            });
+            nodes.push(ExtraRow {
+                row: jump,
+                terms: vec![(a, cos, sin), (a + 1, -cos, -sin)],
+                rhs: zero,
+            });
+        }
         Ok(Self {
             segs,
             k,
@@ -224,8 +468,16 @@ impl<'a> PathLinear<'a> {
             cols,
             section_of,
             midpoints,
+            corner,
             tips,
+            nodes,
         })
+    }
+
+    /// The transverse term of the midpoint rows: what the solve and the residual add to
+    /// the matrix ([`crate::hallen_session::ResidualInputs::corner`]).
+    pub(crate) fn corner(&self) -> &[(usize, usize, Complex64)] {
+        &self.corner
     }
 
     /// The path the route solves on, in its own frame: what the loads are stamped on.
@@ -286,8 +538,8 @@ impl<'a> PathLinear<'a> {
         out
     }
 
-    /// The rows beyond the matrix's for the delta gaps `sources`: the two tip rows, in
-    /// walk order.
+    /// The rows beyond the matrix's for the delta gaps `sources`: the two tip rows, then
+    /// the two rows of each bend, in walk order.
     pub(crate) fn extra_rows(&self, sources: &[(usize, Complex64)]) -> Vec<ExtraRow> {
         self.tips
             .iter()
@@ -299,12 +551,17 @@ impl<'a> PathLinear<'a> {
                     rhs,
                 }
             })
+            .chain(self.nodes.iter().cloned())
             .collect()
     }
 
     /// The residual's row grouping ([`crate::hallen_session::ResidualInputs::grouping`]).
     pub(crate) fn grouping(&self) -> Result<Vec<(usize, usize)>, Vec<usize>> {
-        Ok(vec![(0, self.segs.len() - 1)])
+        if self.path.is_trivial(self.segs) {
+            Ok(vec![(0, self.segs.len() - 1)])
+        } else {
+            Err(self.section_of.clone())
+        }
     }
 
     /// The response to the delta gaps `sources` (segment, volts); `z` is the linear
@@ -324,7 +581,7 @@ impl<'a> PathLinear<'a> {
         }
         let v = self.midpoint_vectors(sources);
         let extra = self.extra_rows(sources);
-        let sol = crate::linear::solve_hallen_linear(z, &v, &self.section_of, &extra)
+        let sol = crate::linear::solve_hallen_linear(z, &v, &self.section_of, &self.corner, &extra)
             .map_err(HallenSessionError::Solve)?;
         let c = &sol.c_hom_per_wire;
         let sections = c.len() / 2;
@@ -371,6 +628,10 @@ pub(crate) struct LinearResponse {
     /// The rows beyond the matrix's, as solved ([`PathLinear::extra_rows`]).
     pub(crate) extra_rows: Vec<ResidualRow>,
 }
+
+#[cfg(test)]
+#[path = "hallen_linear_path_tests.rs"]
+mod path_tests;
 
 #[cfg(test)]
 mod tests {
@@ -746,7 +1007,7 @@ mod tests {
             let (_, c, s) = t.terms[0];
             t.rhs = hom(c, s);
         }
-        let err = solve_hallen_linear(&z, &v, &p.section_of, &tips);
+        let err = solve_hallen_linear(&z, &v, &p.section_of, &p.corner, &tips);
         assert!(
             matches!(err, Err(SolveError::ExcitationInHomogeneousSpan)),
             "{:?}",
