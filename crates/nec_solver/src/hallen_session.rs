@@ -3414,6 +3414,44 @@ mod basis_tests {
         }
     }
 
+    /// Every committed deck of the Hallén gate's reserved classes is refused by the slug
+    /// its class names (PR 9 spec §8.2). The gate never starts these rows under the
+    /// linear basis before their one run, so this is where their refusal is checked, and
+    /// it only classifies: `linear_unimplemented` reads the geometry and solves nothing.
+    /// A route PR moves its classes out of this list when it drops the slug.
+    #[test]
+    fn every_reserved_gate_row_is_refused_by_its_class() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../apps/nec-cli/tests/data/hallen-gate");
+        let rows: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("rows.json")).expect("rows.json"),
+        )
+        .expect("json");
+        let mut seen = std::collections::BTreeMap::new();
+        for r in rows["rows"].as_array().expect("rows") {
+            let class = r["class"].as_str().expect("class");
+            let Some(want) = crate::reserved_classes::reserved_slug(class) else {
+                continue;
+            };
+            let deck = r["deck"].as_str().expect("deck");
+            let text = std::fs::read_to_string(dir.join(deck)).expect("the deck");
+            assert_eq!(slug(&text), Some(want), "{}: class {class}", r["id"]);
+            *seen.entry(class.to_string()).or_insert(0) += 1;
+        }
+        let total: i32 = seen.values().sum();
+        assert!(total >= 20, "{seen:?}");
+        for class in [
+            "plane-wave",
+            "ground-contact",
+            "ground-image",
+            "ground-finite",
+            "junction",
+            "radius-step",
+        ] {
+            assert!(seen.contains_key(class), "{class}: {seen:?}");
+        }
+    }
+
     /// A topology the conductor paths and the graph both refuse.
     const TEE: &str = "CE\nGW 1 20 0 0 0 0 0 5 0.001\nGW 2 10 0 0 5 2.5 0 5 0.001\n\
          GW 3 1 0 0 5 -0.5 0 5 0.001\nGW 4 5 -0.5 0 5 -0.5 0 6 0.001\nGE 0\n\

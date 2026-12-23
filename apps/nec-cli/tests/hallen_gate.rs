@@ -67,6 +67,13 @@
 //! expected to solve: red, the registration awaits its one run. Named and expected to
 //! refuse: red, nothing is run. Once the result is committed the rows run like any
 //! other.
+//!
+//! **The reserved classes** (PR 9a; PR 9 spec §8.2, §16). The rule above holds for every
+//! row of a class in [`RESERVED_CLASSES`] whether or not a registration lists it: a
+//! reserved row that no registration lists is never started, by any name. That these
+//! rows still refuse is checked in process, by classification (`nec_solver`'s
+//! `every_reserved_gate_row_is_refused_by_its_class` and, for the Sommerfeld rows,
+//! `nec-cli`'s `the_reserved_sommerfeld_rows_are_refused_by_the_parser`).
 
 use num_complex::Complex64 as C;
 use std::collections::{BTreeMap, BTreeSet};
@@ -77,6 +84,10 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 mod common;
+
+#[path = "../../../crates/nec_solver/tests/support/reserved_classes.rs"]
+mod reserved_classes;
+use reserved_classes::{reserved_slug, RESERVED_CLASSES};
 
 const RUN_TIMEOUT: Duration = Duration::from_secs(120);
 /// `d_ohm` and `bound_ohm` in `expected-red.toml` and the exception file's pinned
@@ -103,11 +114,26 @@ const P7_CLASSES: [&str; 3] = ["load-lumped", "load-distributed", "current-sourc
 /// `straight` from PR 8a on (PR 8 spec §5.2 item 1).
 const P8_CLASS: &str = "bend";
 
-/// Whether a row is under a registered prediction (H1, P7 or P8), by its class; test
-/// 13 pins that `holdout.toml`'s registrations list exactly these rows.
+/// Whether a row is under the one-run rule, by its class: a registered prediction's
+/// (H1, P7 or P8) or a reserved class (PR 9a), whose registration may still be to come.
+/// Test 13 pins `holdout.toml`'s registrations against it.
 fn registered(row: &Row) -> bool {
-    row.class == HOLDOUT || P7_CLASSES.contains(&row.class.as_str()) || row.class == P8_CLASS
+    row.class == HOLDOUT
+        || P7_CLASSES.contains(&row.class.as_str())
+        || row.class == P8_CLASS
+        || reserved_slug(&row.class).is_some()
 }
+
+/// The reserved classes no registration in `holdout.toml` lists yet; test 13 pins it.
+const UNLISTED_CLASSES: [&str; 7] = [
+    "plane-wave",
+    "ground-contact",
+    "ground-image",
+    "ground-finite",
+    "junction",
+    "radius-step",
+    "array",
+];
 
 fn data_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/hallen-gate")
@@ -222,9 +248,16 @@ fn registration_of<'a>(g: &'a Gate, id: &str) -> Option<&'a Registration> {
         .find(|r| r.rows.iter().any(|x| x == id))
 }
 
-/// The registration that lists a row and has no result yet.
-fn awaiting<'a>(g: &'a Gate, id: &str) -> Option<&'a Registration> {
-    registration_of(g, id).filter(|r| !r.resulted)
+/// Whether the linear pass may start `fnec` on a row (PR 8 spec §8.2, PR 9 spec §8.2):
+/// always, for a row no prediction covers; else only once its registration has a result,
+/// or as the one run of that registration on a row expected to solve. A row of a covered
+/// class that no registration lists may not be started at all.
+fn may_start(g: &Gate, row: &Row, one_run: Option<&str>) -> bool {
+    match registration_of(g, &row.id) {
+        Some(h) if h.resulted => true,
+        Some(h) => one_run == Some(h.id.as_str()) && linear_expect(row) == Expect::Solve,
+        None => !registered(row),
+    }
 }
 
 fn read(path: &Path) -> String {
@@ -668,13 +701,13 @@ fn linear_expect(row: &Row) -> Expect {
         "straight" | "short-conductor" | HOLDOUT => Expect::Solve,
         // PR 7 (spec §4.2 item 3): loads and current sources on one conductor.
         "load-lumped" | "load-distributed" | "current-source" => Expect::Solve,
-        "plane-wave" => Expect::Refuse("plane-wave"),
-        "ground-contact" => Expect::Refuse("pec-contact"),
-        "ground-image" | "ground-finite" => Expect::Refuse("ground-image"),
         // PR 8b (PR 8 spec §8.2): one bent conductor.
         P8_CLASS => Expect::Solve,
-        "junction" | "radius-step" => Expect::Refuse("section-graph"),
-        other => panic!("{}: class {other:?} has no linear expectation", row.id),
+        // PR 9: the PR that implements a route flips its classes here.
+        other => match reserved_slug(other) {
+            Some(slug) => Expect::Refuse(slug),
+            None => panic!("{}: class {other:?} has no linear expectation", row.id),
+        },
     }
 }
 
@@ -754,24 +787,40 @@ fn solve_linear(
     (out, errs)
 }
 
-/// The rows the linear pass runs: every row, less the registered rows under `defer`,
-/// and less the rows of a registration without a result unless `one_run` names it and
-/// they are expected to solve (PR 8 spec §8.2).
+/// The rows the linear pass runs: every row that [`may_start`], less the registered
+/// rows under `defer`.
 fn linear_pass_rows<'a>(g: &'a Gate, defer: bool, one_run: Option<&str>) -> Vec<&'a Row> {
     g.rows
         .iter()
         .filter(|r| !(defer && registered(r)))
-        .filter(|r| match awaiting(g, &r.id) {
-            None => true,
-            Some(h) => one_run == Some(h.id.as_str()) && linear_expect(r) == Expect::Solve,
-        })
+        .filter(|r| may_start(g, r, one_run))
         .collect()
 }
 
-/// What the linear pass says of the registrations without a result (PR 8 spec §8.2):
-/// the lines to print, and the failures.
+/// What the linear pass says of the registrations without a result (PR 8 spec §8.2),
+/// and of the reserved classes with a row no registration lists (PR 9 spec §8.2): the
+/// lines to print, and the failures.
 fn one_run_state(g: &Gate, one_run: Option<&str>) -> (Vec<String>, Vec<String>) {
     let (mut notes, mut errs) = (Vec::new(), Vec::new());
+    for &(class, _) in RESERVED_CLASSES {
+        let unlisted: Vec<&Row> = g
+            .rows
+            .iter()
+            .filter(|r| r.class == class && registration_of(g, &r.id).is_none())
+            .collect();
+        if unlisted.is_empty() {
+            continue;
+        }
+        notes.push(format!(
+            "RESERVED ({class}: {} rows, no registration; refusal not run)",
+            unlisted.len()
+        ));
+        if unlisted.iter().any(|r| linear_expect(r) == Expect::Solve) {
+            errs.push(format!(
+                "{class}: rows expected to solve and no registration lists them"
+            ));
+        }
+    }
     for h in g.registrations.iter().filter(|h| !h.resulted) {
         let solve = g
             .rows
@@ -3017,7 +3066,7 @@ fn the_registrations_are_listed_and_guarded() {
     assert_eq!(listed(&p8).len(), 16, "P8 registers the sixteen rows");
     assert_eq!(
         seen,
-        ids(&|r: &Row| registered(r)),
+        ids(&|r: &Row| registered(r) && !UNLISTED_CLASSES.contains(&r.class.as_str())),
         "registered() against the lists"
     );
     assert!(g
@@ -3374,7 +3423,8 @@ fn a_claimed_row_without_a_linear_value_fails() {
     };
     let (all, ran_deferred) = (ran(false), ran(true));
     for r in &g.rows {
-        let held = awaiting(&g, &r.id).is_some();
+        let resulted = registration_of(&g, &r.id).is_some_and(|h| h.resulted);
+        let held = registered(r) && !resulted;
         assert_eq!(all.contains(&r.id), !held, "{}: run by the pass", r.id);
         assert_eq!(
             ran_deferred.contains(&r.id),
@@ -3456,22 +3506,23 @@ fn a_claimed_row_without_a_linear_value_fails() {
 /// Test 18: the rows of a registration without a result are not run in the linear pass
 /// unless `HALLEN_GATE_ONE_RUN` names it (PR 8 spec §8.2): the four cells of its table,
 /// a registration with a result, and a name that fits none. On the row filter with an
-/// injected registration; nothing here starts `fnec`.
+/// injected registration; nothing here starts `fnec`. Rows of a reserved class that no
+/// registration lists are test 19's.
 #[test]
 fn an_unresulted_registration_is_not_run_without_its_name() {
     const ID: &str = "INJECTED";
-    // The outcome table refuses the one kind and solves the other; neither row is
-    // under a committed registration.
+    // The outcome table refuses the one kind and solves the other. The injected
+    // registration is the only one that lists them.
     let refuse = ["F11.U.n15", "F11.T27.n15"];
     let solve = ["F1.U.n11", "F1.T27.n11"];
     let state = |rows: [&str; 2], resulted: bool, one_run: Option<&str>| {
         let mut g = load();
         for id in rows {
-            assert!(registration_of(&g, id).is_none(), "{id} is registered");
             let r = g.rows.iter().find(|r| r.id == id).expect("row");
             assert_eq!(linear_expect(r) == Expect::Solve, rows == solve, "{id}");
         }
-        g.registrations.retain(|r| r.resulted);
+        g.registrations
+            .retain(|r| r.resulted && !rows.iter().any(|id| r.rows.iter().any(|x| x == id)));
         g.registrations.push(Registration {
             id: ID.into(),
             family: None,
@@ -3486,7 +3537,9 @@ fn an_unresulted_registration_is_not_run_without_its_name() {
             .collect();
         let others = g.rows.iter().filter(|r| !rows.contains(&r.id.as_str()));
         for r in others {
-            assert!(ran.contains(&r.id), "{}: not the registration's", r.id);
+            // The reserved rows without a result stay out of the pass (test 19).
+            let want = !registered(r) || registration_of(&g, &r.id).is_some();
+            assert_eq!(ran.contains(&r.id), want, "{}", r.id);
         }
         let must = linear_must_solve(&g, false, one_run);
         let n = rows.iter().filter(|id| ran.contains(**id)).count();
@@ -3495,6 +3548,10 @@ fn an_unresulted_registration_is_not_run_without_its_name() {
             if rows == solve { n } else { 0 }
         );
         let (notes, errs) = one_run_state(&g, one_run);
+        let notes: Vec<String> = notes
+            .into_iter()
+            .filter(|n| !n.starts_with("RESERVED"))
+            .collect();
         (n, notes, errs)
     };
     let none: Vec<String> = Vec::new();
@@ -3559,5 +3616,99 @@ fn an_unresulted_registration_is_not_run_without_its_name() {
             g.registrations.iter().any(|r| r.id == id && r.resulted),
             "{id} has its result"
         );
+    }
+}
+
+/// Test 19: no row of a reserved class is started in the linear pass without a result or
+/// `HALLEN_GATE_ONE_RUN` naming its registration (PR 9 spec §8.2, §16; the hazard PR 8a
+/// closed for F15). The classes are written here by hand, not read from the table under
+/// test. Real rows and one injected row per class, `array` before it has any; nothing
+/// here starts `fnec`.
+#[test]
+fn no_reserved_row_is_started_without_a_result_or_its_one_run() {
+    const CLASSES: [&str; 7] = [
+        "plane-wave",
+        "ground-contact",
+        "ground-image",
+        "ground-finite",
+        "junction",
+        "radius-step",
+        "array",
+    ];
+    let table: Vec<&str> = RESERVED_CLASSES.iter().map(|(c, _)| *c).collect();
+    assert_eq!(table, CLASSES);
+    let started = |g: &Gate, one_run: Option<&str>| -> BTreeSet<String> {
+        linear_pass_rows(g, false, one_run)
+            .iter()
+            .map(|r| r.id.clone())
+            .collect()
+    };
+    // Every committed row of these classes, whatever name the environment gives.
+    let mut g = load();
+    let reserved: BTreeSet<String> = g
+        .rows
+        .iter()
+        .filter(|r| CLASSES.contains(&r.class.as_str()))
+        .map(|r| r.id.clone())
+        .collect();
+    assert!(reserved.len() >= 20, "{reserved:?}");
+    let open: BTreeSet<String> = reserved
+        .iter()
+        .filter(|id| !registration_of(&g, id).is_some_and(|h| h.resulted))
+        .cloned()
+        .collect();
+    for name in [None, Some("H1"), Some("P8"), Some("array"), Some("")] {
+        let ran = started(&g, name);
+        let hit: Vec<&String> = open.iter().filter(|id| ran.contains(*id)).collect();
+        assert!(hit.is_empty(), "started under {name:?}: {hit:?}");
+    }
+
+    // One injected row per class, listed by nobody, then by an open registration, then
+    // by one with a result.
+    for class in CLASSES {
+        let id = format!("INJECTED.{class}");
+        g.rows.push(Row {
+            id: id.clone(),
+            family: "INJECTED".into(),
+            variant: "U".into(),
+            class: class.into(),
+            deck: String::new(),
+            args: Vec::new(),
+        });
+        for name in [None, Some("PX"), Some(class)] {
+            assert!(
+                !started(&g, name).contains(&id),
+                "{id}: started unlisted under {name:?}"
+            );
+        }
+        let (notes, _) = one_run_state(&g, None);
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.starts_with(&format!("RESERVED ({class}: "))),
+            "{class}: {notes:?}"
+        );
+        g.registrations.push(Registration {
+            id: "PX".into(),
+            family: None,
+            date: "2026-12-23".into(),
+            prediction: "injected".into(),
+            rows: vec![id.clone()],
+            resulted: false,
+        });
+        let refuses = linear_expect(g.rows.last().expect("a row")) != Expect::Solve;
+        assert!(
+            !started(&g, None).contains(&id),
+            "{id}: started without the name"
+        );
+        assert_eq!(
+            started(&g, Some("PX")).contains(&id),
+            !refuses,
+            "{id}: its one run, if the route solves"
+        );
+        g.registrations.last_mut().expect("PX").resulted = true;
+        assert!(started(&g, None).contains(&id), "{id}: after its result");
+        g.registrations.pop();
+        g.rows.pop();
     }
 }

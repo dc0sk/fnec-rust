@@ -2331,6 +2331,47 @@ mod tests {
     use nec_solver::validate::RunLoads;
     use num_complex::Complex64;
 
+    /// The Hallén gate's reserved Sommerfeld rows are refused by the argument parser
+    /// (PR 9 spec §8.2). The gate never starts them under the linear basis before their
+    /// one run, so their refusal is checked here, on each row's own arguments, and
+    /// nothing is solved. The same arguments with the pulse basis parse.
+    #[test]
+    fn the_reserved_sommerfeld_rows_are_refused_by_the_parser() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/data/hallen-gate/rows.json");
+        let rows: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).expect("rows.json")).expect("json");
+        let mut seen = 0;
+        for r in rows["rows"].as_array().expect("rows") {
+            let args = r["args"].as_array().expect("args");
+            if !args.iter().any(|a| a == "sommerfeld") {
+                continue;
+            }
+            seen += 1;
+            let line = |basis: &str| -> Vec<String> {
+                let mut v = vec!["fnec".to_string(), "--hallen-basis".into(), basis.into()];
+                v.extend(args.iter().map(|a| a.as_str().expect("an argument").into()));
+                v.push(r["deck"].as_str().expect("deck").into());
+                v
+            };
+            let err = match crate::cli_args::parse_args(&line("linear")) {
+                Err(e) => e,
+                Ok(_) => panic!("{}: accepted", r["id"]),
+            };
+            assert!(
+                err.contains("--hallen-basis linear is not implemented with --ground-solver"),
+                "{}: {err}",
+                r["id"]
+            );
+            assert!(
+                crate::cli_args::parse_args(&line("pulse")).is_ok(),
+                "{}: the pulse basis",
+                r["id"]
+            );
+        }
+        assert_eq!(seen, 2);
+    }
+
     /// FND-429: the record's floats are JSON a strict parser reads — a non-finite
     /// one `null`, never `NaN` — and `|Z|` of a finite impedance is finite even
     /// where `re² + im²` overflows.

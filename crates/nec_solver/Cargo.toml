@@ -27,6 +27,8 @@ proptest = "1"
 # same NecDeck/Segment pair a frontend actually holds. nec_parser depends only on
 # nec_model, so this adds no cycle.
 nec_parser = { workspace = true }
+# Reads the Hallén gate's rows.json: every reserved class is refused by its slug.
+serde_json = { workspace = true }
 
 [lints]
 workspace = true
