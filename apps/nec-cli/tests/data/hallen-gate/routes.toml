@@ -24,8 +24,8 @@
 # the distance between its two feeds' Z. `limit_ohm` holds
 # the linear Z to the row's `limit`. `r1_gap` (R10, R3b, R3t, R2p, R9w) is a bracket on abs(Z - Z_R1), both linear. `twin_linear`, where present, is the twin's own outcome. The slugs
 # are written by hand from the specs' tables (PR 4 sec. 4.1, PR 6 sec. 1.2, PR 7 sec. 1.2, PR 8 sec. 1.3), not blessed
-# from output. R11..R22, R3s, R5s and R5j have only flag outcomes: no pulse
-# spread, and `pulse_flag` is what `--hallen-basis pulse` must do (`solves`: exit 0 and
+# from output. R11..R22, R3s, R5s and R5j have only flag outcomes (R22 a linear
+# solve against its twin since PR 9d): no pulse spread, and `pulse_flag` is what `--hallen-basis pulse` must do (`solves`: exit 0 and
 # current_basis=pulse; `usage`: as above). `args` replaces `--exec cpu` for them.
 
 schema = 1
@@ -218,7 +218,7 @@ ref = "twin"
 diag = { ground = "pec" }
 twin_diag = { ground = "free" }
 pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 7.87e-8 }
-linear = { outcome = "refuse", route = "ground-image" }
+linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, recorded_ohm = 1.06e-9, diag = { ground = "pec" } }
 twin_linear = { outcome = "solve", feeds_ohm = 1e-5, diag = { ground = "free" } }
 
 [[route]]
@@ -322,10 +322,12 @@ linear = { outcome = "usage", text = "--hallen-basis applies to --solver hallen 
 
 [[route]]
 id = "R22"
-spelling = "DG-f: R6's wire over a finite GN 2 0 0 0 13 0.005, --ground-solver sommerfeld"
+spelling = "DG-f: R6's wire over a finite GN 2 0 0 0 13 0.005, --ground-solver sommerfeld; twin: it in three cards, 10 + 1 + 10"
 args = ["--exec", "cpu", "--ground-solver", "sommerfeld"]
+diag = { ground = "finite", gsolver = "sommerfeld-applied" }
 pulse_flag = { outcome = "solves" }
-linear = { outcome = "usage", text = "--hallen-basis linear is not implemented with --ground-solver sommerfeld (FND-504)" }
+# Refused as a usage error until PR 9d (#819).
+linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, recorded_ohm = 1.07e-8, diag = { ground = "finite", gsolver = "sommerfeld-applied" } }
 
 # The rows with several conductors (PR 9c; PR 9 spec sec. 17 item 7, 17.R R6): R3x, R3t,
 # R5p, R5g, R2p, R9w and R6's twin. None is one of the gate's arrays, by the content guard.

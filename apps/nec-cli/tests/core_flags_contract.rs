@@ -496,20 +496,12 @@ fn a_non_unicode_argument_is_a_usage_error_and_a_non_unicode_program_name_runs()
     );
 }
 
-/// FND-504: `--hallen-basis`'s four usage errors, exit 2 with the usage line.
+/// FND-504: `--hallen-basis`'s three usage errors, exit 2 with the usage line.
 #[test]
-fn the_hallen_basis_flag_has_four_usage_errors() {
+fn the_hallen_basis_flag_has_three_usage_errors() {
     let dipole = fixture_deck("dipole-freesp-51seg.nec");
     let dipole = dipole.to_str().unwrap();
-    // 0.10 λ up, not the gate's F14 at 0.25 λ: this becomes a solve when the usage error
-    // goes (PR 9 spec §15.14).
-    let ground = TempDeck::new(
-        "hallen-basis-sommerfeld.nec",
-        "CE\nGW 1 21 -5.35 0 2.14 5.35 0 2.14 0.001\nGE 0\nGN 2 0 0 0 13 0.005\n\
-         EX 0 1 11 0 1 0\nFR 0 1 0 0 14 0\nEN\n",
-    );
-    let ground = ground.path().to_str().unwrap().to_string();
-    let cases: [(&[&str], &str); 4] = [
+    let cases: [(&[&str], &str); 3] = [
         (
             &["--hallen-basis"],
             "missing value after --hallen-basis (expected: pulse|linear)",
@@ -521,16 +513,6 @@ fn the_hallen_basis_flag_has_four_usage_errors() {
         (
             &["--solver", "mpie", "--hallen-basis", "pulse", dipole],
             "--hallen-basis applies to --solver hallen only (got --solver mpie)",
-        ),
-        (
-            &[
-                "--ground-solver",
-                "sommerfeld",
-                "--hallen-basis",
-                "linear",
-                &ground,
-            ],
-            "--hallen-basis linear is not implemented with --ground-solver sommerfeld (FND-504)",
         ),
     ];
     for (args, text) in cases {

@@ -423,6 +423,13 @@ f13 = [
 f14_somm = "F14.U.n15.somm / n31.somm: d_fix 1.06 / 0.65 against C1 2.139 / 1.532, C3 4.228 / 2.279: pass, margin to C1 5.2 / 4.3 u"
 c4 = "C4' can fail only on the U rows, with a definite negative G error (below -0.52 % on F13, -0.46 % on F14)"
 
+[registered.result]
+date = "2026-12-23"
+result_commit = "280369c840cb3e3ce6a61535dd5335fea7ceb723"
+report_sha256 = "2760a0dda8cabffa18a039e6752522d00daa673beffc8447b5ebc1ca34c47c0f"
+values_sha256 = "a8c2018fc62f42acf0c1f5bf704db8c8649f09c9dc31765d0a8da5cf5f69b8e7"
+text = "The prediction holds: the six judged rows are green on C1, C2, C3 and C4', no waiver and no listing. d_fix 1.3030 / 0.7415 (F13.U n15, n31), 1.0383 / 0.4547 (F13.T27), 1.1614 / 0.6740 ohm (F14.U under Sommerfeld); margin to C1 5.2 / 4.4, 4.1 / 3.9 and 4.7 / 4.1 u; smallest margin to C3 F13.U.n31, 0.7415 < 2.330 (6.3 u). Each is nearer the limit than nec2c and pulse at the same mesh, and 4 to 31 % farther than the reported-only forecast. The two default-solver rows of F14, printed and judged against neither limit: 0.6920 / 1.1287 ohm from nec2c's GN 2 limit and 0.7350 / 0.2422 from its GN 0 limit (n15, n31), where pulse is 2.9067 / 0.9938 and 4.2376 / 2.2833; at n31 pulse is the nearer to GN 2, and C4' against GN 2 would be red on both. The other 214 rows did not move. Amendments made after the registration and before the run: a third development antenna over perfect ground, DG-v (bent), and FND-515's rule that a section's own pieces are no sources of its transverse term while their images are. DG-a, DG-s, DG-f and DG-v were solved first and are inside C1 at both meshes (1.126 / 0.691, 1.106 / 0.645, 1.073 / 0.634 and 1.026 / 0.548 ohm)."
+
 [[registered]]
 id = "P9W"
 date = "2026-12-23"

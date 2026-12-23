@@ -43,7 +43,8 @@
 //! `--hallen-basis linear`, subject `linear`, judged as a fix and always enforced: no
 //! red pair, no failure. A row's class says what the pass must see (`linear_expect`):
 //! the classes of separate conductors (several since PR 9c), straight or bent, in free
-//! space or standing on perfect ground (PR 9b), solve, labelled linear; every other is
+//! space, standing on perfect ground (PR 9b) or over a ground (PR 9d), under either
+//! ground solver, solve, labelled linear; every other is
 //! refused with its route's slug. The solved rows' values are pinned in
 //! `baseline-linear.json` (bless `HALLEN_GATE_BLESS=baseline-linear`, from a clean
 //! build of the commit it names) to the pulse baseline's tolerance.
@@ -77,9 +78,8 @@
 //! **The reserved classes** (PR 9a; PR 9 spec §8.2, §16). The rule above holds for every
 //! row of a class in [`RESERVED_CLASSES`] whether or not a registration lists it: a
 //! reserved row that no registration lists is never started, by any name. That these
-//! rows still refuse, or in `ground-contact`'s case no longer do, is checked in process, by classification (`nec_solver`'s
-//! `every_reserved_gate_row_is_refused_by_its_class` and, for the Sommerfeld rows,
-//! `nec-cli`'s `the_reserved_sommerfeld_rows_are_refused_by_the_parser`).
+//! rows still refuse, or no longer do once their route solves, is checked in process, by
+//! classification (`nec_solver`'s `every_reserved_gate_row_is_refused_by_its_class`).
 
 use num_complex::Complex64 as C;
 use std::collections::{BTreeMap, BTreeSet};
@@ -789,16 +789,11 @@ enum Expect {
     Solve,
     /// Refused by the session with this route slug.
     Refuse(&'static str),
-    /// Refused before the solve as a usage error (exit 2): Sommerfeld.
-    Usage,
 }
 
 /// The hand-written table of spec §3, by row class. A class it does not name panics:
 /// a new class must be placed here by hand, not defaulted.
 fn linear_expect(row: &Row) -> Expect {
-    if row.args.iter().any(|a| a == "sommerfeld") {
-        return Expect::Usage;
-    }
     match row.class.as_str() {
         "straight" | "short-conductor" | HOLDOUT => Expect::Solve,
         // PR 7 (spec §4.2 item 3): loads and current sources on one conductor.
@@ -810,6 +805,8 @@ fn linear_expect(row: &Row) -> Expect {
         "ground-contact" => Expect::Solve,
         // PR 9c: several conductors (P9A).
         "array" => Expect::Solve,
+        // PR 9d: over a ground, F14's Sommerfeld rows included (P9G).
+        "ground-image" | "ground-finite" => Expect::Solve,
         other => match reserved_refusal(other).flatten() {
             Some(slug) => Expect::Refuse(slug),
             None => panic!("{}: class {other:?} has no linear expectation", row.id),
@@ -845,18 +842,6 @@ fn linear_outcome(id: &str, expect: Expect, json_out: bool, run: &Run) -> Result
             if run.ok || !run.stderr.contains(&sentence) {
                 Err(format!(
                     "{id}: expected the refusal ({slug}), got exit {:?}:\n{}",
-                    run.code, run.stderr
-                ))
-            } else {
-                Ok(())
-            }
-        }
-        Expect::Usage => {
-            let sentence =
-                "error: --hallen-basis linear is not implemented with --ground-solver sommerfeld";
-            if run.code != Some(2) || !run.stderr.contains(sentence) {
-                Err(format!(
-                    "{id}: expected the Sommerfeld usage error (exit 2), got exit {:?}:\n{}",
                     run.code, run.stderr
                 ))
             } else {
@@ -3441,20 +3426,13 @@ fn the_linear_outcome_table_and_its_checker() {
         let key = match linear_expect(r) {
             Expect::Solve => "solve".to_string(),
             Expect::Refuse(slug) => slug.to_string(),
-            Expect::Usage => "usage".to_string(),
         };
         *count.entry(key).or_default() += 1;
     }
-    let want: BTreeMap<String, usize> = [
-        ("solve", 206),
-        ("plane-wave", 4),
-        ("ground-image", 6),
-        ("usage", 2),
-        ("section-graph", 4),
-    ]
-    .into_iter()
-    .map(|(k, n)| (k.to_string(), n))
-    .collect();
+    let want: BTreeMap<String, usize> = [("solve", 214), ("plane-wave", 4), ("section-graph", 4)]
+        .into_iter()
+        .map(|(k, n)| (k.to_string(), n))
+        .collect();
     assert_eq!(count, want);
 
     let run = |ok: bool, code: i32, stdout: &str, stderr: &str| Run {
@@ -3496,10 +3474,10 @@ fn the_linear_outcome_table_and_its_checker() {
     )
     .is_err());
     let refusal = "error: the linear Hallén basis is not implemented for this deck's route \
-                   (ground-image) yet (FND-504, FND-505); solve it in the pulse basis\n";
+                   (plane-wave) yet (FND-504, FND-505); solve it in the pulse basis\n";
     assert!(linear_outcome(
         "r",
-        Expect::Refuse("ground-image"),
+        Expect::Refuse("plane-wave"),
         true,
         &run(false, 1, "", refusal)
     )
@@ -3517,17 +3495,13 @@ fn the_linear_outcome_table_and_its_checker() {
     assert!(
         linear_outcome(
             "r",
-            Expect::Refuse("ground-image"),
+            Expect::Refuse("plane-wave"),
             true,
             &run(true, 0, json, &diag("linear"))
         )
         .is_err(),
         "a row that should refuse solved"
     );
-    let usage = "error: --hallen-basis linear is not implemented with --ground-solver sommerfeld \
-                 (FND-504)\n";
-    assert!(linear_outcome("r", Expect::Usage, true, &run(false, 2, "", usage)).is_ok());
-    assert!(linear_outcome("r", Expect::Usage, true, &run(false, 1, "", usage)).is_err());
 }
 
 /// Test 15: on a registered row (H1, P7 or P8), `waives_c2` is allowed only where the row
@@ -3931,8 +3905,14 @@ fn no_reserved_row_is_started_without_a_result_or_its_one_run() {
             .map(|r| &r.id)
             .collect();
         assert_eq!(hit, own, "started under {name:?}");
-        // None today: P9C and P9A, the ones whose routes solve, have their results.
-        assert!(own.is_empty(), "open and solving: {name:?} {own:?}");
+        // P9G's eight rows until its one run (PR 9d); P9C and P9A have their results.
+        let p9g = g.registrations.iter().find(|h| h.id == "P9G").expect("P9G");
+        let want = if name == Some("P9G") && !p9g.resulted {
+            8
+        } else {
+            0
+        };
+        assert_eq!(own.len(), want, "open and solving: {name:?} {own:?}");
     }
 
     // One injected row per class, listed by nobody, then by an open registration, then
@@ -3986,6 +3966,38 @@ fn no_reserved_row_is_started_without_a_result_or_its_one_run() {
         g.registrations.pop();
         g.rows.pop();
     }
+}
+
+/// P9G's one run starts all eight of its rows, F14's Sommerfeld pair and its default-solver
+/// pair among them, and none of them without its name (PR 9 spec §18.R R8). The name is an
+/// argument here; nothing starts `fnec`. The Sommerfeld rows were expected to be refused by
+/// the argument parser until PR 9d: a table that still said so would have left them out of
+/// the one run, unsaid.
+#[test]
+fn p9gs_one_run_starts_its_eight_rows() {
+    let mut g = load();
+    let h = g.registrations.iter_mut().find(|h| h.id == "P9G");
+    // As it is before its result.
+    let h = h.expect("P9G");
+    h.resulted = false;
+    let want: BTreeSet<String> = h.rows.iter().cloned().collect();
+    assert_eq!(want.len(), 8);
+    let somm = g
+        .rows
+        .iter()
+        .filter(|r| want.contains(&r.id) && r.args.iter().any(|a| a == "sommerfeld"));
+    assert_eq!(somm.count(), 2);
+    let started = |one_run: Option<&str>| -> BTreeSet<String> {
+        let rows = linear_pass_rows(&g, false, one_run);
+        let ids = rows.iter().map(|r| r.id.clone());
+        ids.filter(|id| want.contains(id)).collect()
+    };
+    assert_eq!(started(Some("P9G")), want);
+    assert!(want.is_subset(&linear_must_solve(&g, false, Some("P9G"))));
+    assert_eq!(started(None), BTreeSet::new());
+    assert_eq!(started(Some("P9W")), BTreeSet::new());
+    let (_, errs) = one_run_state(&g, None);
+    assert!(errs.iter().any(|e| e.starts_with("P9G awaits its one run")));
 }
 
 /// Test 20: F14's two default-solver rows are printed against both of nec2c's ground
@@ -4184,8 +4196,8 @@ fn the_pr9_registrations_carry_their_rows_bounds_and_claims() {
             .collect();
         assert_eq!(of(h.claims.iter().collect()), want, "{id}'s claims");
         assert_eq!(h.claims.len(), claims, "{id}: claims");
-        // P9C's one run was PR 9b's, P9A's PR 9c's; the others wait for their routes.
-        assert_eq!(h.resulted, id == "P9C" || id == "P9A", "{id}: a result");
+        // P9C's one run was PR 9b's, P9A's PR 9c's, P9G's PR 9d's; P9W waits for its route.
+        assert_eq!(h.resulted, id != "P9W", "{id}: a result");
 
         let t = doc["registered"]
             .as_array()

@@ -96,8 +96,8 @@ impl Solved {
 fn solve(text: &str, basis: HallenBasis) -> Solved {
     let deck = nec_parser::parse(text).expect("parses").deck;
     let segs = crate::build_geometry(&deck).expect("geometry");
-    crate::f15_like::assert_not_family_like(&deck, &segs, F);
     let ground = crate::ground_model_from_deck(&deck);
+    crate::f15_like::assert_not_family_like(&deck, &segs, &ground, F);
     let mut z = crate::assemble_z_matrix_with_ground(&segs, F, &ground);
     let loads = crate::stamps::build_deck_stamps(&deck, &segs, F).diagonal;
     let r = crate::solve_hallen_routed(&deck, &segs, &mut z, F, &loads, basis)

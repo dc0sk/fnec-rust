@@ -79,7 +79,7 @@ use std::process::Command;
 
 mod common;
 
-use nec_solver::Segment;
+use nec_solver::{ground_model_from_deck, GroundModel, Segment};
 #[path = "../../../crates/nec_solver/tests/support/f15_like.rs"]
 mod f15_like;
 
@@ -209,7 +209,22 @@ fn spellings(id: &str) -> (String, Option<String>) {
                 "",
                 "EX 0 1 11 0 1 0",
             ),
-            None,
+            Some(deck(
+                &[
+                    gw(1, 10, [-H, 0.0, LOW], [-H / N as f64, 0.0, LOW], "0.001"),
+                    gw(
+                        2,
+                        1,
+                        [-H / N as f64, 0.0, LOW],
+                        [H / N as f64, 0.0, LOW],
+                        "0.001",
+                    ),
+                    gw(3, 10, [H / N as f64, 0.0, LOW], [H, 0.0, LOW], "0.001"),
+                ],
+                "GE 0\nGN 2 0 0 0 13 0.005",
+                "",
+                "EX 0 2 1 0 1 0",
+            )),
         ),
         "R2" => (
             deck(&one_segment_gws(), "GE 0", "", "EX 0 11 1 0 1 0"),
@@ -622,14 +637,13 @@ fn hosts_dir(dir: &Path) -> (PathBuf, String) {
 /// The `info:` line a valid `--hallen-basis linear` run prints before the solve.
 const LINEAR_INFO: &str = "info: --hallen-basis linear is experimental (FND-504, FND-505)";
 
-/// The five route slugs of the session's refusal (PR 8 spec §1.3: `conductor-paths`
+/// The four route slugs of the session's refusal (PR 8 spec §1.3: `conductor-paths`
 /// went when the route became a conductor path, and `one-segment-section` came; PR 9b:
 /// `pec-contact` went when a grounded conductor solved; PR 9c: `several-conductors` when
-/// arrays did).
-const SLUGS: [&str; 5] = [
+/// arrays did; PR 9d: `ground-image`).
+const SLUGS: [&str; 4] = [
     "unsupported-topology",
     "plane-wave",
-    "ground-image",
     "section-graph",
     "one-segment-section",
 ];
@@ -956,7 +970,7 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
     let routes = table["route"].as_array().expect("[[route]]");
 
     // Completeness first: every case has a `linear` outcome, and a refusal names one
-    // of the five slugs — for its twin too, where it has one. A row without one fails
+    // of the four slugs — for its twin too, where it has one. A row without one fails
     // here by name.
     for r in routes {
         let id = r["id"].as_str().expect("id");
@@ -1022,7 +1036,7 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
         for text in [Some(spelling), twin].into_iter().flatten() {
             let d = nec_parser::parse(&text).expect("the spelling parses").deck;
             let segs: Vec<Segment> = nec_solver::build_geometry(&d).expect("the geometry builds");
-            f15_like::assert_not_family_like(&d, &segs, 14e6);
+            f15_like::assert_not_family_like(&d, &segs, &ground_model_from_deck(&d), 14e6);
         }
     }
 
@@ -1335,4 +1349,154 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
     got.sort();
     assert_eq!(got, want, "routes.toml's cases");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The content guard on a deck of this file at `mhz`.
+fn guarded(text: &str, mhz: f64) {
+    let d = nec_parser::parse(text).expect("the deck parses").deck;
+    let segs: Vec<Segment> = nec_solver::build_geometry(&d).expect("the geometry builds");
+    f15_like::assert_not_family_like(&d, &segs, &ground_model_from_deck(&d), mhz * 1e6);
+}
+
+/// What no basis models over a ground is refused before the solve under `--hallen-basis
+/// linear` as without it, in the same words (PR 9 spec §18.R R7): a wire that touches or
+/// crosses a finite ground, one that crosses perfect ground or lies below it or in it, an
+/// end on the plane that `GE` leaves unjoined, and one within a thousandth of a segment of
+/// it. No route slug stands between these and the linear basis since PR 9d.
+#[test]
+fn what_no_basis_models_at_the_ground_is_refused_under_linear_too() {
+    let wire = |a: [f64; 3], b: [f64; 3]| gw(1, 6, a, b, "0.001");
+    let up = |z0: f64| wire([0.0, 0.0, z0], [1.2, 0.0, z0 + 3.0]);
+    let (pec, finite) = ("GN 1", "GN 2 0 0 0 13 0.005");
+    let cases = [
+        (
+            "touches finite",
+            up(0.0),
+            "GE 1",
+            finite,
+            "touches or crosses the finite ground",
+        ),
+        (
+            "crosses finite",
+            up(-1.2),
+            "GE 0",
+            finite,
+            "touches or crosses the finite ground",
+        ),
+        (
+            "crosses perfect",
+            up(-1.2),
+            "GE 1",
+            pec,
+            "lies below the ground plane",
+        ),
+        (
+            "below perfect",
+            up(-4.0),
+            "GE 0",
+            pec,
+            "lies below the ground plane",
+        ),
+        (
+            "in the plane",
+            wire([-1.6, 0.0, 0.0], [1.6, 0.0, 0.0]),
+            "GE 1",
+            pec,
+            "lies in the ground plane",
+        ),
+        (
+            "unjoined",
+            up(0.0),
+            "GE 0",
+            pec,
+            "ends on the ground plane but",
+        ),
+        // 0.4 mm on a segment of 0.54 m.
+        (
+            "nearly on",
+            up(4e-4),
+            "GE 0",
+            pec,
+            "ends on the ground plane but",
+        ),
+    ];
+    let dir = common::TempDir::new("hallen-ground-refusals");
+    for (name, card, ge, gn, text) in cases {
+        let body = deck(&[card], &format!("{ge}\n{gn}"), "", "EX 0 1 3 0 1 0");
+        guarded(&body, 14.0);
+        let run = |basis: &str| {
+            let args = ["--exec", "cpu", "--hallen-basis", basis];
+            let o = fnec_status(&dir, &args, "refused.nec", &body, None);
+            assert_eq!(o.code, Some(1), "{name}, {basis}: {}", o.stderr);
+            assert!(no_record(&o.stdout), "{name}, {basis}: {}", o.stdout);
+            let errors = o.stderr.lines().filter(|l| l.starts_with("error:"));
+            errors.map(String::from).collect::<Vec<_>>()
+        };
+        let (pulse, linear) = (run("pulse"), run("linear"));
+        assert!(
+            pulse.len() == 1 && pulse[0].contains(text),
+            "{name}: {pulse:?}"
+        );
+        assert_eq!(pulse, linear, "{name}");
+    }
+}
+
+/// A sweep over a finite ground is its frequencies run one at a time, bit for bit (PR 9
+/// spec §18.R R3): the reflection coefficient is each frequency's own. DG-s's wire, and
+/// DG-f's under the Sommerfeld correction.
+#[test]
+fn a_linear_sweep_over_finite_ground_is_its_single_runs() {
+    let dir = common::TempDir::new("hallen-ground-sweep");
+    let freqs = ["13.5", "14", "14.5"];
+    let sloped = gw(
+        1,
+        15,
+        [-4.6362123, 0.0, 3.7474058],
+        [4.6362123, 0.0, 9.1008426],
+        "0.001",
+    );
+    let level = gw(1, 15, [-H, 0.0, LOW], [H, 0.0, LOW], "0.001");
+    for (card, solver) in [(sloped, "rcm"), (level, "sommerfeld")] {
+        let zs = |fr: &str| -> Vec<C> {
+            let body = deck(
+                std::slice::from_ref(&card),
+                "GE 0\nGN 2 0 0 0 13 0.005",
+                "",
+                "EX 0 1 8 0 1 0",
+            )
+            .replace("FR 0 1 0 0 14 0", fr);
+            assert!(body.contains(fr));
+            for f in freqs {
+                guarded(&body, f.parse().expect("MHz"));
+            }
+            let args = [
+                "--exec",
+                "cpu",
+                "--hallen-basis",
+                "linear",
+                "--ground-solver",
+                solver,
+                "--output-format",
+                "json",
+            ];
+            let o = fnec(&dir, &args, "sweep.nec", &body, None);
+            assert_eq!(
+                common::diag_field(&o.stderr, "current_basis"),
+                Some("linear")
+            );
+            let v: serde_json::Value = serde_json::from_str(&o.stdout).expect("json");
+            let part = |r: &serde_json::Value, k: &str| r[k].as_f64().expect("a number");
+            let recs = v.as_array().expect("records").iter();
+            recs.map(|r| C::new(part(r, "z_re"), part(r, "z_im")))
+                .collect()
+        };
+        let swept = zs("FR 0 3 0 0 13.5 0.5");
+        let single: Vec<C> = freqs
+            .iter()
+            .flat_map(|f| zs(&format!("FR 0 1 0 0 {f} 0")))
+            .collect();
+        println!("{solver}: {swept:?}");
+        assert_eq!(swept, single, "{solver}");
+        assert!((swept[0] - swept[1]).norm() > 1.0 && (swept[1] - swept[2]).norm() > 1.0);
+    }
 }

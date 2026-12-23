@@ -345,14 +345,22 @@ collinear merge, has no sections in pulse; the linear basis cuts there too. Held
 T1 in `hallen_curved_tests.rs`, `hallen_linear_path_tests.rs` and `section_graph.rs`. No new
 path.
 
+FND-504/505, PR 9d (#819): the linear basis's rows take the ground's images from the same
+list as pulse's corner term, `hallen_session::corner_sources` (each segment's own piece,
+then its image with the weight −Γ), and leave out a wire's own pieces by the same rule,
+`CornerSource::acts_on`. No new path; one refusal is gone from two parsers (`cli_args.rs`,
+`converge_cmd.rs`), and the Sommerfeld correction (`price_correction`) reads the currents
+at the midpoints in both bases.
+
 ## C9 — Which basis a Hallén solve is asked for, and which it answered in
 
 The Hallén current basis (FND-504, FND-505): `--hallen-basis pulse|linear`, default
 `DEFAULT_HALLEN_BASIS` (pulse). Two halves, both per path. The basis asked for must
 reach the session (`solve_hallen_routed`, `plan_hallen_planewave`), which solves
-`linear` on one conductor, in free space or standing on perfect ground, straight or bent,
+`linear` on separate conductors, in free space, over any ground or standing on perfect
+ground, straight or bent,
 with voltage or current feeds, loads and networks and refuses it on every other route
-(`linear_unimplemented`, one of six slugs; PR 6, PR 7, PR 8, PR 9b). Every solve of that route — the deck's gaps, a network port's unit gap, an
+(`linear_unimplemented`, one of four slugs; PR 6 to PR 9d). Every solve of that route — the deck's gaps, a network port's unit gap, an
 `EX 4` source's — goes through `hallen_linear::PathLinear::solve` with its own source list;
 and the basis the session answered in must be checked against the one asked for
 (`HallenBasis::confirm`) before the frontend prints anything — the only way to get the

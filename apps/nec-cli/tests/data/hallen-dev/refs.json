@@ -55,6 +55,23 @@
     "limits_sha256": "e0b6d26149463162055a92f8728f0701892f313ee7cb66b31fe41f98cffa1435",
     "generated_utc": "2026-12-23T17:51:05Z"
    }
+  },
+  {
+   "rows": [
+    "DG-v.U.s1",
+    "DG-v.U.s3"
+   ],
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "4c24a00cd105f383db81590d9df29663d335c543",
+    "script_dirty": false,
+    "script_sha256": "a4bbb41e0498d6c1d46e85a244332d3c04f7a36143e4db366ab9d4c10e434065",
+    "limit_script_sha256": "0989d8a5bd7facbdf4e02eee994761ae0b64f100bcec08cd9469c35afec78054",
+    "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+    "limits_sha256": "c89394cd37c5611b454aaffa4e28a716191379a3b4b8c677e41e7ab8eda81c14",
+    "generated_utc": "2026-12-23T20:19:04Z"
+   }
   }
  ],
  "rows": {
@@ -562,6 +579,52 @@
     ],
     "out_sha256": "f664eb61decb96fc8305cb396b4939d67f1e37fe4c3616a55603631a7738bbc2",
     "wall_s": 0.002
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DG-v.U.s1": {
+   "family": "DG-v",
+   "limit_family": "DG-v",
+   "observable": "z",
+   "deck_sha256": "a6bd37cbdecac9da25159057217bf154500bca6ba6cf5f5c5a22aa85899690f3",
+   "segments": 14,
+   "min_ratio": 764.7767,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 2,
+    "seg": 1
+   },
+   "nec2c": {
+    "value": [
+     54.763,
+     36.748
+    ],
+    "out_sha256": "5311b22d3e9ab0c1ed8ac5d8529addc0c82eaea2922e2b22e65ca5631ee2c9a3",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DG-v.U.s3": {
+   "family": "DG-v",
+   "limit_family": "DG-v",
+   "observable": "z",
+   "deck_sha256": "30527ca4c6bbc642c914519d34f42f49bb7b56ece82016b6b70e916f02b3fd95",
+   "segments": 42,
+   "min_ratio": 254.9256,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 2,
+    "seg": 2
+   },
+   "nec2c": {
+    "value": [
+     54.053,
+     36.465
+    ],
+    "out_sha256": "a633ac7654d40aec06bd3ac3faf9285a7280ce868bf6911f24488e8006979a5e",
+    "wall_s": 0.001
    },
    "no_reference": null,
    "twin": null

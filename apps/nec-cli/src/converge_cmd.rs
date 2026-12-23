@@ -239,7 +239,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             solver_mode.as_flag()
         ));
     }
-    crate::cli_args::hallen_basis_refusal(hallen_basis, solver_mode, ground_solver)?;
+    crate::cli_args::hallen_basis_refusal(hallen_basis, solver_mode)?;
     Ok(Args {
         factors,
         ends,

@@ -16,8 +16,8 @@
 //! value beside them, and are not to be widened.
 
 use nec_solver::{
-    build_geometry, find_deck_segment, solve_hallen_routed, solve_mpie_session, GroundModel,
-    HallenBasis, HallenRouted, Segment,
+    build_geometry, find_deck_segment, ground_model_from_deck, solve_hallen_routed,
+    solve_mpie_session, GroundModel, HallenBasis, HallenRouted, Segment,
 };
 use num_complex::Complex64;
 
@@ -106,7 +106,7 @@ fn parsed(d: &Deck) -> (nec_model::deck::NecDeck, Vec<Segment>, usize) {
 fn solve(d: &Deck, basis: HallenBasis) -> (Complex64, HallenRouted) {
     let (deck, segs, feed) = parsed(d);
     if basis == HallenBasis::Linear {
-        f15_like::assert_not_family_like(&deck, &segs, F);
+        f15_like::assert_not_family_like(&deck, &segs, &GroundModel::FreeSpace, F);
     }
     let zero = vec![Complex64::new(0.0, 0.0); segs.len()];
     let mut z = nec_solver::assemble_z_matrix(&segs, F);
