@@ -34,7 +34,8 @@
 //! Re-capture after a reviewed change, under the host lock, from a clean build:
 //! `HALLEN_GATE_BLESS=baseline HALLEN_GATE_BASELINE_COMMIT=<main sha> cargo test -p
 //! nec-cli --test hallen_gate`, then `HALLEN_GATE_BLESS=expected-red` and
-//! `HALLEN_GATE_BLESS=claimed`. A bless run writes its file and then fails, so it
+//! `HALLEN_GATE_BLESS=claimed`. `HALLEN_GATE_BLESS=baseline-add` instead of `baseline` adds
+//! the rows `baseline.json` lacks and leaves the others byte-identical. A bless run writes its file and then fails, so it
 //! can never read as a green gate. `HALLEN_GATE_REPORT=<path>` also writes both
 //! reports there; `HALLEN_GATE_VALUES=<path>` writes both passes' Z at full precision.
 //!
@@ -1883,7 +1884,9 @@ fn utc_now() -> String {
     )
 }
 
-fn write_baseline(g: &Gate, live: &BTreeMap<String, Obs>, file: &str) {
+/// The commit a baseline is captured at (`HALLEN_GATE_BASELINE_COMMIT`) and the binary's
+/// version. Panics unless the binary was built from a clean commit.
+fn capture_identity() -> (String, String) {
     let commit = std::env::var("HALLEN_GATE_BASELINE_COMMIT")
         .expect("HALLEN_GATE_BASELINE_COMMIT=<the commit the binary is built from>");
     let v = Command::new(env!("CARGO_BIN_EXE_fnec"))
@@ -1895,28 +1898,63 @@ fn write_baseline(g: &Gate, live: &BTreeMap<String, Obs>, file: &str) {
         !version.ends_with("-dirty)") && !version.ends_with("(unknown)"),
         "refusing to capture a baseline from `{version}`: build from a clean commit"
     );
-    let mut rows = serde_json::Map::new();
-    for row in g.rows.iter().filter(|r| live.contains_key(&r.id)) {
-        let o = &live[&row.id];
-        rows.insert(
-            row.id.clone(),
-            serde_json::json!({
-                "value": [o.value.re, o.value.im],
-                "route": o.route,
-                "scope": if o.scope_out { "out" } else { "in" },
-                "stderr": o.stderr,
-            }),
-        );
-    }
-    let doc = serde_json::json!({
-        "schema": 1,
-        "commit": commit,
-        "fnec_version": version,
-        "captured_utc": utc_now(),
-        "rows": rows,
-    });
-    let text = serde_json::to_string_pretty(&doc).expect("json") + "\n";
+    (commit, version)
+}
+
+fn baseline_row(o: &Obs) -> serde_json::Value {
+    serde_json::json!({
+        "value": [o.value.re, o.value.im],
+        "route": o.route,
+        "scope": if o.scope_out { "out" } else { "in" },
+        "stderr": o.stderr,
+    })
+}
+
+fn write_doc(file: &str, doc: &serde_json::Value) {
+    let text = serde_json::to_string_pretty(doc).expect("json") + "\n";
     std::fs::write(data_dir().join(file), text).unwrap_or_else(|e| panic!("write {file}: {e}"));
+}
+
+fn write_baseline(g: &Gate, live: &BTreeMap<String, Obs>, file: &str) {
+    let (commit, version) = capture_identity();
+    let rows: serde_json::Map<String, serde_json::Value> = g
+        .rows
+        .iter()
+        .filter_map(|r| Some((r.id.clone(), baseline_row(live.get(&r.id)?))))
+        .collect();
+    write_doc(
+        file,
+        &serde_json::json!({
+            "schema": 1,
+            "commit": commit,
+            "fnec_version": version,
+            "captured_utc": utc_now(),
+            "rows": rows,
+        }),
+    );
+}
+
+/// Adds the rows `baseline.json` lacks, each with the commit, version and time of its own
+/// capture, and leaves the others as they are: a family added later does not move
+/// d_main of the rows judged before it.
+fn add_to_baseline(g: &Gate, live: &BTreeMap<String, Obs>) -> usize {
+    let (commit, version) = capture_identity();
+    let mut doc = json(&data_dir().join("baseline.json"));
+    let rows = doc["rows"].as_object_mut().expect("rows");
+    let mut n = 0;
+    for row in g.rows.iter().filter(|r| live.contains_key(&r.id)) {
+        if rows.contains_key(&row.id) {
+            continue;
+        }
+        let mut entry = baseline_row(&live[&row.id]);
+        entry["commit"] = commit.clone().into();
+        entry["fnec_version"] = version.clone().into();
+        entry["captured_utc"] = utc_now().into();
+        rows.insert(row.id.clone(), entry);
+        n += 1;
+    }
+    write_doc("baseline.json", &doc);
+    n
 }
 
 fn write_expected_red(commit: &str, red: &[Red], current: &BTreeSet<String>) {
@@ -2031,6 +2069,10 @@ fn pulse_red_set_equals_expected_red() {
     if bless == "baseline" {
         write_baseline(&g, &live, "baseline.json");
         panic!("baseline.json written; re-run without HALLEN_GATE_BLESS");
+    }
+    if bless == "baseline-add" {
+        let n = add_to_baseline(&g, &live);
+        panic!("{n} rows added to baseline.json; re-run without HALLEN_GATE_BLESS");
     }
     let base = g.baseline.as_ref().expect("baseline.json is committed");
     let errs = baseline_errors(&g, &all_rows(&g), &base.rows, &live);
