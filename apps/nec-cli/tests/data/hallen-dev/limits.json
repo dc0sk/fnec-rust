@@ -1,0 +1,689 @@
+{
+ "schema": 1,
+ "provenance": {
+  "nec2c_v": "nec2c 1.3",
+  "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+  "script_commit": "af832a436dd104a6f12f4bb411d3bc86ee7468aa",
+  "script_dirty": false,
+  "script_sha256": "fd97deea6c59ae5e634fea72eb86063559db76d541e54bf40931fdb77b2a63f3",
+  "fine_mesh_sha256": "4ac5ddcb537cf66e72ecf2ca75b45872d089af9133ef868a34d107a50d89e5e7",
+  "generated_utc": "2026-12-23T07:29:11Z"
+ },
+ "families": {
+  "DL-a": {
+   "title": "0.42 + 0.28 lambda, bent 35 deg, 1 mm, fed 0.21 lambda from the bend, segment 11 of 21",
+   "gate": false,
+   "deck_sha256": "8a18d4c76fc8eaec6a33b3877d7515f235b23bfe5bf203f300c1f39867e34ed2",
+   "observable": "z",
+   "unit": "ohm",
+   "kernel": "thin",
+   "adopted": "thin",
+   "ladder": [
+    {
+     "n": 105,
+     "s": 3,
+     "segments": 105,
+     "value": [
+      3253.3,
+      -1195.6
+     ],
+     "min_ratio": 142.7583,
+     "corner_ratio": 142.7583,
+     "in_sha256": "2628d53b5dfcc40f6fb803e96b626c4de105f3fde2341ab3d3686fa0e6d6271b",
+     "out_sha256": "ff75e91bbee8a829fd50df34e6d8db9afd134e01137225b10a53cc45c77dfd52",
+     "wall_s": 0.004
+    },
+    {
+     "n": 175,
+     "s": 5,
+     "segments": 175,
+     "value": [
+      3182.4,
+      -1274.6
+     ],
+     "min_ratio": 85.655,
+     "corner_ratio": 85.655,
+     "in_sha256": "26a239d1dabc0386b0f7033eebb78fe15952ca9c4a8f0fdb9f9de3d84518dfcb",
+     "out_sha256": "ae01a5b34744445827dca29c04fe5ee8b9336847721c5494561573231581f3ff",
+     "wall_s": 0.008
+    },
+    {
+     "n": 245,
+     "s": 7,
+     "segments": 245,
+     "value": [
+      3147.2,
+      -1310.7
+     ],
+     "min_ratio": 61.1821,
+     "corner_ratio": 61.1821,
+     "in_sha256": "c0ad1554cf4facf631ad49e553efa9473287ba8b5f014d54b5e9c645235bc76a",
+     "out_sha256": "ea8f3929e1de6205607f428a86aabcc5b4a0596701b67329bb8b36a606c46e71",
+     "wall_s": 0.016
+    },
+    {
+     "n": 315,
+     "s": 9,
+     "segments": 315,
+     "value": [
+      3125.5,
+      -1332.0
+     ],
+     "min_ratio": 47.5861,
+     "corner_ratio": 47.5861,
+     "in_sha256": "4c758d5d8935c071184cd7a25e68c49397cdb1213a65c4d6cac97d0e8660cb01",
+     "out_sha256": "aabce96e90468db734ea5b9e7807f01beb103baa022634a6a81240b287161d5a",
+     "wall_s": 0.026
+    },
+    {
+     "n": 455,
+     "s": 13,
+     "segments": 455,
+     "value": [
+      3099.3,
+      -1356.9
+     ],
+     "min_ratio": 32.9442,
+     "corner_ratio": 32.9442,
+     "in_sha256": "85d9e5788495d3167ad53816f3d328ba14fb375fc5d7abb183a517011eb2178f",
+     "out_sha256": "40fc807118afa7a40e1f33eb511eee8fc5573ae36fb08f79ce05f187bba542a2",
+     "wall_s": 0.056
+    },
+    {
+     "n": 665,
+     "s": 19,
+     "segments": 665,
+     "value": [
+      3077.6,
+      -1376.8
+     ],
+     "min_ratio": 22.5408,
+     "corner_ratio": 22.5408,
+     "in_sha256": "65cc78fa9d255f8db37e785f6bcaf6f80e53156689ec2a7ae727b10ea11eee97",
+     "out_sha256": "6cb5d2c1def973bfc050ba29e6b06e02ac91e580b82e4f3bce721496ac7fbd8c",
+     "wall_s": 0.132
+    },
+    {
+     "n": 945,
+     "s": 27,
+     "segments": 945,
+     "value": [
+      3061.2,
+      -1391.5
+     ],
+     "min_ratio": 15.862,
+     "corner_ratio": 15.862,
+     "in_sha256": "d628fb7955068ac3a906b7032e4d19133383a6663cc7956bfca0ccead79d129f",
+     "out_sha256": "cd5b3ee6f21fa488a87d13930226752f0c4e1787ccc1042ba972b2bfdb5c1d62",
+     "wall_s": 0.321
+    },
+    {
+     "n": 1295,
+     "s": 37,
+     "segments": 1295,
+     "value": [
+      3048.6,
+      -1402.5
+     ],
+     "min_ratio": 11.575,
+     "corner_ratio": 11.575,
+     "in_sha256": "7f7143ad6ffcbd79a497f5493830b700907b11bbfa0786d394476de021d706d6",
+     "out_sha256": "91b9bec7cc34694ee0e3a4f2051491cdf2dd3bd1f8c6ae5c3cc75cc997caa6ca",
+     "wall_s": 0.938
+    },
+    {
+     "n": 1715,
+     "s": 49,
+     "segments": 1715,
+     "value": [
+      3038.6,
+      -1411.0
+     ],
+     "min_ratio": 8.7403,
+     "corner_ratio": 8.7403,
+     "in_sha256": "9fe26b12dca1af534a263d72cf33ec9306141ae51f16d4264fee2372a9f99376",
+     "out_sha256": "f6867ea08b8dd5eeafd4e768aebb14c3b9716e9a9240e66b7380bb557fe6c37e",
+     "wall_s": 2.303
+    }
+   ],
+   "estimates": {
+    "R": [
+     {
+      "model": "M1",
+      "window": "all",
+      "limit": 3039.097166564791,
+      "rms": 9.492112900177661,
+      "p": 1.0
+     },
+     {
+      "model": "M1",
+      "window": "drop-lo",
+      "limit": 3031.240463939659,
+      "rms": 5.768586547060402,
+      "p": 1.0
+     },
+     {
+      "model": "M1",
+      "window": "drop-hi",
+      "limit": 3043.3215208599545,
+      "rms": 8.282023340961894,
+      "p": 1.0
+     },
+     {
+      "model": "M1",
+      "window": "upper-half",
+      "limit": 3019.709014599746,
+      "rms": 2.03774040508788,
+      "p": 1.0
+     },
+     {
+      "model": "M2",
+      "window": "all",
+      "limit": 3023.4489186437627,
+      "rms": 3.0143084758291026,
+      "p": null
+     },
+     {
+      "model": "M2",
+      "window": "drop-lo",
+      "limit": 3018.3845317863456,
+      "rms": 1.83804720814686,
+      "p": null
+     },
+     {
+      "model": "M2",
+      "window": "drop-hi",
+      "limit": 3026.7257134529527,
+      "rms": 2.3179935908058287,
+      "p": null
+     },
+     {
+      "model": "M2",
+      "window": "upper-half",
+      "limit": 3007.7452710734756,
+      "rms": 0.42128108028916494,
+      "p": null
+     },
+     {
+      "model": "Mp",
+      "window": "all",
+      "limit": 2992.291710812047,
+      "rms": 0.6256548752919135,
+      "p": 0.6100000000000001
+     },
+     {
+      "model": "Mp",
+      "window": "drop-lo",
+      "limit": 2986.575167385111,
+      "rms": 0.4036315875494879,
+      "p": 0.5750000000000001
+     },
+     {
+      "model": "Mp",
+      "window": "drop-hi",
+      "limit": 2994.883076074004,
+      "rms": 0.420395555095679,
+      "p": 0.6200000000000001
+     },
+     {
+      "model": "Mp",
+      "window": "upper-half",
+      "limit": 2972.60432800113,
+      "rms": 0.11314045508825747,
+      "p": 0.49
+     }
+    ],
+    "X": [
+     {
+      "model": "M1",
+      "window": "all",
+      "limit": -1414.9608653188702,
+      "rms": 6.254378529659165,
+      "p": 1.0
+     },
+     {
+      "model": "M1",
+      "window": "drop-lo",
+      "limit": -1419.8946262088277,
+      "rms": 4.142164303496811,
+      "p": 1.0
+     },
+     {
+      "model": "M1",
+      "window": "drop-hi",
+      "limit": -1412.0375882874155,
+      "rms": 5.321079193233236,
+      "p": 1.0
+     },
+     {
+      "model": "M1",
+      "window": "upper-half",
+      "limit": -1428.2587549281075,
+      "rms": 1.5469155468374876,
+      "p": 1.0
+     },
+     {
+      "model": "M2",
+      "window": "all",
+      "limit": -1425.0172032295325,
+      "rms": 2.3787691468372225,
+      "p": null
+     },
+     {
+      "model": "M2",
+      "window": "drop-lo",
+      "limit": -1429.022404985864,
+      "rms": 1.4441727427321,
+      "p": null
+     },
+     {
+      "model": "M2",
+      "window": "drop-hi",
+      "limit": -1422.4553958037184,
+      "rms": 1.8445183665956555,
+      "p": null
+     },
+     {
+      "model": "M2",
+      "window": "upper-half",
+      "limit": -1437.3594911836176,
+      "rms": 0.3047156977165416,
+      "p": null
+     },
+     {
+      "model": "Mp",
+      "window": "all",
+      "limit": -1440.319396880773,
+      "rms": 0.9961844786699864,
+      "p": 0.7400000000000001
+     },
+     {
+      "model": "Mp",
+      "window": "drop-lo",
+      "limit": -1447.2018180004586,
+      "rms": 0.49816893044714405,
+      "p": 0.675
+     },
+     {
+      "model": "Mp",
+      "window": "drop-hi",
+      "limit": -1437.6130277700026,
+      "rms": 0.777944220068513,
+      "p": 0.755
+     },
+     {
+      "model": "Mp",
+      "window": "upper-half",
+      "limit": -1459.2762615578545,
+      "rms": 0.08314052769640487,
+      "p": 0.5650000000000001
+     }
+    ]
+   },
+   "limit": [
+    2999.6650207270413,
+    -1440.8658286807863
+   ],
+   "box": {
+    "R": [
+     2972.60432800113,
+     3043.3215208599545
+    ],
+    "X": [
+     -1459.2762615578545,
+     -1412.0375882874155
+    ]
+   },
+   "u": 85.04359833746143,
+   "top_distance": 49.07036105202194,
+   "quantum": [
+    0.1,
+    0.1
+   ],
+   "g": 0.05670206356365022,
+   "ek": null,
+   "flags": [],
+   "status": "settled",
+   "estimate_count": 12
+  },
+  "DL-b": {
+   "title": "0.42 + 0.28 lambda, bent 35 deg, 1 mm, fed on the segment beside the bend, segment 21 of 21",
+   "gate": false,
+   "deck_sha256": "b785b07959904e074e7a770a384a0938c37fe8ec80f15791b43cb8cd8f350404",
+   "observable": "z",
+   "unit": "ohm",
+   "kernel": "thin",
+   "adopted": "thin",
+   "ladder": [
+    {
+     "n": 105,
+     "s": 3,
+     "segments": 105,
+     "value": [
+      482.47,
+      1014.6
+     ],
+     "min_ratio": 142.7583,
+     "corner_ratio": 142.7583,
+     "in_sha256": "3349b236d04edaf51da29035a316a2ea5521f789861d022909b7b8bebba622ea",
+     "out_sha256": "b04072c1158022137f0a726a9efe0a5c5afda44a1a3a9b058dfb6718e693a07a",
+     "wall_s": 0.003
+    },
+    {
+     "n": 175,
+     "s": 5,
+     "segments": 175,
+     "value": [
+      491.15,
+      1021.6
+     ],
+     "min_ratio": 85.655,
+     "corner_ratio": 85.655,
+     "in_sha256": "4677192b72cd33dc53231785621ab01d5324e3d711a45b92c7f3954511d7a1c4",
+     "out_sha256": "d7bd73ecec8eb1b818a781826841d12573ec3833dfe585e12035916966bf24aa",
+     "wall_s": 0.006
+    },
+    {
+     "n": 245,
+     "s": 7,
+     "segments": 245,
+     "value": [
+      495.48,
+      1025.1
+     ],
+     "min_ratio": 61.1821,
+     "corner_ratio": 61.1821,
+     "in_sha256": "e8c3d1f7f16cbd1008cac7a709452602d63b10da6a16f14e3da7a0dd32de84ca",
+     "out_sha256": "7897cdf3c941d54da00e8eb4a6a83b10d816569c885f3c627ed24d631e7030dd",
+     "wall_s": 0.012
+    },
+    {
+     "n": 315,
+     "s": 9,
+     "segments": 315,
+     "value": [
+      498.15,
+      1027.2
+     ],
+     "min_ratio": 47.5861,
+     "corner_ratio": 47.5861,
+     "in_sha256": "ebac75c2d615d21fe14b020c0052a25990105ee17354e5633181a06372e10892",
+     "out_sha256": "82d7baa485daa869b68a0ea8cd38cb2795322efa2feef10cba3384598e1033d1",
+     "wall_s": 0.021
+    },
+    {
+     "n": 455,
+     "s": 13,
+     "segments": 455,
+     "value": [
+      501.38,
+      1029.8
+     ],
+     "min_ratio": 32.9442,
+     "corner_ratio": 32.9442,
+     "in_sha256": "6501535af9b0d10db6e72e3299402a9521141942e77431d637a0621c77957ba6",
+     "out_sha256": "7c6dadf616c2edb896b23ad2cf65e2ce2bd7b7c1719f0f6f776a2a18ac107f48",
+     "wall_s": 0.05
+    },
+    {
+     "n": 665,
+     "s": 19,
+     "segments": 665,
+     "value": [
+      504.06,
+      1032.0
+     ],
+     "min_ratio": 22.5408,
+     "corner_ratio": 22.5408,
+     "in_sha256": "47bcde4679abe861893b0c211ac1c728ed07bb44c1635e973685a46902edad34",
+     "out_sha256": "79ccc5344ebfcf8122a5ee171cb7190c868e1c3f8bfbab8a439cf85f9977e55f",
+     "wall_s": 0.127
+    },
+    {
+     "n": 945,
+     "s": 27,
+     "segments": 945,
+     "value": [
+      506.09,
+      1033.6
+     ],
+     "min_ratio": 15.862,
+     "corner_ratio": 15.862,
+     "in_sha256": "e798aa324bcc03fa4469c15b626ed87a36d91f19dc0be8bf4b31ecb7f624cdd1",
+     "out_sha256": "a42a42a80b1986b3fe82861fc9a281750278bacc59ea9479b015c5a44aead109",
+     "wall_s": 0.334
+    },
+    {
+     "n": 1295,
+     "s": 37,
+     "segments": 1295,
+     "value": [
+      507.65,
+      1034.9
+     ],
+     "min_ratio": 11.575,
+     "corner_ratio": 11.575,
+     "in_sha256": "96c3582924ff0637269c9fc69b88baae4ebacdeaacb1b3f99af9a1db7e1bad98",
+     "out_sha256": "4c2bb8afebba81a05463507e2cebd5f918ddad5bf22e8430c8f77cdd089642fc",
+     "wall_s": 0.908
+    },
+    {
+     "n": 1715,
+     "s": 49,
+     "segments": 1715,
+     "value": [
+      508.89,
+      1035.9
+     ],
+     "min_ratio": 8.7403,
+     "corner_ratio": 8.7403,
+     "in_sha256": "39290b80f293e92de690e3309b51babc7f506cf8232700481b85617ce0f803c0",
+     "out_sha256": "a25b73cc0acaabccb4f3e776dff7a1004fb0da39b97dfbc7fdcf95e5951f37c4",
+     "wall_s": 2.068
+    }
+   ],
+   "estimates": {
+    "R": [
+     {
+      "model": "M1",
+      "window": "all",
+      "limit": 508.8024956788495,
+      "rms": 1.1864756770402376,
+      "p": 1.0
+     },
+     {
+      "model": "M1",
+      "window": "drop-lo",
+      "limit": 509.78552843553575,
+      "rms": 0.7195803994849104,
+      "p": 1.0
+     },
+     {
+      "model": "M1",
+      "window": "drop-hi",
+      "limit": 508.2749389517633,
+      "rms": 1.0356597567247225,
+      "p": 1.0
+     },
+     {
+      "model": "M1",
+      "window": "upper-half",
+      "limit": 511.2245767376079,
+      "rms": 0.2540396473018072,
+      "p": 1.0
+     },
+     {
+      "model": "M2",
+      "window": "all",
+      "limit": 510.7592867866276,
+      "rms": 0.37535902759793793,
+      "p": null
+     },
+     {
+      "model": "M2",
+      "window": "drop-lo",
+      "limit": 511.38891570016284,
+      "rms": 0.2296305461647295,
+      "p": null
+     },
+     {
+      "model": "M2",
+      "window": "drop-hi",
+      "limit": 510.3510433006952,
+      "rms": 0.28852334367146426,
+      "p": null
+     },
+     {
+      "model": "M2",
+      "window": "upper-half",
+      "limit": 512.7164032216898,
+      "rms": 0.052252257363959505,
+      "p": null
+     },
+     {
+      "model": "Mp",
+      "window": "all",
+      "limit": 514.6886319703216,
+      "rms": 0.0756598822462675,
+      "p": 0.6050000000000001
+     },
+     {
+      "model": "Mp",
+      "window": "drop-lo",
+      "limit": 515.4114880695613,
+      "rms": 0.049916164990810946,
+      "p": 0.5700000000000001
+     },
+     {
+      "model": "Mp",
+      "window": "drop-hi",
+      "limit": 514.3642915459892,
+      "rms": 0.05026649791316329,
+      "p": 0.6150000000000001
+     },
+     {
+      "model": "Mp",
+      "window": "upper-half",
+      "limit": 517.1711311474637,
+      "rms": 0.013730032448780728,
+      "p": 0.485
+     }
+    ],
+    "X": [
+     {
+      "model": "M1",
+      "window": "all",
+      "limit": 1035.8083526862385,
+      "rms": 0.9630813112900573,
+      "p": 1.0
+     },
+     {
+      "model": "M1",
+      "window": "drop-lo",
+      "limit": 1036.600015458074,
+      "rms": 0.5934467702516311,
+      "p": 1.0
+     },
+     {
+      "model": "M1",
+      "window": "drop-hi",
+      "limit": 1035.3772441303106,
+      "rms": 0.8379519261982254,
+      "p": 1.0
+     },
+     {
+      "model": "M1",
+      "window": "upper-half",
+      "limit": 1037.7916977275693,
+      "rms": 0.20755864100279856,
+      "p": 1.0
+     },
+     {
+      "model": "M2",
+      "window": "all",
+      "limit": 1037.3901351411698,
+      "rms": 0.3158010507872664,
+      "p": null
+     },
+     {
+      "model": "M2",
+      "window": "drop-lo",
+      "limit": 1037.91847083431,
+      "rms": 0.19420843954937422,
+      "p": null
+     },
+     {
+      "model": "M2",
+      "window": "drop-hi",
+      "limit": 1037.0499484400232,
+      "rms": 0.24482105336621351,
+      "p": null
+     },
+     {
+      "model": "M2",
+      "window": "upper-half",
+      "limit": 1038.9961255558007,
+      "rms": 0.05286358715344271,
+      "p": null
+     },
+     {
+      "model": "Mp",
+      "window": "all",
+      "limit": 1040.6504343601982,
+      "rms": 0.07251156050548836,
+      "p": 0.6000000000000001
+     },
+     {
+      "model": "Mp",
+      "window": "drop-lo",
+      "limit": 1041.3241212056964,
+      "rms": 0.04630508132412528,
+      "p": 0.56
+     },
+     {
+      "model": "Mp",
+      "window": "drop-hi",
+      "limit": 1040.2803494934378,
+      "rms": 0.05435758915087165,
+      "p": 0.6150000000000001
+     },
+     {
+      "model": "Mp",
+      "window": "upper-half",
+      "limit": 1042.616154276842,
+      "rms": 0.02324900347666181,
+      "p": 0.485
+     }
+    ]
+   },
+   "limit": [
+    513.7610872240795,
+    1039.8330513584326
+   ],
+   "box": {
+    "R": [
+     508.2749389517633,
+     517.1711311474637
+    ],
+    "X": [
+     1035.3772441303106,
+     1042.616154276842
+    ]
+   },
+   "u": 11.46926569979075,
+   "top_distance": 6.260701536781496,
+   "quantum": [
+    0.01,
+    0.1
+   ],
+   "g": 0.044648245984376674,
+   "ek": null,
+   "flags": [],
+   "status": "settled",
+   "estimate_count": 12
+  }
+ },
+ "controls": {
+  "monopole": null
+ }
+}
