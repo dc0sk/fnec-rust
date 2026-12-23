@@ -25,10 +25,11 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   C2 and C4′ with no waiver, every claimed row C3. The linear pass does not solve a
   registration's rows until it has a result, except under
   `HALLEN_GATE_ONE_RUN=<id>`; a content guard refuses decks like these antennas under
-  any spelling; the route table gains five conductor-path rows; and a development
-  family with nec2c limits, not a gate family, is committed under
-  `apps/nec-cli/tests/data/hallen-dev/`. `--hallen-basis linear` still refuses a bent
-  wire. Developer tooling; no result changes.
+  any spelling; the route table gains five conductor-path rows; and two
+  development families with nec2c limits, not gate families, are committed under
+  `apps/nec-cli/tests/data/hallen-dev/`: DR, a half-wave wire bent by 35°, which the
+  linear basis must pass before P8's one run, and DL, printed only because its limits
+  are too uncertain to judge by. `--hallen-basis linear` still refuses a bent wire. Developer tooling; no result changes.
 
 - **`--hallen-basis linear` takes loads, current sources and networks on its one
   wire** (FND-504, FND-505, #812; experimental). `LD` cards and `--loads-config`,

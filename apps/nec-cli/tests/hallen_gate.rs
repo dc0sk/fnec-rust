@@ -56,8 +56,8 @@
 //! both passes) and P8 (PR 8a; PR 8 spec §5.2, §8.2: the sixteen F15 rows of class
 //! [`P8_CLASS`], bent wires, judged from PR 8a on; no result yet). Every registered row
 //! has H1's guards: an exception approved before its registration's date is refused,
-//! `waives_c2` only on a LOW-POWER row, and `defer` skips it. A claimed row the linear pass must solve and has no value for is
-//! a failure, not a silent skip.
+//! `waives_c2` only on a LOW-POWER row, and `defer` skips it. A claimed row the linear
+//! pass must solve and has no value for is a failure, not a silent skip.
 //!
 //! **A registration's one run** (PR 8a; PR 8 spec §8.2). While a registration has no
 //! result in `holdout.toml`, the linear pass never starts `fnec` on its rows unless

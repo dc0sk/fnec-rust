@@ -243,6 +243,17 @@ fn every_deck_the_spec_clears_passes() {
         };
         deck(&[gw(1, 14, z(-h), z(node), r), upper])
     };
+    // DR, the development family PR 8b is held to, at both meshes: R3b's shape. Neither
+    // the feed nor the mesh counts.
+    for m in [1, 3] {
+        let (from, node, tip) = (
+            [0.0, 0.0, -5.3534368],
+            [0.0, 0.0, 1.7844789],
+            [2.0470701, 0.0, 4.7079981],
+        );
+        let dr = deck(&[gw(1, 14 * m, from, node, r), gw(2, 7 * m, node, tip, r)]);
+        pass("DR", dr, hz);
+    }
     for reversed in [false, true] {
         pass("R3b", bent(35.0_f64.to_radians(), reversed), hz);
         for theta in [

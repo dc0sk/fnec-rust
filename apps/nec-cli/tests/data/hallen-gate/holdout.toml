@@ -167,6 +167,11 @@ rows = [
   "F15V.U.s1", "F15V.U.s3", "F15V.T27.s1", "F15V.T27.s3",
 ]
 
+# Amendments, each committed before any linear or hat solve of a bent deck.
+[[registered.amendment]]
+date = "2026-12-23"
+text = "D4's development family is DR (../hallen-dev: 0.333 + 0.167 lambda, one 35 degree bend, two feeds), which carries A9a and A9b, in place of DL as `decision` above says; DL is printed only (A9c), because all four of its rows came out LOW-POWER (2u more than half pulse's distance). Rows, claims, candidate and prediction unchanged; no linear number on any bent deck seen. DR is a bent half-wave wire near resonance, as F15V is: a pass on it makes F15V.U.s1 and U.s3 more of a confirmation than a first test, and the user was told so (user decision of 2026-12-23 on spec sec. 17)"
+
 # The secondary forecast (PR 8 spec sec. 5.4). REPORTED ONLY: not part of the prediction,
 # not read by the harness; a reading outside it is not a miss by itself. d_fix =
 # abs(Z_linear - Z_limit) in ohm; bounds from committed numbers.
