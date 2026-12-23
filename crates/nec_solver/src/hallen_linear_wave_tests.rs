@@ -165,9 +165,13 @@ fn a_receiving_antenna_over_perfect_ground_is_the_sum_of_two_waves_on_its_twin()
                  alone {alone:.2e}",
                 largest(&g)
             );
-            assert!(alone > 0.05, "{name}: the reflected wave is nothing here");
             if off.is_nan() || off > 1e-7 {
                 failures.push(format!("{name}, {basis:?}: {off:e}"));
+            }
+            if alone < 0.05 {
+                failures.push(format!(
+                    "{name}, {basis:?}: the reflected wave is nothing here"
+                ));
             }
         }
     }
