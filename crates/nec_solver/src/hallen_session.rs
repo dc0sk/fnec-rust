@@ -3483,8 +3483,14 @@ mod basis_tests {
                 .replace("EX 0 1 11 0 1 0", ex)
                 .replace("GE 0\n", &format!("GE 0\n{extra}"))
         };
+        // DW-a, not the gate's F11, which is this wire under a wave from broadside
+        // (PR 9 spec §19.R R3).
+        let received = r1_with(Some("EX 1 1 1 0 45 0 0"), "");
+        let deck = nec_parser::parse(&received).expect("parses").deck;
+        let segs = build_geometry(&deck).expect("geometry");
+        crate::f15_like::assert_not_family_like(&deck, &segs, &ground_model_from_deck(&deck), F);
         let cases: [(&str, String); 13] = [
-            ("plane-wave", r1_with(Some("EX 1 1 1 0 90 0 0"), "")),
+            ("plane-wave", received),
             // On perfect ground (PR 9b) the doubled structure answers: a plane wave
             // first, a junction, a wire grounded at both ends (a loop with its image). A riser of one piece is the deck's own question.
             (
