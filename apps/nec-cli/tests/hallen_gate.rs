@@ -4196,8 +4196,8 @@ fn the_pr9_registrations_carry_their_rows_bounds_and_claims() {
             .collect();
         assert_eq!(of(h.claims.iter().collect()), want, "{id}'s claims");
         assert_eq!(h.claims.len(), claims, "{id}: claims");
-        // P9C's one run was PR 9b's, P9A's PR 9c's; the others wait for their routes.
-        assert_eq!(h.resulted, id == "P9C" || id == "P9A", "{id}: a result");
+        // P9C's one run was PR 9b's, P9A's PR 9c's, P9G's PR 9d's; P9W waits for its route.
+        assert_eq!(h.resulted, id != "P9W", "{id}: a result");
 
         let t = doc["registered"]
             .as_array()

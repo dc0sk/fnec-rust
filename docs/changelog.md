@@ -24,7 +24,10 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   default**. The ground model is the one `pulse` uses, warnings included. On four practice
   antennas (a level and a sloped λ/2 wire and a bent V over `GN 1`, a level wire with the
   Sommerfeld correction) it is 0.55 to 1.13 Ω from nec2c's converged value at two meshes
-  each, where `pulse` is 2.2 to 4.9 Ω. The Sommerfeld correction itself is 0.3 to 1.2 % of
+  each, where `pulse` is 2.2 to 4.9 Ω. On the gate's own six rows over ground, registered
+  before any was solved and run once, it is 0.45 to 1.30 Ω away and `pulse` 2.7 to 13.3 Ω.
+  Without the Sommerfeld correction it keeps the reflection model's own error: over average
+  ground the finer mesh reads 1.13 Ω from nec2c's `GN 2`, `pulse` 0.99 Ω. The Sommerfeld correction itself is 0.3 to 1.2 % of
   its size different between the bases. A level wire of 301 segments takes 20 ms against
   15 ms for `pulse`, a sloped one 54 ms against 23 ms (whole run, 32 threads). The refusal
   `ground-image` and the usage error with `sommerfeld` are gone. A wire touching or
