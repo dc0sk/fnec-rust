@@ -96,7 +96,8 @@ outside that scope.
 conductors in free space, standing on perfect ground, or over perfect or finite ground
 without touching it, each straight or bent and written in
 any order or direction, fed by
-voltage sources or a current source (`EX 4`), with any loads and with `TL`/`NT` between
+voltage sources or a current source (`EX 4`) or receiving a plane wave (`EX 1`/`2`/`3`,
+`solve_currents_deck_str` only), with any loads and with `TL`/`NT` between
 any two segments, on one wire or on two (on a bent or grounded wire or on one of several
 those three are covered by identity tests, not by a nec2c-referenced gate family), and the result's
 `hallen_basis` reads `"linear"`; its numbers differ from the default. Any other deck

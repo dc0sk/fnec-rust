@@ -352,6 +352,14 @@ then its image with the weight −Γ), and leave out a wire's own pieces by the 
 `converge_cmd.rs`), and the Sommerfeld correction (`price_correction`) reads the currents
 at the midpoints in both bases.
 
+FND-504/505, PR 9e (#820): a plane wave drives the linear basis through the function a gap
+does, `PathLinear::sample`, at midpoint and tip rows alike (`Excitation`), and both bases take
+the wave from one list, `IncidentField::terms` (direct, and over a ground reflected): pulse
+sums it at a midpoint (`at`), linear integrates it along each piece (`path_entry`).
+`plan_hallen_planewave` has no deck, so it asks the geometry's share of the refusal rows,
+`linear_geometry_unimplemented`, which `linear_unimplemented` calls too: one copy. Its plan
+holds the linear matrix and route; the caller's matrix is read under a pulse plan only.
+
 ## C9 — Which basis a Hallén solve is asked for, and which it answered in
 
 The Hallén current basis (FND-504, FND-505): `--hallen-basis pulse|linear`, default
@@ -359,8 +367,8 @@ The Hallén current basis (FND-504, FND-505): `--hallen-basis pulse|linear`, def
 reach the session (`solve_hallen_routed`, `plan_hallen_planewave`), which solves
 `linear` on separate conductors, in free space, over any ground or standing on perfect
 ground, straight or bent,
-with voltage or current feeds, loads and networks and refuses it on every other route
-(`linear_unimplemented`, one of four slugs; PR 6 to PR 9d). Every solve of that route — the deck's gaps, a network port's unit gap, an
+with voltage or current feeds or under a plane wave, loads and networks, and refuses it on every other route
+(`linear_unimplemented`, one of three slugs; PR 6 to PR 9e). Every solve of that route — the deck's gaps, a network port's unit gap, an
 `EX 4` source's — goes through `hallen_linear::PathLinear::solve` with its own source list;
 and the basis the session answered in must be checked against the one asked for
 (`HallenBasis::confirm`) before the frontend prints anything — the only way to get the
@@ -378,7 +386,7 @@ is produced for `pulse` only (`SolverContext::hallen_basis`, and a `basis` argum
 | # | Path | Asked for → answered in | Covered | Evidence |
 |:--|:-----|:------------------------|:--------|:---------|
 | 1 | CLI `--solver hallen`, local solve | `nec-cli/src/solve_session.rs` `solve_frequency_point` → `solve_hallen_routed`; confirmed before `decision_record` and the report | yes | `apps/nec-cli/tests/hallen_basis_routes.rs` (R1–R7, R9, R10: three runs each); `apps/nec-cli/tests/core_flags_contract.rs` `the_hallen_basis_is_printed_before_the_build_line_and_on_the_diag_line` |
-| 2 | CLI receive-pattern sweep | `plane_wave_receive_sweep` → `plan_hallen_planewave`, confirmed against `PlaneWavePlan::basis` | yes | `apps/nec-cli/tests/hallen_basis_routes.rs` (R8); `crates/nec_solver/src/hallen_session.rs` `the_receive_plan_refuses_linear` |
+| 2 | CLI receive-pattern sweep | `plane_wave_receive_sweep` → `plan_hallen_planewave`, confirmed against `PlaneWavePlan::basis` | yes | `apps/nec-cli/tests/hallen_basis_routes.rs` (R8); `crates/nec_solver/src/hallen_session.rs` `the_receive_plan_refuses_and_answers_as_the_deck_route_does` |
 | 3 | CLI `--exec gpu` / `hybrid` | `gpu_resident_decline` declines a basis other than `GPU_RESIDENT_BASIS`, then row 1 | yes | `apps/nec-cli/tests/hallen_basis_routes.rs` (R12, R13); `crates/nec_solver/tests/gpu_resident_decline.rs` `a_linear_basis_run_is_declined` |
 | 4 | CLI `--hosts` → worker | `run_distributed_solve` sends `HallenBasis::worker_basis`; the worker (`nec_worker/src/solve.rs`, `from_worker_basis`) refuses by route; the pool checks the reply (`nec_worker/src/pool.rs`), the controller confirms it before printing | yes | `apps/nec-cli/tests/hallen_basis_routes.rs` (R14); `apps/nec-cli/tests/worker_basis.rs`; `crates/nec_worker/src/solve.rs` `the_basis_string_is_parsed_and_linear_is_decided_by_route` |
 | 5 | `fnec converge` | its own parser (`converge_cmd.rs`), `probe_config` → row 1 through `probe_feedpoints`; `ProbePoint` carries the confirmed label to `MESH` and JSON | yes | `apps/nec-cli/tests/hallen_basis_routes.rs` (R17) |
