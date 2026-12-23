@@ -45,8 +45,15 @@
 //! beyond R3's straight wire: cards out of order, a 35° bend and its re-spelling, the
 //! bend on a current source, two wires that are not parallel, and a one-segment piece
 //! between two bends. The linear basis solves the first three since PR 8b and refuses
-//! the other two by name. Every spelling passes
-//! `assert_not_f15_like` first, so no row can become a linear solve of one of them.
+//! the other two by name.
+//!
+//! R5, R6, R8 and R22 are development antennas (PR 9 spec §7, §8.3), not the F1 dipole
+//! of the other rows: an inverted L on a perfect ground, a half wave 0.10 λ over one, a
+//! half wave under a wave from 45°, and that second wire over a finite ground. Until
+//! PR 9a they were the gate's F12, F13, F11 and F14, which a linear route would have
+//! solved here before their registered run. Every spelling and twin passes
+//! `assert_not_family_like` first, so no row can become a linear solve of a registered
+//! or reserved antenna.
 //!
 //! R12 and R13 ask for the device; where none is present the CLI's own fallback
 //! answers, and the pulse run asserts only exit 0 and `current_basis=pulse`.
@@ -60,7 +67,6 @@ use std::process::Command;
 mod common;
 
 use nec_solver::Segment;
-#[allow(dead_code)] // The wires-only half, until R5, R6, R8 and R22 are respelled.
 #[path = "../../../crates/nec_solver/tests/support/f15_like.rs"]
 mod f15_like;
 
@@ -153,9 +159,13 @@ fn bent_wires(reversed: bool) -> [String; 2] {
     [gw12(1, 14, z(-H), z(node)), upper]
 }
 
+/// 0.10 λ in metres: the height of DG-a and DG-f, and DC-L's top.
+const LOW: f64 = 2.1413747;
+
 /// The deck(s) of a case: (spelling, twin).
 fn spellings(id: &str) -> (String, Option<String>) {
-    let plane = "EX 1 1 1 0 90 0 0";
+    // DW-a: 45° off the wire.
+    let plane = "EX 1 1 1 0 45 0 0";
     match id {
         "R1" | "R11" | "R12" | "R13" | "R14" | "R17" | "R18" | "R21" => (r1(), None),
         "R2p" => (
@@ -172,7 +182,7 @@ fn spellings(id: &str) -> (String, Option<String>) {
         ),
         "R22" => (
             deck(
-                &[gw(1, N, [-H, 0.0, H], [H, 0.0, H], "0.001")],
+                &[gw(1, N, [-H, 0.0, LOW], [H, 0.0, LOW], "0.001")],
                 "GE 0\nGN 2 0 0 0 13 0.005",
                 "",
                 "EX 0 1 11 0 1 0",
@@ -247,31 +257,42 @@ fn spellings(id: &str) -> (String, Option<String>) {
         }
         "R4" => (three_wires(true, "0.001002"), None),
         "R4c" => (three_wires(true, "0.0010005"), None),
-        "R5" => (
-            deck(
-                &[gw(1, 11, z(0.0), z(H), "0.001")],
-                "GE 1\nGN 1",
-                "",
-                "EX 0 1 1 0 1 0",
-            ),
-            Some(deck(
-                &[gw(1, 22, z(-H), z(H), "0.001")],
-                "GE 0",
-                "",
-                "EX 0 1 11 0 1 0\nEX 0 1 12 0 1 0",
-            )),
-        ),
+        // DC-L: 0.15 λ up and 0.10 λ along; the twin is it and its image in one path.
+        "R5" => {
+            let (up, along) = (3.2120621, LOW);
+            (
+                deck(
+                    &[
+                        gw(1, 6, z(0.0), z(up), "0.001"),
+                        gw(2, 4, z(up), [along, 0.0, up], "0.001"),
+                    ],
+                    "GE 1\nGN 1",
+                    "",
+                    "EX 0 1 1 0 1 0",
+                ),
+                Some(deck(
+                    &[
+                        gw(1, 4, [along, 0.0, -up], z(-up), "0.001"),
+                        gw(2, 12, z(-up), z(up), "0.001"),
+                        gw(3, 4, z(up), [along, 0.0, up], "0.001"),
+                    ],
+                    "GE 0",
+                    "",
+                    "EX 0 2 6 0 1 0\nEX 0 2 7 0 1 0",
+                )),
+            )
+        }
         "R6" => (
             deck(
-                &[gw(1, N, [-H, 0.0, H], [H, 0.0, H], "0.001")],
+                &[gw(1, N, [-H, 0.0, LOW], [H, 0.0, LOW], "0.001")],
                 "GE 0\nGN 1",
                 "",
                 "EX 0 1 11 0 1 0",
             ),
             Some(deck(
                 &[
-                    gw(1, N, [-H, 0.0, H], [H, 0.0, H], "0.001"),
-                    gw(2, N, [-H, 0.0, -H], [H, 0.0, -H], "0.001"),
+                    gw(1, N, [-H, 0.0, LOW], [H, 0.0, LOW], "0.001"),
+                    gw(2, N, [-H, 0.0, -LOW], [H, 0.0, -LOW], "0.001"),
                 ],
                 "GE 0",
                 "",
@@ -834,15 +855,16 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
         }
     }
 
-    // No spelling is one of the registered bent antennas (PR 8 spec §8.4). Every deck
-    // here is at 14 MHz (`deck`).
+    // No spelling is one of the gate's registered or reserved antennas (PR 8 spec §8.4,
+    // PR 9 spec §7, §8.3), whatever this row's outcome is today. Every deck here is at
+    // 14 MHz (`deck`).
     for r in routes {
         let id = r["id"].as_str().expect("id");
         let (spelling, twin) = spellings(id);
         for text in [Some(spelling), twin].into_iter().flatten() {
             let d = nec_parser::parse(&text).expect("the spelling parses").deck;
             let segs: Vec<Segment> = nec_solver::build_geometry(&d).expect("the geometry builds");
-            f15_like::assert_not_f15_like(&segs, 14e6);
+            f15_like::assert_not_family_like(&d, &segs, 14e6);
         }
     }
 
@@ -1085,6 +1107,18 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
                 }
             }
         };
+        // R5: the pulse Z's distance from the antenna's own limit, nec2c's (PR 9 spec §16).
+        if let Some(limit) = r.get("limit").and_then(toml::Value::as_array) {
+            let at = |k: usize| limit[k].as_float().expect("a limit is two numbers");
+            let bound = pulse["limit_ohm"].as_float().expect("limit_ohm");
+            let d = (z_pulse[id] - C::new(at(0), at(1))).norm();
+            println!("{id:<4} {d:.4} Ω from its limit (max {bound})");
+            if d.is_nan() || d > bound {
+                failures.push(format!(
+                    "{id}: pulse Z is {d:.4} Ω from its limit, above {bound}"
+                ));
+            }
+        }
         let (max, min, unit) = if let Some(m) = pulse.get("max_rel") {
             (m.as_float().expect("max_rel"), 0.0, "rel")
         } else {

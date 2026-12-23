@@ -1,5 +1,6 @@
 # The pulse half of the Hallén route table (design v2.1 sec. 5.4; PR 3 spec sec. 8).
-# One physical wire, the F1 dipole at 21 segments, 14 MHz, 1 mm, spelled once per route.
+# One physical wire, the F1 dipole at 21 segments, 14 MHz, 1 mm, spelled once per route;
+# R5, R6, R8 and R22 are development antennas instead (PR 9a, their own note below).
 # Read by apps/nec-cli/tests/hallen_basis_routes.rs, which builds each spelling and asserts:
 # exit 0, the `diag:` fields that prove the route was forced, and min <= spread <= max.
 #
@@ -120,23 +121,37 @@ diag = { route = "plain" }
 pulse = { outcome = "agree", max_ohm = 0.01, recorded_ohm = 0.00373 }
 linear = { outcome = "solve", ref = "R1", max_ohm = 0.01 }
 
+# R5, R6, R8 and R22 were the gate's own F12, F13, F11 and F14 until PR 9a, and R5's twin
+# solved F12's image problem in the linear basis, its value never read. They are respelled
+# on development antennas (PR 9 spec sec. 7, 8.3, 15.9, 16), which a test may solve before
+# the gate's one run: DC-L, DG-a, DW-a and DG-f. The test puts every spelling and twin
+# through the content guard first. recorded_* printed 2026-12-23 by PR 9a's binary (product
+# code = main c915f8a4). Each pulse bound is an identity between two spellings of one
+# system, 1e-5 ohm as the other rows'; the numbers of the antennas themselves (hallen-dev/):
+#   DC-L.s1   abs(limit) 26.22 ohm, u 0.118; nec2c 0.540, pulse 0.694, C1 0.777 ohm from it
+#   DG-a.n15  abs(limit) 73.37 ohm, u 0.2125; nec2c 2.029, pulse 4.802, C1 2.454 ohm
+#   DW-a.n15  abs(limit) 0.04852 A, u 0.00187 relative; nec2c 0.0169, pulse 0.0487, C1 0.0206
+#   DG-f.n15  abs(limit) 84.69 ohm, u 0.2047; with Sommerfeld nec2c 1.772, pulse 4.592, C1 2.182
+# `limit` and `pulse.limit_ohm` (R5): the deck's mesh is DC-L.s1's, so its Z is held to
+# nec2c's limit too, within that row's C1. The linear half's bound comes with its route.
 [[route]]
 id = "R5"
-spelling = "monopole of 11 on GE 1 / GN 1, fed (1, 1); twin: free-space wire of 22 fed on segments 11 and 12"
+spelling = "DC-L: an inverted L on GE 1 / GN 1, 6 segments up 0.15 lambda and 4 along 0.10, fed (1, 1); twin: it and its image as one free-space path of 4 + 12 + 4, fed (2, 6) and (2, 7)"
 ref = "twin"
+limit = [26.149279531532052, 1.9004954987432416]
 diag = { route = "paths", contact = "yes" }
-twin_diag = { route = "plain" }
-pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 3.0e-10 }
+twin_diag = { route = "paths" }
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 3.4e-9, limit_ohm = 0.777, recorded_limit_ohm = 0.6938, recorded_z = [25.93207042861297, 1.2415637698152089] }
 linear = { outcome = "refuse", route = "pec-contact" }
 twin_linear = { outcome = "solve" }
 
 [[route]]
 id = "R6"
-spelling = "R1's wire horizontal 0.25 lambda over GN 1; twin: the wire and its mirror fed +1 V and -1 V"
+spelling = "DG-a: R1's wire horizontal 0.10 lambda over GN 1; twin: the wire and its mirror fed +1 V and -1 V"
 ref = "twin"
 diag = { ground = "pec" }
 twin_diag = { ground = "free" }
-pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 4.88e-8 }
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 7.87e-8 }
 linear = { outcome = "refuse", route = "ground-image" }
 twin_linear = { outcome = "refuse", route = "several-conductors" }
 
@@ -150,7 +165,7 @@ linear = { outcome = "solve", ref = "R1", max_ohm = 1e-5 }
 
 [[route]]
 id = "R8"
-spelling = "EX 1 1 1 0 90 0 0 on one GW of 21; twin: on 21 one-segment GWs; centre current, text report"
+spelling = "DW-a: EX 1 1 1 0 45 0 0 on one GW of 21; twin: on 21 one-segment GWs; centre current, text report"
 ref = "twin"
 diag = { drive = "planewave" }
 pulse = { outcome = "agree", max_rel = 2e-6, recorded_rel = 0.0 }
@@ -241,7 +256,7 @@ linear = { outcome = "usage", text = "--hallen-basis applies to --solver hallen 
 
 [[route]]
 id = "R22"
-spelling = "R6's wire over a finite GN 2 0 0 0 13 0.005, --ground-solver sommerfeld"
+spelling = "DG-f: R6's wire over a finite GN 2 0 0 0 13 0.005, --ground-solver sommerfeld"
 args = ["--exec", "cpu", "--ground-solver", "sommerfeld"]
 pulse_flag = { outcome = "solves" }
 linear = { outcome = "usage", text = "--hallen-basis linear is not implemented with --ground-solver sommerfeld (FND-504)" }

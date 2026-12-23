@@ -3662,11 +3662,15 @@ mod basis_tests {
         eprintln!("D5: |ΔZ| {outside:e} Ω at 0.535 m, {inside:.4} Ω at 5 cm");
     }
 
+    /// The deck is DW-a, R1's wire under a wave from 45°, and not the gate's F11, which
+    /// is the same wire under a broadside one: this becomes a solve when the slug goes
+    /// (PR 9 spec §15.14).
     #[test]
     fn the_receive_plan_refuses_linear() {
-        let text = r1_with(Some("EX 1 1 1 0 90 0 0"), "");
+        let text = r1_with(Some("EX 1 1 1 0 45 0 0"), "");
         let deck = nec_parser::parse(&text).expect("parses").deck;
         let segs = build_geometry(&deck).expect("geometry");
+        crate::f15_like::assert_not_family_like(&deck, &segs, F);
         let ground = ground_model_from_deck(&deck);
         let e = plan_hallen_planewave(&segs, F, &ground, &[], HallenBasis::Linear)
             .expect_err("linear is refused");
