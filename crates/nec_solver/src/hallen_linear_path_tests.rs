@@ -274,7 +274,7 @@ fn a_tip_row_carries_the_transverse_term_from_the_bend_to_the_tip() {
 }
 
 /// R1's wire with its upper 7 segments turned by `theta` in the x–z plane, 14 below.
-fn nudged(theta: f64, reversed: bool) -> String {
+pub(super) fn nudged(theta: f64, reversed: bool) -> String {
     const NODE: f64 = 1.784_478_933_333;
     const UPPER: f64 = 3.568_957_866_667;
     let (x, z) = (UPPER * theta.sin(), NODE + UPPER * theta.cos());

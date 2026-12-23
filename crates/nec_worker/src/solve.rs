@@ -313,9 +313,9 @@ mod tests {
     }
 
     /// FND-504: `"hallen"` is the pulse basis and says so; `"hallen-linear"`
-    /// reaches the session, which solves one conductor in the linear basis
-    /// (PR 6, bent ones PR 8), its loads included (PR 7), and refuses an array by route, its sentence
-    /// verbatim; any other string
+    /// reaches the session, which solves separate conductors in the linear basis (PR 6,
+    /// bent ones PR 8, several PR 9c), their loads included (PR 7), and refuses a junction by
+    /// route, its sentence verbatim; any other string
     /// is refused before the deck is read.
     #[test]
     fn the_basis_string_is_parsed_and_linear_is_decided_by_route() {
@@ -337,13 +337,23 @@ mod tests {
         let off = (l.impedance_re - lin.impedance_re - 50.0)
             .hypot(l.impedance_im - lin.impedance_im - 20.0);
         assert!(off < 1e-4, "the load shifts Z by itself: {off} Ω off");
+        // Two equal wires 2 m (0.095 λ) apart, the first fed: an array solves (PR 9c), and
+        // the second wire is there.
         let pair = "CE\nGW 1 21 0 0 -5.282 0 0 5.282 0.001\nGW 2 21 2 0 -5.282 2 0 5.282 0.001\n\
                     GE\nEX 0 1 11 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nEN\n";
-        match solve_deck_at_frequency(pair, 14.0e6, "hallen-linear") {
+        let p = solve_deck_at_frequency(pair, 14.0e6, "hallen-linear").expect("an array solves");
+        assert_eq!(p.hallen_basis, "linear");
+        assert!((p.impedance_re - lin.impedance_re).abs() > 10.0, "{p:?}");
+        // A junction is refused by its route.
+        let tee = pair.replace(
+            "GW 2 21 2 0 -5.282 2 0 5.282 0.001",
+            "GW 2 5 0 0 5.282 1.5 0 5.282 0.001\nGW 3 5 0 0 5.282 -1.5 0 5.282 0.001",
+        );
+        match solve_deck_at_frequency(&tee, 14.0e6, "hallen-linear") {
             Err(SolveError::UnsupportedConfig(m)) => assert_eq!(
                 m,
                 "the linear Hallén basis is not implemented for this deck's route \
-                 (several-conductors) yet (FND-504, FND-505); solve it in the pulse basis"
+                 (section-graph) yet (FND-504, FND-505); solve it in the pulse basis"
             ),
             other => panic!("expected the session's refusal, got {other:?}"),
         }

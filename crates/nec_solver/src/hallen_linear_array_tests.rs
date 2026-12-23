@@ -6,9 +6,14 @@
 //! transverse term only: the homogeneous constants, the source terms and the loads of one
 //! conductor never enter another's rows.
 //!
-//! The tests of this half read rows and elements and solve nothing.
+//! The first half reads rows and elements and solves nothing. The second solves pairs that
+//! are none of the gate's arrays (P9A): [`solve`] asks the content guard first. No
+//! reference stands behind these numbers; `apps/nec-cli/tests/hallen_dev.rs` holds two
+//! development arrays to nec2c's limit.
 
 use super::*;
+use crate::hallen_session::linear_port_tests::{self as port, Solved};
+use crate::HallenBasis;
 
 const F: f64 = 14e6;
 const ZERO: Complex64 = Complex64::new(0.0, 0.0);
@@ -25,7 +30,7 @@ fn segments(gws: &str) -> Vec<Segment> {
 /// straight one of two unequal cards, the second written backwards; the bent identity
 /// deck (three sections); and a straight one of a single card.
 fn three_conductors() -> Vec<Segment> {
-    let bent = crate::hallen_session::linear_port_tests::identity_gws();
+    let bent = port::identity_gws();
     let segs = segments(&format!(
         "GW 7 5 2.5 0.4 -1 2.5 0.4 1.7 0.001\nGW 8 3 2.5 0.4 4.4 2.5 0.4 1.7 0.001\n\
          {bent}GW 9 6 -1.9 2.2 0.3 0.6 4.1 2.6 0.0015\n"
@@ -320,4 +325,282 @@ fn a_geometry_that_is_no_set_of_open_chains_is_refused_by_name() {
     two.push(piece);
     assert_eq!(slug(&two), Some("one-segment-section"));
     assert_eq!(slug(&segments(beside)), None);
+}
+
+// ---------------------------------------------------------------------------
+// Solved pairs
+
+/// The fed wire of every pair: the route table's R1, and its (5, off-centre) feed.
+const FED: &str = "GW 1 21 0 0 -5.3534368 0 0 5.3534368 0.001\n";
+/// 0.35 λ, parallel to it and 2 m beside it, shifted along it: nothing maps the fed wire
+/// onto itself end for end.
+const PARALLEL: &str = "GW 2 15 2 0 -2.7474057 2 0 4.7474057 0.001\n";
+/// The same wire turned 45° about its centre, out of the plane of the two.
+const SKEW: &str = "GW 2 15 2 -2.649816 -1.649816 2 2.649816 3.649816 0.001\n";
+
+fn deck(gws: &str, cards: &str, ex: &str) -> String {
+    format!("CE\n{gws}GE 0\n{cards}{ex}\nFR 0 1 0 0 14 0\nEN\n")
+}
+
+/// The routed solve, after the content guard.
+fn solve(text: &str, basis: HallenBasis) -> Solved {
+    let deck = nec_parser::parse(text).expect("parses").deck;
+    let segs = crate::build_geometry(&deck).expect("geometry");
+    crate::f15_like::assert_not_family_like(&deck, &segs, F);
+    port::solve(text, basis)
+}
+
+/// `gws` with `cards`, 1 V at `(tag, segment)`.
+fn fed(gws: &str, cards: &str, (t, s): (u32, u32), basis: HallenBasis) -> Solved {
+    solve(&deck(gws, cards, &format!("EX 0 {t} {s} 0 1 0")), basis)
+}
+
+/// The `GW` card `card` written from its other end.
+fn turned(card: &str) -> String {
+    let f: Vec<&str> = card.split_whitespace().collect();
+    format!(
+        "GW {} {} {} {} {} {} {} {} {}\n",
+        f[1], f[2], f[6], f[7], f[8], f[3], f[4], f[5], f[9]
+    )
+}
+
+/// The largest current on wire `tag`, amperes.
+fn largest(s: &Solved, tag: u32) -> f64 {
+    let on = s
+        .segs
+        .iter()
+        .zip(&s.r.currents)
+        .filter(|(g, _)| g.tag == tag);
+    on.map(|(_, i)| i.norm()).fold(0.0, f64::max)
+}
+
+/// One system in every spelling: the conductors in either order, each wire written from
+/// either end, one at a time and both; and a bent conductor's three cards in other orders
+/// beside a straight one. 1e-9 of `|Z|`, the bound of every other pair of spellings (its
+/// noise is the product's normal equations, FND-509). The unfed wire's current is the
+/// same in size too.
+#[test]
+fn a_pair_answers_the_same_in_any_spelling() {
+    let bent = port::identity_gws();
+    let bent: Vec<String> = bent.lines().map(|l| format!("{l}\n")).collect();
+    let beside = "GW 9 13 1.4 -1.9 1.1 0.3 -4.8 5.9 0.001\n";
+    // Name, spellings each with its feed, the unfed wire.
+    type System = (&'static str, Vec<(String, (u32, u32))>, u32);
+    let mut systems: Vec<System> = Vec::new();
+    for (name, other) in [("parallel", PARALLEL), ("skew", SKEW)] {
+        let (a, b) = (turned(FED), turned(other));
+        systems.push((
+            name,
+            vec![
+                (format!("{FED}{other}"), (1, 8)),
+                (format!("{other}{FED}"), (1, 8)),
+                (format!("{a}{other}"), (1, 14)),
+                (format!("{FED}{b}"), (1, 8)),
+                (format!("{b}{a}"), (1, 14)),
+            ],
+            2,
+        ));
+    }
+    let (b1, b2, b3) = (&bent[0], &bent[1], &bent[2]);
+    systems.push((
+        "bent beside straight",
+        vec![
+            (format!("{b1}{b2}{b3}{beside}"), (2, 6)),
+            (format!("{beside}{b1}{b2}{b3}"), (2, 6)),
+            (format!("{b3}{b1}{}{b2}", turned(beside)), (2, 6)),
+            (format!("{b2}{beside}{b3}{b1}"), (2, 6)),
+            (format!("{b1}{}{b3}{beside}", turned(b2)), (2, 9)),
+        ],
+        9,
+    ));
+    for (name, spellings, unfed) in &systems {
+        let runs: Vec<(Complex64, f64)> = spellings
+            .iter()
+            .map(|(gws, feed)| {
+                let s = fed(gws, "", *feed, HallenBasis::Linear);
+                (s.z_in(*feed), largest(&s, *unfed))
+            })
+            .collect();
+        let (z, i) = runs[0];
+        let apart = |f: &dyn Fn(&(Complex64, f64)) -> f64| runs.iter().map(f).fold(0.0, f64::max);
+        let dz = apart(&|r| (r.0 - z).norm()) / z.norm();
+        let di = apart(&|r| (r.1 - i).abs()) / i;
+        println!("{name}: Z {z:.6}, spellings {dz:.2e} of |Z|, {di:.2e} of the unfed wire's current (tol 1e-9)");
+        assert!(dz <= 1e-9, "{name}: {dz:e} of |Z|");
+        assert!(di <= 1e-9, "{name}: {di:e} of the current");
+        // The other conductor does something: the identity is not the isolated wire's.
+        assert!(i * z.norm() > 1e-2, "{name}: {i:e} A on the unfed wire");
+    }
+}
+
+/// Two wires 1e4 λ apart are two wires: the fed one reads its isolated impedance to 1e-9,
+/// and the other carries less than 1e-3 of the feed current. The coupling itself, by the
+/// pulse basis on the same decks, is 4e-8 Ω and 2e-5. It says nothing about how two near
+/// conductors couple: a fill that left the coupling out would pass.
+#[test]
+fn a_wire_far_away_is_not_there() {
+    const FAR: &str = "GW 2 21 214137.47 0 -5.3534368 214137.47 0 5.3534368 0.001\n";
+    const FAR_SKEW: &str =
+        "GW 2 21 214137.47 -3.78545146 -2.78545146 214137.47 3.78545146 4.78545146 0.001\n";
+    for basis in [HallenBasis::Pulse, HallenBasis::Linear] {
+        let alone = fed(FED, "", (1, 11), basis).z_in((1, 11));
+        for (name, far) in [("parallel", FAR), ("skew", FAR_SKEW)] {
+            let s = fed(&format!("{FED}{far}"), "", (1, 11), basis);
+            let z = s.z_in((1, 11));
+            let share = largest(&s, 2) * z.norm();
+            println!(
+                "{basis:?} {name}: {:.1e} Ω from alone (tol {:.1e}), {share:.1e} of the feed current (tol 1e-3)",
+                (z - alone).norm(),
+                1e-9 * alone.norm()
+            );
+            assert!(share <= 1e-3, "{basis:?} {name}: {share:e}");
+            assert!(
+                (z - alone).norm() <= 1e-9 * alone.norm(),
+                "{basis:?} {name}: {z} against {alone}"
+            );
+        }
+    }
+}
+
+/// A bend that vanishes is the straight wire beside another wire too, where the straight
+/// wire has a transverse term of its own, referenced at a tip, and the bent one's sections
+/// are referenced at the bend (PR 9 spec §17.S). The line through Z at 5, 6 and 7e-5 rad,
+/// two sections each, read at 0 is the straight wire's Z within 1e-5 Ω: its weights there
+/// sum to 6.33 in size, so two spellings' 1e-6 + 1e-9·|Z| gives 6.9e-6, and 1e-7 of
+/// curvature.
+///
+/// Printed, not judged: the step from 4e-5 to 5e-5 rad, where the solve starts to see the
+/// bend, and Z's slope on either side. Beside another conductor an unseen bend is an error
+/// of first order in its angle, in both bases (FND-514); this test cannot see it.
+#[test]
+fn a_vanishing_bend_beside_a_skew_wire_is_the_straight_wire() {
+    let parasite = SKEW.replace("GW 2", "GW 3");
+    let judged = |feed: (u32, u32), basis: HallenBasis| {
+        let z = |theta: f64| {
+            let gws = format!("{}{parasite}", path_tests::nudged(theta, false));
+            fed(&gws, "", feed, basis).z_in(feed)
+        };
+        let (straight, unseen) = (z(0.0), z(4e-5));
+        let [a, b, c] = [5e-5, 6e-5, 7e-5].map(z);
+        // Least squares: the mean at 6e-5 rad, less six steps of the slope per 1e-5 rad.
+        let slope = (c - a) / 2.0;
+        let at_zero = (a + b + c) / 3.0 - slope * 6.0;
+        let apart = (at_zero - straight).norm();
+        println!(
+            "{feed:?} {basis:?}: the bend read at 0 is {apart:.2e} Ω from straight; step {:.3e} Ω, slope {:.3} below and {:.3} Ω/rad above",
+            (a - unseen).norm(),
+            (unseen - straight) / 4e-5,
+            slope / 1e-5
+        );
+        apart
+    };
+    for feed in [(1, 11), (1, 14)] {
+        // The pulse basis steps where the second section appears (FND-512).
+        assert!(
+            judged(feed, HallenBasis::Pulse) > 1e-2,
+            "the clause can fail"
+        );
+        let apart = judged(feed, HallenBasis::Linear);
+        assert!(apart <= 1e-5, "{feed:?}: {apart:e} Ω");
+    }
+}
+
+/// `Y21 − Y12` between two ports on different wires, over `|Y21|`: printed, not judged.
+/// Collocation is not reciprocal, in either basis; what is read is how it falls with the
+/// mesh.
+#[test]
+fn the_reciprocity_of_a_skew_pair_is_printed() {
+    let pair = |m: u32| {
+        FED.replace("GW 1 21", &format!("GW 1 {}", 21 * m))
+            + &SKEW.replace("GW 2 15", &format!("GW 2 {}", 15 * m))
+    };
+    for basis in [HallenBasis::Pulse, HallenBasis::Linear] {
+        for (m, p, q) in [(1, (1, 8), (2, 5)), (3, (1, 23), (2, 14))] {
+            let from = |feed, at| {
+                let s = fed(&pair(m), "", feed, basis);
+                s.r.currents[s.at(at)]
+            };
+            let (y21, y12) = (from(p, q), from(q, p));
+            println!(
+                "{basis:?} {m}x: |Y21 - Y12| / |Y21| = {:.2e}",
+                (y21 - y12).norm() / y21.norm()
+            );
+            assert!(y21.norm() > 1e-6 && y12.norm() > 1e-6, "{y21} {y12}");
+        }
+    }
+}
+
+/// `[Y11, Y12, Y21, Y22]` between a port on each wire, from the pair's own unit solves.
+fn two_port(gws: &str, p: (u32, u32), q: (u32, u32)) -> [Complex64; 4] {
+    let (a, b) = (
+        fed(gws, "", p, HallenBasis::Linear),
+        fed(gws, "", q, HallenBasis::Linear),
+    );
+    let (i, j) = (a.at(p), a.at(q));
+    [
+        a.r.currents[i],
+        b.r.currents[i],
+        a.r.currents[j],
+        b.r.currents[j],
+    ]
+}
+
+/// What hangs on the unfed wire reaches the fed one through the two-port of the bare pair:
+/// a load `Z_L` there (its columns and its share of the tip rows), a transmission line
+/// between the wires (the unit-gap port solve on the other conductor). The two-port is
+/// combined here, not by the product's network code. 1e-6 Ω, the bound of a load against
+/// a network on one wire (I2).
+#[test]
+fn a_load_and_a_line_on_the_other_wire_are_the_bare_pairs_two_port() {
+    let (p, q) = ((1, 8), (2, 5));
+    for (name, other) in [("parallel", PARALLEL), ("skew", SKEW)] {
+        let gws = format!("{FED}{other}");
+        let [y11, y12, y21, y22] = two_port(&gws, p, q);
+        let one = Complex64::new(1.0, 0.0);
+        // The load is −Z_L·I across its gap, so V2 = −Z_L (Y21 + Y22 V2).
+        let zl = Complex64::new(50.0, 20.0);
+        let v2 = -zl * y21 / (one + zl * y22);
+        let loaded = one / (y11 + y12 * v2);
+        // A lossless line's admittances; the port of the unfed wire has no source, so the
+        // antenna's and the line's currents there sum to zero.
+        let (z0, beta_l) = (50.0, 2.0 * std::f64::consts::PI * F / C0 * 2.0);
+        let n11 = Complex64::new(0.0, -1.0 / (z0 * beta_l.tan()));
+        let n12 = Complex64::new(0.0, 1.0 / (z0 * beta_l.sin()));
+        let v2 = -(y21 + n12) / (y22 + n11);
+        let lined = one / (y11 + n11 + (y12 + n12) * v2);
+        let bare = one / y11;
+        for (what, card, want) in [
+            ("LD", "LD 4 2 5 5 50 20\n", loaded),
+            ("TL", "TL 1 8 2 5 50 2 0 0 0 0\n", lined),
+        ] {
+            let z = fed(&gws, card, p, HallenBasis::Linear).z_in(p);
+            let (err, moved) = ((z - want).norm(), (z - bare).norm());
+            println!("{name} {what}: {err:.2e} Ω from the two-port (tol 1e-6); it moves Z by {moved:.2} Ω");
+            assert!(moved > 0.1, "{name} {what} moves Z by {moved:e}");
+            assert!(err <= 1e-6, "{name} {what}: {z} against {want}");
+        }
+    }
+}
+
+/// A current source on one wire of a pair reads the voltage source's impedance, and every
+/// current of both wires is the voltage source's, scaled: 1e-9.
+#[test]
+fn a_current_source_on_a_pair_is_the_scaled_voltage_source() {
+    let i0 = Complex64::new(0.3, -0.7);
+    for (name, other) in [("parallel", PARALLEL), ("skew", SKEW)] {
+        let gws = format!("{FED}{other}");
+        let v = fed(&gws, "", (1, 8), HallenBasis::Linear);
+        let i = solve(&deck(&gws, "", "EX 4 1 8 0 0.3 -0.7"), HallenBasis::Linear);
+        let z = v.z_in((1, 8));
+        let dz = (i.r.port_voltage.expect("a port voltage") / i0 - z).norm();
+        let size = largest(&i, 1);
+        let di = i.r.currents.iter().zip(&v.r.currents);
+        let di = di.map(|(a, b)| (a - b * z * i0).norm()).fold(0.0, f64::max) / size;
+        println!("{name} EX 4: {dz:.2e} Ω, currents {di:.2e} (tol 1e-9)");
+        assert!(dz <= 1e-9 && di <= 1e-9, "{name}: {dz:e} Ω, {di:e}");
+        assert!(
+            largest(&i, 2) > 1e-2 * size,
+            "the other wire carries current"
+        );
+    }
 }

@@ -22,10 +22,11 @@ crates/nec_worker/src/protocol.rs  # no-solve: the wire strings; its tests round
 
 # Unit tests that solve in the linear basis.
 crates/nec_solver/src/hallen_linear.rs  # guarded: one routed solve, guarded; the_linear_solve_refuses_an_excitation_in_the_homogeneous_span solves one free wire with one gap from bare segments
+crates/nec_solver/src/hallen_linear_array_tests.rs  # guarded: solve() asks first
 crates/nec_solver/src/hallen_linear_contact_tests.rs  # guarded: solve() asks first; the one antenna is DC-L
 crates/nec_solver/src/hallen_linear_path_tests.rs  # guarded: solve() asks first
 crates/nec_solver/src/hallen_session.rs  # guarded: routed() and try_solve() ask first; each_route_is_refused_by_its_own_slug and every_reserved_gate_row_is_refused_by_its_class classify reserved antennas and solve none
-crates/nec_worker/src/solve.rs  # decks DIPOLE, let pair: a half-wave wire in free space with one gap, and two equal wires 2 m (0.095 wavelengths) apart, refused by route
+crates/nec_worker/src/solve.rs  # decks DIPOLE, let pair, let tee: a half-wave wire in free space with one gap, two equal wires 2 m (0.095 wavelengths) apart, and a junction, refused by route
 
 # Integration tests.
 apps/nec-cli/tests/core_flags_contract.rs  # no-solve: usage errors only, refused before the deck is read
@@ -35,7 +36,7 @@ apps/nec-cli/tests/hallen_gate.rs  # one-run: the gate's harness: no reserved ro
 apps/nec-cli/tests/worker_basis.rs  # no-solve: stand-in shell workers that answer fixed replies
 crates/nec_solver/tests/gpu_resident_decline.rs  # no-solve: asks which requests the GPU path declines
 crates/nec_solver/tests/support/reserved_classes.rs  # no-solve: the table of reserved classes
-bindings/fnec_py/tests/test_smoke.py  # decks DIPOLE_14MHZ, SWEEP_3FREQ, TWO_PARALLEL_WIRES: a 10 m wire in free space with one gap at 14 to 16 MHz, and two equal wires 2 m (0.093 wavelengths) apart, refused by route
+bindings/fnec_py/tests/test_smoke.py  # decks DIPOLE_14MHZ, SWEEP_3FREQ, TWO_PARALLEL_WIRES, JUNCTION: a 10 m wire in free space with one gap at 14 to 16 MHz, two equal wires 2 m (0.093 wavelengths) apart, and a junction, refused by route
 
 # Data.
 apps/nec-cli/tests/data/hallen-gate/baseline-linear.json  # data: hallen_gate.rs, its linear baseline
