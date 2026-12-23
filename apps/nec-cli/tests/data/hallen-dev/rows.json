@@ -187,6 +187,24 @@
    "class": "development",
    "deck": "decks/DB-2.U.n31.nec",
    "args": []
+  },
+  {
+   "id": "DB-n.U.n15",
+   "family": "DB-n",
+   "variant": "U",
+   "mesh": "n15",
+   "class": "development",
+   "deck": "decks/DB-n.U.n15.nec",
+   "args": []
+  },
+  {
+   "id": "DB-n.U.n31",
+   "family": "DB-n",
+   "variant": "U",
+   "mesh": "n31",
+   "class": "development",
+   "deck": "decks/DB-n.U.n31.nec",
+   "args": []
   }
  ]
 }

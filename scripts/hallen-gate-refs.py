@@ -10,7 +10,7 @@
 
 Data under `apps/nec-cli/tests/data/hallen-gate/`, or the directory `--data` names:
 `../hallen-dev/` holds the development families DR (PR 8b's acceptance), DL (printed
-only; PR 8 spec sec. 8.4, 17) and PR 9's (DC-L, DG-a, DG-s, DG-f, DW-a, DB-2; PR 9 spec
+only; PR 8 spec sec. 8.4, 17) and PR 9's (DC-L, DG-a, DG-s, DG-f, DW-a, DB-2, DB-n; PR 9 spec
 sec. 7, 15.10), which are no gate rows. A family's deck path is relative to the gate's directory in either. `rows.json` is the
 pre-registered row set; `families.json` and `families/` give each family's base
 deck; `limits.json` (from `nec2c-limit.py`) its limit. `gen` writes one deck per
