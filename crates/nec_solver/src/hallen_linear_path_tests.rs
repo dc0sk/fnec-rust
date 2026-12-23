@@ -166,7 +166,7 @@ fn every_kind_of_row_is_the_midpoint_rows_functions_on_a_bent_path() {
         let mut checked = 0;
         for x in 0..3 {
             let pieces = starts[x]..starts[x + 1];
-            let ends = section_ends(&segs, &p.paths()[0], &p.section_of, &starts, x);
+            let ends = section_ends(&segs, &p.paths()[0], 0, &p.section_of, &starts, x);
             for i in pieces.clone() {
                 let m = p.paths()[0].segs[i];
                 // A tip's site, moved to the midpoint and written along the walk.
@@ -178,6 +178,7 @@ fn every_kind_of_row_is_the_midpoint_rows_functions_on_a_bent_path() {
                         radius: segs[m].radius,
                     },
                     section: x,
+                    conductor: 0,
                     s: p.paths()[0].s_mid[i],
                     sign,
                 };
@@ -209,6 +210,42 @@ fn every_kind_of_row_is_the_midpoint_rows_functions_on_a_bent_path() {
     }
 }
 
+/// The transverse term of the section of `frame` at `reach` from its reference node, for
+/// every column: `∫ F(s″) cos k(s − s″) ds″` by panels growing from the node, where the
+/// term peaks within a radius or so. Shares only the integrand (`hat_f_n`) with the
+/// product; at reach 0 there is nothing to integrate.
+pub(super) fn transverse_by_quadrature(
+    p: &PathLinear,
+    frame: &SectionFrame,
+    reach: f64,
+    radius: f64,
+) -> Vec<Complex64> {
+    let mut cuts = vec![0.0, 2.5e-4_f64.min(reach)];
+    while cuts[cuts.len() - 1] < reach {
+        let t = cuts[cuts.len() - 1];
+        cuts.push((t * 1.4).min(t + 0.05).min(reach));
+    }
+    let mut want = vec![Complex64::new(0.0, 0.0); p.segs.len()];
+    for c in cuts.windows(2) {
+        let (mid, half) = ((c[0] + c[1]) / 2.0, (c[1] - c[0]) / 2.0);
+        for (u, w) in crate::matrix::GL_N8.iter().zip(&crate::matrix::GL_W8) {
+            let t = mid + half * u;
+            let at = [0, 1, 2].map(|i| frame.pt[i] + frame.dir * t * frame.tan[i]);
+            let kernel = frame.dir * half * w * (p.k * (reach - t)).cos();
+            for (j, col) in p.cols.iter().enumerate() {
+                for &(q, weights) in col {
+                    if crate::corner::parallel(frame.tan, &p.segs[q]) {
+                        continue;
+                    }
+                    let unit = crate::corner::hat_f_n(at, frame.tan, &p.segs[q], p.k, radius);
+                    want[j] += crate::corner::weighted(&unit, weights) * kernel;
+                }
+            }
+        }
+    }
+    want
+}
+
 /// A5, the tip rows: what each carries beyond its elements is its section's transverse
 /// term, `∫ F(s″) cos k(s − s″) ds″` from the bend to the tip, here by a quadrature that
 /// shares only the integrand (`hat_f_n`) with the product. The residual tests rebuild the
@@ -221,38 +258,9 @@ fn a_tip_row_carries_the_transverse_term_from_the_bend_to_the_tip() {
         let p = PathLinear::new(&segs, F, &[]).expect("one path");
         let starts = crate::hallen_session::section_starts(&segs, &p.paths()[0]);
         for (x, (tip, row)) in [0, starts.len() - 2].into_iter().zip(&p.tips) {
-            let ends = section_ends(&segs, &p.paths()[0], &p.section_of, &starts, x);
+            let ends = section_ends(&segs, &p.paths()[0], 0, &p.section_of, &starts, x);
             let (frame, reach) = (ends.frame, ends.target(tip).0);
-            // Panels growing from the bend, where the term peaks within a radius or so.
-            let mut cuts = vec![0.0, 2.5e-4];
-            while cuts[cuts.len() - 1] < reach {
-                let t = cuts[cuts.len() - 1];
-                cuts.push((t * 1.4).min(t + 0.05).min(reach));
-            }
-            let mut want = vec![Complex64::new(0.0, 0.0); segs.len()];
-            for c in cuts.windows(2) {
-                let (mid, half) = ((c[0] + c[1]) / 2.0, (c[1] - c[0]) / 2.0);
-                for (u, w) in crate::matrix::GL_N8.iter().zip(&crate::matrix::GL_W8) {
-                    let t = mid + half * u;
-                    let at = [0, 1, 2].map(|i| frame.pt[i] + frame.dir * t * frame.tan[i]);
-                    let kernel = frame.dir * half * w * (p.k * (reach - t)).cos();
-                    for (j, col) in p.cols.iter().enumerate() {
-                        for &(q, weights) in col {
-                            if crate::corner::parallel(frame.tan, &segs[q]) {
-                                continue;
-                            }
-                            let unit = crate::corner::hat_f_n(
-                                at,
-                                frame.tan,
-                                &segs[q],
-                                p.k,
-                                tip.obs.radius,
-                            );
-                            want[j] += crate::corner::weighted(&unit, weights) * kernel;
-                        }
-                    }
-                }
-            }
+            let want = transverse_by_quadrature(&p, &frame, reach, tip.obs.radius);
             let bare = row_at(&tip.obs, &segs, &p.cols, p.k);
             let scale = want.iter().map(|w| w.norm()).fold(0.0, f64::max);
             assert!(scale > 1e-3 * bare.iter().map(|b| b.norm()).fold(0.0, f64::max));

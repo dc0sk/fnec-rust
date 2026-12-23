@@ -1492,10 +1492,10 @@ pub fn solve_hallen(
     })
 }
 
-/// Hallén's system in the linear basis on one conductor path (FND-504/505): the `n`
+/// Hallén's system in the linear basis on conductor paths (FND-504/505): the `n`
 /// midpoint rows of `z` and `extra`, unknowns
-/// `x = [I_0 … I_{n−1}, C_0 … C_{S−1}, D_0 … D_{S−1}]` over the path's `S` straight
-/// sections. Midpoint row `r` takes the constants of `section_of[r]`, an extra row
+/// `x = [I_0 … I_{n−1}, C_0 … C_{S−1}, D_0 … D_{S−1}]` over the `S` straight
+/// sections of all conductors. Midpoint row `r` takes the constants of `section_of[r]`, an extra row
 /// those its terms name.
 ///
 /// `corner` are the transverse term's entries of the midpoint rows, added to `z`'s here
@@ -1504,7 +1504,7 @@ pub fn solve_hallen(
 /// The mirror of [`solve_hallen_paths`] for a matrix of [`HallenBasis::Linear`]: its
 /// first act is to refuse any other ([`SolveError::BasisMismatch`]). There are no
 /// free-end rows — the pinned hats carry `I = 0` at both tips. The system is square:
-/// `2·S` extra rows, the two tips of the path and two rows at each bend.
+/// `2·S` extra rows, the two tips of each conductor and two rows at each bend.
 /// The same span check as every Hallén solve (FND-227), over all rows, then
 /// [`solve_normal_equations`]. `c_hom_per_wire` is `[C…, D…]`, the layout
 /// [`hallen_homogeneous_paths`] reads.

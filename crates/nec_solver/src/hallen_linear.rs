@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Simon Keimer (DC0SK)
 
-//! The linear ("hat") Hallén basis on one conductor path (FND-504/505, PR 6 to PR 9b
-//! of the Hallén basis redesign; candidate P4c of design v2.1 §6.2).
+//! The linear ("hat") Hallén basis on conductor paths (FND-504/505, PR 6 to PR 9c of the
+//! Hallén basis redesign; candidate P4c of design v2.1 §6.2).
 //!
 //! The pieces of one open chain in walk order, each with its sign (+1 walked start to
 //! end) and the arc length of its midpoint. Column `j` is the piecewise-linear current
@@ -34,6 +34,15 @@
 //! basis's continuity row steps by up to 0.55 Ω (PR 8 spec §2.3, §7). A feed, load or
 //! port beside a bend needs no rule of its own (FND-270, FND-278 are the pulse row's).
 //!
+//! # Several conductors
+//!
+//! Separate conductors are one system (PR 9c): each brings its own hats, homogeneous
+//! origin, sections, two tip rows and bend rows, and nothing of the equation above
+//! changes. They meet in two places: the vector potential of a row is every conductor's
+//! ([`row_at`]), and so is the transverse term, which a straight conductor therefore has
+//! when another is not parallel to it. A source or a load is a term of its own
+//! conductor's equation only (`gap_at`): along another there is no arc length from it.
+//!
 //! # On perfect ground
 //!
 //! A conductor standing on perfect ground is solved as the one free-space path of itself
@@ -42,7 +51,7 @@
 //!
 //! # One of each
 //!
-//! Every row is one [`Site`], a point on the path with the tangent it is seen along:
+//! Every row is one [`Site`], a point on a conductor with the tangent it is seen along:
 //! its entries are [`row_at`]'s, its transverse term [`section_corner`]'s, its `cos`,
 //! `sin` and source term [`PathLinear::sample`]'s, so no kind of row can be integrated
 //! or sampled two ways. A
@@ -135,7 +144,10 @@ pub(crate) struct Site {
     obs: Observer,
     /// The straight section whose `(C, D)` the row takes.
     section: usize,
-    /// Arc length, from the path's homogeneous origin.
+    /// The conductor it is on, an index into [`PathLinear::paths`]: arc lengths of two
+    /// conductors have nothing to do with each other.
+    conductor: usize,
+    /// Arc length, from its path's homogeneous origin.
     s: f64,
     /// `obs.dir` against the walk: −1 at the midpoint of a piece walked in reverse,
     /// whose row is written in its own sense; +1 at a tip.
@@ -179,11 +191,12 @@ pub(crate) fn has_single_piece_section(segs: &[Segment]) -> bool {
         })
 }
 
-/// The site at position `i`'s midpoint (`side` 0), entry (−1) or exit (+1), seen along
-/// the walk.
+/// The site at position `i`'s midpoint (`side` 0), entry (−1) or exit (+1) on conductor
+/// `c`, seen along the walk.
 fn site_at(
     segs: &[Segment],
     path: &ConductorPath,
+    c: usize,
     section_of: &[usize],
     i: usize,
     side: f64,
@@ -204,6 +217,7 @@ fn site_at(
             radius: sg.radius,
         },
         section: section_of[path.segs[i]],
+        conductor: c,
         s: path.s_mid[i] + side * sg.length / 2.0,
         sign: 1.0,
     }
@@ -238,17 +252,19 @@ impl SectionEnds {
     }
 }
 
-/// Section `x` of the path: referenced at its start node, the first at its end node, so
-/// that a tip is never a reference.
+/// Section `x` of conductor `c`: referenced at its start node, the first at its end node.
+/// So where the conductor bends no tip is a reference; a conductor of one section, which
+/// has no bend, is referenced at its last tip, whose row then has no transverse term.
 fn section_ends(
     segs: &[Segment],
     path: &ConductorPath,
+    c: usize,
     section_of: &[usize],
     starts: &[usize],
     x: usize,
 ) -> SectionEnds {
     let (first, last) = (starts[x], starts[x + 1] - 1);
-    let site = |i: usize, side: f64| site_at(segs, path, section_of, i, side);
+    let site = |i: usize, side: f64| site_at(segs, path, c, section_of, i, side);
     let (reference, other) = if x == 0 {
         (site(last, 1.0), site(first, -1.0))
     } else {
@@ -401,13 +417,13 @@ impl<'a> PathLinear<'a> {
             }
         }
         // Every piece is on a path; the first site only fills the list.
-        let mut midpoints = vec![site_at(segs, &paths[0], &section_of, 0, 0.0); segs.len()];
-        for path in &paths {
+        let mut midpoints = vec![site_at(segs, &paths[0], 0, &section_of, 0, 0.0); segs.len()];
+        for (c, path) in paths.iter().enumerate() {
             for (i, &m) in path.segs.iter().enumerate() {
                 midpoints[m] = Site {
                     obs: Observer::midpoint_of(&segs[m]),
                     sign: path.signs[i],
-                    ..site_at(segs, path, &section_of, i, 0.0)
+                    ..site_at(segs, path, c, &section_of, i, 0.0)
                 };
             }
         }
@@ -422,22 +438,28 @@ impl<'a> PathLinear<'a> {
             tips: Vec::new(),
             nodes: Vec::new(),
         };
-        for (path, starts) in paths.iter().zip(&starts) {
-            route.add_conductor(path, starts, loads);
+        for (c, (path, starts)) in paths.iter().zip(&starts).enumerate() {
+            route.add_conductor(path, c, starts, loads);
         }
         route.paths = paths;
         Ok(route)
     }
 
-    /// The rows of one conductor beyond its midpoints', and the transverse term of all of
+    /// The rows of conductor `c` beyond its midpoints', and the transverse term of all of
     /// them. `starts` are its [`crate::hallen_session::section_starts`].
-    fn add_conductor(&mut self, path: &ConductorPath, starts: &[usize], loads: &[Complex64]) {
+    fn add_conductor(
+        &mut self,
+        path: &ConductorPath,
+        c: usize,
+        starts: &[usize],
+        loads: &[Complex64],
+    ) {
         let (segs, k, n) = (self.segs, self.k, path.segs.len());
         let (cols, section_of, midpoints) = (&self.cols, &self.section_of, &self.midpoints);
-        let site = |i: usize, side: f64| site_at(segs, path, section_of, i, side);
+        let site = |i: usize, side: f64| site_at(segs, path, c, section_of, i, side);
         let mut tips = [site(0, -1.0), site(n - 1, 1.0)].map(|t| {
             let mut row = row_at(&t.obs, segs, cols, k);
-            for (p, &z_load) in loads.iter().enumerate().take(n) {
+            for (p, &z_load) in loads.iter().enumerate() {
                 if z_load != Complex64::new(0.0, 0.0) {
                     row[p] += gap_at(midpoints, &t, p, z_load, k);
                 }
@@ -453,7 +475,7 @@ impl<'a> PathLinear<'a> {
         let mut far: Vec<Option<(Vec<Complex64>, Vec<Complex64>)>> = Vec::new();
         let last = starts.len() - 2;
         for (x, w) in starts.windows(2).enumerate() {
-            let ends = section_ends(segs, path, section_of, starts, x);
+            let ends = section_ends(segs, path, c, section_of, starts, x);
             let targets = ends.targets(path, &(w[0]..w[1]), midpoints);
             let Some((mut rows, sin)) = section_corner(segs, cols, &ends.frame, k, &targets) else {
                 far.push(None);
@@ -468,12 +490,16 @@ impl<'a> PathLinear<'a> {
                         .map(|j| (m, j, row[j] * sign)),
                 );
             }
-            for (at, tip) in [(0, 0), (last, 1)] {
-                // One section alone has no transverse term at all.
-                if x == at {
-                    for (e, c) in tips[tip].1.iter_mut().zip(&end) {
-                        *e += c;
-                    }
+            // The first section's other end is the first tip, also where it is the only
+            // section: the last tip is then its reference, and takes nothing.
+            let tip = match x {
+                0 => Some(0),
+                _ if x == last => Some(1),
+                _ => None,
+            };
+            if let Some(tip) = tip {
+                for (e, c) in tips[tip].1.iter_mut().zip(&end) {
+                    *e += c;
                 }
             }
             far.push((x > 0 && x < last).then_some((end, sin)));
@@ -560,7 +586,7 @@ impl<'a> PathLinear<'a> {
 
     /// `(cos(k·s), sin(k·s), P(s))` of Hallén's equation at a site, each times the
     /// site's sign: `P` is the source term of the delta gaps `sources` (segment,
-    /// volts), one function of arc length along the whole path.
+    /// volts), one function of arc length along the whole conductor each is on.
     pub(crate) fn sample(
         &self,
         at: &Site,
@@ -662,9 +688,15 @@ impl<'a> PathLinear<'a> {
 }
 
 /// The source term of a gap of `volts` across piece `f`'s midpoint, in its own sense,
-/// at the site `at`. A load `Z_p` there is a gap of `Z_p` volts per ampere.
+/// at the site `at`: exactly zero on any other conductor than the gap's, where the source
+/// term `sin k|s − s_f|` has no meaning. A load `Z_p` there is a gap of `Z_p` volts per
+/// ampere. The loads of the midpoint rows are the matrix stamp's
+/// ([`PathLinear::paths`]), which keeps the same rule on its own.
 fn gap_at(midpoints: &[Site], at: &Site, f: usize, volts: Complex64, k: f64) -> Complex64 {
     let src = &midpoints[f];
+    if at.conductor != src.conductor {
+        return Complex64::new(0.0, 0.0);
+    }
     crate::excitation::path_gap_entry(k, (at.s - src.s).abs(), volts, at.sign * src.sign)
 }
 
@@ -679,6 +711,10 @@ pub(crate) struct LinearResponse {
     /// The rows beyond the matrix's, as solved ([`PathLinear::extra_rows`]).
     pub(crate) extra_rows: Vec<ResidualRow>,
 }
+
+#[cfg(test)]
+#[path = "hallen_linear_array_tests.rs"]
+mod array_tests;
 
 #[cfg(test)]
 #[path = "hallen_linear_contact_tests.rs"]
