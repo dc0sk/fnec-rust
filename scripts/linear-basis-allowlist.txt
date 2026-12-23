@@ -9,7 +9,7 @@
 # The product.
 apps/nec-cli/src/cli_args.rs  # product: parses the flag
 apps/nec-cli/src/converge_cmd.rs  # no-solve: the refinement command passes the flag through; its tests build no linear request
-apps/nec-cli/src/main.rs  # no-solve: passes the flag through; the_reserved_sommerfeld_rows_are_refused_by_the_parser only parses arguments
+apps/nec-cli/src/main.rs  # no-solve: passes the flag through; its tests build no linear request
 apps/nec-cli/src/match_cmd.rs  # no-solve: checks the basis a child process reports; its tests read report lines
 apps/nec-cli/src/solve_session.rs  # no-solve: passes the basis through; its tests ask for the pulse basis
 crates/nec_solver/src/hallen_basis.rs  # no-solve: the type; its tests compare labels
@@ -24,13 +24,14 @@ crates/nec_worker/src/protocol.rs  # no-solve: the wire strings; its tests round
 crates/nec_solver/src/hallen_linear.rs  # guarded: one routed solve, guarded; the_linear_solve_refuses_an_excitation_in_the_homogeneous_span solves one free wire with one gap from bare segments
 crates/nec_solver/src/hallen_linear_array_tests.rs  # guarded: solve() asks first
 crates/nec_solver/src/hallen_linear_contact_tests.rs  # guarded: solve() asks first; the one antenna is DC-L
+crates/nec_solver/src/hallen_linear_ground_tests.rs  # guarded: solve() asks first; the solved antennas are DG-a, DG-s and DG-v, their explicit twins and a wire beside DG-a
 crates/nec_solver/src/hallen_linear_path_tests.rs  # guarded: solve() asks first
 crates/nec_solver/src/hallen_session.rs  # guarded: routed() and try_solve() ask first; each_route_is_refused_by_its_own_slug and every_reserved_gate_row_is_refused_by_its_class classify reserved antennas and solve none
 crates/nec_worker/src/solve.rs  # decks DIPOLE, let pair, let tee: a half-wave wire in free space with one gap, two equal wires 2 m (0.095 wavelengths) apart, and a junction, refused by route
 
 # Integration tests.
 apps/nec-cli/tests/core_flags_contract.rs  # no-solve: usage errors only, refused before the deck is read
-apps/nec-cli/tests/hallen_basis_routes.rs  # guarded: every spelling and twin of the route table asks first
+apps/nec-cli/tests/hallen_basis_routes.rs  # guarded: every spelling and twin of the route table asks first, and so do the ground refusals and the sweep
 apps/nec-cli/tests/hallen_dev.rs  # guarded: every development deck asks first
 apps/nec-cli/tests/hallen_gate.rs  # one-run: the gate's harness: no reserved row is started without a result or HALLEN_GATE_ONE_RUN
 apps/nec-cli/tests/worker_basis.rs  # no-solve: stand-in shell workers that answer fixed replies
