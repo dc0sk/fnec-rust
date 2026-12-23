@@ -12,8 +12,8 @@
 //! - **DL**, a longer one at high impedance, is printed only: its limit's `2u` is larger
 //!   than half of pulse's own distance, so no clause on it has power.
 //!
-//! PR 9's (PR 9 spec §7, §15.10): contact (DC-L), ground images (DG-a, DG-s, and DG-f over
-//! Sommerfeld ground), a plane wave (DW-a) and two arrays (DB-2, a driven wire and its
+//! PR 9's (PR 9 spec §7, §15.10): contact (DC-L), ground images (DG-a, DG-s, DG-v, an
+//! inverted V, and DG-f over Sommerfeld ground), a plane wave (DW-a) and two arrays (DB-2, a driven wire and its
 //! director, and DB-n, the same with the director turned 45°), two meshes each. On every
 //! row what a bound needs is asserted: the limit, its power against pulse, C1 and C3 as
 //! the spec has them, and pulse red on C1 (not on DC-L). DC-L (PR 9b, A6) and the arrays
@@ -170,6 +170,8 @@ fn the_development_antennas_of_pr_9_have_power_and_the_open_routes_meet_c1() {
         dev("DB-2.U.n31", 0.966, 1.758, Linear9::Solve),
         dev("DB-n.U.n15", 1.142, 3.214, Linear9::Solve),
         dev("DB-n.U.n31", 0.866, 1.756, Linear9::Solve),
+        dev("DG-v.U.s1", 1.143, 4.331, Linear9::Refuse("ground-image")),
+        dev("DG-v.U.s3", 1.376, 1.628, Linear9::Refuse("ground-image")),
     ];
     let known: Vec<&str> = table.iter().map(|t| t.id).collect();
     let committed: Vec<&str> = rows["rows"]
