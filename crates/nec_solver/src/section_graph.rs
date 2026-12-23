@@ -5,8 +5,10 @@
 //! (FND-162 stages 2 and 3).
 //!
 //! A conductor path (the degree-2 solve of stages 1b and 4) is a chain; a T, a Y
-//! or a loop is not. Here the unit is the **section** — a maximal straight run of
-//! segments of equal radius — and sections meet at **nodes**. Every section
+//! or a loop is not. Here the unit is the **section** — a straight run of
+//! segments of equal radius — and sections meet at **nodes**: a real one (a free end,
+//! a junction, a bend, a radius step), or a cut in a wire whose unseen turns add up
+//! (`hallen_session::straight_runs`, FND-515). Every section
 //! carries its own homogeneous pair `(C, D)`; every node of degree `d` carries
 //! `d` rows:
 //!
@@ -28,14 +30,16 @@ use num_complex::Complex64;
 
 use crate::geometry::{wire_endpoints_from_segs, Segment};
 use crate::hallen_session::{
-    quadratic_weights, CornerSource, GapSide, NodeGaps, NodeRow, JUNCTION_TOL_M,
+    quadratic_weights, section_tangent, smallest_radius, straight_runs, turned, CornerSource,
+    GapSide, NodeGaps, NodeRow, JUNCTION_TOL_M,
 };
 use crate::linear::SolveError;
 use crate::matrix::ZMatrix;
 
 use crate::constants::ETA0;
 
-/// A maximal straight run of segments.
+/// A straight run of segments: as long as [`crate::hallen_session::straight_runs`] and
+/// the real nodes allow.
 #[derive(Debug, Clone)]
 pub struct Section {
     /// Segment indices in order along the section (start node to end node).
@@ -46,7 +50,8 @@ pub struct Section {
     pub s_mid: Vec<f64>,
     /// Section length.
     pub length: f64,
-    /// Unit tangent, start node to end node.
+    /// Direction of the section's frame: its first piece's tangent, or the line from
+    /// its start node to its end node ([`crate::hallen_session::section_tangent`]).
     pub tangent: [f64; 3],
     /// Node at `s = 0` and at `s = length`.
     pub start_node: usize,
@@ -204,7 +209,8 @@ pub fn section_graph(segs: &[Segment]) -> Result<SectionGraph, GraphRefusal> {
     // `wire_endpoints_from_segs` splits the wire there (FND-192).
 
     // A point with exactly two wire ends that continue straight (same direction
-    // through it, same radius) is not a node: the two wires are one section.
+    // through it, same radius) is not a node: the two wires are one chain, which is cut
+    // into sections below where its turns add up (FND-515).
     let continues = |pi: usize| -> Option<(usize, bool, usize, bool)> {
         let ends = &at_point[pi];
         if ends.len() != 2 {
@@ -231,18 +237,19 @@ pub fn section_graph(segs: &[Segment]) -> Result<SectionGraph, GraphRefusal> {
             }
         };
         let (o1, o2) = (out(s1, e1), out(s2, e2));
-        let straight = dot(o1, o2) < -1.0 + 1e-9 && (s1.radius - s2.radius).abs() < JUNCTION_TOL_M;
+        let into = [-o1[0], -o1[1], -o1[2]];
+        let straight = !turned(into, o2) && (s1.radius - s2.radius).abs() < JUNCTION_TOL_M;
         straight.then_some((w1, e1, w2, e2))
     };
     let is_node: Vec<bool> = (0..points.len())
         .map(|pi| continues(pi).is_none())
         .collect();
 
-    // Walk chains of wires between nodes into sections.
+    // Walk chains of wires between nodes and cut them into sections.
     let mut used = vec![false; wires.len()];
     let mut node_id = vec![usize::MAX; points.len()];
     let mut nodes: Vec<Node> = Vec::new();
-    let mut node_of = |pi: usize, nodes: &mut Vec<Node>| {
+    let node_of = |pi: usize, nodes: &mut Vec<Node>, node_id: &mut Vec<usize>| {
         if node_id[pi] == usize::MAX {
             node_id[pi] = nodes.len();
             nodes.push(Node {
@@ -323,32 +330,53 @@ pub fn section_graph(segs: &[Segment]) -> Result<SectionGraph, GraphRefusal> {
                 seg: one.tag_index,
             });
         }
-        let first = &segs[sec_segs[0]];
-        let tangent = [
-            first.direction[0] * sec_signs[0],
-            first.direction[1] * sec_signs[0],
-            first.direction[2] * sec_signs[0],
-        ];
-        let mut s_mid = Vec::with_capacity(sec_segs.len());
-        let mut acc = 0.0;
-        for &m in &sec_segs {
-            s_mid.push(acc + segs[m].length / 2.0);
-            acc += segs[m].length;
+        // The chain's straight sections: more than one where its unseen turns add up.
+        let tangent = |i: usize| segs[sec_segs[i]].direction.map(|x| x * sec_signs[i]);
+        let starts = straight_runs(sec_segs.len(), tangent);
+        let mut sn = node_of(start_pt, &mut nodes, &mut node_id);
+        for w in starts.windows(2) {
+            let own = &sec_segs[w[0]..w[1]];
+            let mut s_mid = Vec::with_capacity(own.len());
+            let mut acc = 0.0;
+            for &m in own {
+                s_mid.push(acc + segs[m].length / 2.0);
+                acc += segs[m].length;
+            }
+            let en = if w[1] == sec_segs.len() {
+                node_of(end_pt, &mut nodes, &mut node_id)
+            } else {
+                // A cut between two pieces, no wire end's own node.
+                let last = w[1] - 1;
+                let sg = &segs[sec_segs[last]];
+                nodes.push(Node {
+                    point: if sec_signs[last] > 0.0 {
+                        sg.end
+                    } else {
+                        sg.start
+                    },
+                    ends: Vec::new(),
+                });
+                nodes.len() - 1
+            };
+            let id = sections.len();
+            nodes[sn].ends.push((id, false));
+            nodes[en].ends.push((id, true));
+            sections.push(Section {
+                segs: own.to_vec(),
+                signs: sec_signs[w[0]..w[1]].to_vec(),
+                s_mid,
+                length: acc,
+                tangent: section_tangent(
+                    tangent(w[0]),
+                    nodes[sn].point,
+                    nodes[en].point,
+                    smallest_radius(segs, own),
+                ),
+                start_node: sn,
+                end_node: en,
+            });
+            sn = en;
         }
-        let sn = node_of(start_pt, &mut nodes);
-        let en = node_of(end_pt, &mut nodes);
-        let id = sections.len();
-        nodes[sn].ends.push((id, false));
-        nodes[en].ends.push((id, true));
-        sections.push(Section {
-            segs: sec_segs,
-            signs: sec_signs,
-            s_mid,
-            length: acc,
-            tangent,
-            start_node: sn,
-            end_node: en,
-        });
     }
     Ok(SectionGraph { sections, nodes })
 }
@@ -538,7 +566,46 @@ fn section_frame(sec: &Section, (s_ref, pt): (f64, [f64; 3])) -> crate::corner::
     }
 }
 
-/// The corner term of every section from every non-parallel source, added into
+/// Every section's running pair at its far node, from every source that acts on it
+/// ([`CornerSource::acts_on`]; FND-456): the node rows read the integral to the node that
+/// is not the section's reference `refs[j]`, with the sin kernel for Φ and the cos kernel
+/// for `A_s`. One pass per (section, source), across the pool; the node's observer is the
+/// section's end segment there (FND-362), whose radius the pass's kernel takes. The
+/// running form serves one target whatever the section's radii, since only that one
+/// observer reads it.
+fn far_pairs(
+    graph: &SectionGraph,
+    segs: &[Segment],
+    sources: &[CornerSource],
+    k: f64,
+    refs: &[(f64, [f64; 3])],
+) -> Vec<Vec<Option<(Complex64, Complex64)>>> {
+    use rayon::prelude::*;
+    (0..graph.sections.len())
+        .into_par_iter()
+        .map(|j| {
+            let sec = &graph.sections[j];
+            let frame = section_frame(sec, refs[j]);
+            let end_seg = if refs[j].0 > 0.0 {
+                sec.segs[0]
+            } else {
+                sec.segs[sec.segs.len() - 1]
+            };
+            let obs_radius = segs[end_seg].radius;
+            sources
+                .iter()
+                .map(|src| {
+                    src.acts_on(sec.tangent, &sec.segs).then(|| {
+                        crate::corner::running_cs(&frame, &src.seg, k, obs_radius, &[frame.t_far])
+                            [0]
+                    })
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The corner term of every section from every source that acts on it, added into
 /// the collocation rows `m[..at.len()]` (FND-162 stage 4; `refs[j]` is section
 /// `j`'s reference `(s, point)`).
 ///
@@ -583,7 +650,7 @@ fn add_corner_terms(
         })
         .collect();
     // Per section, per source: the source's breakpoints along the section, or
-    // `None` for a source parallel to it (no corner term). The per-row form's.
+    // `None` for a source with no corner term there. The per-row form's.
     let breaks: Vec<Vec<Option<Vec<f64>>>> = graph
         .sections
         .iter()
@@ -593,7 +660,7 @@ fn add_corner_terms(
             sources
                 .iter()
                 .map(|src| {
-                    (!crate::corner::parallel(sec.tangent, &src.seg)).then(|| {
+                    src.acts_on(sec.tangent, &sec.segs).then(|| {
                         crate::corner::source_breaks(
                             s0,
                             p0,
@@ -758,7 +825,7 @@ impl GraphSystem {
             m[r][c_col(j)] = Complex64::new(-sg * (k * s).cos(), 0.0);
             m[r][d_col(j)] = Complex64::new(-sg * (k * s).sin(), 0.0);
         }
-        // The corner term on every section, from every non-parallel source.
+        // The corner term on every section, from every source that acts on it.
         let refs: Vec<(f64, [f64; 3])> = (0..ns).map(|j| (ref_s(j), ref_pt(j))).collect();
         add_corner_terms(
             &mut m,
@@ -775,44 +842,7 @@ impl GraphSystem {
         // Node rows.
         let mut extra: Vec<Vec<Complex64>> = Vec::new();
         let mut forcing = Vec::new();
-        // Every section's running pair at its far node, from every non-parallel
-        // source (FND-456): the node rows below read the integral to the node
-        // that is not the section's reference, with the sin kernel for Φ and
-        // the cos kernel for `A_s`. One pass per (section, source), across the
-        // pool; the node's observer is the section's end segment there
-        // (FND-362), whose radius the pass's kernel takes. The running form
-        // serves one target whatever the section's radii, since only that one
-        // observer reads it.
-        let far: Vec<Vec<Option<(Complex64, Complex64)>>> = {
-            use rayon::prelude::*;
-            (0..ns)
-                .into_par_iter()
-                .map(|j| {
-                    let sec = &graph.sections[j];
-                    let frame = section_frame(sec, (ref_s(j), ref_pt(j)));
-                    let end_seg = if ref_at_end[j] {
-                        sec.segs[0]
-                    } else {
-                        sec.segs[sec.segs.len() - 1]
-                    };
-                    let obs_radius = segs[end_seg].radius;
-                    sources
-                        .iter()
-                        .map(|src| {
-                            (!crate::corner::parallel(sec.tangent, &src.seg)).then(|| {
-                                crate::corner::running_cs(
-                                    &frame,
-                                    &src.seg,
-                                    k,
-                                    obs_radius,
-                                    &[frame.t_far],
-                                )[0]
-                            })
-                        })
-                        .collect()
-                })
-                .collect()
-        };
+        let far = far_pairs(graph, segs, sources, k, &refs);
         // The corner integral of section `j` at its node end `at_end`, with
         // `kernel(σ − s)`: the sin kernel for Φ, the cos kernel for `A_s`
         // (corner.rs). Zero at the node the section is referenced at. A
@@ -1030,10 +1060,13 @@ mod corner_parallel_tests {
 
     /// Junctions over PEC, over a finite ground, and in free space with acute
     /// angles and mixed radii (cuts that survive `graded_breaks`' filter).
-    const DECKS: [&str; 3] = [
+    const DECKS: [&str; 4] = [
         "CE\nGW 1 21 0 0 10 -7 0 3 .001\nGW 2 21 0 0 10 7 0 3 .001\nGW 3 9 0 0 0.5 0 0 10 .001\nGE 1\nGN 1\nEX 0 3 1 0 1 0\nFR 0 1 0 0 7.1 0\nEN\n",
         "CE\nGW 1 17 0 0 6 -5 0 2 .001\nGW 2 23 0 0 6 6 0 1 .0015\nGW 3 7 0 0 1 0 0 6 .001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 3 1 0 1 0\nFR 0 1 0 0 7.1 0\nEN\n",
         "CE\nGW 1 15 0 0 0 5 0 0 .001\nGW 2 15 5 0 0 0.5 0 1 .002\nGW 3 11 5 0 0 5 3 0 .001\nGE\nEX 0 3 2 0 1 0\nFR 0 1 0 0 7.1 0\nEN\n",
+        // An arm whose last two pieces turn 4.4e-5 rad each before the junction: the last
+        // joins the arm and is not parallel to its frame, but is no source of it (FND-515).
+        "CE\nGW 1 10 0 0 0 0 0 5 .001\nGW 2 1 0 0 5 .000022 0 5.5 .001\nGW 3 1 .000022 0 5.5 .000066 0 6 .001\nGW 4 9 .000066 0 6 3 0 6 .001\nGW 5 7 .000066 0 6 0 3 6 .001\nGE\nEX 0 1 5 0 1 0\nFR 0 1 0 0 7.1 0\nEN\n",
     ];
 
     /// A junction whose straight run joins two radii 5e-7 m apart, inside
@@ -1058,11 +1091,17 @@ mod corner_parallel_tests {
         let (mut cut, mut running, mut per_row) = (0, 0, 0);
         for (j, sec) in graph.sections.iter().enumerate() {
             let ((s0, p0), tan) = (refs[j], sec.tangent);
+            // A piece of the section itself, known by where it lies: an image lies elsewhere.
+            let in_section = |s: &Segment| {
+                sec.segs
+                    .iter()
+                    .any(|&g| (segs[g].start, segs[g].end) == (s.start, s.end))
+            };
             // A cut the per-row form keeps (inside a row's interval, more than a
             // radius from its ends), on any section: a break the running form
             // dropped would show there too.
             for src in sources {
-                if crate::corner::parallel(tan, &src.seg) {
+                if crate::corner::parallel(tan, &src.seg) || in_section(&src.seg) {
                     continue;
                 }
                 for b in crate::corner::source_breaks(s0, p0, tan, &src.seg, 0.1 * sec.length)
@@ -1083,7 +1122,7 @@ mod corner_parallel_tests {
                 let frame = section_frame(sec, refs[j]);
                 let targets: Vec<f64> = sec.s_mid.iter().map(|&sm| frame.dir * (sm - s0)).collect();
                 for src in sources {
-                    if crate::corner::parallel(tan, &src.seg) {
+                    if crate::corner::parallel(tan, &src.seg) || in_section(&src.seg) {
                         continue;
                     }
                     let cs = crate::corner::running_cs(&frame, &src.seg, k, r0, &targets);
@@ -1103,7 +1142,7 @@ mod corner_parallel_tests {
                 ]
             };
             for src in sources {
-                if crate::corner::parallel(tan, &src.seg) {
+                if crate::corner::parallel(tan, &src.seg) || in_section(&src.seg) {
                     continue;
                 }
                 let breaks: Vec<f64> =
@@ -1208,6 +1247,106 @@ mod corner_parallel_tests {
         assert!(shared > 0, "no column had two sources");
         assert!(running > 6, "{running} sections took the running form");
         assert!(per_row >= 1, "{per_row} sections took the per-row form");
+    }
+
+    /// T1 of FND-515 on the graph, on `hallen_curved_tests`' random curves meeting at a
+    /// junction: every chain between two real nodes is cut by the rule, both nodes of every
+    /// section lie on its frame's line, and no piece of a section acts on it, at its rows
+    /// or at its far node. Its ground image does.
+    #[test]
+    fn t1_a_curved_arms_sections_meet_their_nodes_and_leave_themselves_out() {
+        use crate::hallen_session::curved_tests as curve;
+        let k = 2.0 * std::f64::consts::PI * curve::F_HZ / crate::constants::C0;
+        let mut seen = curve::Seen::default();
+        let (mut turned_frames, mut own_off_frame, mut acting) = (0, 0, 0);
+        for seed in 0..5 {
+            let segs = curve::random_star(seed);
+            let graph = build_section_graph(&segs).expect("a graph");
+            assert!(graph.nodes.iter().any(|nd| nd.ends.len() == 3));
+            assert_eq!(
+                graph.sections.iter().map(|s| s.segs.len()).sum::<usize>(),
+                segs.len()
+            );
+            // Each arm from its free end to the junction, or the other way.
+            let into = |j: usize| -> Option<usize> {
+                let nd = &graph.nodes[graph.sections[j].start_node];
+                let other = nd.ends.iter().find(|e| e.0 != j)?;
+                (nd.ends.len() == 2 && other.1).then_some(other.0)
+            };
+            let mut next = vec![None; graph.sections.len()];
+            for j in 0..graph.sections.len() {
+                if let Some(i) = into(j) {
+                    next[i] = Some(j);
+                }
+            }
+            for j0 in (0..graph.sections.len()).filter(|&j| into(j).is_none()) {
+                let (mut t, mut starts, mut at) = (Vec::new(), vec![0], Some(j0));
+                while let Some(j) = at {
+                    let sec = &graph.sections[j];
+                    let dirs = sec.segs.iter().zip(&sec.signs);
+                    t.extend(dirs.map(|(&m, s)| segs[m].direction.map(|x| x * s)));
+                    starts.push(t.len());
+                    at = next[j];
+                }
+                curve::check_cuts(&t, &starts, &mut seen);
+            }
+            for sec in &graph.sections {
+                let ends = [sec.start_node, sec.end_node].map(|n| graph.nodes[n].point);
+                for q in ends {
+                    let off = curve::off_line(q, ends[0], sec.tangent);
+                    assert!(off <= 1e-4 * 0.001, "seed {seed}: {off:e} m off");
+                }
+                let first = segs[sec.segs[0]].direction.map(|x| x * sec.signs[0]);
+                turned_frames += usize::from(sec.tangent != first);
+                own_off_frame += sec
+                    .segs
+                    .iter()
+                    .filter(|&&m| !crate::corner::parallel(sec.tangent, &segs[m]))
+                    .count();
+            }
+            let (n, refs) = (segs.len(), refs(&graph));
+            let at = locate(&graph, n);
+            let grounds = [
+                crate::GroundModel::FreeSpace,
+                crate::GroundModel::PerfectConductor,
+            ];
+            // The image only once: it doubles the work and shares the code.
+            for ground in &grounds[..if seed == 0 { 2 } else { 1 }] {
+                let image = *ground != crate::GroundModel::FreeSpace;
+                let sources = corner_sources(&segs, ground, curve::F_HZ);
+                let mut m = vec![vec![Complex64::new(0.0, 0.0); n]; n];
+                add_corner_terms(&mut m, &at, &graph, &segs, &sources, k, &refs, 0, None);
+                let mut own = 0;
+                for (r, row) in m.iter().enumerate() {
+                    for (c, v) in row.iter().enumerate().filter(|e| e.1.norm() > 0.0) {
+                        own += usize::from(at[r].0 == at[c].0);
+                        acting += 1;
+                        assert!(
+                            image || at[r].0 != at[c].0,
+                            "seed {seed}: piece {c} on row {r}, {v}"
+                        );
+                    }
+                }
+                assert_eq!(own > 0, image, "own pieces act through their images only");
+                for (j, pairs) in far_pairs(&graph, &segs, &sources, k, &refs)
+                    .iter()
+                    .enumerate()
+                {
+                    for (src, pair) in sources.iter().zip(pairs) {
+                        if at[src.col].0 == j && !src.image {
+                            assert!(
+                                pair.is_none(),
+                                "seed {seed}: piece {} at a far node",
+                                src.col
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        println!("{seen:?}, frames turned {turned_frames}, own pieces off their frame {own_off_frame}, {acting} entries");
+        assert!(seen.bends > 20 && seen.anchored > 20 && seen.joined >= 15);
+        assert!(turned_frames > 20 && own_off_frame >= 15 && acting > 10_000);
     }
 
     /// FND-413: a segment listed in two sections is refused, not half-formed.

@@ -123,31 +123,63 @@ pub(crate) fn segments(gws: &str) -> Vec<Segment> {
     crate::build_geometry(&deck).expect("geometry")
 }
 
-/// One finely curved, bent conductor of 79 cards, written in a scrambled order. No join
-/// but the real bends turns by the tolerance, so every section has two pieces.
-pub(crate) fn random_chain(seed: u64) -> Vec<Segment> {
-    let mut rng = Rng(seed);
-    let mut headings = random_headings(40, 0.99, &mut rng);
+/// The headings of one finely curved, bent conductor of `cards` + 39 pieces. No join but
+/// the real bends turns by the tolerance, so every section has two pieces.
+fn curve_headings(cards: usize, rng: &mut Rng) -> Vec<V> {
+    let mut headings = random_headings(cards, 0.99, rng);
     // Rule 4's case, three times: between two bends a straight run, and at each end of it
     // two turns to one side that add up. The last piece alone would be cut off; it joins
     // the run, and lies further off the run's frame than the tolerance. Both ends, since
     // the walk may start at either end of the chain.
     for _ in 0..3 {
-        let run = turned_by(headings[headings.len() - 1], 0.5, &mut rng);
-        let axis = cross(run, turned_by(run, 1.0, &mut rng));
+        let run = turned_by(headings[headings.len() - 1], 0.5, rng);
+        let axis = cross(run, turned_by(run, 1.0, rng));
         let side = cross(axis, run).map(|x| x / norm(axis));
         for turns in [1.94, 0.97, 0., 0., 0., 0., 0., 0., 0., 0., 0.97, 1.94] {
             let (s, c) = (turns * TOL_RAD).sin_cos();
             headings.push([0, 1, 2].map(|i| run[i] * c + side[i] * s));
         }
     }
-    let tail = turned_by(headings[headings.len() - 1], 0.5, &mut rng);
+    let tail = turned_by(headings[headings.len() - 1], 0.5, rng);
     headings.extend([tail; 3]);
-    let mut cards = random_cards(&headings, [0.0; 3], 1, &mut rng);
+    headings
+}
+
+/// The segments of `cards`, written in a scrambled order.
+fn scrambled(mut cards: Vec<String>, rng: &mut Rng) -> Vec<Segment> {
     for i in (1..cards.len()).rev() {
         cards.swap(i, (rng.unit() * (i + 1) as f64) as usize);
     }
     segments(&cards.concat())
+}
+
+/// One such conductor of 79 cards.
+pub(crate) fn random_chain(seed: u64) -> Vec<Segment> {
+    let mut rng = Rng(seed);
+    let headings = curve_headings(40, &mut rng);
+    let cards = random_cards(&headings, [0.0; 3], 1, &mut rng);
+    scrambled(cards, &mut rng)
+}
+
+/// Three of them, of 49 cards each, from one junction 50 m up.
+pub(crate) fn random_star(seed: u64) -> Vec<Segment> {
+    let mut rng = Rng(seed);
+    let mut cards = Vec::new();
+    for arm in 0..3 {
+        let mut headings = curve_headings(10, &mut rng);
+        // The arms leave the junction 2 rad apart, about y.
+        let (s, c) = (2.0 * arm as f64).sin_cos();
+        for h in &mut headings {
+            *h = [c * h[0] + s * h[2], h[1], c * h[2] - s * h[0]];
+        }
+        cards.extend(random_cards(
+            &headings,
+            [0.0, 0.0, 50.0],
+            1 + 100 * arm,
+            &mut rng,
+        ));
+    }
+    scrambled(cards, &mut rng)
 }
 
 /// What a set of cuts was seen to hold, summed over chains: a clause that met no case
