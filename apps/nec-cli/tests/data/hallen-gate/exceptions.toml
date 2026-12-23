@@ -306,3 +306,27 @@ u_ohm = 0.1236
 reason = "corner-definite worse than nec2c at all five points of the estimator box (LOW-POWER row)"
 ledger = "FND-505"
 approved = "2026-12-22 user, from PR 6's print (07fe148), each entry and ceiling"
+
+[[listed]]
+deck = "F15V.U.s1"
+kind = "worse-than-nec2c"
+nec_ohm = 0.6781
+measured_ohm = 0.7449
+ceiling_ohm = 0.9833
+corner_range_ohm = [0.039, 0.095]
+u_ohm = 0.2384
+reason = "C1-green, no waiver: corner-definite worse than nec2c at all five points of the estimator box; the fix is closer to the limit than main (3.3158 and 2.8245 on the two F15V rows)"
+ledger = "FND-504"
+approved = "2026-12-23 user, from PR 8b's one run (e03964c), each entry and ceiling"
+
+[[listed]]
+deck = "F15V.T27.s1"
+kind = "worse-than-nec2c"
+nec_ohm = 0.3686
+measured_ohm = 0.5952
+ceiling_ohm = 0.8336
+corner_range_ohm = [0.171, 0.263]
+u_ohm = 0.2384
+reason = "C1-green, no waiver: corner-definite worse than nec2c at all five points of the estimator box; the fix is closer to the limit than main (3.3158 and 2.8245 on the two F15V rows)"
+ledger = "FND-505"
+approved = "2026-12-23 user, from PR 8b's one run (e03964c), each entry and ceiling"

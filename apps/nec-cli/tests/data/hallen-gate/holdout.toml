@@ -202,3 +202,14 @@ notes = [
   "F15V rows may need a worse-than-nec2c listing: nec2c is 0.37-0.68 ohm from the limit, the estimates 0.4-0.8",
   "power: C1 is a real bound on F15V only (0.85-1.16 ohm); on the other twelve rows nec2c at the same mesh is 24-1095 ohm from the limit, C1 is 1.7-5.9 times pulse's own distance, and only the claims under C3 ask for more than 'not clearly worse than pulse'",
 ]
+
+# The one run of the candidate on P8's rows (PR 8 spec sec. 8.3), PR 8b: hallen_gate with
+# HALLEN_GATE_ONE_RUN=P8, from an emptied target directory at `result_commit`,
+# exceptions.toml as on main. Report and values were hashed before the baseline, this
+# table, any entry or any document was written.
+[registered.result]
+date = "2026-12-23"
+result_commit = "e03964c99f6b1e72ed405e920f66fa8adcb3ae66"
+report_sha256 = "97c8aa4640e1cf807d69c69dfc4b2a8b4b318b0c0fa47661f6dadcd069f1a16f"
+values_sha256 = "23f99c843cfa2afe7976e77f10a5b973038ea8bfc5fd68b89172b49abad492ae"
+text = "The prediction holds. 15 rows JUDGED, all green on C1, C2 and C4', the six claimed green on C3; no waiver. Listings required, both corner-definite and approved by the user from this print: F15V.U.s1 and F15V.T27.s1, worse-than-nec2c (0.7449 against 0.6781, 0.5952 against 0.3686). Smallest margins: C1 F15V.T27.s1, 0.5952 < 0.8453 (1.05 u); C3 F15U.U.s1, 102.694 < 189.471 (1.56 u). F15V.T27.s3, not judged, 0.2952 against pulse's 1.0610. The other 13 judged rows are nearer the limit than nec2c at the same mesh, and all 16 rows are nearer than pulse. The 180 rows pinned before moved by at most 2.1e-7 ohm. Against the reported-only forecast (d_fix): F15V 0.745 / 0.435 / 0.595 against 0.76-0.79 / 0.38-0.41 / 0.5-0.77; F15L 6.94 / 3.14 / 7.46 / 3.60 against 2.8-5.1 / 1.7-3.1 / as U, worse than forecast; F15U 102.7 / 53.4 / 101.7 / 52.4 against 108-126 / 50 / 108-126 / 36-50; F15Z 116.8 / 59.3 / 115.6 / 58.1 against 129-150 / 57 / 129-150 / 41-57."
