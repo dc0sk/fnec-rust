@@ -410,28 +410,28 @@ pub fn hallen_route(deck: &NecDeck, segs: &[Segment]) -> HallenRoute {
 /// | # | Slug | Condition |
 /// |---|---|---|
 /// | 0 | `unsupported-topology` | a topology neither basis solves (degree-3+ junction, closed loop, off the section graph) |
-/// | 1 | `plane-wave` | an incident plane wave |
-/// | 2 | `section-graph` | the section graph |
-/// | 3 | `one-segment-section` | a conductor has a straight section of a single piece |
-/// | — | `None`: solve | separate conductors in free space, over perfect or finite ground or standing on perfect ground, each an open chain, straight or bent, their cards in any order and sense, delta gaps or a current source, with any loads and any networks between their segments |
+/// | 1 | `section-graph` | the section graph |
+/// | 2 | `one-segment-section` | a conductor has a straight section of a single piece |
+/// | — | `None`: solve | separate conductors in free space, over perfect or finite ground or standing on perfect ground, each an open chain, straight or bent, their cards in any order and sense, delta gaps, a current source or an incident plane wave, with any loads and any networks between their segments |
 ///
 /// Wires touching perfect ground (PR 9b) are solved as the free-space structure of
 /// themselves and their images ([`solve_ground_contact`]), so that structure answers
-/// rows 2 and 3: a wire grounded at both ends is a loop with its image, two grounded
+/// rows 1 and 2: a wire grounded at both ends is a loop with its image, two grounded
 /// wires are two conductors, and a free wire beside a grounded one is two more, itself
 /// and its image. One question is the deck's own and is asked first: a
 /// grounded riser of a single piece is, doubled, a section of two that symmetry makes
-/// one, so row 3 is judged on the sections as the deck has them (PR 9 spec §15.9).
+/// one, so row 2 is judged on the sections as the deck has them (PR 9 spec §15.9).
 ///
 /// Over a ground no wire touches, finite or perfect, the images are sources of every row
-/// ([`corner_sources`]) and change nothing of what the wires are, so rows 2 and 3 are
+/// ([`corner_sources`]) and change nothing of what the wires are, so rows 1 and 2 are
 /// the wires' own (PR 9d). What no basis models there, contact with a finite ground or a
 /// wire below it, is refused before a solve ([`crate::validate::geometry_error`]).
 ///
-/// Row 3 is [`crate::hallen_linear::linear_paths`]'s, which the route is built from.
+/// Row 2 is [`crate::hallen_linear::linear_paths`]'s, which the route is built from.
 /// `conductor-paths` was a row until PR 8, `pec-contact` until PR 9b,
-/// `several-conductors` until PR 9c, and `ground-image` until PR 9d: a deck that is no
-/// set of open chains has a junction or a loop, which is row 2's or, off the section
+/// `several-conductors` until PR 9c, `ground-image` until PR 9d, and `plane-wave` until
+/// PR 9e: a deck that is no
+/// set of open chains has a junction or a loop, which is row 1's or, off the section
 /// graph, row 0's.
 ///
 /// Loads, a current source and networks have no row (PR 7): each is a gap at a
@@ -448,16 +448,24 @@ fn linear_unimplemented(deck: &NecDeck, segs: &[Segment]) -> Option<&'static str
     let ground = crate::ground_model_from_deck(deck);
     if route.unsupported_topology {
         Some("unsupported-topology")
-    } else if route.drive == HallenDrive::PlaneWave {
-        Some("plane-wave")
-    } else if let Ok(Some(img)) = crate::ground_contact::pec_ground_contact(deck, segs, &ground) {
+    } else {
+        linear_geometry_unimplemented(segs, &ground)
+    }
+}
+
+/// Rows 1 and 2 of [`linear_unimplemented`]'s table, which are the geometry's own
+/// whatever drives it: also what [`plan_hallen_planewave`], which is given no deck, asks.
+fn linear_geometry_unimplemented(
+    segs: &[Segment],
+    ground: &crate::GroundModel,
+) -> Option<&'static str> {
+    if let Ok(Some((doubled, _))) = crate::ground_contact::doubled_segments(segs, ground) {
         if crate::hallen_linear::has_single_piece_section(segs) {
             Some("one-segment-section")
         } else {
-            // The image deck has no ground card: this asks once more, in free space.
-            linear_unimplemented(&img.deck, &img.segs)
+            linear_geometry_unimplemented(&doubled, &crate::GroundModel::FreeSpace)
         }
-    } else if route.graph {
+    } else if graph_of(segs, ground).is_some() {
         Some("section-graph")
     } else {
         crate::hallen_linear::linear_paths(segs).err()
@@ -1402,11 +1410,6 @@ fn planewave_routed(
     loads: &[Complex64],
     basis: HallenBasis,
 ) -> Result<(Vec<Complex64>, HallenBasis), HallenSessionError> {
-    if basis != HallenBasis::Pulse {
-        if let Some(route) = linear_unimplemented(deck, segs) {
-            return Err(HallenSessionError::BasisUnimplemented { route });
-        }
-    }
     let plan = plan_hallen_planewave(
         segs,
         freq_hz,
@@ -1457,8 +1460,20 @@ pub struct PlaneWavePlan {
     /// A load list whose length is neither 0 nor the segment count.
     load_error: Option<String>,
     /// The Hallén basis the plan's solve answers in: the basis of the matrices it
-    /// fills itself, and the one the caller's matrix must carry (FND-504).
+    /// fills itself, and, in the pulse basis, the one the caller's matrix must carry
+    /// (FND-504).
     basis: HallenBasis,
+    /// The linear basis's route with its own matrix, loads stamped, on the segments the
+    /// plan solves (the doubled ones in an image plan's). Set exactly where `basis` is
+    /// `Linear` and there is no `image`; the pulse fields above are then empty and no
+    /// caller's matrix is read (PR 9e).
+    linear: Option<std::sync::Arc<LinearReceive>>,
+}
+
+/// The direction-independent part of a linear receive solve.
+struct LinearReceive {
+    route: crate::hallen_linear::PathLinear<'static>,
+    z: ZMatrix,
 }
 
 impl PlaneWavePlan {
@@ -1477,7 +1492,8 @@ impl PlaneWavePlan {
 struct ImagePlan {
     segs: Vec<Segment>,
     n_orig: usize,
-    z: std::sync::Arc<ZMatrix>,
+    /// `None` in the linear basis, whose inner plan holds its own.
+    z: Option<std::sync::Arc<ZMatrix>>,
     inner: PlaneWavePlan,
 }
 
@@ -1494,6 +1510,7 @@ impl std::fmt::Debug for PlaneWavePlan {
                 &self.loads.iter().filter(|l| l.norm() > 0.0).count(),
             )
             .field("loaded_z", &self.loaded_z.is_some())
+            .field("basis", &self.basis)
             .finish_non_exhaustive()
     }
 }
@@ -1566,10 +1583,10 @@ pub(crate) fn planewave_graph(
 /// Build the [`PlaneWavePlan`] for `segs` at `freq_hz` over `ground` — the ground
 /// the matrix was assembled with.
 ///
-/// `basis` is the Hallén basis asked for. The receive solve is implemented in the
-/// pulse basis only, so [`HallenBasis::Linear`] is refused here with the
-/// `plane-wave` route (FND-504): the plan holds no deck, and every deck it is
-/// made for is a plane-wave deck.
+/// `basis` is the Hallén basis asked for. A geometry [`HallenBasis::Linear`] does not
+/// solve is refused here by its slug, from the same rows a driven deck's is
+/// ([`linear_geometry_unimplemented`]; FND-504). A linear plan holds its own matrix, so
+/// the one a caller hands [`solve_hallen_planewave_planned`], a pulse fill, is not read.
 pub fn plan_hallen_planewave(
     segs: &[Segment],
     freq_hz: f64,
@@ -1577,12 +1594,12 @@ pub fn plan_hallen_planewave(
     loads: &[Complex64],
     basis: HallenBasis,
 ) -> Result<PlaneWavePlan, HallenSessionError> {
-    if basis != HallenBasis::Pulse {
-        return Err(HallenSessionError::BasisUnimplemented {
-            route: "plane-wave",
-        });
+    if basis == HallenBasis::Linear {
+        if let Some(route) = linear_geometry_unimplemented(segs, ground) {
+            return Err(HallenSessionError::BasisUnimplemented { route });
+        }
     }
-    Ok(plan_checked(segs, freq_hz, ground, loads))
+    plan_checked(segs, freq_hz, ground, loads, basis)
 }
 
 /// [`plan_hallen_planewave`] once the basis is known to be implemented.
@@ -1591,21 +1608,28 @@ fn plan_checked(
     freq_hz: f64,
     ground: &crate::GroundModel,
     loads: &[Complex64],
-) -> PlaneWavePlan {
+    basis: HallenBasis,
+) -> Result<PlaneWavePlan, HallenSessionError> {
     if !loads.is_empty() && loads.len() != segs.len() {
-        let mut plan = plan_on(segs, freq_hz, ground, ground, &[]);
+        let mut plan = plan_on(segs, freq_hz, ground, ground, &[], basis)?;
         plan.load_error = Some(format!(
             "{} loads given for {} segments: the load list must have one entry per segment",
             loads.len(),
             segs.len()
         ));
-        return plan;
+        return Ok(plan);
     }
     // Wires touching PEC ground solve on the doubled structure in free space.
     // A contact that cannot be doubled is refused by the guard before any solve.
     if let Ok(Some((doubled, n_orig))) = crate::ground_contact::doubled_segments(segs, ground) {
         let free = crate::GroundModel::FreeSpace;
-        let z = crate::assemble_z_matrix_with_ground(&doubled, freq_hz, &free);
+        // The doubled problem is solved on its own matrix; in the linear basis on the
+        // inner plan's.
+        let z = (basis == HallenBasis::Pulse).then(|| {
+            std::sync::Arc::new(crate::assemble_z_matrix_with_ground(
+                &doubled, freq_hz, &free,
+            ))
+        });
         // The image of a series load is the same load (FND-082).
         let image_loads: Vec<Complex64> = if loads.is_empty() {
             Vec::new()
@@ -1618,10 +1642,10 @@ fn plan_checked(
             &free,
             &crate::GroundModel::PerfectConductor,
             &image_loads,
-        );
-        // The doubled problem is solved on its own matrix, `z`.
-        let inner_basis = z.basis();
-        return PlaneWavePlan {
+            basis,
+        )?;
+        let inner_basis = inner.basis;
+        return Ok(PlaneWavePlan {
             paths: None,
             grouped: None,
             graph: None,
@@ -1631,16 +1655,17 @@ fn plan_checked(
             image: Some(Box::new(ImagePlan {
                 segs: doubled,
                 n_orig,
-                z: std::sync::Arc::new(z),
+                z,
                 inner,
             })),
             loads: loads.to_vec(),
             loaded_z: None,
             load_error: None,
             basis: inner_basis,
-        };
+            linear: None,
+        });
     }
-    plan_on(segs, freq_hz, ground, ground, loads)
+    plan_on(segs, freq_hz, ground, ground, loads, basis)
 }
 
 /// The plan for `segs` as they stand, its matrix over `matrix_ground` and the
@@ -1651,8 +1676,32 @@ fn plan_on(
     matrix_ground: &crate::GroundModel,
     incident_ground: &crate::GroundModel,
     loads: &[Complex64],
-) -> PlaneWavePlan {
+    basis: HallenBasis,
+) -> Result<PlaneWavePlan, HallenSessionError> {
     let ground = matrix_ground;
+    if basis == HallenBasis::Linear {
+        let route = crate::hallen_linear::PathLinear::new(segs, ground, freq_hz, loads)
+            .map_err(|route| HallenSessionError::BasisUnimplemented { route })?;
+        let mut z = route.matrix();
+        crate::stamps::stamp_hallen_load_columns(&mut z, segs, freq_hz, loads, Some(route.paths()));
+        return Ok(PlaneWavePlan {
+            paths: None,
+            grouped: None,
+            graph: None,
+            system: std::sync::OnceLock::new(),
+            matrix_ground: matrix_ground.clone(),
+            incident_ground: incident_ground.clone(),
+            image: None,
+            loads: loads.to_vec(),
+            loaded_z: None,
+            load_error: None,
+            basis: z.basis(),
+            linear: Some(std::sync::Arc::new(LinearReceive {
+                route: route.into_owned(),
+                z,
+            })),
+        });
+    }
     let graph = planewave_graph(segs, ground);
     let paths = nontrivial_paths(segs, ground);
     let grouped = paths
@@ -1675,7 +1724,7 @@ fn plan_on(
         crate::stamps::stamp_hallen_load_columns(&mut z, segs, freq_hz, loads, paths.as_deref());
         std::sync::Arc::new(z)
     });
-    PlaneWavePlan {
+    Ok(PlaneWavePlan {
         paths,
         grouped,
         graph,
@@ -1686,11 +1735,11 @@ fn plan_on(
         loads: loads.to_vec(),
         loaded_z,
         load_error: None,
-        // Every matrix this plan fills (the loaded one, the graph's, the image
-        // problem's) comes from the pulse assemblers; the caller's is checked
-        // against this when it is solved.
+        // Every matrix this plan fills (the loaded one, the graph's) comes from the
+        // pulse assemblers; the caller's is checked against this when it is solved.
         basis: HallenBasis::Pulse,
-    }
+        linear: None,
+    })
 }
 
 /// [`solve_hallen_planewave_routed`] with the direction-independent work already
@@ -1720,8 +1769,9 @@ pub fn solve_hallen_planewave_planned(
         ));
     }
     // The caller's matrix is solved only off the image problem, and unloaded; it
-    // must carry the plan's basis (FND-504).
-    if plan.image.is_none() && plan.loaded_z.is_none() && z_mat.basis() != plan.basis {
+    // must carry the plan's basis (FND-504). A linear plan solves its own.
+    let reads_callers = plan.image.is_none() && plan.loaded_z.is_none() && plan.linear.is_none();
+    if reads_callers && z_mat.basis() != plan.basis {
         return Err(HallenSessionError::Solve(SolveError::BasisMismatch {
             matrix: z_mat.basis(),
             solver: plan.basis,
@@ -1730,7 +1780,8 @@ pub fn solve_hallen_planewave_planned(
     if let Some(img) = &plan.image {
         // `deck` carries this call's wave; the doubled segments and matrix are the
         // plan's. `z_mat` (the deck's own matrix) is not used.
-        let mut currents = solve_planewave_on_plan(deck, &img.segs, &img.z, freq_hz, &img.inner)?;
+        let z = img.z.as_deref().unwrap_or(z_mat);
+        let mut currents = solve_planewave_on_plan(deck, &img.segs, z, freq_hz, &img.inner)?;
         currents.truncate(img.n_orig);
         return Ok(currents);
     }
@@ -1757,7 +1808,17 @@ fn solve_planewave_on_plan(
         loaded_z,
         load_error: _,
         basis: _,
+        linear,
     } = plan;
+    if let Some(l) = linear {
+        let wave = crate::planewave::IncidentPlaneWave::of_deck(deck)
+            .map_err(|e| HallenSessionError::PlaneWave(e.to_string()))?;
+        let field = crate::planewave::IncidentField::new(&wave, incident_ground, freq_hz);
+        let drive = crate::hallen_linear::Excitation::Wave(&field);
+        let currents = l.route.solve(&l.z, drive)?.currents;
+        crate::check_currents_finite(&currents).map_err(HallenSessionError::NonFiniteCurrents)?;
+        return Ok(currents);
+    }
     let z_mat: &ZMatrix = loaded_z.as_deref().unwrap_or(z_mat);
 
     // A junction or loop: the wave is a gap on every segment of the graph system.
@@ -2335,7 +2396,11 @@ fn solve_hallen_routed_inner(
     //
     // `linear_unimplemented` let only what `PathLinear` solves through; its constructor
     // names the route it does not solve rather than trust that.
-    let linear = if basis == HallenBasis::Linear {
+    //
+    // A plane wave's route is its plan's, matrix and loads included
+    // ([`planewave_routed`]): nothing here is solved for it.
+    let received = route.drive == HallenDrive::PlaneWave;
+    let linear = if basis == HallenBasis::Linear && !received {
         let linear = crate::hallen_linear::PathLinear::new(segs, &ground, freq_hz, loads)
             .map_err(|route| HallenSessionError::BasisUnimplemented { route })?;
         *z_mat = linear.matrix();
@@ -2364,7 +2429,7 @@ fn solve_hallen_routed_inner(
     // The linear basis has its own rows at a bend and its own transverse term.
     let grouped = paths
         .as_ref()
-        .filter(|_| linear.is_none())
+        .filter(|_| basis == HallenBasis::Pulse)
         .map(|ps| group_sections(segs, ps, freq_hz, &ground, &gaps));
     if !networks.is_empty() && route.drive != HallenDrive::DeltaGap {
         // Refused rather than approximated (FND-123). A plane wave is not a port
@@ -3489,14 +3554,11 @@ mod basis_tests {
         let deck = nec_parser::parse(&received).expect("parses").deck;
         let segs = build_geometry(&deck).expect("geometry");
         crate::f15_like::assert_not_family_like(&deck, &segs, &ground_model_from_deck(&deck), F);
+        let wave = "EX 1 1 1 0 45 0 0";
         let cases: [(&str, String); 13] = [
-            ("plane-wave", received),
-            // On perfect ground (PR 9b) the doubled structure answers: a plane wave
-            // first, a junction, a wire grounded at both ends (a loop with its image). A riser of one piece is the deck's own question.
-            (
-                "plane-wave",
-                DC_L.replace("EX 0 1 1 0 1 0", "EX 1 1 1 0 45 0 0"),
-            ),
+            // On perfect ground (PR 9b) the doubled structure answers: a junction, a wire
+            // grounded at both ends (a loop with its image). A riser of one piece is the
+            // deck's own question.
             (
                 "section-graph",
                 DC_L.replace("GE 1", "GW 3 4 0 0 3.2120621 -1.5 0 3.2120621 0.001\nGE 1"),
@@ -3514,10 +3576,19 @@ mod basis_tests {
                 "one-segment-section",
                 ONE_SEGMENT_RISER.replace("EX 0 1 1 0 1 0", "EX 4 1 1 0 1 0"),
             ),
-            // Over ground the wires' own rows answer (PR 9d).
+            // Nor does a plane wave (PR 9e), on the ground, at a junction or in free space.
             (
-                "plane-wave",
-                horizontal.replace("EX 0 1 11 0 1 0", "EX 1 1 1 0 45 0 0"),
+                "one-segment-section",
+                ONE_SEGMENT_RISER.replace("EX 0 1 1 0 1 0", wave),
+            ),
+            (
+                "section-graph",
+                DC_L.replace("GE 1", "GW 3 4 0 0 3.2120621 -1.5 0 3.2120621 0.001\nGE 1")
+                    .replace("EX 0 1 1 0 1 0", wave),
+            ),
+            (
+                "section-graph",
+                three_wires(true, "0.001002").replace("EX 0 2 1 0 1 0", wave),
             ),
             ("section-graph", three_wires(true, "0.001002")),
             // A junction and a loop stay the graph's with a separate wire beside them, and
@@ -3588,6 +3659,10 @@ mod basis_tests {
             horizontal.replace("EX 0 1 11 0 1 0", "EX 4 1 11 0 1 0"),
             horizontal.replace("GN 1", "GN 2 0 0 0 13 0.005"),
             two_over_ground.clone(),
+            // Since PR 9e under a plane wave: in free space, on the ground and over it.
+            received,
+            DC_L.replace("EX 0 1 1 0 1 0", wave),
+            horizontal.replace("EX 0 1 11 0 1 0", wave),
         ] {
             assert_eq!(slug(&text), None, "{text}");
         }
@@ -3843,39 +3918,67 @@ mod basis_tests {
         eprintln!("D5: |ΔZ| {outside:e} Ω at 0.535 m, {inside:.4} Ω at 5 cm");
     }
 
-    /// The deck is DW-a, R1's wire under a wave from 45°, and not the gate's F11, which
-    /// is the same wire under a broadside one: this becomes a solve when the slug goes
-    /// (PR 9 spec §15.14).
+    /// The plan has no deck, and refuses the linear basis by the slug the deck's own route
+    /// gives: a junction, a one-piece section, a one-piece riser before it is doubled, and
+    /// a topology nothing solves. What it takes it answers in the basis asked for, and a
+    /// linear plan does not read the caller's matrix, which is a pulse fill. The deck is
+    /// DW-a, not the gate's F11, which is the same wire under a broadside wave.
     #[test]
-    fn the_receive_plan_refuses_linear() {
-        let text = r1_with(Some("EX 1 1 1 0 45 0 0"), "");
-        let deck = nec_parser::parse(&text).expect("parses").deck;
-        let segs = build_geometry(&deck).expect("geometry");
-        let ground = ground_model_from_deck(&deck);
-        crate::f15_like::assert_not_family_like(&deck, &segs, &ground, F);
-        let e = plan_hallen_planewave(&segs, F, &ground, &[], HallenBasis::Linear)
-            .expect_err("linear is refused");
-        assert!(
-            matches!(
-                e,
-                HallenSessionError::BasisUnimplemented {
-                    route: "plane-wave"
-                }
+    fn the_receive_plan_refuses_and_answers_as_the_deck_route_does() {
+        let wave = "EX 1 1 1 0 45 0 0";
+        let build = |text: &str| {
+            let deck = nec_parser::parse(text).expect("parses").deck;
+            let segs = build_deck_geometry(&deck).expect("geometry");
+            let ground = ground_model_from_deck(&deck);
+            crate::f15_like::assert_not_family_like(&deck, &segs, &ground, F);
+            (deck, segs, ground)
+        };
+        for (want, text) in [
+            (
+                "section-graph",
+                DC_L.replace("GE 1", "GW 3 4 0 0 3.2120621 -1.5 0 3.2120621 0.001\nGE 1"),
             ),
-            "{e:?}"
-        );
-        let plan =
+            ("one-segment-section", ONE_SEGMENT_SECTION.to_string()),
+            ("one-segment-section", ONE_SEGMENT_RISER.to_string()),
+            ("unsupported-topology", TEE.to_string()),
+        ] {
+            let ex = text
+                .lines()
+                .find(|l| l.starts_with("EX"))
+                .expect("a source");
+            let (deck, segs, ground) = build(&text.replace(ex, wave));
+            assert_eq!(linear_unimplemented(&deck, &segs), Some(want));
+            let e = plan_hallen_planewave(&segs, F, &ground, &[], HallenBasis::Linear)
+                .expect_err("refused");
+            assert!(
+                matches!(e, HallenSessionError::BasisUnimplemented { route } if route == want),
+                "{want}: {e:?}"
+            );
             plan_hallen_planewave(&segs, F, &ground, &[], HallenBasis::Pulse).expect("pulse plans");
-        assert_eq!(plan.basis(), HallenBasis::Pulse);
+        }
+        let (deck, segs, ground) = build(&r1_with(Some(wave), ""));
         let z = assemble_z_matrix_with_ground(&segs, F, &ground);
-        let e = solve_hallen_planewave_routed(&deck, &segs, &z, F, &[], HallenBasis::Linear)
-            .expect_err("linear is refused");
+        let solved = |basis: HallenBasis, z: &ZMatrix| {
+            let plan = plan_hallen_planewave(&segs, F, &ground, &[], basis).expect("plans");
+            assert_eq!(plan.basis(), basis);
+            solve_hallen_planewave_planned(&deck, &segs, z, F, &plan)
+        };
+        let linear = solved(HallenBasis::Linear, &z).expect("solves");
+        let one_shot = solve_hallen_planewave_routed(&deck, &segs, &z, F, &[], HallenBasis::Linear);
+        assert_eq!(one_shot.expect("solves"), linear);
+        let nothing = ZMatrix::new(segs.len());
+        assert_eq!(
+            solved(HallenBasis::Linear, &nothing).expect("solves"),
+            linear
+        );
+        assert_ne!(solved(HallenBasis::Pulse, &z).expect("solves"), linear);
+        // A pulse plan still reads the caller's matrix, and only one of its basis.
+        let tagged = ZMatrix::new(segs.len()).retagged(HallenBasis::Linear);
+        let e = solved(HallenBasis::Pulse, &tagged).expect_err("another basis");
         assert!(
             matches!(
                 e,
-                HallenSessionError::BasisUnimplemented {
-                    route: "plane-wave"
-                }
+                HallenSessionError::Solve(SolveError::BasisMismatch { .. })
             ),
             "{e:?}"
         );

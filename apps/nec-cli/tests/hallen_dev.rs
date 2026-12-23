@@ -18,9 +18,9 @@
 //! director, and DB-n, the same with the director turned 45°), two meshes each. On every
 //! row what a bound needs is asserted: the limit, its power against pulse, C1 and C3 as
 //! the spec has them, and pulse red on C1 (not on DC-L). DC-L (PR 9b, A6), the arrays
-//! (PR 9c, A15) and the grounds (PR 9d, A6) solve under the linear basis and are held to
-//! C1. C2 and C3 are printed there and not judged: the spec asks C1 alone. DW-a and
-//! DW-v still refuse, by name; the PR that opens their route asserts the clauses on them.
+//! (PR 9c, A15), the grounds (PR 9d, A6) and the plane wave (PR 9e, A6) solve under the
+//! linear basis and are held to C1. C2 and C3 are printed there and not judged: the spec
+//! asks C1 alone.
 //!
 //! Every distance is printed before anything is asserted.
 
@@ -124,19 +124,11 @@ fn the_linear_basis_on_the_bent_development_families() {
 }
 
 /// One development row of PR 9: its bounds as the spec has them (§7, §15.10), in ohm or,
-/// on DW-a and DW-v, relative to the limit, and what its linear solve does.
+/// on DW-a and DW-v, relative to the limit.
 struct Dev9 {
     id: &'static str,
     c1: f64,
     c3: f64,
-    linear: Linear9,
-}
-
-enum Linear9 {
-    /// Solves, and is held to C1.
-    Solve,
-    /// Refused by the session with this slug.
-    Refuse(&'static str),
 }
 
 #[test]
@@ -146,37 +138,27 @@ fn the_development_antennas_of_pr_9_have_power_and_the_open_routes_meet_c1() {
         serde_json::from_str(&std::fs::read_to_string(dir.join(name)).expect("data")).expect("json")
     };
     let (refs, limits, rows) = (json("refs.json"), json("limits.json"), json("rows.json"));
-    let dev = |id, c1, c3, linear| Dev9 { id, c1, c3, linear };
+    let dev = |id, c1, c3| Dev9 { id, c1, c3 };
     let mut failures = Vec::new();
     let table = [
-        dev("DC-L.U.s1", 0.777, 0.458, Linear9::Solve),
-        dev("DC-L.U.s3", 0.540, 0.160, Linear9::Solve),
-        dev("DG-a.U.n15", 2.454, 4.377, Linear9::Solve),
-        dev("DG-a.U.n31", 1.713, 2.359, Linear9::Solve),
-        dev("DG-s.U.n15", 1.966, 4.092, Linear9::Solve),
-        dev("DG-s.U.n31", 1.427, 2.204, Linear9::Solve),
-        dev("DG-f.U.n15.somm", 2.182, 4.182, Linear9::Solve),
-        dev("DG-f.U.n31.somm", 1.544, 2.237, Linear9::Solve),
-        dev(
-            "DW-a.U.n15",
-            0.02062,
-            0.04491,
-            Linear9::Refuse("plane-wave"),
-        ),
-        dev(
-            "DW-a.U.n31",
-            0.01445,
-            0.02405,
-            Linear9::Refuse("plane-wave"),
-        ),
-        dev("DB-2.U.n15", 1.386, 3.204, Linear9::Solve),
-        dev("DB-2.U.n31", 0.966, 1.758, Linear9::Solve),
-        dev("DB-n.U.n15", 1.142, 3.214, Linear9::Solve),
-        dev("DB-n.U.n31", 0.866, 1.756, Linear9::Solve),
-        dev("DG-v.U.s1", 1.143, 4.331, Linear9::Solve),
-        dev("DG-v.U.s3", 1.376, 1.628, Linear9::Solve),
-        dev("DW-v.U.s1", 0.03900, 0.09091, Linear9::Refuse("plane-wave")),
-        dev("DW-v.U.s3", 0.02594, 0.03454, Linear9::Refuse("plane-wave")),
+        dev("DC-L.U.s1", 0.777, 0.458),
+        dev("DC-L.U.s3", 0.540, 0.160),
+        dev("DG-a.U.n15", 2.454, 4.377),
+        dev("DG-a.U.n31", 1.713, 2.359),
+        dev("DG-s.U.n15", 1.966, 4.092),
+        dev("DG-s.U.n31", 1.427, 2.204),
+        dev("DG-f.U.n15.somm", 2.182, 4.182),
+        dev("DG-f.U.n31.somm", 1.544, 2.237),
+        dev("DW-a.U.n15", 0.02062, 0.04491),
+        dev("DW-a.U.n31", 0.01445, 0.02405),
+        dev("DB-2.U.n15", 1.386, 3.204),
+        dev("DB-2.U.n31", 0.966, 1.758),
+        dev("DB-n.U.n15", 1.142, 3.214),
+        dev("DB-n.U.n31", 0.866, 1.756),
+        dev("DG-v.U.s1", 1.143, 4.331),
+        dev("DG-v.U.s3", 1.376, 1.628),
+        dev("DW-v.U.s1", 0.03900, 0.09091),
+        dev("DW-v.U.s3", 0.02594, 0.03454),
     ];
     let known: Vec<&str> = table.iter().map(|t| t.id).collect();
     let committed: Vec<&str> = rows["rows"]
@@ -265,35 +247,121 @@ fn the_development_antennas_of_pr_9_have_power_and_the_open_routes_meet_c1() {
             "{id}: pulse red on C1"
         );
 
-        let slug = match t.linear {
-            Linear9::Solve => {
-                assert!(observe.is_none(), "{id}: `z` reads a Z");
-                // Parallel wires and a level one over its image need no transverse term.
-                let plain = ["DB-2", "DG-a", "DG-f"].iter().any(|f| id.starts_with(f));
-                let route = if plain { "plain" } else { "paths" };
-                let linear = z(&deck, "linear", &args, route);
-                let d_fix = (linear - limit).norm();
-                println!(
-                    "{id}: linear {:.6} + j{:.6}, d_fix {d_fix:.5} Ω; C1 {c1:.5}, C2 {:.5}, \
-                     C3 {c3:.5} (C2, C3 not judged)",
-                    linear.re,
-                    linear.im,
-                    d_main + 2.0 * u
-                );
-                if d_fix.is_nan() || d_fix > c1 {
-                    failures.push(format!("{id}: C1 (A6, A15), {d_fix:.5} above {c1:.5} Ω"));
-                }
-                continue;
+        // Parallel wires, a level one over its image and a straight one in free space need
+        // no transverse term.
+        let plain = ["DB-2", "DG-a", "DG-f", "DW-a"]
+            .iter()
+            .any(|f| id.starts_with(f));
+        let route = if plain { "plain" } else { "paths" };
+        let linear = if let Some((tag, seg)) = observe {
+            let out = run("linear");
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(out.status.success(), "{id}: {stderr}");
+            for (key, want) in [("route", route), ("current_basis", "linear")] {
+                assert_eq!(common::diag_field(&stderr, key), Some(want), "{stderr}");
             }
-            Linear9::Refuse(slug) => slug,
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(stdout.lines().any(|l| l == "HALLEN_BASIS linear"), "{id}");
+            common::text_current(&stdout, tag, seg).expect("a current")
+        } else {
+            z(&deck, "linear", &args, route)
         };
-        let sentence = format!("is not implemented for this deck's route ({slug})");
-        let out = run("linear");
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(out.status.code(), Some(1), "{id}: {stderr}");
-        assert!(stderr.contains(&sentence), "{id}: {stderr}");
+        let d_fix = (linear - limit).norm() / norm;
+        let unit = if observe.is_some() {
+            "of the limit"
+        } else {
+            "Ω"
+        };
+        println!(
+            "{id}: linear {:.6} + j{:.6}, d_fix {d_fix:.5} {unit}; C1 {c1:.5}, C2 {:.5}, \
+             C3 {c3:.5} (C2, C3 not judged)",
+            linear.re,
+            linear.im,
+            d_main + 2.0 * u
+        );
+        if d_fix.is_nan() || d_fix > c1 {
+            failures.push(format!(
+                "{id}: C1 (A6, A15), {d_fix:.5} above {c1:.5} {unit}"
+            ));
+        }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A receive sweep under the linear basis is its single directions (PR 9 spec §19 item 3):
+/// on DW-v at 21 + 21 segments and on DC-L on perfect ground, two arrivals in θ by two in
+/// φ, each row the largest current of that direction's own run over the sweep's largest,
+/// to the four decimals of a decibel the report prints. It says `linear` once.
+#[test]
+fn a_linear_receive_sweep_is_its_single_directions() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/hallen-dev/decks");
+    let scratch = common::TempDir::new("hallen-dev-sweep");
+    for (name, from) in [
+        ("DW-v.U.s3", "EX 1 1 1 0 60 20 0"),
+        ("DC-L.U.s1", "EX 0 1 1 0 1 0"),
+    ] {
+        let text = std::fs::read_to_string(dir.join(format!("{name}.nec"))).expect("the deck");
+        let run = |ex: &str, basis: &str| -> String {
+            assert!(text.contains(from), "{name}");
+            let text = text.replace(from, ex);
+            let parsed = nec_parser::parse(&text).expect("parses").deck;
+            let segs: Vec<Segment> = nec_solver::build_geometry(&parsed).expect("geometry");
+            let ground = ground_model_from_deck(&parsed);
+            f15_like::assert_not_family_like(&parsed, &segs, &ground, 14e6);
+            let deck = scratch.join("receive.nec");
+            std::fs::write(&deck, &text).expect("write the deck");
+            let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+                .args(["--exec", "cpu", "--hallen-basis", basis])
+                .arg(&deck)
+                .output()
+                .expect("run fnec");
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(out.status.success(), "{name}: {stderr}");
+            assert_eq!(common::diag_field(&stderr, "current_basis"), Some(basis));
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+        // The table under the line `title`, its rows of `n` numbers.
+        let rows = |out: &str, title: &str, n: usize| -> Vec<Vec<f64>> {
+            out.lines()
+                .skip_while(|l| *l != title)
+                .skip(1)
+                .take_while(|l| !l.is_empty())
+                .filter_map(|l| l.split_whitespace().map(|x| x.parse().ok()).collect())
+                .filter(|r: &Vec<f64>| r.len() == n)
+                .collect()
+        };
+        let sweep = |basis: &str| {
+            rows(
+                &run("EX 1 2 2 0 40 20 10 30 50", basis),
+                "RECEIVE_PATTERN",
+                3,
+            )
+        };
+        let linear = sweep("linear");
+        let peaks: Vec<f64> = linear
+            .iter()
+            .map(|r| {
+                let single = run(&format!("EX 1 1 1 0 {} {} 10", r[0], r[1]), "linear");
+                let i = rows(&single, "CURRENTS", 6);
+                i.iter().map(|c| c[2].hypot(c[3])).fold(0.0, f64::max)
+            })
+            .collect();
+        let top = peaks.iter().copied().fold(0.0, f64::max);
+        let directions: Vec<[f64; 2]> = linear.iter().map(|r| [r[0], r[1]]).collect();
+        assert_eq!(
+            directions,
+            [[40.0, 20.0], [40.0, 70.0], [70.0, 20.0], [70.0, 70.0]]
+        );
+        for (r, p) in linear.iter().zip(&peaks) {
+            let want = 20.0 * (p / top).log10();
+            println!("{name}: {r:?} dB, {want:.5} from its own run");
+            assert!((r[2] - want).abs() < 1.5e-4, "{name}: {r:?} against {want}");
+        }
+        // The rows differ, and are not the pulse basis's.
+        let low = linear.iter().map(|r| r[2]).fold(0.0, f64::min);
+        assert!(low < -0.5, "{name}: {linear:?}");
+        assert_ne!(linear, sweep("pulse"), "{name}");
+    }
 }
 
 /// R5 (PR 9 spec §18.R): the Sommerfeld correction is the pulse basis's, taken unchanged

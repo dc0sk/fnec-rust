@@ -807,6 +807,8 @@ fn linear_expect(row: &Row) -> Expect {
         "array" => Expect::Solve,
         // PR 9d: over a ground, F14's Sommerfeld rows included (P9G).
         "ground-image" | "ground-finite" => Expect::Solve,
+        // PR 9e: a receiving antenna (P9W).
+        "plane-wave" => Expect::Solve,
         other => match reserved_refusal(other).flatten() {
             Some(slug) => Expect::Refuse(slug),
             None => panic!("{}: class {other:?} has no linear expectation", row.id),
@@ -3429,7 +3431,7 @@ fn the_linear_outcome_table_and_its_checker() {
         };
         *count.entry(key).or_default() += 1;
     }
-    let want: BTreeMap<String, usize> = [("solve", 214), ("plane-wave", 4), ("section-graph", 4)]
+    let want: BTreeMap<String, usize> = [("solve", 218), ("section-graph", 4)]
         .into_iter()
         .map(|(k, n)| (k.to_string(), n))
         .collect();
@@ -3474,10 +3476,10 @@ fn the_linear_outcome_table_and_its_checker() {
     )
     .is_err());
     let refusal = "error: the linear Hallén basis is not implemented for this deck's route \
-                   (plane-wave) yet (FND-504, FND-505); solve it in the pulse basis\n";
+                   (section-graph) yet (FND-504, FND-505); solve it in the pulse basis\n";
     assert!(linear_outcome(
         "r",
-        Expect::Refuse("plane-wave"),
+        Expect::Refuse("section-graph"),
         true,
         &run(false, 1, "", refusal)
     )
@@ -3495,7 +3497,7 @@ fn the_linear_outcome_table_and_its_checker() {
     assert!(
         linear_outcome(
             "r",
-            Expect::Refuse("plane-wave"),
+            Expect::Refuse("section-graph"),
             true,
             &run(true, 0, json, &diag("linear"))
         )
@@ -3735,7 +3737,7 @@ fn an_unresulted_registration_is_not_run_without_its_name() {
     const ID: &str = "INJECTED";
     // The outcome table refuses the one kind and solves the other. The injected
     // registration is the only one that lists them.
-    let refuse = ["F11.U.n15", "F11.T27.n15"];
+    let refuse = ["F16.U.s1", "F17.T27.s1"];
     let solve = ["F1.U.n11", "F1.T27.n11"];
     let state = |rows: [&str; 2], resulted: bool, one_run: Option<&str>| {
         let mut g = load();
@@ -3896,22 +3898,24 @@ fn no_reserved_row_is_started_without_a_result_or_its_one_run() {
     for name in std::iter::once(None).chain(names.map(Some)) {
         let ran = started(&g, name);
         let hit: BTreeSet<&String> = open.iter().filter(|id| ran.contains(*id)).collect();
-        // A name starts its own rows, once their route solves, and nobody else's.
+        // A name starts its own rows, once their route solves and their prediction is
+        // complete, and nobody else's.
         let own: BTreeSet<&String> = g
             .rows
             .iter()
             .filter(|r| open.contains(&r.id) && linear_expect(r) == Expect::Solve)
-            .filter(|r| registration_of(&g, &r.id).is_some_and(|h| Some(h.id.as_str()) == name))
+            .filter(|r| {
+                registration_of(&g, &r.id)
+                    .is_some_and(|h| Some(h.id.as_str()) == name && h.incomplete().is_none())
+            })
             .map(|r| &r.id)
             .collect();
         assert_eq!(hit, own, "started under {name:?}");
-        // P9G's eight rows until its one run (PR 9d); P9C and P9A have their results.
-        let p9g = g.registrations.iter().find(|h| h.id == "P9G").expect("P9G");
-        let want = if name == Some("P9G") && !p9g.resulted {
-            8
-        } else {
-            0
-        };
+        // P9W's four rows until its one run (PR 9e), once their tolerances are written;
+        // P9C, P9A and P9G have their results.
+        let p9w = g.registrations.iter().find(|h| h.id == "P9W").expect("P9W");
+        let due = !p9w.resulted && p9w.incomplete().is_none();
+        let want = if name == Some("P9W") && due { 4 } else { 0 };
         assert_eq!(own.len(), want, "open and solving: {name:?} {own:?}");
     }
 

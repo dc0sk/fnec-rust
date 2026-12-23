@@ -55,6 +55,16 @@
 //! the loads and the hats are the real wire's. A section's own pieces have no share in its
 //! transverse term; their images have.
 //!
+//! # A plane wave
+//!
+//! A receiving antenna's source term is the incident field's, integrated along the whole
+//! conductor in closed form ([`crate::planewave::IncidentField::path_entry`], PR 9e), at
+//! the midpoints and at the tips. It is a superposition of gaps, so it is continuous at a
+//! bend with its slope and the bend rows have no share of it. The pulse basis takes the
+//! same field as a gap at each midpoint. Over a ground the field has a second wave, the
+//! reflected one, whose cosine with the wire is another; on perfect ground touched by the
+//! wire it falls on the image half too, though that half is solved in free space.
+//!
 //! # On perfect ground
 //!
 //! A conductor standing on perfect ground is solved as the one free-space path of itself
@@ -81,6 +91,8 @@ use crate::geometry::{ConductorPath, GroundModel, Segment};
 use crate::hallen_session::{CornerSource, HallenSessionError, ResidualRow};
 use crate::hat_elem::{hat_elem, Observer};
 use crate::matrix::ZMatrix;
+use crate::planewave::IncidentField;
+use std::borrow::Cow;
 
 /// One basis column: the pieces it covers, each with its weight at the piece's
 /// start, midpoint and end (linear between, kinked at the midpoint), in the piece's
@@ -384,15 +396,33 @@ fn section_corner(
     Some((cos, sin))
 }
 
+/// What a solve of the linear route responds to: the one seam at which the midpoint rows
+/// and the tip rows take their source term ([`PathLinear::sample`]).
+#[derive(Clone, Copy)]
+pub(crate) enum Excitation<'e> {
+    /// Delta gaps, `(segment, volts)`.
+    Gaps(&'e [(usize, Complex64)]),
+    /// An incident plane wave, with what a ground reflects of it (PR 9e).
+    Wave(&'e IncidentField),
+}
+
+impl<'e, T: AsRef<[(usize, Complex64)]> + ?Sized> From<&'e T> for Excitation<'e> {
+    fn from(gaps: &'e T) -> Self {
+        Self::Gaps(gaps.as_ref())
+    }
+}
+
 /// The linear route at one frequency: every solve of it — the deck's own response, each
-/// network port's unit-gap response, an `EX 4` deck's unit solve — goes through
-/// [`PathLinear::solve`] with its own list of gaps (FND-504, PR 7).
+/// network port's unit-gap response, an `EX 4` deck's unit solve, each direction of a
+/// receiving antenna's — goes through [`PathLinear::solve`] with its own [`Excitation`]
+/// (FND-504, PR 7, PR 9e).
 ///
 /// The rows beyond the matrix's are built once, with the loads in them; only their
 /// source terms belong to one excitation, and `solve` takes those from the list it is
 /// given.
 pub(crate) struct PathLinear<'a> {
-    segs: &'a [Segment],
+    /// Borrowed for one solve, owned by a receive plan ([`Self::into_owned`]).
+    segs: Cow<'a, [Segment]>,
     /// The pieces and, over a ground, their images: what every row sums over
     /// ([`crate::hallen_session::corner_sources`]).
     sources: Vec<CornerSource>,
@@ -468,7 +498,7 @@ impl<'a> PathLinear<'a> {
             }
         }
         let mut route = Self {
-            segs,
+            segs: Cow::Borrowed(segs),
             sources: crate::hallen_session::corner_sources(segs, ground, freq_hz),
             k,
             paths: Vec::new(),
@@ -486,6 +516,23 @@ impl<'a> PathLinear<'a> {
         Ok(route)
     }
 
+    /// The route with its own copy of the segments, to outlive the caller's: what a
+    /// receive plan keeps for every direction of a sweep.
+    pub(crate) fn into_owned(self) -> PathLinear<'static> {
+        PathLinear {
+            segs: Cow::Owned(self.segs.into_owned()),
+            sources: self.sources,
+            k: self.k,
+            paths: self.paths,
+            cols: self.cols,
+            section_of: self.section_of,
+            midpoints: self.midpoints,
+            corner: self.corner,
+            tips: self.tips,
+            nodes: self.nodes,
+        }
+    }
+
     /// The rows of conductor `c` beyond its midpoints', and the transverse term of all of
     /// them. `starts` are its [`crate::hallen_session::section_starts`].
     fn add_conductor(
@@ -495,7 +542,7 @@ impl<'a> PathLinear<'a> {
         starts: &[usize],
         loads: &[Complex64],
     ) {
-        let (segs, k, n) = (self.segs, self.k, path.segs.len());
+        let (segs, k, n) = (&*self.segs, self.k, path.segs.len());
         let (cols, section_of, midpoints) = (&self.cols, &self.section_of, &self.midpoints);
         let sources = &self.sources;
         let site = |i: usize, side: f64| site_at(segs, path, c, section_of, i, side);
@@ -625,34 +672,60 @@ impl<'a> PathLinear<'a> {
         } else {
             (0..self.segs.len()).map(row).collect()
         };
-        ZMatrix::linear_from_flat(self.segs, rows.into_iter().flatten().collect())
+        ZMatrix::linear_from_flat(&self.segs, rows.into_iter().flatten().collect())
     }
 
     /// `(cos(k·s), sin(k·s), P(s))` of Hallén's equation at a site, each times the
-    /// site's sign: `P` is the source term of the delta gaps `sources` (segment,
-    /// volts), one function of arc length along the whole conductor each is on.
-    pub(crate) fn sample(
+    /// site's sign: `P` is the source term of `drive`, one function of arc length along
+    /// the whole conductor the site is on.
+    pub(crate) fn sample<'e>(
         &self,
         at: &Site,
-        sources: &[(usize, Complex64)],
+        drive: impl Into<Excitation<'e>>,
     ) -> (f64, f64, Complex64) {
-        let mut rhs = Complex64::new(0.0, 0.0);
-        for &(f, v) in sources {
-            rhs += gap_at(&self.midpoints, at, f, v, self.k);
-        }
+        let rhs = match drive.into() {
+            Excitation::Gaps(gaps) => {
+                let mut rhs = Complex64::new(0.0, 0.0);
+                for &(f, v) in gaps {
+                    rhs += gap_at(&self.midpoints, at, f, v, self.k);
+                }
+                rhs
+            }
+            Excitation::Wave(field) => self.wave_at(at, field),
+        };
         let (sin, cos) = (self.k * at.s).sin_cos();
         (at.sign * cos, at.sign * sin, rhs)
     }
 
-    /// The midpoint rows' vectors for the delta gaps `sources`.
-    pub(crate) fn midpoint_vectors(&self, sources: &[(usize, Complex64)]) -> HallenRhs {
+    /// The source term of the incident `field` at the site `at`: its integral over the
+    /// whole conductor the site is on, bends included, and over no other. As a gap's, it
+    /// is one function of arc length, continuous at a bend with its slope, so no bend row
+    /// has a share of it (PR 9 spec §15.3).
+    fn wave_at(&self, at: &Site, field: &IncidentField) -> Complex64 {
+        let path = &self.paths[at.conductor];
+        let sum: Complex64 = path
+            .segs
+            .iter()
+            .zip(&path.signs)
+            .map(|(&m, &sign)| {
+                let (seg, mid) = (&self.segs[m], &self.midpoints[m]);
+                let walk = seg.direction.map(|d| d * sign);
+                field.path_entry(seg.midpoint, walk, seg.length, at.s - mid.s)
+            })
+            .sum();
+        at.sign * sum
+    }
+
+    /// The midpoint rows' vectors for `drive`.
+    pub(crate) fn midpoint_vectors<'e>(&self, drive: impl Into<Excitation<'e>>) -> HallenRhs {
+        let drive = drive.into();
         let mut out = HallenRhs {
             rhs: Vec::new(),
             cos_vec: Vec::new(),
             sin_vec: Vec::new(),
         };
         for m in &self.midpoints {
-            let (c, s, r) = self.sample(m, sources);
+            let (c, s, r) = self.sample(m, drive);
             out.cos_vec.push(c);
             out.sin_vec.push(s);
             out.rhs.push(r);
@@ -660,13 +733,14 @@ impl<'a> PathLinear<'a> {
         out
     }
 
-    /// The rows beyond the matrix's for the delta gaps `sources`: the two tip rows of
-    /// each conductor, then the two rows of each bend, in walk order.
-    pub(crate) fn extra_rows(&self, sources: &[(usize, Complex64)]) -> Vec<ExtraRow> {
+    /// The rows beyond the matrix's for `drive`: the two tip rows of each conductor, then
+    /// the two rows of each bend, in walk order.
+    pub(crate) fn extra_rows<'e>(&self, drive: impl Into<Excitation<'e>>) -> Vec<ExtraRow> {
+        let drive = drive.into();
         self.tips
             .iter()
             .map(|(t, row)| {
-                let (cos, sin, rhs) = self.sample(t, sources);
+                let (cos, sin, rhs) = self.sample(t, drive);
                 ExtraRow {
                     row: row.clone(),
                     terms: vec![(t.section, cos, sin)],
@@ -677,23 +751,25 @@ impl<'a> PathLinear<'a> {
             .collect()
     }
 
-    /// The response to the delta gaps `sources` (segment, volts); `z` is the linear
-    /// matrix with the same loads stamped.
+    /// The response to `drive`; `z` is the linear matrix with the same loads stamped.
     ///
-    /// An empty list is an error, not a zero answer: a current-driven deck has no
-    /// delta gap, so a caller that read the deck's gaps there would solve nothing.
-    pub(crate) fn solve(
+    /// An empty list of gaps is an error, not a zero answer: a current-driven deck has no
+    /// delta gap, so a caller that read the deck's gaps there would solve nothing. A wave
+    /// with no field along any conductor (cross-polarised, or end-on) is an answer: no
+    /// current.
+    pub(crate) fn solve<'e>(
         &self,
         z: &ZMatrix,
-        sources: &[(usize, Complex64)],
+        drive: impl Into<Excitation<'e>>,
     ) -> Result<LinearResponse, HallenSessionError> {
-        if sources.is_empty() {
+        let drive = drive.into();
+        if matches!(drive, Excitation::Gaps([])) {
             return Err(HallenSessionError::Excitation(
                 "the linear Hallén route was asked for the response to no source".into(),
             ));
         }
-        let v = self.midpoint_vectors(sources);
-        let extra = self.extra_rows(sources);
+        let v = self.midpoint_vectors(drive);
+        let extra = self.extra_rows(drive);
         let sol = crate::linear::solve_hallen_linear(z, &v, &self.section_of, &self.corner, &extra)
             .map_err(HallenSessionError::Solve)?;
         let c = &sol.c_hom_per_wire;

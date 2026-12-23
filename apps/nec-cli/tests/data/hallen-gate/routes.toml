@@ -20,7 +20,8 @@
 # `pulse_gap` (R1: [min, max] ohm from the pulse Z of the same deck) or a `ref` with
 # `max_ohm`: "R1" (R1's linear Z), "shunt" (it in parallel with 0.002 S), "twin" (the
 # twin's linear Z) or an earlier row's id (its linear Z). `rel_res = "n/a"` replaces the
-# number on a grounded row, whose residual would be the doubled system's. `feeds_ohm` (R6's twin) bounds
+# number on a grounded row, whose residual would be the doubled system's, and on R8, whose
+# drive has none in either basis. R8 has `max_rel` for `max_ohm`: its twin's current. `feeds_ohm` (R6's twin) bounds
 # the distance between its two feeds' Z. `limit_ohm` holds
 # the linear Z to the row's `limit`. `r1_gap` (R10, R3b, R3t, R2p, R9w) is a bracket on abs(Z - Z_R1), both linear. `twin_linear`, where present, is the twin's own outcome. The slugs
 # are written by hand from the specs' tables (PR 4 sec. 4.1, PR 6 sec. 1.2, PR 7 sec. 1.2, PR 8 sec. 1.3), not blessed
@@ -235,7 +236,7 @@ spelling = "DW-a: EX 1 1 1 0 45 0 0 on one GW of 21; twin: on 21 one-segment GWs
 ref = "twin"
 diag = { drive = "planewave" }
 pulse = { outcome = "agree", max_rel = 2e-6, recorded_rel = 0.0 }
-linear = { outcome = "refuse", route = "plane-wave", twin_route = "plane-wave" }
+linear = { outcome = "solve", ref = "twin", max_rel = 2e-6, recorded_rel = 0.0, rel_res = "n/a", diag = { drive = "planewave" } }
 
 [[route]]
 id = "R9"

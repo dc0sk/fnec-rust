@@ -38,7 +38,7 @@ apps/nec-cli/tests/worker_basis.rs  # no-solve: stand-in shell workers that answ
 crates/nec_solver/tests/finely_curved_wire.rs  # guarded: solve() asks first
 crates/nec_solver/tests/gpu_resident_decline.rs  # no-solve: asks which requests the GPU path declines
 crates/nec_solver/tests/support/reserved_classes.rs  # no-solve: the table of reserved classes
-bindings/fnec_py/tests/test_smoke.py  # decks DIPOLE_14MHZ, SWEEP_3FREQ, TWO_PARALLEL_WIRES, JUNCTION: a 10 m wire in free space with one gap at 14 to 16 MHz, two equal wires 2 m (0.093 wavelengths) apart, and a junction, refused by route
+bindings/fnec_py/tests/test_smoke.py  # decks DIPOLE_14MHZ, SWEEP_3FREQ, TWO_PARALLEL_WIRES, JUNCTION, RECEIVE: a 10 m wire in free space with one gap at 14 to 16 MHz, two equal wires 2 m (0.093 wavelengths) apart, a junction, refused by route, and a half-wave wire under a wave 60 degrees off broadside
 
 # Data.
 apps/nec-cli/tests/data/hallen-gate/baseline-linear.json  # data: hallen_gate.rs, its linear baseline

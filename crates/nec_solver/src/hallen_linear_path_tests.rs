@@ -259,7 +259,7 @@ pub(super) fn transverse_by_quadrature(
     reach: f64,
     radius: f64,
 ) -> [Vec<Complex64>; 2] {
-    let copies = copies(p.segs, gamma);
+    let copies = copies(&p.segs, gamma);
     // From both ends inwards: at a bend the next section's pieces peak too.
     let mut cuts = vec![0.0, reach];
     let mut t = 2.5e-4_f64;
