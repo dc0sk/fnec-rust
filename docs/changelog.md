@@ -17,6 +17,18 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Added
 
+- **`--hallen-basis linear` solves arrays: several separate conductors** (FND-504,
+  FND-505, #817; experimental). A Yagi's or a phased array's wires, a wire beside a bent
+  one, two or more verticals on a `GN 1` ground and a `TL` or `NT` between two wires now
+  solve in the linear basis; **its results differ from the default**. On two practice
+  arrays with nec2c limits, a λ/2 wire and its director 0.10 λ away, parallel and turned
+  45°, it is 0.42 to 0.64 Ω from the limit at 15 and 31 segments per wire, where `pulse`
+  is 2.0 to 3.5 Ω and nec2c 0.6 to 1.1 Ω from it. Three wires of 101 segments take 0.023 s
+  against 0.020 s for `pulse` (whole run, 32 threads). The refusal `several-conductors` is
+  gone. A wire end touching the inside of another wire's segment, and wires crossing
+  within a few radii, solve as separate conductors without a warning, as under `pulse`.
+  Pulse results are unchanged.
+
 - **`--hallen-basis linear` solves one conductor on perfect ground** (FND-504, FND-505,
   #816; experimental). A wire that touches a `GN 1` ground — a vertical, an inverted L, a
   sloping wire — now solves in the linear basis, with voltage sources, `EX 4`, loads and

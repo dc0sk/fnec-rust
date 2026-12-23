@@ -12,7 +12,8 @@ the repository that contains a spelling of the linear basis is listed in
 families, and a file that is not listed fails.
 
 The spellings: `HallenBasis::Linear` and the imports that hide it (`HallenBasis::{self,
-Linear}`, `HallenBasis::*`, `HallenBasis as B`, `type B = HallenBasis`), `hallen-linear` (the worker's string),
+Linear}`, `HallenBasis::*`, `HallenBasis as B`, `type B = HallenBasis`), `hallen-linear` (the
+worker's string),
 `hallen_basis="linear"` (Python, either quote, any spacing) and `--hallen-basis`.
 Comments count: a file that only mentions one is listed as such.
 
@@ -34,7 +35,7 @@ list is the census and must stay exact.
 
 It is NOT complete, on purpose. It reads no deck: whether a listed file's decks are
 like a reserved family is the reason's claim, and the guard's where it is called. It
-does not see a flag typed in a shell, nor a new spelling (`use HallenBasis::*`).
+does not see a flag typed in a shell, nor a spelling not listed above (a string built at run time, a wrapper's own name).
 
 Usage:
     check-linear-basis-uses.py [--root DIR]
