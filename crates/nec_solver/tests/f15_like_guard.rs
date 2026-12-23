@@ -548,6 +548,15 @@ fn the_development_antennas_and_single_dipoles_pass() {
     pass("DG-a", &format!("CE\n{low}\n{PEC}\nEN\n"), 14.0);
     pass("DG-s", &format!("CE\n{slope}\n{PEC}\nEN\n"), 14.0);
     pass("DG-f", &format!("CE\n{low}\n{FINITE}\nEN\n"), 14.0);
+    pass(
+        "DG-v",
+        &format!(
+            "CE\nGW 1 7 -3.7854515 0 2.6386726 0 0 6.4241241 0.001\n\
+             GW 2 7 0 0 6.4241241 3.7854515 0 2.6386726 0.001\n{}\nEN\n",
+            PEC.replace("EX 0 1 8", "EX 0 2 1")
+        ),
+        14.0,
+    );
     // DG-a's explicit two-conductor deck, route row R6's twin.
     pass(
         "DG-a's twin",

@@ -288,6 +288,31 @@
    "alias_of": null,
    "no_limit_reason": null,
    "gate": false
+  },
+  {
+   "id": "DG-v",
+   "title": "inverted V, arms 0.25 wl drooping 45 deg, apex 0.30 wl over PEC, 1 mm, fed beside the apex",
+   "kind": "fine-mesh",
+   "deck": "../hallen-dev/families/DG-v.nec",
+   "feed": null,
+   "observable": "z",
+   "ladder": [
+    5,
+    7,
+    9,
+    13,
+    19,
+    27,
+    37,
+    49,
+    57
+   ],
+   "short": null,
+   "ek_ladder": null,
+   "legacy": null,
+   "alias_of": null,
+   "no_limit_reason": null,
+   "gate": false
   }
  ]
 }
