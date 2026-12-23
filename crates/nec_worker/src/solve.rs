@@ -313,8 +313,8 @@ mod tests {
     }
 
     /// FND-504: `"hallen"` is the pulse basis and says so; `"hallen-linear"`
-    /// reaches the session, which solves one straight conductor in the linear basis
-    /// (PR 6), its loads included (PR 7), and refuses an array by route, its sentence
+    /// reaches the session, which solves one conductor in the linear basis
+    /// (PR 6, bent ones PR 8), its loads included (PR 7), and refuses an array by route, its sentence
     /// verbatim; any other string
     /// is refused before the deck is read.
     #[test]

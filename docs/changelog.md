@@ -17,6 +17,20 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Added
 
+- **`--hallen-basis linear` solves one bent conductor** (FND-504, FND-505, #814;
+  experimental). A free-space wire with bends — an inverted V, an L, a U, or a straight
+  wire whose `GW` cards are reversed or out of order — now solves in the linear basis,
+  with voltage sources, `EX 4`, loads and networks as on a straight one; **its results
+  differ from the default**. The current runs straight across a bend and each bend adds
+  two conditions, one scalar potential and the jump of the tangential vector potential.
+  On two λ/2 wires bent by 35° at two thirds of their length it reads 0.43 to 0.96 Ω
+  from nec2c's converged value where `pulse` reads 1.58 to 3.65 Ω. Loads, `EX 4` and
+  networks on a bent wire are covered by identity tests, not by a gate family. The
+  refusal `conductor-paths` is gone: two separate wires are `several-conductors`, and a
+  straight piece of one segment is refused as `one-segment-section` (new). FND-278's
+  joined-gaps caveat is a pulse-basis caveat and is not printed under `linear`. Pulse
+  results are unchanged.
+
 - **The Hallén gate judges its bent wires, and registers the linear basis's
   prediction for them** (FND-504, FND-505, #813). The 16 rows of class `bend`
   (families F15L, F15U, F15Z, F15V) are judged in both passes: the pulse red set
@@ -29,7 +43,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   development families with nec2c limits, not gate families, are committed under
   `apps/nec-cli/tests/data/hallen-dev/`: DR, a half-wave wire bent by 35°, which the
   linear basis must pass before P8's one run, and DL, printed only because its limits
-  are too uncertain to judge by. `--hallen-basis linear` still refuses a bent wire. Developer tooling; no result changes.
+  are too uncertain to judge by. Developer tooling; no result changes.
 
 - **`--hallen-basis linear` takes loads, current sources and networks on its one
   wire** (FND-504, FND-505, #812; experimental). `LD` cards and `--loads-config`,
@@ -45,7 +59,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   lumped per piece, as in `pulse`. Pulse results are unchanged.
 
 - **`--hallen-basis linear` solves one straight conductor** (FND-504, FND-505;
-  experimental). A single wire in free space — one `GW`, or several joined end to
+  experimental; bent ones: the first entry above). A single wire in free space — one `GW`, or several joined end to
   end into one straight conductor — fed by voltage sources (`EX 0`/`EX 5`) (loads,
   networks and `EX 4`: the entry above) is solved with piecewise-linear current (hats, zero at
   both tips) and Hallén's equation matched at both tips as well as at every
@@ -54,7 +68,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   Every other deck is refused naming its route:
   `unsupported-topology` (new: a geometry the routes do not name),
   `several-conductors` (new, replacing `plain`: an array of separate wires),
-  `conductor-paths`, `section-graph`, `pec-contact`, `ground-image`,
+  `one-segment-section`, `section-graph`, `pec-contact`, `ground-image`,
   `plane-wave`. Through every frontend that
   takes the flag: the main command, `--hosts` (the workers solve it), `fnec
   converge`, `fnec match` and `fnec_py`; `--exec gpu`/`hybrid` solve it on the
@@ -168,7 +182,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   printed wherever a Hallén result is** (FND-504, FND-505). `pulse` is the basis
   every release has solved in, and the default. `linear`, the piecewise-linear
   basis being built, was refused on every deck when the flag came in (it now
-  solves one straight conductor, the first entry above): the run prints
+  solves one conductor, straight or bent, the first entry above): the run prints
   `info: --hallen-basis linear is experimental (FND-504, FND-505)` and stops with
   `the linear Hallén basis is not implemented for this deck's route (<route>) yet
   …`, naming the deck's route (`plain`, `conductor-paths`, `section-graph`,

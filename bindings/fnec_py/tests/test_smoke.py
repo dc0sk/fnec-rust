@@ -801,7 +801,7 @@ EN
 
 def test_the_linear_hallen_basis_solves_one_conductor_and_refuses_others_by_route():
     """FND-504 (PR 6): ``hallen_basis="linear"`` reaches the Hallén session, which
-    solves one straight conductor in free space and says so, with a number that is
+    solves one conductor in free space (this one straight) and says so, with a number that is
     not the pulse basis's, its loads included (PR 7); an array is refused naming its
     route."""
     lin = fnec_py.solve_deck_str(DIPOLE_14MHZ, hallen_basis="linear")
