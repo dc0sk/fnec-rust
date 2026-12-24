@@ -595,6 +595,7 @@ impl LinearSystem for GraphLinear<'_> {
         Ok(m)
     }
 
+    /// The midpoints' source terms, then each node row's: the sum over the sites it samples.
     fn right_side(&self, drive: Excitation) -> Vec<Complex64> {
         let at_midpoints = self.midpoints[..self.segs.len()]
             .iter()
