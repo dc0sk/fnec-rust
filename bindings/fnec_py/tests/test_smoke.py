@@ -274,6 +274,37 @@ def test_solvable_but_caveated_decks_emit_a_user_warning(deck, fragment):
     assert any(fragment in m for m in messages), f"missing {fragment!r} in {messages}"
 
 
+#: An inverted V fed on a wire of one 20 mm segment.
+SHORT_FEED_VEE = """\
+CE
+GW 2 21 -4.34 0 7.5 -0.01 0 10 .001
+GW 1 1 -0.01 0 10 0.01 0 10 .001
+GW 3 21 0.01 0 10 4.34 0 7.5 .001
+GE 0
+EX 0 1 1 0 1 0
+FR 0 1 0 0 14.2 0
+EN
+"""
+
+
+def test_a_split_run_is_warned_of_in_the_pulse_basis_only():
+    """FND-504: a straight run one segment long is solved in three pieces, which the pulse
+    basis can get tens of ohms wrong. The warning names the run and this module's own way
+    to the linear basis, and is not raised in that basis or by the MPIE."""
+
+    def said(**kw):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            fnec_py.solve_deck_str(SHORT_FEED_VEE, **kw)
+        return [str(w.message) for w in caught if "three pieces" in str(w.message)]
+
+    pulse = said()
+    assert len(pulse) == 1, pulse
+    assert "tag 1 segment 1, 20 mm long" in pulse[0], pulse
+    assert pulse[0].endswith('pass hallen_basis="linear"'), pulse
+    assert (said(hallen_basis="linear"), said(solver="mpie")) == ([], [])
+
+
 def test_a_superseded_fr_card_is_named_once():
     """FND-390: the superseded-`FR` caveat moved into the one solver-neutral list,
     which `diagnose` returns; the bindings must still say it. A control: this

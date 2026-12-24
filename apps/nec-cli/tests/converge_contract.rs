@@ -479,7 +479,8 @@ fn the_study_refuses_what_it_cannot_do_and_says_why() {
         &one,
         &[],
         "the wire through tag 1 segment 1 is one segment long; its `EX` reference touches \
-         both ends — give the wire two segments or use `--ends centre`",
+         both ends — use `--ends centre`, or give the wire three segments and name the \
+         middle one",
     );
 
     // The factor list: odd, increasing, geometric, two or more — a usage error.

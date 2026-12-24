@@ -1592,14 +1592,10 @@ pub fn build_geometry(deck: &NecDeck) -> Result<Vec<Segment>, GeometryError> {
     }
     let segments = build_unnumbered(deck, true)?;
     let mut split = free_end_segments(&segments, ground_joins_wire_ends(deck));
-    let mut runs = 0u64;
-    for i in one_segment_runs(&segments) {
-        // A third under the junction tolerance would join wires that do not touch, so a
-        // run that short stays whole, and is refused or caveated as one.
-        if !split[i] && segments[i].length >= MIN_SPLIT_SEGMENT_M {
-            split[i] = true;
-            runs += 1;
-        }
+    let cut = runs_to_split(&segments, &split);
+    let runs = cut.len() as u64;
+    for i in cut {
+        split[i] = true;
     }
     // Asked again only of a deck the runs made longer: the ends add four to a wire.
     let solved = segments.len() as u64 + 2 * split.iter().filter(|&&s| s).count() as u64;
@@ -1617,6 +1613,37 @@ pub fn build_geometry(deck: &NecDeck) -> Result<Vec<Segment>, GeometryError> {
         Some(e) => Err(e),
         None => Ok(segs),
     }
+}
+
+/// The straight runs one segment long that are split for no other reason: not at a free
+/// end (`at_free_end`, split since FND-227), and not under [`MIN_SPLIT_SEGMENT_M`].
+fn runs_to_split(segments: &[Segment], at_free_end: &[bool]) -> Vec<usize> {
+    let mut runs = one_segment_runs(segments);
+    // A third under the junction tolerance would join wires that do not touch, so a
+    // run that short stays whole, and is refused or caveated as one.
+    runs.retain(|&i| !at_free_end[i] && segments[i].length >= MIN_SPLIT_SEGMENT_M);
+    runs
+}
+
+/// The centre segments, in `segs`, of the deck segments [`build_geometry`] split because
+/// each is a straight run by itself; none for a deck's own segments, which are not split.
+pub(crate) fn split_run_centres(deck: &NecDeck, segs: &[Segment]) -> Vec<usize> {
+    let Ok(own) = build_unnumbered(deck, true) else {
+        return Vec::new();
+    };
+    let split = free_end_segments(&own, ground_joins_wire_ends(deck));
+    let runs = runs_to_split(&own, &split);
+    if runs.is_empty() {
+        return runs;
+    }
+    // The splits keep the deck's order, one deck segment a centre.
+    let deck_segments: Vec<usize> = (0..segs.len())
+        .filter(|&i| segs[i].is_deck_segment())
+        .collect();
+    runs.into_iter()
+        .filter_map(|i| deck_segments.get(i).copied())
+        .filter(|&i| segs[i].part == SegmentPart::Centre)
+        .collect()
 }
 
 /// Every straight run of the deck's own segments that is one segment long, between free
@@ -2507,7 +2534,10 @@ thread_local! {
 /// before the tolerance is applied to them (FND-227).
 const MIN_TAPER_SEGMENT_M: f64 = MIN_SPLIT_SEGMENT_M;
 
-/// The shortest segment whose thirds keep their ends apart, by the junction tolerance.
+/// The shortest segment whose thirds keep their ends apart, by the junction tolerance:
+/// ends closer than that are one point to the solve, so the thirds of a shorter run would
+/// join wires that do not touch. No ordinary deck comes near it: a fed segment is refused
+/// under two radii, and an unfed one within 1e-3 of the longer segment beside it.
 const MIN_SPLIT_SEGMENT_M: f64 = 3.0 * crate::hallen_session::JUNCTION_TOL_M;
 
 /// A `GW` of radius 0 tapered by its `GC`: nec2c's `wire`, in its float order.

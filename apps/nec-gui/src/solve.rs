@@ -118,6 +118,11 @@ fn read_input(path: &Path) -> Result<String, String> {
 /// of them to "re-run with `--solver mpie`" describes a program they are not using.
 pub const GUI_MPIE_REMEDY: &str = "switch the solver to MPIE";
 
+/// How a GUI user reaches the linear Hallén basis (FND-504): this window has no control
+/// for it (PR 6 decision D6), so another program, named as one.
+pub const GUI_LINEAR_REMEDY: &str =
+    "this window solves in the pulse basis only: solve the deck with `fnec --hallen-basis linear`";
+
 /// The solver the GUI will run. Re-exported so the rest of the app names one type.
 pub use nec_solver::validate::SolverKind;
 
@@ -136,6 +141,8 @@ fn gui_ctx(solver: SolverKind) -> nec_solver::validate::SolverContext<'static> {
         mpie_remedy: GUI_MPIE_REMEDY,
         // The GUI has no Sommerfeld option, so its caveats name none (FND-217).
         sommerfeld_remedy: None,
+        // Nor a basis control: the caveat names the program that has one.
+        linear_remedy: Some(GUI_LINEAR_REMEDY),
         // The GUI's loads are the deck's own; the negative-resistance sites
         // describe them with `with_loads` (FND-209).
         loads: nec_solver::validate::RunLoads::NONE,
@@ -1691,6 +1698,27 @@ mod tests {
             .map(|&f| one.solve_at(f).expect("solve"))
             .collect();
         assert_eq!(shown_feed_note(&pts1), None);
+    }
+
+    /// FND-504: the pulse basis's warning on a straight run it solves in three pieces
+    /// reaches the Solve result and the strip above the tabs, with this window's own remedy.
+    #[test]
+    fn a_split_run_is_warned_of_with_the_guis_remedy() {
+        let vee = "CE\nGW 2 21 -4.34 0 7.5 -0.01 0 10 .001\nGW 1 1 -0.01 0 10 0.01 0 10 .001\n\
+                   GW 3 21 0.01 0 10 4.34 0 7.5 .001\nGE 0\nEX 0 1 1 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
+        let panel = solve_deck_str(vee, SolverKind::Hallen)
+            .expect("solves")
+            .warnings;
+        for list in [panel, deck_warnings(vee, SolverKind::Hallen)] {
+            let ours: Vec<_> = list.iter().filter(|w| w.contains("three pieces")).collect();
+            assert_eq!(ours.len(), 1, "{list:?}");
+            assert!(ours[0].contains("tag 1 segment 1, 20 mm long"), "{ours:?}");
+            assert!(ours[0].ends_with(GUI_LINEAR_REMEDY), "{ours:?}");
+        }
+        let mpie = solve_deck_str(vee, SolverKind::Mpie)
+            .expect("solves")
+            .warnings;
+        assert!(mpie.iter().all(|w| !w.contains("three pieces")), "{mpie:?}");
     }
 
     /// FND-330's loophole, closed: a second source of any size no longer silences

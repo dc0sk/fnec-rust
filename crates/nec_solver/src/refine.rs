@@ -120,7 +120,8 @@ impl Mapper<'_> {
             EndRule::Keep if at_start && at_end => {
                 return Err(format!(
                     "refine: the wire through tag {tag} segment {k} is one segment long; its \
-                     `{card}` reference touches both ends — give the wire two segments or use `--ends centre`"
+                     `{card}` reference touches both ends — use `--ends centre`, or give the wire \
+                     three segments and name the middle one"
                 ));
             }
             EndRule::Keep if at_start => s * (k - 1) + 1,

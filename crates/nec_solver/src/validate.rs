@@ -422,6 +422,9 @@ pub struct SolverContext<'a> {
     /// option, `--hosts` and `sweep --resonance` refuse it, and a run that already
     /// asked must not be told to (FND-217).
     pub sommerfeld_remedy: Option<&'a str>,
+    /// How to reach the linear Hallén basis from here (FND-504), named by a caveat on the
+    /// pulse basis's own error.
+    pub linear_remedy: Option<&'a str>,
     /// What the run's RESOLVED loads are, which the deck alone cannot say.
     pub loads: RunLoads,
     /// The Hallén basis the run solves in (FND-504): a caveat about one basis's
@@ -443,15 +446,18 @@ pub struct Remedies<'a> {
     pub mpie_low_ground: Option<&'a str>,
     /// See [`SolverContext::sommerfeld_remedy`].
     pub sommerfeld: Option<&'a str>,
+    /// See [`SolverContext::linear_remedy`].
+    pub linear: Option<&'a str>,
 }
 
 impl<'a> Remedies<'a> {
-    /// The MPIE remedy alone, for a path that cannot ask for the surface wave.
-    pub const fn mpie_only(mpie: &'a str) -> Self {
+    /// The MPIE and the linear basis, for a path that cannot ask for the surface wave.
+    pub const fn without_sommerfeld(mpie: &'a str, linear: &'a str) -> Self {
         Self {
             mpie: Some(mpie),
             mpie_low_ground: Some(mpie),
             sommerfeld: None,
+            linear: Some(linear),
         }
     }
 }
@@ -521,6 +527,7 @@ impl<'a> SolverContext<'a> {
             mpie,
             mpie_low_ground: mpie,
             sommerfeld: self.sommerfeld_remedy,
+            linear: self.linear_remedy,
         }
     }
 }
@@ -532,6 +539,7 @@ impl SolverContext<'static> {
             kind: SolverKind::Hallen,
             mpie_remedy: "re-run with `--solver mpie`",
             sommerfeld_remedy: None,
+            linear_remedy: Some("re-run with `--hallen-basis linear`"),
             loads: RunLoads::NONE,
             hallen_basis: crate::HallenBasis::Pulse,
         }
@@ -580,7 +588,9 @@ const RADIUS_STEP_RATIO: f64 = 1.01;
 /// and gives 76.40 + j14.16; the solve takes it there
 /// ([`crate::hallen_session::takes_graph`]), and this caveat is silent. Not along
 /// one wire, where there is no node, and not where the graph refuses the deck (a
-/// run one segment long). A wire is one generated wire — one `GW`, or one copy of
+/// run one segment long, too short to be split: [`crate::geometry::one_segment_runs`]).
+/// The taper's own sentence is for segments no deck builds: since FND-504 a `GC` taper is
+/// a wire a segment in the Hallén geometry, so its steps are nodes. A wire is one generated wire — one `GW`, or one copy of
 /// it — whatever its tag, so three `GW` cards on ONE tag are three wires, the step
 /// is a node, and the caveat is as silent as it is on three tags (FND-335); it
 /// speaks of a taper only for a `GC` card. nec2c is no reference on a step: on the same element it
@@ -1693,12 +1703,51 @@ pub fn hallen_geometry_caveats(
             remedies.mpie,
         ));
         out.extend(short_free_end_warnings(deck, freq_hz, remedies.mpie));
+        out.extend(split_run_warning(deck, segs, remedies.linear));
     }
     out.extend(unreferenced_graph_caveats(deck, segs, basis));
     if let Some(w) = low_finite_ground_warning(segs, ground, freq_hz, surface_wave_modelled) {
         out.push(with_low_ground_remedies(w, deck, segs, freq_hz, remedies));
     }
     out
+}
+
+/// A straight run one segment long, which the solve splits into three (FND-504), in the
+/// pulse basis: it steps wherever a wire is cut at a bend, a junction or a radius step, and
+/// the step on a short run is large. On an inverted V fed on such a run it is 29 Ω from the
+/// linear basis at 5 mm and 115 at 2.1 mm, on 1 mm wire at 14.2 MHz.
+///
+/// Said of every such run, with no length above which it is silent: the best rule found on
+/// 705 practice decks, a run shorter than a fifth of the longer segment beside it, was
+/// silent on 106 of the 370 other decks where the split leaves pulse further off than one
+/// segment did, at up to 1.5 times that segment. Names the shortest run.
+fn split_run_warning(
+    deck: &NecDeck,
+    segs: &[Segment],
+    linear_remedy: Option<&str>,
+) -> Option<String> {
+    let runs = crate::geometry::split_run_centres(deck, segs);
+    let &at = runs
+        .iter()
+        .min_by(|&&a, &&b| segs[a].deck_length().total_cmp(&segs[b].deck_length()))?;
+    let s = &segs[at];
+    let more = match runs.len() {
+        1 => String::new(),
+        n => format!(" (the shortest of {n} such runs)"),
+    };
+    // Not where the linear basis refuses the deck for something else.
+    let remedy = linear_remedy
+        .filter(|_| crate::hallen_session::linear_unimplemented(deck, segs).is_none())
+        .map(|r| format!("; {r}"))
+        .unwrap_or_default();
+    Some(format!(
+        "the straight run at tag {} segment {}, {} mm long{more}, is one segment and is solved \
+         in three pieces; the pulse basis can be off by tens of ohms or more there, most on a \
+         short run that carries the source (FND-504){remedy}",
+        s.tag,
+        s.tag_index,
+        (s.deck_length() * 1e6).round() / 1e3
+    ))
 }
 
 /// What the linear basis solves without a trusted value to compare it with (FND-504,
@@ -2437,6 +2486,9 @@ pub fn hallen_geometry_caveats_swept(
         crate::frequency::highest_usable_hz(freqs_hz).filter(|_| basis == crate::HallenBasis::Pulse)
     {
         out.extend(short_free_end_warnings(deck, f, remedies.mpie));
+    }
+    if basis == crate::HallenBasis::Pulse {
+        out.extend(split_run_warning(deck, segs, remedies.linear));
     }
     out.extend(unreferenced_graph_caveats(deck, segs, basis));
     if let Some(w) = low_ground_caveat_swept(
@@ -4834,6 +4886,7 @@ mod tests {
             kind: SolverKind::Mpie,
             mpie_remedy: "unused on the MPIE arm",
             sommerfeld_remedy: None,
+            linear_remedy: None,
             loads: RunLoads::NONE,
             hallen_basis: crate::HallenBasis::Pulse,
         };
@@ -5068,6 +5121,7 @@ mod tests {
             kind: SolverKind::Mpie,
             mpie_remedy: "unused on the MPIE arm",
             sommerfeld_remedy: None,
+            linear_remedy: None,
             loads: RunLoads::NONE,
             hallen_basis: crate::HallenBasis::Pulse,
         };
@@ -5150,6 +5204,7 @@ mod run_loads_tests {
                 kind,
                 mpie_remedy: "re-run with `--solver mpie`",
                 sommerfeld_remedy: None,
+                linear_remedy: None,
                 loads,
                 hallen_basis: crate::HallenBasis::Pulse,
             };
@@ -5472,6 +5527,82 @@ mod short_tip_basis_tests {
             assert_eq!(joined(l), 0, "{l:?}");
             assert_eq!(p.len() - l.len(), 1, "only that one goes: {p:?} {l:?}");
         }
+    }
+
+    /// The pulse basis warns of every straight run it solves in three pieces (FND-504):
+    /// once a deck, from both producers, naming the shortest by the deck's tag and segment.
+    /// Not the linear basis, not on a deck whose only one-segment wires end free, which were
+    /// always split, and not where nothing was. The remedy is left out where the linear
+    /// basis refuses the deck.
+    #[test]
+    fn every_split_run_is_warned_of_in_pulse_only() {
+        let split = |src: &str, basis| -> Vec<String> {
+            let [at, swept] = both(src, basis).map(|all| {
+                let ours = |w: &String| w.contains("is solved in three pieces");
+                all.into_iter().filter(ours).collect::<Vec<_>>()
+            });
+            assert_eq!(at, swept);
+            at
+        };
+        let deck = |gws: &str| format!("CE\n{gws}GE 0\nEX 0 1 3 0 1 0\nFR 0 1 0 0 14 0\nEN\n");
+        let jog = |a: &str, b: &str| {
+            deck(&format!(
+                "GW 1 9 0 0 -5 0 0 0 0.001\nGW 4 1 0 0 0 {a} 0 0 0.001\nGW 2 3 {a} 0 0 {a} 0 1 0.001\n\
+                 GW 7 1 {a} 0 1 {a} {b} 1 0.001\nGW 3 9 {a} {b} 1 {a} {b} 4 0.001\n"
+            ))
+        };
+        let taper = "CE\nGW 1 5 0 0 0 0 0 5 0\nGC 0 0 1 0.001 0.003\nGE 0\nEX 0 1 3 0 1 0\n\
+                     FR 0 1 0 0 14 0\nEN\n";
+        for (src, names) in [
+            (
+                jog("0.4", "0.005"),
+                "tag 7 segment 1, 5 mm long (the shortest of 2 such runs)",
+            ),
+            (
+                jog("0.0021", "0.5"),
+                "tag 4 segment 1, 2.1 mm long (the shortest of 2 such runs)",
+            ),
+            (
+                taper.to_string(),
+                "tag 1 segment 2, 1000 mm long (the shortest of 3 such runs)",
+            ),
+        ] {
+            let said = split(&src, crate::HallenBasis::Pulse);
+            assert_eq!(said.len(), 1, "{src}: {said:?}");
+            assert!(said[0].contains(names), "{names}: {said:?}");
+            assert!(said[0].contains("tens of ohms or more"), "{said:?}");
+            assert!(
+                said[0].ends_with("re-run with `--hallen-basis linear`"),
+                "{said:?}"
+            );
+            assert!(split(&src, crate::HallenBasis::Linear).is_empty());
+            let (deck, segs) = deck_and_segs(&src);
+            let mpie = SolverContext {
+                kind: crate::validate::SolverKind::Mpie,
+                ..SolverContext::cli_hallen()
+            };
+            let all = diagnose(&deck, &segs, &GroundModel::FreeSpace, 14e6, mpie);
+            assert!(
+                all.iter().all(|d| !d.message.contains("three pieces")),
+                "{all:?}"
+            );
+        }
+        for silent in [
+            deck("GW 1 9 0 0 -5 0 0 0 0.001\n"),
+            deck("GW 1 9 0 0 -5 0 0 0 0.001\nGW 2 9 0 0 0 4 0 3 0.001\n"),
+            deck("GW 1 9 0 0 -5 0 0 0 0.001\nGW 2 1 0 0 0 0.3 0 0 0.001\n"),
+            deck(&format!(
+                "GW 1 9 0 0 -5 0 0 0 0.001\n{}",
+                crate::unsplit_runs::STUB_JOG
+            )),
+        ] {
+            let said = split(&silent, crate::HallenBasis::Pulse);
+            assert!(said.is_empty(), "{silent}: {said:?}");
+        }
+        let refused =
+            jog("0.4", "0.005").replace("GE 0", &format!("{}GE 0", crate::unsplit_runs::STUB_JOG));
+        let said = split(&refused, crate::HallenBasis::Pulse);
+        assert!(said.len() == 1 && !said[0].contains("linear"), "{said:?}");
     }
 
     /// `linear`'s labels without its loops: what pulse says.

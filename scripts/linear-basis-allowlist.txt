@@ -12,6 +12,7 @@ apps/nec-cli/src/converge_cmd.rs  # no-solve: the refinement command passes the 
 apps/nec-cli/src/main.rs  # no-solve: passes the flag through; its tests build no linear request
 apps/nec-cli/src/match_cmd.rs  # no-solve: checks the basis a child process reports; its tests read report lines
 apps/nec-cli/src/solve_session.rs  # no-solve: passes the basis through; its tests ask for the pulse basis
+apps/nec-gui/src/solve.rs  # no-solve: names the CLI flag in a caveat; the GUI solves in the pulse basis
 crates/nec_solver/src/hallen_basis.rs  # no-solve: the type; its tests compare labels
 crates/nec_solver/src/linear.rs  # no-solve: the linear solve itself; its tests see a mismatched matrix refused
 crates/nec_solver/src/matrix.rs  # no-solve: tags a matrix with its basis

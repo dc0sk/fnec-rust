@@ -1405,7 +1405,10 @@ fn distributed_pre_solve_caveats(
         // Hallén, so this path may name neither as a rerun of itself (FND-217,
         // FND-221) — fixed here, like the `false` above, so no caller can get it
         // wrong. The MPIE is reached without `--hosts`.
-        nec_solver::validate::Remedies::mpie_only(HOSTS_MPIE_REMEDY),
+        nec_solver::validate::Remedies::without_sommerfeld(
+            HOSTS_MPIE_REMEDY,
+            solve_session::CLI_LINEAR_REMEDY,
+        ),
         basis,
     )
 }
@@ -2130,7 +2133,10 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
     /// subcommand, which takes none (FND-218).
     const RESONANCE_MPIE_REMEDY: &str = "this search runs the Hallén solver only — \
         check the value it finds by solving the deck at that value with `fnec --solver mpie`";
-    /// The same, for a deck the search's Hallén geometry refuses: there is no value
+    /// The linear basis, which this subcommand cannot ask for either (FND-504).
+    const RESONANCE_LINEAR_REMEDY: &str = "this search runs the pulse basis only — \
+        check the value it finds by solving the deck at that value with `fnec --hallen-basis linear`";
+    /// The same as the first, for a deck the search's Hallén geometry refuses: there is no value
     /// to check, so the MPIE is the user's own search (FND-271).
     const RESONANCE_REFUSAL_MPIE_REMEDY: &str = "this search runs the Hallén solver \
         only, so solve the deck at the values you want with `fnec --solver mpie`";
@@ -2230,6 +2236,7 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
                 mpie: Some(RESONANCE_MPIE_REMEDY),
                 mpie_low_ground: None,
                 sommerfeld: None,
+                linear: Some(RESONANCE_LINEAR_REMEDY),
             },
             // Same sentence as every other frontend (FND-070). The remedy is
             // narrower here: a resonance search substitutes into a template
@@ -2443,6 +2450,7 @@ mod tests {
                 mpie: None,
                 mpie_low_ground: None,
                 sommerfeld: None,
+                linear: None,
             },
             no_frequency_remedy: "",
             stderr_prefix: "",
@@ -2934,6 +2942,7 @@ mod tests {
                 mpie: Some(crate::solve_session::CLI_MPIE_REMEDY),
                 mpie_low_ground: Some(crate::solve_session::CLI_MPIE_REMEDY),
                 sommerfeld: Some(crate::solve_session::CLI_SOMMERFELD_REMEDY),
+                linear: Some(crate::solve_session::CLI_LINEAR_REMEDY),
             },
             nec_solver::HallenBasis::Pulse,
         );
@@ -2988,7 +2997,10 @@ mod tests {
             &ground,
             14.2e6,
             false,
-            nec_solver::validate::Remedies::mpie_only(super::HOSTS_MPIE_REMEDY),
+            nec_solver::validate::Remedies::without_sommerfeld(
+                super::HOSTS_MPIE_REMEDY,
+                crate::solve_session::CLI_LINEAR_REMEDY,
+            ),
             nec_solver::HallenBasis::Pulse,
         );
         assert!(
@@ -3122,6 +3134,34 @@ mod tests {
                 let n = said.iter().filter(|w| w.contains(what)).count();
                 assert_eq!(n, want, "{what}: {said:?}");
             }
+        }
+    }
+
+    /// FND-504: `--hosts` carries the pulse basis's warning on a straight run it solves in
+    /// three pieces, computed by the controller from the deck; the linear basis has none.
+    #[test]
+    fn the_distributed_caveats_name_a_split_run_in_pulse() {
+        let (deck, segs) = deck_and_segs(
+            "GW 2 21 -4.34 0 7.5 -0.01 0 10 .001\nGW 1 1 -0.01 0 10 0.01 0 10 .001\n\
+             GW 3 21 0.01 0 10 4.34 0 7.5 .001\nGE 0\nEX 0 1 1 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n",
+        );
+        let ground = nec_solver::ground_model_from_deck(&deck);
+        for (basis, want) in [
+            (nec_solver::HallenBasis::Pulse, 1),
+            (nec_solver::HallenBasis::Linear, 0),
+        ] {
+            let said = distributed_pre_solve_caveats(
+                &deck,
+                &segs,
+                &ground,
+                &[14.2e6],
+                SolverMode::Hallen,
+                basis,
+            );
+            let ours: Vec<_> = said.iter().filter(|w| w.contains("three pieces")).collect();
+            assert_eq!(ours.len(), want, "{said:?}");
+            assert!(ours.iter().all(|w| w.contains("tag 1 segment 1")
+                && w.ends_with("re-run with `--hallen-basis linear`")));
         }
     }
 
