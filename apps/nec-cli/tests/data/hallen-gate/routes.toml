@@ -199,11 +199,13 @@ twin_linear = { outcome = "solve", diag = { contact = "no" } }
 
 [[route]]
 id = "R5j"
-spelling = "a riser of 0.15 lambda on GE 1 / GN 1 with two level arms of 1.5 m at its top, fed (1, 1)"
-args = ["--exec", "cpu"]
+spelling = "a riser of 0.15 lambda on GE 1 / GN 1 with two level arms of 1.5 m at its top, fed (1, 1); twin: it and its image in free space, a wire of 12 with two arms at each end, fed (1, 6) and (1, 7)"
+ref = "twin"
 diag = { route = "graph", contact = "yes" }
-pulse_flag = { outcome = "solves" }
-linear = { outcome = "refuse", route = "section-graph-ground" }
+twin_diag = { route = "graph", contact = "no" }
+pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 2.8e-9 }
+linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, recorded_ohm = 2.7e-12, rel_res = "n/a", diag = { route = "graph", contact = "yes" } }
+twin_linear = { outcome = "solve", diag = { route = "graph", contact = "no" } }
 
 # A sloped grounded wire and its image are one path bent at the ground, two sections, so it
 # solves: PR 8's route, with the bend at the contact.

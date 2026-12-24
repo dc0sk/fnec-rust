@@ -1634,10 +1634,13 @@ pub fn hallen_geometry_caveats(
 /// PR 9h): a closed loop, and a place where wires of different radius meet, a junction of
 /// unequal wires included. Both rest on exact self-checks and on convergence. Said once
 /// for each kind, however many places have it, and like every caveat of a deck's geometry
-/// again at each point of an `FR` sweep on the main command; a plain junction, a chain and every pulse solve say nothing.
+/// again at each point of an `FR` sweep on the main command; a plain junction, a chain and
+/// every pulse solve say nothing.
 ///
 /// Asked of the graph the solve takes, so a merged step under
-/// [`crate::hallen_session::JUNCTION_TOL_M`] is silent.
+/// [`crate::hallen_session::JUNCTION_TOL_M`] is silent, and wires standing on perfect ground
+/// are asked with their images (PR 9i): a wire grounded at both ends is a loop, which is
+/// said as such. A step is counted once, not with its image.
 fn unreferenced_graph_caveats(
     deck: &NecDeck,
     segs: &[Segment],
@@ -1650,7 +1653,13 @@ fn unreferenced_graph_caveats(
     {
         return Vec::new();
     }
-    let Some(graph) = crate::section_graph::build_section_graph(segs) else {
+    let ground = crate::ground_model_from_deck(deck);
+    let doubled = crate::ground_contact::doubled_segments(segs, &ground);
+    let solved = match &doubled {
+        Ok(Some((doubled, _))) => doubled.as_slice(),
+        _ => segs,
+    };
+    let Some(graph) = crate::section_graph::build_section_graph(solved) else {
         return Vec::new();
     };
     let label = |what: &str, kind: &str| {
@@ -1660,10 +1669,16 @@ fn unreferenced_graph_caveats(
         )
     };
     let mut out = Vec::new();
-    if graph.has_loop() {
+    if crate::section_graph::build_section_graph(segs).is_some_and(|own| own.has_loop()) {
         out.push(label("this closed loop", "loops"));
+    } else if graph.has_loop() {
+        out.push(label("this loop closed through the ground", "loops"));
     }
-    match graph.unequal_radii(segs) {
+    // No wire of the deck is below a ground it stands on; its images are.
+    let own = |p: &[f64; 3]| {
+        matches!(ground, GroundModel::FreeSpace) || p[2] > -crate::hallen_session::JUNCTION_TOL_M
+    };
+    match graph.unequal_radii(solved).filter(own).count() {
         0 => {}
         1 => out.push(label("this radius step", "radius steps")),
         _ => out.push(label("these radius steps", "radius steps")),
@@ -5374,7 +5389,12 @@ mod short_tip_basis_tests {
             labels
         });
         assert_eq!(at, swept);
-        let kinds = ["this closed loop", "this radius step", "these radius steps"];
+        let kinds = [
+            "this closed loop",
+            "this loop closed through the ground",
+            "this radius step",
+            "these radius steps",
+        ];
         let of = |w: &String| {
             let kind = kinds
                 .iter()
@@ -5386,9 +5406,9 @@ mod short_tip_basis_tests {
 
     /// Which nodes and loops carry the label, and that a deck the basis refuses does not:
     /// a loop; a step along one wire; a junction of unequal wires, which has no node of two
-    /// ends of different radius; a loop with a step; nothing at a plain junction, at a step
-    /// under the junction tolerance, over ground, under a wave, or in pulse. Nothing is
-    /// solved.
+    /// ends of different radius; a loop with a step; the same over ground, on the ground and
+    /// under a wave (PR 9i); nothing at a plain junction, at a step under the junction
+    /// tolerance, or in pulse. Nothing is solved.
     #[test]
     fn the_unreferenced_label_is_on_loops_and_on_unequal_radii_only() {
         let deck = |gws: &str| format!("CE\n{gws}GE 0\nEX 0 1 3 0 1 0\nFR 0 1 0 0 14 0\nEN\n");
@@ -5426,13 +5446,56 @@ mod short_tip_basis_tests {
             let got = unreferenced(&src, crate::HallenBasis::Linear);
             assert_eq!(got, want, "{src}");
             assert!(unreferenced(&src, crate::HallenBasis::Pulse).is_empty());
-            for refused in [
-                src.replace("GE 0", "GM 0 0 0 0 0 0 0 9 0\nGE 0\nGN 1"),
+            let over = |gn: &str| src.replace("GE 0", &format!("GM 0 0 0 0 0 0 0 9 0\nGE 0\n{gn}"));
+            // 5 m up the lowest end of every deck but the ring's stands on the ground, and the
+            // ring's first wire would lie in it: its corner is put there instead.
+            let lift = if src.contains("GW 3 5") {
+                "GM 0 0 0 -30 0 0 0 0 0"
+            } else {
+                "GM 0 0 0 0 0 0 0 5 0"
+            };
+            let on = src.replace("GE 0", &format!("{lift}\nGE 1\nGN 1"));
+            let (_, segs) = deck_and_segs(on.strip_prefix("CE\n").expect("a CE card"));
+            let doubled =
+                crate::ground_contact::doubled_segments(&segs, &GroundModel::PerfectConductor);
+            assert!(matches!(doubled, Ok(Some(_))), "on the ground: {on}");
+            for elsewhere in [
+                over("GN 1"),
+                over("GN 2 0 0 0 13 0.005"),
+                on.clone(),
+                on.replace("EX 0 1 3 0 1 0", "EX 1 1 1 0 45 0 0"),
+                on.replace("EX 0 1 3 0 1 0", "EX 4 1 3 0 1 0"),
                 src.replace("EX 0 1 3 0 1 0", "EX 1 1 1 0 45 0 0"),
             ] {
-                let got = unreferenced(&refused, crate::HallenBasis::Linear);
-                assert!(got.is_empty(), "{refused}: {got:?}");
+                let got = unreferenced(&elsewhere, crate::HallenBasis::Linear);
+                assert_eq!(got, want, "{elsewhere}");
             }
+        }
+        // What the image makes: a loop of a wire grounded at both ends, of two legs from one
+        // place on the ground none, a step on the ground itself one, and one above it one.
+        let grounded =
+            |gws: &str| format!("CE\n{gws}GE 1\nGN 1\nEX 0 1 3 0 1 0\nFR 0 1 0 0 14 0\nEN\n");
+        let arch = "GW 1 6 0 0 0 0 0 3 0.001\nGW 2 5 0 0 3 3 0 3 0.001\nGW 3 6 3 0 3 3 0 0 0.001\n";
+        let legs = |r: &str| format!("GW 1 6 0 0 0 2 0 3 0.001\nGW 2 6 0 0 0 -2 1 3 {r}\n");
+        for (gws, want) in [
+            (
+                arch.to_string(),
+                vec!["this loop closed through the ground"],
+            ),
+            (legs("0.001"), vec![]),
+            (legs("0.002"), vec!["this radius step"]),
+            (
+                "GW 1 6 0 0 0 0 0 3 0.001\nGW 2 6 0 0 3 0 0 6 0.002\n".to_string(),
+                vec!["this radius step"],
+            ),
+        ] {
+            let src = grounded(&gws);
+            assert_eq!(
+                unreferenced(&src, crate::HallenBasis::Linear),
+                want,
+                "{src}"
+            );
+            assert!(unreferenced(&src, crate::HallenBasis::Pulse).is_empty());
         }
     }
 

@@ -30,7 +30,7 @@ crates/nec_solver/src/hallen_linear_graph.rs  # no-solve: the section graph's ro
 crates/nec_solver/src/hallen_linear_graph_tests.rs  # guarded: every deck is parsed by a helper that asks first; no T and no wire of three radius runs, DJ-t is assembled and not solved
 crates/nec_solver/src/hallen_linear_path_tests.rs  # guarded: solve() asks first
 crates/nec_solver/src/hallen_session.rs  # guarded: routed() and try_solve() ask first; each_route_is_refused_by_its_own_slug and every_reserved_gate_row_is_refused_by_its_class classify reserved antennas and solve none
-crates/nec_worker/src/solve.rs  # decks DIPOLE, let pair, let single, let bar: a half-wave wire in free space with one gap, two equal wires 2 m (0.095 wavelengths) apart, and a wire with a one-segment piece between two bends, refused by route, and two Y nodes joined by a 4 mm bar
+crates/nec_worker/src/solve.rs  # decks DIPOLE, let pair, let single, let bar: a half-wave wire in free space with one gap, two equal wires 2 m (0.095 wavelengths) apart, and a wire with a one-segment piece between two bends, refused by route, and two Y nodes joined by a 4 mm bar, in free space and 6 m over a perfect ground
 
 # Integration tests.
 apps/nec-cli/tests/core_flags_contract.rs  # no-solve: usage errors only, refused before the deck is read
@@ -41,7 +41,7 @@ apps/nec-cli/tests/worker_basis.rs  # no-solve: stand-in shell workers that answ
 crates/nec_solver/tests/finely_curved_wire.rs  # guarded: solve() asks first
 crates/nec_solver/tests/gpu_resident_decline.rs  # no-solve: asks which requests the GPU path declines
 crates/nec_solver/tests/support/reserved_classes.rs  # no-solve: the table of reserved classes
-bindings/fnec_py/tests/test_smoke.py  # decks DIPOLE_14MHZ, SWEEP_3FREQ, TWO_PARALLEL_WIRES, ONE_SEGMENT_PIECE, SHORT_BAR, RECEIVE: a 10 m wire in free space with one gap at 14 to 16 MHz, two equal wires 2 m (0.093 wavelengths) apart, a wire with a one-segment piece between two bends, refused by route, two Y nodes joined by a 4 mm bar, and a half-wave wire under a wave 60 degrees off broadside
+bindings/fnec_py/tests/test_smoke.py  # decks DIPOLE_14MHZ, SWEEP_3FREQ, TWO_PARALLEL_WIRES, ONE_SEGMENT_PIECE, SHORT_BAR, RECEIVE, RING, ARCH: a 10 m wire in free space with one gap at 14 to 16 MHz, two equal wires 2 m (0.093 wavelengths) apart, a wire with a one-segment piece between two bends, refused by route, two Y nodes joined by a 4 mm bar, and a half-wave wire under a wave 60 degrees off broadside, a closed square 3 m up and two legs on a perfect ground with a bar across them, both driven and under a wave
 
 # Data.
 apps/nec-cli/tests/data/hallen-gate/baseline-linear.json  # data: hallen_gate.rs, its linear baseline

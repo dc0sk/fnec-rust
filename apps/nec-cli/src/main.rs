@@ -3085,6 +3085,46 @@ mod tests {
         assert_eq!(nec_solver::more_than_one_feedpoint(&deck, &segs), Some(2));
     }
 
+    /// FND-504 (PR 9h, 9i): under `--hosts` the controller says that a loop or a radius step
+    /// has no reference in the linear basis, in free space, over the ground and on it: the
+    /// worker's reply carries only what its own solve earned.
+    #[test]
+    fn the_controller_labels_what_linear_has_no_reference_for() {
+        let ring = "GW 1 6 0 0 3 2.5 0 3 0.001\nGW 2 6 2.5 0 3 2.5 0 5.5 0.001\n\
+                    GW 3 6 2.5 0 5.5 0 0 5.5 0.001\nGW 4 6 0 0 5.5 0 0 3 0.001\nGE 0\n\
+                    EX 0 1 3 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
+        let arch = "GW 1 6 0 0 0 0 0 2.5 0.001\nGW 2 6 0 0 2.5 3 0 2.5 0.001\n\
+                    GW 3 6 3 0 2.5 3 0 0 0.001\nGE 1\nGN 1\nEX 0 2 3 0 1 0\n\
+                    FR 0 1 0 0 14 0\nEN\n";
+        let step = "GW 1 6 0 0 3 0 0 6 0.001\nGW 2 6 0 0 6 0 0 9 0.002\nGE 0\nGN 1\n\
+                    EX 0 1 3 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
+        let over = ring.replace("GE 0\n", "GE 0\nGN 0 0 0 0 13 0.005\n");
+        for (text, what) in [
+            (ring, "this closed loop"),
+            (&over, "this closed loop"),
+            (arch, "this loop closed through the ground"),
+            (step, "this radius step"),
+        ] {
+            let (deck, segs) = deck_and_segs(text);
+            let ground = nec_solver::ground_model_from_deck(&deck);
+            for (basis, want) in [
+                (nec_solver::HallenBasis::Linear, 1),
+                (nec_solver::HallenBasis::Pulse, 0),
+            ] {
+                let said = distributed_pre_solve_caveats(
+                    &deck,
+                    &segs,
+                    &ground,
+                    &[14e6],
+                    SolverMode::Hallen,
+                    basis,
+                );
+                let n = said.iter().filter(|w| w.contains(what)).count();
+                assert_eq!(n, want, "{what}: {said:?}");
+            }
+        }
+    }
+
     /// FND-294: `--hosts` carries the free-end feed caveat, which the controller
     /// computes from the deck before any worker is asked; an interior feed does
     /// not earn it.

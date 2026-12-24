@@ -65,8 +65,9 @@
 //!
 //! R5 solves in the linear basis since PR 9b, held to its hand-doubled twin and to
 //! nec2c's limit, and so does R5v, a grounded wire 45° off vertical, which its image
-//! makes a bent one. R4, a radius step, solves on the section graph since PR 9h. R5j (a
-//! junction above the ground) is refused by what the doubled structure is, and R5s (a riser of one segment) by what the deck's own riser is.
+//! makes a bent one. R4, a radius step, solves on the section graph since PR 9h, and
+//! R5j, a junction above the ground, since PR 9i, held to its hand-doubled twin. R5s (a riser
+//! of one segment) is refused by what the deck's own riser is.
 //!
 //! R12 and R13 ask for the device; where none is present the CLI's own fallback
 //! answers, and the pulse run asserts only exit 0 and `current_basis=pulse`.
@@ -408,7 +409,18 @@ fn spellings(id: &str) -> (String, Option<String>) {
                 "",
                 "EX 0 1 1 0 1 0",
             ),
-            None,
+            Some(deck(
+                &[
+                    gw(1, 12, z(-3.2120621), z(3.2120621), "0.001"),
+                    gw(2, 4, z(3.2120621), [1.5, 0.0, 3.2120621], "0.001"),
+                    gw(3, 4, z(3.2120621), [-1.5, 0.0, 3.2120621], "0.001"),
+                    gw(4, 4, z(-3.2120621), [1.5, 0.0, -3.2120621], "0.001"),
+                    gw(5, 4, z(-3.2120621), [-1.5, 0.0, -3.2120621], "0.001"),
+                ],
+                "GE 0",
+                "",
+                "EX 0 1 6 0 1 0\nEX 0 1 7 0 1 0",
+            )),
         ),
         "R5v" => {
             let s = 3.2120621 / 2.0_f64.sqrt();
@@ -637,16 +649,14 @@ fn hosts_dir(dir: &Path) -> (PathBuf, String) {
 /// The `info:` line a valid `--hallen-basis linear` run prints before the solve.
 const LINEAR_INFO: &str = "info: --hallen-basis linear is experimental (FND-504, FND-505)";
 
-/// The five route slugs of the session's refusal (PR 8 spec §1.3: `conductor-paths`
+/// The three route slugs of the session's refusal (PR 8 spec §1.3: `conductor-paths`
 /// went when the route became a conductor path, and `one-segment-section` came; PR 9b:
 /// `pec-contact` went when a grounded conductor solved; PR 9c: `several-conductors` when
 /// arrays did; PR 9d: `ground-image`; PR 9e: `plane-wave`; PR 9h: `section-graph` solved
-/// in free space and became the two that name what is still refused over it, and
-/// `tapered-wire` came).
-const SLUGS: [&str; 5] = [
+/// in free space, and `tapered-wire` came; PR 9i: `section-graph-ground` and
+/// `section-graph-wave`, what 9h had left of it, went).
+const SLUGS: [&str; 3] = [
     "unsupported-topology",
-    "section-graph-ground",
-    "section-graph-wave",
     "one-segment-section",
     "tapered-wire",
 ];
@@ -973,7 +983,7 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
     let routes = table["route"].as_array().expect("[[route]]");
 
     // Completeness first: every case has a `linear` outcome, and a refusal names one
-    // of the five slugs — for its twin too, where it has one. A row without one fails
+    // of the three slugs — for its twin too, where it has one. A row without one fails
     // here by name.
     for r in routes {
         let id = r["id"].as_str().expect("id");
@@ -1523,14 +1533,38 @@ fn a_linear_sweep_over_finite_ground_is_its_single_runs() {
 
 /// A sweep of a junction, of a loop and of a radius step is its frequencies run one at a
 /// time, bit for bit: the graph's end block and pivots are each frequency's own (PR 9h).
-/// DJ-b's wires, a triangle and a wire of two radii.
+/// DJ-b's wires, a triangle and a wire of two radii; DJ-a 1.5 m over a finite ground and
+/// standing on a perfect one, and the first over the Sommerfeld ground, whose correction is
+/// not taken there (PR 9i).
 #[test]
 fn a_linear_sweep_on_the_section_graph_is_its_single_runs() {
     let dir = common::TempDir::new("hallen-graph-sweep");
     let freqs = ["13.5", "14", "14.5"];
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/hallen-dev/decks");
-    for name in ["DJ-b.U.s1", "DQ-r.U.s1", "DS.U.s1"] {
-        let text = std::fs::read_to_string(data.join(format!("{name}.nec"))).expect("deck");
+    let read = |name: &str| {
+        std::fs::read_to_string(data.join(format!("{name}.nec"))).expect("a development deck")
+    };
+    const FINITE: &str = "GE 0\nGN 0 0 0 0 13 0.005";
+    for (name, text, solver) in [
+        ("DJ-b", read("DJ-b.U.s1"), "rcm"),
+        ("DQ-r", read("DQ-r.U.s1"), "rcm"),
+        ("DS", read("DS.U.s1"), "rcm"),
+        (
+            "DJ-a over",
+            raised(&read("DJ-a.U.s1"), 6.8534368, FINITE),
+            "rcm",
+        ),
+        (
+            "DJ-a over, sommerfeld",
+            raised(&read("DJ-a.U.s1"), 6.8534368, "GE 0\nGN 2 0 0 0 13 0.005"),
+            "sommerfeld",
+        ),
+        (
+            "DJ-a on",
+            raised(&read("DJ-a.U.s1"), 5.3534368, "GE 1\nGN 1"),
+            "rcm",
+        ),
+    ] {
         let card = text.lines().find(|l| l.starts_with("FR")).expect("an FR");
         let run = |fr: &str, f: &[&str]| -> Vec<C> {
             let body = text.replace(card, fr);
@@ -1542,6 +1576,8 @@ fn a_linear_sweep_on_the_section_graph_is_its_single_runs() {
                 "cpu",
                 "--hallen-basis",
                 "linear",
+                "--ground-solver",
+                solver,
                 "--output-format",
                 "json",
             ];
@@ -1564,6 +1600,23 @@ fn a_linear_sweep_on_the_section_graph_is_its_single_runs() {
         assert_eq!(swept, single, "{name}");
         assert!((swept[0] - swept[1]).norm() > 1.0 && (swept[1] - swept[2]).norm() > 1.0);
     }
+}
+
+/// `text` with every wire raised by `up` metres, over `ground` instead of free space. The
+/// raised end of a wire that reached down to `-up` is at height 0 exactly.
+fn raised(text: &str, up: f64, ground: &str) -> String {
+    assert_eq!(text.lines().filter(|l| *l == "GE 0").count(), 1, "{text}");
+    let line = |l: &str| -> String {
+        let mut f: Vec<String> = l.split_whitespace().map(str::to_string).collect();
+        if f[0] != "GW" {
+            return if l == "GE 0" { ground } else { l }.to_string();
+        }
+        for z in [5, 8] {
+            f[z] = format!("{:.7}", f[z].parse::<f64>().expect("a height") + up);
+        }
+        f.join(" ")
+    };
+    text.lines().map(|l| line(l) + "\n").collect()
 }
 
 /// Two Y-shaped nodes 4 mm apart on 1 mm wire, its bar cut into 0.13 mm pieces: the
@@ -1602,23 +1655,84 @@ fn the_section_graphs_caveats_are_printed_once_and_change_no_record() {
     let lin = ["--exec", "cpu", "--hallen-basis", "linear"];
     let one = "FR 0 1 0 0 14 0";
     guarded(&four_millimetre_bar(1, one), 14.1);
+    let bar_over = |fr: &str| {
+        let body = raised(&four_millimetre_bar(1, fr), 6.0, "GE 0\nGN 1");
+        guarded(&body, 14.0);
+        body
+    };
+    // Its two lower tips on the ground: solved with its image.
+    let bar_on = |fr: &str| {
+        let body = raised(&four_millimetre_bar(1, fr), 2.67671838, "GE 1\nGN 1");
+        guarded(&body, 14.0);
+        body
+    };
+    let bar_wave = |ex: &str| {
+        let body = four_millimetre_bar(1, one).replace("EX 0 1 54 0 1 0", ex);
+        assert!(body.contains(ex));
+        guarded(&body, 14.0);
+        body
+    };
     let sweep = four_millimetre_bar(1, "FR 0 2 0 0 14 0.1");
     for (what, args, body, want) in [
         ("one point", &lin[..], four_millimetre_bar(1, one), 1),
         ("a sweep", &lin[..], sweep, 1),
         ("coarser", &lin[..], four_millimetre_bar(3, one), 0),
+        ("over ground", &lin[..], bar_over(one), 1),
+        ("on ground", &lin[..], bar_on(one), 1),
+        ("a wave", &lin[..], bar_wave("EX 1 1 1 0 40 20 10"), 1),
+        (
+            "a receive sweep",
+            &lin[..],
+            bar_wave("EX 1 2 2 0 40 20 10 30 50"),
+            1,
+        ),
         ("pulse", &lin[..2], four_millimetre_bar(1, one), 0),
     ] {
         assert_eq!(said(args, &body, SINGULAR), want, "{what}");
     }
 
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/hallen-dev/decks");
-    for (name, kind) in [
-        ("DQ-r.U.s1", Some("this closed loop")),
-        ("DS.U.s1", Some("this radius step")),
-        ("DJ-b.U.s1", None),
+    let read = |name: &str| {
+        std::fs::read_to_string(data.join(format!("{name}.nec"))).expect("a development deck")
+    };
+    let wave = |text: String| -> String {
+        let ex = text.lines().find(|l| l.starts_with("EX")).expect("an EX");
+        text.replace(ex, "EX 1 1 1 0 60 20 0")
+    };
+    const OVER: &str = "GE 0\nGN 0 0 0 0 13 0.005";
+    // Two legs standing on the ground and a bar across them: a loop closed by its image.
+    let arch = deck(
+        &[
+            gw(1, 6, [0.0; 3], [0.0, 0.0, 2.5], "0.001"),
+            gw(2, 6, [0.0, 0.0, 2.5], [3.0, 0.0, 2.5], "0.001"),
+            gw(3, 6, [3.0, 0.0, 2.5], [3.0, 0.0, 0.0], "0.001"),
+        ],
+        "GE 1\nGN 1",
+        "",
+        "EX 0 2 3 0 1 0",
+    );
+    for (name, body, kind) in [
+        ("DQ-r", read("DQ-r.U.s1"), Some("this closed loop")),
+        ("DS", read("DS.U.s1"), Some("this radius step")),
+        ("DJ-b", read("DJ-b.U.s1"), None),
+        (
+            "DQ-r over",
+            raised(&read("DQ-r.U.s1"), 8.0, OVER),
+            Some("this closed loop"),
+        ),
+        (
+            "DQ-r, wave",
+            wave(read("DQ-r.U.s1")),
+            Some("this closed loop"),
+        ),
+        ("DS, wave", wave(read("DS.U.s1")), Some("this radius step")),
+        ("an arch", arch, Some("this loop closed through the ground")),
+        (
+            "DJ-a on",
+            raised(&read("DJ-a.U.s1"), 5.3534368, "GE 1\nGN 1"),
+            None,
+        ),
     ] {
-        let body = std::fs::read_to_string(data.join(format!("{name}.nec"))).expect("deck");
         guarded(&body, 14.0);
         let label = "no trusted reference value exists";
         assert_eq!(said(&lin, &body, label), usize::from(kind.is_some()));
@@ -1638,11 +1752,12 @@ fn the_section_graphs_caveats_are_printed_once_and_change_no_record() {
             let o = fnec(&dir, &args, "caveat.nec", &body, None);
             assert!(!o.stdout.contains("reference value"), "{}", o.stdout);
             let v: serde_json::Value = serde_json::from_str(&o.stdout).expect("json");
-            v[0].as_object()
-                .expect("a record")
-                .keys()
-                .cloned()
-                .collect()
+            // A receiving antenna has no feedpoint, so no record in either basis.
+            let Some(record) = v[0].as_object() else {
+                assert!(body.contains("\nEX 1 "), "{name}: no record");
+                return Vec::new();
+            };
+            record.keys().cloned().collect()
         };
         assert_eq!(keys("linear"), keys("pulse"), "{name}");
     }

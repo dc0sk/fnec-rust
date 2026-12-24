@@ -382,6 +382,19 @@ graph in the linear basis: it refuses one by name. Three frontends print the new
 near-singular caveat, the CLI, the worker and the Python bindings, from one list,
 `validate::solved_system_caveats`; the GUI solves in pulse, which has no such figure.
 
+FND-504/505, PR 9i (#823): no new path. `LinearRoute` is now the route of a receiving
+antenna and of a ground too, on a graph as on the paths: the receive plan holds one
+(`into_owned`), a wave's source terms are two functions both routes call (`wave_at`, and
+`wave_slope_at` for the nodes' potential rows), and the images are the one list of
+`corner_sources`. An antenna standing on perfect ground is a graph of the doubled wires in
+free space; what the doubling hides, a riser of one segment, is asked of the deck's own
+wires in `linear_geometry_unimplemented`, whether the deck is driven or receiving. The slugs
+`section-graph-ground` and `section-graph-wave` are gone, three remain. A receiving solve
+returns its pivot ratio as a driven one does, so the near-singular caveat needs no frontend
+change; the label of a loop or a radius step is asked of the doubled wires
+(`validate::unreferenced_graph_caveats`), a loop the ground closes included. A `--hosts` run
+takes that label from the controller, the near-singular caveat from the worker.
+
 ## C9 — Which basis a Hallén solve is asked for, and which it answered in
 
 The Hallén current basis (FND-504, FND-505): `--hallen-basis pulse|linear`, default
@@ -390,8 +403,8 @@ reach the session (`solve_hallen_routed`, `plan_hallen_planewave`), which solves
 `linear` on separate conductors, in free space, over any ground or standing on perfect
 ground, straight or bent,
 with voltage or current feeds or under a plane wave, loads and networks, on junctions, loops
-and radius steps in free space with voltage or current feeds, loads and networks, and refuses it on every other route
-(`linear_unimplemented`, one of five slugs; PR 6 to PR 9h). Every solve of that route — the deck's gaps, a network port's unit gap, an
+and radius steps too, and refuses it on every other route
+(`linear_unimplemented`, one of three slugs; PR 6 to PR 9i). Every solve of that route — the deck's gaps, a network port's unit gap, an
 `EX 4` source's — goes through `hallen_linear::LinearRoute::solve` with its own source list;
 and the basis the session answered in must be checked against the one asked for
 (`HallenBasis::confirm`) before the frontend prints anything — the only way to get the

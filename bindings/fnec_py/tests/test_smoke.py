@@ -893,6 +893,62 @@ def test_a_nearly_singular_linear_solve_warns():
     assert (said("linear"), said("pulse")) == (1, 0)
 
 
+#: A square of four wires, 3 m up.
+RING = """\
+CE
+GW 1 6 0 0 3 2.5 0 3 0.001
+GW 2 6 2.5 0 3 2.5 0 5.5 0.001
+GW 3 6 2.5 0 5.5 0 0 5.5 0.001
+GW 4 6 0 0 5.5 0 0 3 0.001
+GE 0
+GN 0 0 0 0 13 0.005
+EX 0 1 3 0 1 0
+FR 0 1 0 0 14 0
+EN
+"""
+
+#: Two legs on a perfect ground and a bar across them: a loop only with its image.
+ARCH = """\
+CE
+GW 1 6 0 0 0 0 0 2.5 0.001
+GW 2 6 0 0 2.5 3 0 2.5 0.001
+GW 3 6 3 0 2.5 3 0 0 0.001
+GE 1
+GN 1
+EX 0 2 3 0 1 0
+FR 0 1 0 0 14 0
+EN
+"""
+
+
+def test_the_linear_caveats_reach_grounded_and_receiving_decks():
+    """PR 9i: the missing reference and the near-singular system are said over the ground,
+    on it and under a plane wave, by both entry points, and in the linear basis alone."""
+
+    def said(solve, deck, text, basis):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = solve(deck, hallen_basis=basis)
+        assert result["hallen_basis"] == basis
+        return sum(text in str(w.message) for w in caught)
+
+    def wave(deck):
+        ex = next(line for line in deck.splitlines() if line.startswith("EX "))
+        return deck.replace(ex, "EX 1 1 1 0 60 20 0")
+
+    z, currents = fnec_py.solve_deck_str, fnec_py.solve_currents_deck_str
+    closed, through = "this closed loop", "this loop closed through the ground"
+    for solve, deck, text in [
+        (z, RING, closed),
+        (currents, wave(RING), closed),
+        (z, ARCH, through),
+        (currents, wave(ARCH), through),
+        (currents, wave(SHORT_BAR), "nearly singular"),
+    ]:
+        for basis, want in [("linear", 1), ("pulse", 0)]:
+            assert said(solve, deck, text, basis) == want, (text, basis)
+
+
 def test_an_explicit_pulse_basis_is_the_default_exactly():
     """FND-504: ``hallen_basis="pulse"`` equals the default result exactly, and the
     result says which basis it answered in; the MPIE's says none."""

@@ -19,10 +19,11 @@
 //! Every deck passes the content guard in [`Deck::segments`], the only way to segments. The
 //! T-shaped deck DJ-t is assembled only: a T is P9J's.
 
-use super::super::{PathLinear, SectionFrame};
+use super::super::{Excitation, PathLinear, SectionFrame};
 use super::*;
 use crate::hallen_session::linear_port_tests::{solve, Solved};
 use crate::linear::solve_scaled_square;
+use crate::planewave::IncidentField;
 use crate::section_graph::{section_graph, Node};
 use crate::HallenBasis;
 
@@ -55,13 +56,22 @@ struct Card {
     radius: f64,
 }
 
-/// Cards in free space at 14 MHz with unit gaps at `(tag, segment)`.
+/// Cards at 14 MHz with unit gaps at `(tag, segment)`, in free space unless `ground` says
+/// otherwise.
 #[derive(Clone, Debug)]
 struct Deck {
     name: &'static str,
     cards: Vec<Card>,
     gaps: Vec<(u32, u32)>,
+    /// The `GE` and `GN` cards.
+    ground: &'static str,
 }
+
+const FREE: &str = "GE 0\n";
+const PERFECT: &str = "GE 0\nGN 1\n";
+const FINITE: &str = "GE 0\nGN 2 0 0 0 13 0.005\n";
+/// Perfect ground, with wires standing on it.
+const CONTACT: &str = "GE 1\nGN 1\n";
 
 impl Deck {
     fn new(name: &'static str, cards: &[(u32, [f64; 3], [f64; 3])], gaps: &[(u32, u32)]) -> Self {
@@ -76,7 +86,13 @@ impl Deck {
             name,
             cards: cards.iter().enumerate().map(card).collect(),
             gaps: gaps.to_vec(),
+            ground: FREE,
         }
+    }
+
+    fn on(mut self, ground: &'static str) -> Self {
+        self.ground = ground;
+        self
     }
 
     fn fed(mut self, gaps: &[(u32, u32)]) -> Self {
@@ -122,10 +138,15 @@ impl Deck {
             let [p, q] = [c.a, c.b].map(|x| format!("{} {} {}", x[0], x[1], x[2]));
             text += &format!("GW {} {} {p} {q} {}\n", c.tag, c.n, c.radius);
         }
-        text += &format!("GE 0\n{extra}");
+        text += &format!("{}{extra}", self.ground);
         let gap = |(tag, seg): &(u32, u32)| format!("EX 0 {tag} {seg} 0 1 0\n");
         text += &ex.map_or_else(|| self.gaps.iter().map(gap).collect(), String::from);
         text + "FR 0 1 0 0 14 0\nEN\n"
+    }
+
+    /// The ground the deck's cards give.
+    fn model(&self) -> GroundModel {
+        ground_of(&guarded(&self.text("", None)).0)
     }
 
     /// The segments of the deck, past the content guard.
@@ -141,11 +162,15 @@ impl Deck {
     }
 }
 
+fn ground_of(deck: &nec_model::deck::NecDeck) -> GroundModel {
+    crate::ground_model_from_deck(deck)
+}
+
 /// The deck of `text` and its segments, past the content guard.
 fn guarded(text: &str) -> (nec_model::deck::NecDeck, Vec<Segment>) {
     let deck = nec_parser::parse(text).expect("parses").deck;
     let segs = crate::build_geometry(&deck).expect("geometry");
-    crate::f15_like::assert_not_family_like(&deck, &segs, &GroundModel::FreeSpace, F);
+    crate::f15_like::assert_not_family_like(&deck, &segs, &ground_of(&deck), F);
     (deck, segs)
 }
 
@@ -186,6 +211,7 @@ fn bent3() -> Deck {
         name: "bent3",
         cards: cards.collect(),
         gaps: vec![(1, 6)],
+        ground: FREE,
     }
 }
 
@@ -436,6 +462,7 @@ fn gauge(sections: usize, seed: u64) -> Vec<[Complex64; 2]> {
 
 /// A deck's graph route.
 struct Graph {
+    segs: &'static [Segment],
     route: GraphLinear<'static>,
     graph: SectionGraph,
     kinds: Vec<NodeKind>,
@@ -459,7 +486,8 @@ impl Graph {
         let mut diagonal = vec![ZERO; segs.len()];
         loads.iter().for_each(|&(p, z)| diagonal[p] = z);
         Self {
-            route: GraphLinear::new(segs, &graph, F, &diagonal),
+            segs,
+            route: GraphLinear::new(segs, &graph, &d.model(), F, &diagonal),
             graph,
             kinds,
         }
@@ -481,7 +509,8 @@ impl Graph {
         let mut kinds = node_kinds(segs, &graph);
         kinds[node] = NodeKind::Closed;
         Self {
-            route: GraphLinear::with_kinds(segs, &graph, &kinds, F, &[]),
+            segs,
+            route: GraphLinear::with_kinds(segs, &graph, &kinds, &d.model(), F, &[]),
             graph,
             kinds,
         }
@@ -489,7 +518,7 @@ impl Graph {
 
     fn system(&self) -> System {
         System {
-            segs: self.route.segs,
+            segs: self.segs,
             cols: self.route.cols.clone(),
             m: self.route.system(&self.route.matrix()),
         }
@@ -497,7 +526,11 @@ impl Graph {
 
     /// The right side for `gaps`, a homogeneous solution `(c, d)` added to the source term
     /// of each section.
-    fn right_side(&self, gaps: &[(usize, Complex64)], gauge: &[[Complex64; 2]]) -> Vec<Complex64> {
+    fn right_side<'e>(
+        &self,
+        drive: impl Into<Excitation<'e>>,
+        gauge: &[[Complex64; 2]],
+    ) -> Vec<Complex64> {
         let r = &self.route;
         let added = |at: &Site, take: Take| {
             let s = match take {
@@ -516,7 +549,7 @@ impl Graph {
                 .map(|(at, take, f)| added(at, *take) * *f)
                 .sum::<Complex64>()
         });
-        let y = r.right_side(gaps);
+        let y = r.right_side(drive);
         y.iter()
             .zip(mids.chain(nodes))
             .map(|(a, b)| a + b)
@@ -554,12 +587,13 @@ impl System {
 }
 
 fn path_route(d: &Deck) -> PathLinear<'static> {
-    PathLinear::new(kept(d.segments()), &GroundModel::FreeSpace, F, &[]).expect("open chains")
+    PathLinear::new(kept(d.segments()), &d.model(), F, &[]).expect("open chains")
 }
 
 /// The path route's system, square, to be solved as the graph's is.
-fn path_system(p: &PathLinear) -> System {
-    let z = p.matrix();
+fn path_system(p: &PathLinear, loads: &[Complex64]) -> System {
+    let mut z = p.matrix();
+    crate::stamps::stamp_hallen_load_columns(&mut z, &p.segs, F, loads, Some(p.paths()));
     let n = p.segs.len();
     let sections = p.section_of.iter().max().expect("a piece") + 1;
     let v = p.midpoint_vectors(&[(0, ONE)]);
@@ -595,7 +629,7 @@ fn unit(feeds: &[usize]) -> Vec<(usize, Complex64)> {
 /// The solution of a deck on the graph, its system, and Z at the first gap.
 fn solved(d: &Deck) -> (System, Vec<Complex64>, Complex64) {
     let g = Graph::new(d);
-    solve_graph(&g, &unit(&d.feeds(g.route.segs)))
+    solve_graph(&g, &unit(&d.feeds(g.segs)))
 }
 
 fn solve_graph(g: &Graph, gaps: &[(usize, Complex64)]) -> (System, Vec<Complex64>, Complex64) {
@@ -615,7 +649,7 @@ fn path_impedance(d: &Deck) -> Complex64 {
     let gaps = unit(&d.feeds(&p.segs));
     let mut y = p.midpoint_vectors(&gaps).rhs;
     y.extend(p.extra_rows(&gaps).iter().map(|x| x.rhs));
-    ONE / path_system(&p).solve(&y)[gaps[0].0]
+    ONE / path_system(&p, &[]).solve(&y)[gaps[0].0]
 }
 
 fn largest(x: &[Complex64]) -> f64 {
@@ -719,7 +753,7 @@ fn the_product_gives_the_trials_impedances() {
         let d = d.refined(m);
         // Through the route's own solve, matrix and all.
         let g = Graph::new(&d);
-        let f = d.feeds(g.route.segs)[0];
+        let f = d.feeds(g.segs)[0];
         let r = g
             .route
             .solve(&g.route.matrix(), &unit(&[f]))
@@ -734,7 +768,7 @@ fn the_product_gives_the_trials_impedances() {
 /// currents, of the largest.
 fn g2(d: &Deck) -> f64 {
     let g = Graph::new(d);
-    let gaps = unit(&d.feeds(g.route.segs));
+    let gaps = unit(&d.feeds(g.segs));
     let (sys, n) = (g.system(), g.route.cols.len());
     let still = sys.solve(&g.right_side(&gaps, &[]));
     (1..5)
@@ -797,13 +831,13 @@ fn g5_the_mirror_symmetry_of_a_cross() {
     for m in [1, 3] {
         let (cross, wire) = (g5_cross().refined(m), g5_wire().refined(m));
         let g = Graph::new(&cross);
-        let x = solve_graph(&g, &unit(&cross.feeds(g.route.segs))).1;
+        let x = solve_graph(&g, &unit(&cross.feeds(g.segs))).1;
         let half = wire.segments().len() / 2;
         let w = Graph::forced(&wire, Some(half));
-        let y = solve_graph(&w, &unit(&wire.feeds(w.route.segs))).1;
-        let size = largest(&x[..g.route.segs.len()]);
+        let y = solve_graph(&w, &unit(&wire.feeds(w.segs))).1;
+        let size = largest(&x[..g.segs.len()]);
         let on = |g: &Graph, x: &[Complex64], tag: u32| -> Vec<Complex64> {
-            let at = g.route.segs.iter().zip(x).filter(|(s, _)| s.tag == tag);
+            let at = g.segs.iter().zip(x).filter(|(s, _)| s.tag == tag);
             at.map(|(_, i)| *i).collect()
         };
         let side = [2, 4].map(|t| largest(&on(&g, &x, t)) / size);
@@ -967,7 +1001,7 @@ fn g6_the_elements_at_the_nodes_are_the_integrals() {
             for (x, (sec, path)) in g.graph.sections.iter().zip(&r.paths).enumerate() {
                 let pieces = 0..path.segs.len();
                 let at_end = reference_at_end(&g.kinds, sec);
-                let ends = ends_of(r.segs, path, x, &r.section_of, pieces.clone(), at_end);
+                let ends = ends_of(g.segs, path, x, &r.section_of, pieces.clone(), at_end);
                 let mut targets = ends.targets(path, &pieces, &r.midpoints);
                 let far = targets.pop().expect("the far end");
                 targets.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -978,7 +1012,7 @@ fn g6_the_elements_at_the_nodes_are_the_integrals() {
                 }
                 few.push(far);
                 let nodes = [false, true].map(|e| r.end_site((x, e)).obs);
-                let got = g6_section(r.segs, &r.cols, &ends.frame, &path.segs, &nodes, &few);
+                let got = g6_section(g.segs, &r.cols, &ends.frame, &path.segs, &nodes, &few);
                 (0..2).for_each(|i| worst[i] = worst[i].max(got[i]));
             }
             for (i, what) in ["elements", "transverse"].iter().enumerate() {
@@ -1006,11 +1040,15 @@ fn g7_a_loaded_solve_is_the_two_port_of_two_unloaded_ones() {
         (ds(), (2, 1)),
         (dq_r(), (3, 1)),
         (dq(), (1, 7)),
+        (lifted(&dj_a()).on(PERFECT), (2, 1)),
+        (lifted(&dj_a()).on(FINITE), (1, 6)),
+        (lifted(&ds_short()).on(PERFECT), (1, 5)),
+        (lifted(&dq_r()).on(FINITE), (3, 1)),
     ] {
         for m in [1, 3] {
             let d = d.refined(m);
             let bare = Graph::new(&d);
-            let segs = bare.route.segs;
+            let segs = bare.segs;
             let f = d.feeds(segs)[0];
             let p = crate::find_deck_segment(segs, at.0, (at.1 - 1) * m + m / 2 + 1);
             let p = p.expect("a deck segment");
@@ -1030,7 +1068,7 @@ fn g7_a_loaded_solve_is_the_two_port_of_two_unloaded_ones() {
                 "{}: the load does something",
                 d.name
             );
-            let what = format!("G7 {} s{m} load on {at:?}", d.name);
+            let what = labelled(&format!("G7 s{m} load on {at:?}"), &d);
             hold(&mut red, &what, apart(&got, &want), 4e-14);
         }
     }
@@ -1043,10 +1081,16 @@ fn g7_a_loaded_solve_is_the_two_port_of_two_unloaded_ones() {
 #[test]
 fn a_gap_beyond_either_end_of_a_section_drives_nothing() {
     let mut red = Vec::new();
-    for d in [dj_n(), ds(), dq_r(), double_y(0.5, 2)] {
+    let over = [dj_n(), ds_short(), dq_r(), double_y(0.5, 2)]
+        .into_iter()
+        .flat_map(|d| [PERFECT, FINITE].map(|g| lifted(&d).on(g)));
+    for d in [dj_n(), ds(), dq_r(), double_y(0.5, 2)]
+        .into_iter()
+        .chain(over)
+    {
         let mut g = Graph::new(&d);
-        let (sys, n) = (g.system(), g.route.segs.len());
-        let y = g.route.right_side(&unit(&d.feeds(g.route.segs)));
+        let (sys, n) = (g.system(), g.segs.len());
+        let y = g.route.right_side(&unit(&d.feeds(g.segs)));
         let fed = largest(&sys.solve(&y)[..n]);
         for (x, path) in g.route.paths.clone().iter().enumerate() {
             let inside = g.route.midpoints[path.segs[0]];
@@ -1058,7 +1102,7 @@ fn a_gap_beyond_either_end_of_a_section_drives_nothing() {
                 g.route.midpoints.pop();
                 assert!(largest(&y) > 0.0, "the gap has a source term");
                 let got = largest(&sys.solve(&y)[..n]) / fed;
-                let what = format!("zero drive {} section {x} {name}", d.name);
+                let what = labelled(&format!("zero drive section {x} {name}"), &d);
                 hold(&mut red, &what, got, 1e-14);
             }
         }
@@ -1089,7 +1133,7 @@ fn an_artificial_node_vanishes_with_the_mesh() {
                 let node = g.graph.nodes.last().expect("the cut").point[2];
                 assert!((node + Q / 3.0).abs() < 1e-9, "a third of the way: {node}");
             }
-            (solve_graph(&g, &unit(&d.feeds(g.route.segs))).2 - path_impedance(&d)).norm()
+            (solve_graph(&g, &unit(&d.feeds(g.segs))).2 - path_impedance(&d)).norm()
         });
         println!("artificial node {} {:?}: {dz:?} Ω", d.name, d.gaps);
         assert!(dz[0] <= 0.10, "{} {:?}: {dz:?}", d.name, d.gaps);
@@ -1126,7 +1170,7 @@ fn a11_a_radius_step_moves_the_reactance_as_first_order_theory_says() {
             // The same node without a step.
             let at = 14 * usize::try_from(m).expect("small") + 2;
             let g = Graph::forced(&stepped(1.0).refined(m), Some(at));
-            let plain = solve_graph(&g, &unit(&d.feeds(g.route.segs))).2;
+            let plain = solve_graph(&g, &unit(&d.feeds(g.segs))).2;
             (impedance(&d) - plain).im / f64::ln(ratio)
         });
         println!(
@@ -1217,7 +1261,7 @@ fn the_closed_loops_converge() {
 #[test]
 fn the_span_check_starts_after_the_end_currents() {
     let g = Graph::new(&dj_a());
-    let (m, n) = (g.system().m, g.route.segs.len());
+    let (m, n) = (g.system().m, g.segs.len());
     let currents = g.route.cols.len();
     assert_eq!(currents, n + 3);
     let asked = |y: &[Complex64], from| {
@@ -1241,7 +1285,7 @@ fn the_span_check_starts_after_the_end_currents() {
 fn a_nearly_singular_system_is_announced() {
     let ratio = |d: &Deck| {
         let g = Graph::new(d);
-        let feeds = unit(&d.feeds(g.route.segs));
+        let feeds = unit(&d.feeds(g.segs));
         let r = g.route.solve(&g.route.matrix(), &feeds).expect("solves");
         r.pivot_ratio.expect("an elimination")
     };
@@ -1272,7 +1316,7 @@ fn a_nearly_singular_system_is_announced() {
 fn the_t_shaped_deck_is_assembled_only() {
     let segs = kept(dj_t().segments());
     let graph = section_graph(segs).expect("sections");
-    let route = GraphLinear::new(segs, &graph, F, &[]);
+    let route = GraphLinear::new(segs, &graph, &GroundModel::FreeSpace, F, &[]);
     let m = route.system(&route.matrix());
     assert_eq!(route.cols.len(), segs.len() + 3);
     assert!(m.iter().all(|r| r.len() == m.len()), "a square system");
@@ -1284,7 +1328,8 @@ fn the_t_shaped_deck_is_assembled_only() {
 fn routed(d: &Deck, extra: &str, ex: Option<&str>) -> Solved {
     let s = solve(&d.text(extra, ex), HallenBasis::Linear);
     let graph = section_graph(&s.segs).expect("sections");
-    assert_eq!(s.r.route.graph, d.name != "DR-a", "{}", d.name);
+    let chain = ["DR-a", "DC-L"].contains(&d.name);
+    assert_eq!(s.r.route.graph, !chain, "{}", d.name);
     assert_eq!(s.r.pivot_ratio.is_some(), s.r.route.graph, "{}", d.name);
     assert!(!graph.sections.is_empty());
     s
@@ -1294,9 +1339,30 @@ fn routed(d: &Deck, extra: &str, ex: Option<&str>) -> Solved {
 /// for the current source and 1.5e-16 for the line: the bound on either route.
 const PORT_BOUND: f64 = 2e-15;
 
-/// A bent wire on the path route, whose figures are the floors, and an antenna on the graph.
-fn ported() -> [Deck; 2] {
-    [dr_a(), dj_b()]
+/// The same for a line on a wire on the ground, whose four ports are two and their images:
+/// 2.70e-12 on DC-L, which the path route solves by normal equations.
+const CONTACT_LINE_BOUND: f64 = 2.8e-11;
+
+/// Bent wires on the path route, whose figures are the floors, and antennas on the graph,
+/// each in free space, over perfect and finite ground and on the ground.
+fn ported() -> Vec<Deck> {
+    let over = |d: Deck| [d.clone(), lifted(&d).on(PERFECT), lifted(&d).on(FINITE)];
+    let mut all = over(dr_a()).to_vec();
+    all.extend(over(dj_b()));
+    all.extend([dc_l(), dc_j()]);
+    all
+}
+
+/// What a port test prints and holds.
+fn labelled(what: &str, d: &Deck) -> String {
+    format!("{what} {} {:?}", d.name, d.ground)
+}
+
+/// The residual of a solve that reports one: not of a wire on the ground, whose system is
+/// the doubled structure's.
+fn small_residual(d: &Deck, r: &crate::HallenRouted) {
+    assert_eq!(r.residual.is_none(), d.ground == CONTACT, "{}", d.name);
+    assert!(r.residual.is_none_or(|(_, rel)| rel < 1e-6));
 }
 
 /// The port voltage per ampere of an `EX 4` source is the impedance of the voltage source
@@ -1315,8 +1381,8 @@ fn a_current_source_sees_the_voltage_sources_impedance() {
         )
         .r;
         let off = (r.port_voltage.expect("a port voltage") / i0 - z).norm() / z.norm();
-        hold(&mut red, &format!("EX 4 {}", d.name), off, PORT_BOUND);
-        assert!(r.residual.expect("a residual").1 < 1e-6);
+        hold(&mut red, &labelled("EX 4", &d), off, PORT_BOUND);
+        small_residual(&d, &r);
     }
     none(&red);
 }
@@ -1366,9 +1432,14 @@ fn a_line_between_two_arms_is_the_bare_ports_with_the_lines_admittance() {
                 (i - y(0, 0)).norm() > 1e-3 * i.norm(),
                 "the line does something"
             );
-            let what = format!("TL {} {a:?} to {b:?}", d.name);
-            hold(&mut red, &what, (i - want).norm() / want.norm(), PORT_BOUND);
-            assert!(got.r.residual.expect("a residual").1 < 1e-6);
+            let what = labelled(&format!("TL {a:?} to {b:?}"), &d);
+            let bound = if d.ground == CONTACT {
+                CONTACT_LINE_BOUND
+            } else {
+                PORT_BOUND
+            };
+            hold(&mut red, &what, (i - want).norm() / want.norm(), bound);
+            small_residual(&d, &got.r);
         }
     }
     none(&red);
@@ -1378,7 +1449,12 @@ fn a_line_between_two_arms_is_the_bare_ports_with_the_lines_admittance() {
 /// a line, and under a current source, on a junction and on a radius step.
 #[test]
 fn the_residual_counts_the_end_currents() {
-    for d in [dj_a(), ds()] {
+    for d in [
+        dj_a(),
+        ds(),
+        lifted(&dj_a()).on(PERFECT),
+        lifted(&ds_short()).on(FINITE),
+    ] {
         for (extra, ex) in [
             ("", None),
             ("LD 4 2 1 1 50 20\n", None),
@@ -1389,5 +1465,645 @@ fn the_residual_counts_the_end_currents() {
             println!("{} {extra:?} {ex:?}: rel_res {rel:.2e}", d.name);
             assert!(rel < 1e-12, "{} {extra:?} {ex:?}: {rel:e}", d.name);
         }
+    }
+}
+
+// ---------------------------------------------------------------- on the ground
+
+/// DC-L: a riser of 0.15 λ on the ground and 0.10 λ along.
+fn dc_l() -> Deck {
+    let h = 3.212_062_1;
+    Deck::new(
+        "DC-L",
+        &[
+            (6, [0.0; 3], [0.0, 0.0, h]),
+            (4, [0.0, 0.0, h], [2.141_374_7, 0.0, h]),
+        ],
+        &[(1, 1)],
+    )
+    .on(CONTACT)
+}
+
+/// DC-L's riser with two arms at its top, a junction with a wire on the ground: the route
+/// table's R5j.
+fn dc_j() -> Deck {
+    let h = 3.212_062_1;
+    Deck::new(
+        "DC-j",
+        &[
+            (6, [0.0; 3], [0.0, 0.0, h]),
+            (6, [0.0, 0.0, h], [1.5, 0.0, h]),
+            (6, [0.0, 0.0, h], [-1.5, 0.0, h]),
+        ],
+        &[(1, 1)],
+    )
+    .on(CONTACT)
+}
+
+/// Two wires of 0.17 λ sloping up from one place on the ground: with their images one node
+/// of four ends.
+fn dc_v() -> Deck {
+    let c = 0.17 * C0 / F / 2f64.sqrt();
+    let o = [0.0; 3];
+    Deck::new(
+        "DC-v",
+        &[(5, o, [c, 0.0, c]), (5, o, [0.0, -c, c])],
+        &[(1, 2)],
+    )
+    .on(CONTACT)
+}
+
+/// An arch grounded at both ends: a loop with its image.
+fn dc_o() -> Deck {
+    let (h, w) = (3.1, 2.7);
+    Deck::new(
+        "DC-o",
+        &[
+            (6, [0.0; 3], [0.0, 0.0, h]),
+            (5, [0.0, 0.0, h], [w, 0.0, h]),
+            (6, [w, 0.0, h], [w, 0.0, 0.0]),
+        ],
+        &[(1, 2)],
+    )
+    .on(CONTACT)
+}
+
+/// A wire of 0.20 λ on the ground, twice as thick from its half on.
+fn dc_s() -> Deck {
+    let l = 0.20 * C0 / F;
+    let mut d = Deck::new(
+        "DC-s",
+        &[
+            (5, [0.0; 3], [0.0, 0.0, l / 2.0]),
+            (5, [0.0, 0.0, l / 2.0], [0.0, 0.3 * l, 0.9 * l]),
+        ],
+        &[(1, 2)],
+    )
+    .on(CONTACT);
+    d.cards[1].radius = 2e-3;
+    d
+}
+
+/// The graph decks that stand on the ground.
+fn standing() -> [Deck; 4] {
+    [dc_j(), dc_v(), dc_o(), dc_s()]
+}
+
+/// A wire of 0.30 λ, twice as thick from its first third on: DS is not taken over ground,
+/// its explicit twin being two half-wave wires in line, which the content guard refuses.
+fn ds_short() -> Deck {
+    let l = 0.30 * C0 / F;
+    let mut d = Deck::new(
+        "short DS",
+        &[
+            (5, [0.0; 3], [0.0, 0.0, l / 3.0]),
+            (10, [0.0, 0.0, l / 3.0], [0.0, 0.0, l]),
+        ],
+        &[(2, 3)],
+    );
+    d.cards[1].radius = 2e-3;
+    d
+}
+
+/// `d` raised until its lowest point is 1.5 m up.
+fn lifted(d: &Deck) -> Deck {
+    let mut d = d.clone();
+    let heights = d.cards.iter().flat_map(|c| [c.a[2], c.b[2]]);
+    let up = 1.5 - heights.fold(f64::INFINITY, f64::min);
+    for c in &mut d.cards {
+        c.a[2] += up;
+        c.b[2] += up;
+    }
+    d
+}
+
+/// `d` with the mirror image of every card, written from the same end, its tag 10 more:
+/// the deck in free space that a perfect ground makes of `d`, its images' gaps not among
+/// the gaps.
+fn with_mirror(d: &Deck) -> Deck {
+    let mut twin = d.clone().on(FREE);
+    twin.cards.extend(d.cards.iter().map(|c| {
+        let mut c = c.clone();
+        c.tag += 10;
+        c.a[2] = -c.a[2];
+        c.b[2] = -c.b[2];
+        c
+    }));
+    twin
+}
+
+/// `d` as it is, with each card turned, and with its cards in two other orders.
+fn spellings(d: &Deck) -> Vec<Deck> {
+    let mut all = vec![d.clone()];
+    all.extend((0..d.cards.len()).map(|i| d.reversed(i)));
+    all.extend(d.reordered());
+    all
+}
+
+/// For each of `segs`, the piece of `other` at its place and the sense of that one along
+/// it.
+fn same_places(segs: &[Segment], other: &[Segment]) -> Vec<(usize, f64)> {
+    assert_eq!(segs.len(), other.len());
+    let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-9);
+    segs.iter()
+        .map(|s| {
+            let at = other.iter().position(|o| near(s.midpoint, o.midpoint));
+            let at = at.expect("the same pieces");
+            let along: f64 = (0..3)
+                .map(|i| s.direction[i] * other[at].direction[i])
+                .sum();
+            (at, along.signum())
+        })
+        .collect()
+}
+
+/// The wave of the tests, off every wire's axis and every plane of symmetry.
+fn wave(ground: &GroundModel) -> IncidentField {
+    let w = crate::planewave::IncidentPlaneWave {
+        theta_deg: 55.0,
+        phi_deg: 25.0,
+        eta_deg: 30.0,
+        axial_ratio: 0.0,
+        sense: 1.0,
+        e0: 1.0,
+    };
+    IncidentField::new(&w, ground, F)
+}
+
+/// What the contact identity leaves on the PATH route, measured before any graph stood on
+/// the ground: nothing at all where the doubled deck is written in the solver's own order,
+/// and 2.54e-13 of the largest current where a card of it is turned or the cards are in
+/// another order (2.53e-13 gap-fed, 2.52e-13 under a wave). Ten times that is the bound.
+const CONTACT_BOUND: f64 = 2.6e-12;
+
+/// DC-L, a conductor of the path route standing on perfect ground, is its doubled deck
+/// written by hand, in any spelling: gap-fed, with a load, and under a wave, both solved by
+/// elimination.
+#[test]
+fn the_contact_identity_on_the_path_route() {
+    let zl = Complex64::new(50.0, 20.0);
+    let mut red = Vec::new();
+    for m in [1, 3] {
+        let d = dc_l().refined(m);
+        let own = d.segments();
+        let n = own.len();
+        let doubled = crate::ground_contact::doubled_segments(&own, &GroundModel::PerfectConductor);
+        let doubled = kept(doubled.expect("representable").expect("on the ground").0);
+        let f = d.feeds(&own)[0];
+        let field = wave(&GroundModel::PerfectConductor);
+        // The currents for the gap pair, the pair with a load on both halves, and the wave,
+        // the pieces of `segs` being `at` those of the doubled structure.
+        let three = |segs: &'static [Segment], at: &[(usize, f64)]| -> [Vec<Complex64>; 3] {
+            let pair = [(at[f].0, ONE * at[f].1), (at[f + n].0, -ONE * at[f + n].1)];
+            let mut loads = vec![ZERO; segs.len()];
+            loads[at[2].0] = zl;
+            loads[at[2 + n].0] = zl;
+            let solve = |loads: &[Complex64], drive: Excitation| {
+                let p = PathLinear::new(segs, &GroundModel::FreeSpace, F, loads).expect("a chain");
+                let mut y = p.midpoint_vectors(drive).rhs;
+                y.extend(p.extra_rows(drive).iter().map(|x| x.rhs));
+                let x = path_system(&p, loads).solve(&y);
+                at.iter().map(|&(i, sign)| x[i] * sign).collect()
+            };
+            [
+                solve(&[], Excitation::Gaps(&pair)),
+                solve(&loads, Excitation::Gaps(&pair)),
+                solve(&[], Excitation::Wave(&field)),
+            ]
+        };
+        let as_is: Vec<(usize, f64)> = (0..2 * n).map(|i| (i, 1.0)).collect();
+        let want = three(doubled, &as_is);
+        for (i, t) in spellings(&with_mirror(&d)).iter().enumerate() {
+            let segs = kept(t.segments());
+            let got = three(segs, &same_places(doubled, segs));
+            for (x, drive) in ["gap", "loaded", "wave"].iter().enumerate() {
+                let off = apart(&got[x][..n], &want[x][..n]);
+                let what = format!("contact DC-L s{m} spelling {i} {drive}");
+                hold(
+                    &mut red,
+                    &what,
+                    off,
+                    if i == 0 { 0.0 } else { CONTACT_BOUND },
+                );
+            }
+        }
+    }
+    none(&red);
+}
+
+/// The graph of the doubled structure `d` stands on, in free space, and the number of the
+/// deck's own pieces, which come first.
+fn doubled(d: &Deck) -> (Graph, usize) {
+    let own = d.segments();
+    let both = crate::ground_contact::doubled_segments(&own, &d.model());
+    let segs = kept(both.expect("representable").expect("on the ground").0);
+    let graph = section_graph(segs).expect("sections of two pieces");
+    let kinds = node_kinds(segs, &graph);
+    let route = GraphLinear::new(segs, &graph, &GroundModel::FreeSpace, F, &[]);
+    let g = Graph {
+        segs,
+        route,
+        graph,
+        kinds,
+    };
+    (g, own.len())
+}
+
+/// The currents on `g` for `drive`, by elimination.
+fn answer<'e>(g: &Graph, drive: impl Into<Excitation<'e>>) -> Vec<Complex64> {
+    let y = g.route.right_side(drive);
+    let mut x = g.system().solve(&y);
+    x.truncate(g.segs.len());
+    x
+}
+
+/// The contact identity on the graph: a structure on perfect ground, doubled as the solver
+/// doubles it, is its doubled deck written by hand, bit for bit in the solver's own order
+/// and within [`CONTACT_BOUND`] in any other, gap-fed and under a wave.
+#[test]
+fn a_graph_on_the_ground_is_its_hand_doubled_deck() {
+    let mut red = Vec::new();
+    for d in standing() {
+        for m in [1, 3] {
+            let d = d.refined(m);
+            let (g, n) = doubled(&d);
+            let f = d.feeds(&g.segs[..n])[0];
+            let field = wave(&GroundModel::PerfectConductor);
+            let want = [
+                answer(&g, &[(f, ONE), (f + n, -ONE)]),
+                answer(&g, Excitation::Wave(&field)),
+            ];
+            // The node on the ground, if the deck has one there, has every wire twice.
+            if d.name == "DC-v" {
+                assert!(g.graph.nodes.iter().any(|x| x.ends.len() == 4));
+            }
+            assert_eq!(g.graph.has_loop(), d.name == "DC-o");
+            for (i, t) in spellings(&with_mirror(&d)).iter().enumerate() {
+                let h = Graph::new(t);
+                let at = same_places(g.segs, h.segs);
+                let pair = [(at[f].0, ONE * at[f].1), (at[f + n].0, -ONE * at[f + n].1)];
+                let got = [answer(&h, &pair), answer(&h, Excitation::Wave(&field))];
+                for (x, drive) in ["gap", "wave"].iter().enumerate() {
+                    let here: Vec<Complex64> =
+                        at[..n].iter().map(|&(j, sign)| got[x][j] * sign).collect();
+                    let off = apart(&here, &want[x][..n]);
+                    let what = format!("contact {} s{m} spelling {i} {drive}", d.name);
+                    hold(
+                        &mut red,
+                        &what,
+                        off,
+                        if i == 0 { 0.0 } else { CONTACT_BOUND },
+                    );
+                }
+            }
+        }
+    }
+    none(&red);
+}
+
+/// The sum of two waves on a free-space twin, ten times what the path route leaves of it on
+/// DC-L through the session (2.35e-14).
+const TWO_WAVES_BOUND: f64 = 2.4e-13;
+
+/// The same identity through the session: a grounded deck and its hand-doubled deck in the
+/// solver's order are one answer, bit for bit, bare, loaded and with a line; and under a
+/// wave the grounded deck is the sum of the wave and its reflection on the twin.
+#[test]
+fn a_grounded_deck_is_its_hand_doubled_deck_through_the_session() {
+    let mut red = Vec::new();
+    for d in standing() {
+        let twin = with_mirror(&d);
+        let (t, s) = d.gaps[0];
+        let pair = format!("EX 0 {t} {s} 0 1 0\nEX 0 {} {s} 0 -1 0\n", t + 10);
+        let (load, line) = ("LD 4 2 3 3 50 20\n", "TL 1 4 2 4 75 2 0 0 0 0\n");
+        let both = |c: &str| {
+            c.to_string()
+                + &c.replace("LD 4 2", "LD 4 12")
+                    .replace("TL 1 4 2 4", "TL 11 4 12 4")
+        };
+        let bare = routed(&d, "", None).r;
+        assert!(
+            bare.pivot_ratio.is_some_and(|r| r > 1e-4),
+            "{:?}",
+            bare.pivot_ratio
+        );
+        for cards in ["", load, line] {
+            let g = routed(&d, cards, None).r;
+            let cards_twice = if cards.is_empty() {
+                String::new()
+            } else {
+                both(cards)
+            };
+            let h = routed(&twin, &cards_twice, Some(&pair)).r;
+            let n = g.currents.len();
+            assert_eq!(g.currents, h.currents[..n], "{} {cards:?}", d.name);
+            assert_eq!(2 * n, h.currents.len());
+            let moved = apart(&g.currents, &bare.currents);
+            assert_eq!(moved > 1e-3, !cards.is_empty(), "{} {cards:?}", d.name);
+        }
+        for cards in ["", load] {
+            let ex = |theta: f64, eta: f64| format!("EX 1 1 1 0 {theta} 25 {eta}\n");
+            let g = routed(&d, cards, Some(&ex(55.0, 30.0))).r;
+            assert!(g.pivot_ratio.is_some(), "the doubled system's");
+            let cards_twice = if cards.is_empty() {
+                String::new()
+            } else {
+                both(cards)
+            };
+            let [a, b] = [ex(55.0, 30.0), ex(125.0, -30.0)]
+                .map(|w| routed(&twin, &cards_twice, Some(&w)).r.currents);
+            let sum: Vec<Complex64> = a.iter().zip(&b).map(|(a, b)| a + b).collect();
+            let n = g.currents.len();
+            assert!(apart(&a[..n], &g.currents) > 0.05, "the reflection counts");
+            let what = format!("two waves {} {cards:?}", d.name);
+            hold(
+                &mut red,
+                &what,
+                apart(&sum[..n], &g.currents),
+                TWO_WAVES_BOUND,
+            );
+        }
+    }
+    none(&red);
+}
+
+// ---------------------------------------------------------------- over ground
+
+/// The antennas over ground and under a wave: closed nodes, a loop and a chain.
+fn over_ground() -> [Deck; 5] {
+    [dj_a(), dj_x(), dq_r(), dr_a(), ds_short()]
+}
+
+/// Perfect ground is the wires and their mirrors in free space, fed +1 V and −1 V and under
+/// the wave with its reflection: the design's floors, 1.04e-14 and 7.1e-15.
+#[test]
+fn a_graph_over_perfect_ground_is_the_wires_and_their_mirrors() {
+    let mut red = Vec::new();
+    for d in over_ground() {
+        for m in [1, 3] {
+            let d = lifted(&d).on(PERFECT).refined(m);
+            let (g, t) = (Graph::new(&d), Graph::new(&with_mirror(&d)));
+            let n = g.segs.len();
+            assert_eq!(t.segs.len(), 2 * n);
+            let f = d.feeds(g.segs)[0];
+            let field = wave(&GroundModel::PerfectConductor);
+            let fed = apart(
+                &answer(&g, &[(f, ONE)]),
+                &answer(&t, &[(f, ONE), (f + n, -ONE)])[..n],
+            );
+            let lit = apart(
+                &answer(&g, Excitation::Wave(&field)),
+                &answer(&t, Excitation::Wave(&field))[..n],
+            );
+            hold(
+                &mut red,
+                &format!("mirror {} s{m} gap", d.name),
+                fed,
+                1.1e-13,
+            );
+            hold(
+                &mut red,
+                &format!("mirror {} s{m} wave", d.name),
+                lit,
+                7.1e-14,
+            );
+        }
+    }
+    none(&red);
+}
+
+/// `Γ` of the finite ground here at [`F`], computed outside the product (Python's `cmath`,
+/// as in the path route's ground tests).
+const GAMMA: Complex64 = Complex64::new(0.589_084_133_604_173_7, -0.075_554_038_583_340_69);
+
+/// R12: every entry of the system over a finite ground is affine in `Γ`, anchored at free
+/// space (0) and perfect ground (1), with the coefficient computed apart from the product.
+/// That the coefficient is in every row, not that the model of the ground is right.
+#[test]
+fn every_entry_of_the_graphs_system_is_affine_in_the_reflection_coefficient() {
+    let mut red = Vec::new();
+    for d in over_ground() {
+        for m in [1, 3] {
+            let d = lifted(&d).refined(m);
+            let of = |ground| Graph::new(&d.clone().on(ground)).system().m;
+            let (free, perfect, finite) = (of(FREE), of(PERFECT), of(FINITE));
+            let (mut off, mut size, mut image) = (0.0_f64, 0.0_f64, 0.0_f64);
+            for ((a, b), c) in free.iter().zip(&perfect).zip(&finite) {
+                for ((a, b), c) in a.iter().zip(b).zip(c) {
+                    off = off.max((c - (a + GAMMA * (b - a))).norm());
+                    size = size.max(c.norm());
+                    image = image.max((b - a).norm());
+                }
+            }
+            assert!(image > 1e-3 * size, "{}: no image", d.name);
+            hold(
+                &mut red,
+                &format!("affine {} s{m}", d.name),
+                off / size,
+                2e-15,
+            );
+        }
+    }
+    none(&red);
+}
+
+// ---------------------------------------------------------------- a plane wave
+
+/// The wave's value and slope at every site of every node row against quadrature of the
+/// field over the site's section, in free space and over both grounds: the design's floors,
+/// 2.6e-15 and 1.5e-15 of the largest.
+#[test]
+fn the_waves_value_and_slope_are_the_fields_integrals() {
+    let mut red = Vec::new();
+    for d in [dj_a(), dj_x(), ds(), dq_r()] {
+        let low = lifted(&d);
+        for (d, field) in [
+            (&d, wave(&GroundModel::FreeSpace)),
+            (&low, wave(&GroundModel::PerfectConductor)),
+            (&low, wave(&low.clone().on(FINITE).model())),
+        ] {
+            let g = Graph::new(d);
+            let (r, k) = (&g.route, k0());
+            let (mut off, mut size) = ([0.0_f64; 2], [0.0_f64; 2]);
+            for (at, take, _) in r.rows.iter().flat_map(|row| &row.sources) {
+                let start = r.end_site((at.section, false)).obs;
+                let length = g.graph.sections[at.section].length;
+                let cuts: Vec<f64> = (0..=40).map(|i| length * f64::from(i) / 40.0).collect();
+                let mut want = ZERO;
+                panels(&cuts, &mut |s, w| {
+                    let p = std::array::from_fn(|c| start.point[c] + start.dir[c] * s);
+                    let x = at.s - s;
+                    let kernel = match take {
+                        Take::Value => (k * x.abs()).sin(),
+                        Take::Slope => (k * x).cos() * x.signum(),
+                    };
+                    want += field.tangential(p, start.dir) * (w * kernel);
+                });
+                want *= Complex64::new(0.0, -2.0 * std::f64::consts::PI / crate::constants::ETA0)
+                    * at.sign;
+                let i = usize::from(*take == Take::Slope);
+                size[i] = size[i].max(want.norm());
+                off[i] = off[i].max((r.wave(at, *take, &field) - want).norm());
+            }
+            let size = size[0].max(size[1]);
+            hold(
+                &mut red,
+                &format!("wave value {}", d.name),
+                off[0] / size,
+                2.6e-14,
+            );
+            hold(
+                &mut red,
+                &format!("wave slope {}", d.name),
+                off[1] / size,
+                1.5e-14,
+            );
+        }
+    }
+    none(&red);
+}
+
+/// G1 under a wave: a bent chain on the graph has the path route's currents, in free space
+/// and (R13) over perfect and finite ground, both by elimination: the design's floor, 2.6e-13.
+#[test]
+fn a_bent_chain_under_a_wave_is_the_path_route() {
+    let mut red = Vec::new();
+    for d in [straight(), dr_a(), bent3(), dl_a()] {
+        for ground in [FREE, PERFECT, FINITE] {
+            for m in [1, 3] {
+                let d = lifted(&d).on(ground).refined(m);
+                let field = wave(&d.model());
+                let p = path_route(&d);
+                let mut y = p.midpoint_vectors(Excitation::Wave(&field)).rhs;
+                y.extend(p.extra_rows(Excitation::Wave(&field)).iter().map(|x| x.rhs));
+                let x = path_system(&p, &[]).solve(&y);
+                let got = answer(&Graph::new(&d), Excitation::Wave(&field));
+                let what = format!("path = graph {} {ground:?} s{m}", d.name);
+                hold(&mut red, &what, apart(&got, &x[..got.len()]), 2.6e-12);
+            }
+        }
+    }
+    none(&red);
+}
+
+/// G3 under a wave: no spelling of the cards moves a current: the design's floor, 1.1e-13.
+#[test]
+fn a_wave_reads_the_same_in_any_spelling() {
+    let mut red = Vec::new();
+    for d in [dj_a(), dj_x(), ds(), dq_r()] {
+        let field = wave(&GroundModel::FreeSpace);
+        let mut all = spellings(&d).into_iter();
+        let one = Graph::new(&all.next().expect("as it is"));
+        let want = answer(&one, Excitation::Wave(&field));
+        let worst = all
+            .map(|o| {
+                let g = Graph::new(&o);
+                let x = answer(&g, Excitation::Wave(&field));
+                let at = same_places(one.segs, g.segs);
+                let x: Vec<Complex64> = at.iter().map(|&(i, sign)| x[i] * sign).collect();
+                apart(&x, &want)
+            })
+            .fold(0.0, f64::max);
+        hold(
+            &mut red,
+            &format!("wave spelling {}", d.name),
+            worst,
+            1.1e-12,
+        );
+    }
+    none(&red);
+}
+
+/// A wave with no field along any wire is an answer, no current, and not a refused drive:
+/// DJ-a's plane is `y = 0`, the wave comes along it with its field across it. No source at
+/// all stays an error.
+#[test]
+fn a_wave_across_a_planar_junction_drives_nothing() {
+    let of = |eta: f64| {
+        let r = routed(&dj_a(), "", Some(&format!("EX 1 1 1 0 55 0 {eta}\n"))).r;
+        largest(&r.currents)
+    };
+    let (along, across) = (of(0.0), of(90.0));
+    println!("across the plane: {across:.1e} A of {along:.2e}");
+    assert!(along > 1e-2 && across <= 1e-12 * along, "{across:e}");
+    let g = Graph::new(&dj_a());
+    let none: &[(usize, Complex64)] = &[];
+    assert!(g.route.solve(&g.route.matrix(), none).is_err());
+}
+
+/// One plan serves every direction of a sweep, bit for bit the plan made for the direction
+/// alone and the routed solve, loaded: free, over perfect and finite ground and on the
+/// ground. The matrix handed in is a pulse fill, which a linear plan does not read.
+#[test]
+fn a_receive_plan_on_the_graph_answers_every_direction_as_its_own_solve() {
+    let load = "LD 4 1 2 2 50 20\n";
+    for d in [
+        dj_a(),
+        ds(),
+        lifted(&dq_r()).on(PERFECT),
+        lifted(&dj_a()).on(FINITE),
+        dc_j(),
+        dc_o(),
+    ] {
+        let (deck, segs) = guarded(&d.text(load, None));
+        let ground = ground_of(&deck);
+        let loads = crate::stamps::build_deck_stamps(&deck, &segs, F).diagonal;
+        let linear = HallenBasis::Linear;
+        let new =
+            || crate::plan_hallen_planewave(&segs, F, &ground, &loads, linear).expect("plans");
+        let (shared, z) = (
+            new(),
+            crate::assemble_z_matrix_with_ground(&segs, F, &ground),
+        );
+        let mut before: Option<Vec<Complex64>> = None;
+        for (theta, phi) in [(25, 10), (45, 50), (65, 10)] {
+            let ex = format!("EX 1 1 1 0 {theta} {phi} 30\n");
+            let (lit, _) = guarded(&d.text(load, Some(&ex)));
+            let by = |plan| {
+                crate::solve_hallen_planewave_planned(&lit, &segs, &z, F, plan).expect("solves")
+            };
+            let one = by(&shared);
+            assert_eq!(one, by(&new()), "{} θ {theta}", d.name);
+            assert_eq!(one, routed(&d, load, Some(&ex)).r.currents, "{}", d.name);
+            assert!(before.is_none_or(|b| apart(&one, &b) > 1e-3));
+            before = Some(one);
+        }
+    }
+}
+
+/// Printed, not judged: the received current at a segment against the integral of the
+/// transmit current of 1 V there times the wave's field, at 1, 3 and 9 times the mesh. The
+/// two agree in the limit only.
+#[test]
+fn a_received_current_on_the_graph_nears_the_transmit_currents_reaction() {
+    for (d, at) in [
+        (dj_a(), (2, 3)),
+        (dj_n(), (2, 3)),
+        (dq_r(), (2, 4)),
+        (ds(), (1, 4)),
+        (lifted(&dj_a()).on(PERFECT), (2, 3)),
+        (lifted(&dj_a()).on(FINITE), (2, 3)),
+    ] {
+        let defect = [1, 3, 9].map(|m| {
+            let d = d.clone().fed(&[at]).refined(m);
+            let g = Graph::new(&d);
+            let f = d.feeds(g.segs)[0];
+            let (sys, field) = (g.system(), wave(&d.model()));
+            let rx = sys.solve(&g.route.right_side(Excitation::Wave(&field)))[f];
+            let tx = sys.solve(&g.route.right_side(&[(f, ONE)]));
+            let mut reaction = ZERO;
+            for (p, s) in g.segs.iter().enumerate() {
+                let h = s.length / 2.0;
+                panels(&[-1.0, 0.0, 1.0], &mut |u, w| {
+                    let r = std::array::from_fn(|c| s.midpoint[c] + s.direction[c] * u * h);
+                    let e = field.tangential(r, s.direction);
+                    reaction += sys.current(&tx, p, u) * e * (w * h);
+                });
+            }
+            (rx - reaction).norm() / rx.norm()
+        });
+        let shown = defect.map(|x| format!("{x:.2e}"));
+        println!("reciprocity {} {:?}: {shown:?}", d.name, d.ground);
+        assert!(defect.iter().all(|x| x.is_finite()));
     }
 }
