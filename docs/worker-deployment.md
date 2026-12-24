@@ -247,7 +247,7 @@ reports the deck.
   "feedpoint_current_mag": 0.01394,
   "feedpoint_current_phase_deg": -0.24,
   "mesh": "end-and-run-thirds",
-  "hallen_basis": "pulse"
+  "hallen_basis": "linear"
 }
 ```
 
@@ -350,8 +350,8 @@ one.
 
 | Feature | Status |
 |---|---|
-| Hallén basis (`"hallen"`: the pulse basis) | ✓ Supported |
-| Linear Hallén basis (`"hallen-linear"`, `fnec --hallen-basis linear`) | Experimental. ✓ Solves one or more separate conductors in free space, standing on perfect ground, or over perfect or finite ground without touching it, each straight or bent and written in any order or direction, fed by voltage sources or a current source (`EX 4`), with any loads and with `TL`/`NT` between any two segments, on one wire or on two (on a bent or grounded wire or on one of several those three are covered by identity tests, not by a gate family); in all of these also junctions of three or more wires, closed loops and wires that change radius (over or on a ground by identity tests only), the last two without a trusted reference value, which the CLI, not the worker, warns of; the reply's `hallen_basis` is `"linear"`. ✗ Any other deck, one with a straight run of one segment under 3 µm for example, returns `unsupported_config` with the session's sentence naming the deck's route: `the linear Hallén basis is not implemented for this deck's route (<route>) yet (FND-504, FND-505); solve it in the pulse basis` |
+| Pulse Hallén basis (`"hallen"`, `fnec --hallen-basis pulse`; also a task that names no basis) | ✓ Supported, on the CPU or the device |
+| Linear Hallén basis (`"hallen-linear"`: what a controller asks for unless `--hallen-basis pulse` is given, FND-504) | On the CPU only. ✓ Solves one or more separate conductors in free space, standing on perfect ground, or over perfect or finite ground without touching it, each straight or bent and written in any order or direction, fed by voltage sources or a current source (`EX 4`), with any loads and with `TL`/`NT` between any two segments, on one wire or on two (on a bent or grounded wire or on one of several those three are covered by identity tests, not by a gate family); in all of these also junctions of three or more wires, closed loops and wires that change radius (over or on a ground by identity tests only), the last two without a trusted reference value, which the CLI, not the worker, warns of; the reply's `hallen_basis` is `"linear"`. ✗ Any other deck, one with a straight run of one segment under 3 µm for example, returns `unsupported_config` with the session's sentence naming the deck's route: `the linear Hallén basis is not implemented for this deck's route (<route>) yet (FND-504, FND-505); solve it in the pulse basis: …` |
 | Other basis strings | ✗ Returns `unsupported_config`: `basis '<s>' not supported in worker; only 'hallen' and 'hallen-linear' are known` |
 | `EX 0` / `EX 5` voltage source | ✓ Supported — both are delta gaps |
 | `EX 4` current source | ✓ Supported — priced from the solved port voltage |
@@ -361,10 +361,12 @@ one.
 | A plane wave beside a driven source, or two `EX 4` | ✗ Refused before solving |
 | Ground | Taken from the deck's `GN` card. A task whose `solver_config.ground_model` is anything but `"none"` is **refused** with `unsupported_config`, rather than having the field silently ignored |
 
-**Compatibility.** A worker older than this release refuses `"hallen-linear"` with its
-own sentence (`basis 'hallen-linear' not supported in worker; only 'hallen' is
-implemented`), and its pulse replies, which carry no `hallen_basis`, are accepted: they
-read `"pulse"`. A mixed pool therefore needs no upgrade for pulse runs.
+**Compatibility.** The default task is `"hallen-linear"` (FND-504). A worker of v0.26.0 or
+earlier refuses it with its own sentence (`basis 'hallen-linear' not supported in worker;
+only 'hallen' is implemented`), and the controller adds what to do: install the same version
+on that worker, or run with `--hallen-basis pulse` to keep using it. Pulse replies of such a
+worker carry no `hallen_basis` and are accepted; they read `"pulse"`. Upgrade the workers
+with the controller.
 
 Until v0.18.0 this table said every excitation but `EX 0` was rejected and that
 ground came from the `GE` card. `EX 4` and `EX 5` have been supported since

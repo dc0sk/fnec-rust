@@ -15,6 +15,505 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING: `linear` is the default Hallén basis, so most impedances change** (FND-504,
+  FND-505, #827). It is the more accurate one: of the Hallén gate's 143 judged rows `pulse`
+  fails 85 and `linear` none. A plain 21-segment dipole (10.564 m, 1 mm, 14.2 MHz) reads
+  79.39 + j46.13 Ω where it read 78.96 + j43.48; nec2c, refined until it settles, reads
+  79.71 + j46.74. Coarse, bent and joined antennas move more, finely cut straight ones less.
+  - **For the old numbers** pass `--hallen-basis pulse` (`converge`, `match` and the main
+    command) or `hallen_basis="pulse"` in Python; those results are unchanged to the bit. The
+    GUI and `fnec sweep --resonance` have no such option.
+  - **No fallback.** A deck `linear` cannot solve is refused, with the command that solves it
+    in `pulse`; the basis never changes silently. One kind is left: a straight run shorter
+    than 3 µm between two nodes.
+  - **Every output names the basis**, now also the NEC-2D report's `SOLVED BY` line and
+    `fnec sweep --resonance` (`HALLEN_BASIS`). The "experimental" line is gone. Warnings about
+    faults of `pulse` alone (a short piece at a free end, a run cut in three) are printed in
+    `pulse` only, which `--solver pulse`, `continuity` and `sinusoidal` go on using.
+  - **`fnec sweep --resonance`** finds a slightly shorter antenna: by 0.30, 0.17 and 0.09 % of
+    the half length at 11, 21 and 51 segments.
+  - **The graphics card solves `pulse` only.** Without a named basis `--exec gpu` and
+    `--exec hybrid` solve on the processor, exit as a declined device run does, and say once
+    that `--hallen-basis pulse` uses the card; without `--exec` the `exec auto` line says
+    the same where the card would have been picked. The radiation pattern may still run on the
+    card.
+  - **Workers must be updated together with the controller.** The default task is now
+    `hallen-linear`, which an older worker refuses; the controller says to install the same
+    version there, or to use `--hallen-basis pulse`.
+  - **The 4nec2 kernel** solves in `linear` too and has no option for it. For the old numbers
+    run `fnec --hallen-basis pulse --output-format nec2d` on the deck.
+  - **Speed.** Against `pulse` on the processor a run takes 1.2 to 1.3 times as long on one
+    dipole, 2.3 times on a 21-point sweep, 4.9 times on a ground plane of 5 x 21 segments (6.5
+    over a ground) and 1.7 to 2.0 times at 5 x 251.
+  - **Less certain than the rest:** wires that change thickness have no reference value; loops
+    and junctions over real ground were checked by identities only; on wire of 6 mm and
+    thicker cut into pieces of 2 to 20 radii, `linear` and `--solver mpie` differ by 1.3 to
+    1.9 % and which of them is right near 2 radii is open (FND-524); a tilted wire with
+    `--ground-solver sommerfeld` reads about 0.7 Ω high in reactance (FND-526).
+
+  The entries below that call `linear` experimental, or say it differs from the default,
+  describe the steps on the way.
+
+- **A straight run one segment long is solved in three pieces** (FND-504, #826): **default
+  results change** on decks with a run between bends, junctions, changes of radius or the
+  ground that is written as one segment; every other deck reads as before to the bit. The
+  geometry is the one the deck written with three segments there has, and tables, loads,
+  feeds and networks keep the deck's numbers. The MPIE is unchanged.
+  - **Refused before, solved now**, in both bases of Hallén: a loop or junction with such a
+    run, a folded dipole with one-segment ends included. `--hallen-basis linear` also takes
+    bent wires, grounded risers and changes of radius with one, and `GC` radius tapers.
+    Nineteen such decks in `linear` are within 1 % of nec2c on nine times the segments.
+  - **Moved in the default basis:** a bent wire with one now has its bends modelled:
+    `corpus/u-one-segment-negative-r-freesp.nec` −2.117 − j444.86 → 2.296 − j454.42 Ω, nec2c
+    2.354 − j461.67; a jog of 0.4 m in a 10 m wire 75.59 + j23.08 → 68.30 − j1.15, nec2c
+    68.64 + j0.67; an inverted V fed on a 0.2 m wire 61.13 − j0.18 → 55.49 − j18.49, nec2c
+    55.77 − j16.78. A grounded riser of one segment moves by 0.1 to 0.2 Ω, and a T on
+    one 0.9038 − j165.29 → 0.8823 − j159.46, nec2c 0.8822 − j160.42.
+  - **Worse in the default basis: very short runs, most of all fed ones.** On an inverted V
+    of 1 mm wire at 14.2 MHz fed on a 5 mm wire `pulse` was 24 Ω from `linear` and is 29; on
+    one of 2.1 mm it was 36 and is 115. Above about 10 mm it is nearer than before. An unfed
+    jog of 20 mm goes from 0.4 to 5.6 Ω off. Shallow bends are worse at any length: a wire
+    with a run between two bends of 10° was up to 7.4 Ω off with a run of 0.1 m or more
+    and is up to 13.5.
+  - **`GC` radius tapers** are solved as one wire a segment, each step a joint. In the
+    default basis a taper of ratio 1.05 goes from 2.9 to 5.2 % off its refined value; a
+    telescoping element written with one segment a tube goes from 24 to 10 Ω off, and no
+    longer jumps by 34 Ω when one tube gets a second segment. The caveat that Hallén does
+    not model a taper (FND-252) is gone with its cause.
+  - **Two new warnings in the default basis.** Every run solved in three pieces is named,
+    with `--hallen-basis linear` as the remedy, because no rule by length told the runs
+    `pulse` gets wrong from the others. And a change of radius warns that no trusted
+    reference value exists for it, as `linear` already did; no number changes with it.
+  - A run under 3 µm stays whole and is refused or warned about as before, because the
+    ends of its thirds would count as one point. A deck that the split takes past the
+    segment limit is refused and told so. `fnec converge` solves such a run in three pieces at 1×
+    and at 3×; its refusal of a feed on a one-segment wire names `--ends centre` first.
+  - One committed test tolerance is wider: the 189-segment row of the radius taper in
+    `linear`, 0.3 to 1.5 %, the 63-segment row's, because its reference is itself uncertain by
+    0.4 %.
+
+- **The Hallén session's public signatures take the basis asked for** (FND-504):
+  `solve_hallen_routed`, `solve_hallen_planewave_routed`, `plan_hallen_planewave`,
+  `gpu_resident_decline` and `ResidualInputs::plain` gained a `HallenBasis`
+  argument; `HallenRouted` and `PlaneWavePlan` report the basis solved in.
+  `plan_hallen_planewave` and `ResidualInputs::residual` now return `Result`: a
+  matrix of another basis than the one asked for is `SolveError::BasisMismatch`
+  there, as it is at the entry of `solve_hallen`, `solve_hallen_paths`,
+  `solve_hallen_planewave`, `solve_hallen_sinusoidal_basis` and the section graph.
+  `ZMatrix` carries the basis it was assembled in (`ZMatrix::basis`).
+
+- **A Sommerfeld correction applied below its measured band says so outside
+  stderr** (FND-497, #792). Below 0.01 λ the `diag:` line read
+  `gsolver=sommerfeld-applied`, the value of a correction inside the band, and
+  only the run's `info:` line carried the caveat that the resistance reads low.
+  It now reads `sommerfeld-applied-below-band`, and so do the JSON record's
+  `gsolver` and `fnec converge`'s `GSOLVER` / `meshes[].gsolver`. `fnec match`
+  adds a note to such a block, in text and in `notes[]`: the matched resistance
+  reads low, and `--solver mpie` is the measured remedy. Read the value by
+  prefix: `sommerfeld-applied…` means the impedance includes the correction.
+
+- **Hallén digits on electrically long bent wires** (FND-487, #783). A
+  90° L with 10 λ arms at 14 MHz, fed λ/4 from its end, reads 284.2 − j36.1 Ω
+  instead of 277.5 − j58.1 (nec2c 290.8 − j24.8); at twice the segments,
+  285.4 − j21.8 instead of 279.9 − j44.3 (nec2c 286.9 − j17.7). The other
+  decks measured (L, U, Z and H shapes, sections up to 5 λ) moved by less
+  than 0.1 Ω.
+
+- **Two projections skip the work they always threw away** (FND-455, #782).
+  `--solver sinusoidal`'s projection summed every row of `T` for every basis
+  function, though `T` is zero outside each wire's own block; it now sums only
+  over the nonzero span it reads from `T`, and takes the whole range when any
+  element of `Z·T` is not finite, where a skipped `0·∞` would have been a NaN.
+  `--solver continuity` walked every row of a column to find its few nonzero
+  coefficients; it now lists them once. Both give the same bits: a 5-wire,
+  1205-segment yagi solves in 1.23 s instead of 1.93 s on one thread with
+  `--solver sinusoidal`, and a 1201-segment dipole with `--solver continuity`
+  (which then falls back to pulse) in 0.96 s instead of 3.0 s.
+
+- **`fnec converge` calls a row whose meshes priced different ground models
+  `SETTLED not-comparable`** (FND-481, #781). Under `--ground-solver
+  sommerfeld` the correction can apply on one mesh and decline on another
+  (an end-fed λ/2 0.03 λ up declines at 63 segments and applies at 189); such
+  a row was judged as a mesh series, including the existing mix of
+  `sommerfeld-declined-resolution` and `sommerfeld-applied`. It now gets no
+  tail, class or extrapolation, a warning, and `ALL_SETTLED false`; the exit
+  stays 0. Each `MESH` line ends `GSOLVER <value>` under the flag, and each
+  JSON mesh carries `gsolver` (`null` without it). The run's decline warning
+  is said once per kind of decline, naming each frequency's meshes, where it
+  kept only the first decline's sentence.
+
+- **A local bench record says the run's schedule: `run_exec`, last in
+  `bench_csv:` and a key in `bench_json:`** (FND-478, #776). `exec` names the
+  device that solved the point, so a `--exec hybrid` sweep split its records
+  between `gpu` and `cpu` by a race, and nothing told a hybrid file from
+  separate gpu and cpu runs. `run_exec` is `cpu`, `gpu` or `hybrid`, the last
+  only when the GPU lane opened (a hybrid run without one is the CPU pool and
+  says `cpu`; a `--hosts` record is never `hybrid`). The benchmark scripts key a
+  row whose `run_exec` is `hybrid` as `exec=hybrid`, as a remote hybrid row
+  was: two hybrid files compare on one key with every point on both sides (a
+  throughput proxy while both had the same lanes); G5 reads no hybrid row and
+  notes a key that has them and lacks a side, and notes a local file without
+  `run_exec`; a hybrid lane that fell back is warned (it retired); history
+  `append` writes such a row with `exec_mode` `hybrid`, its header unchanged.
+  The local header gains a 16th field: a reader matching it exactly must add
+  `run_exec`, and one counting columns from the end of a record finds every
+  field one place further left. A hybrid baseline from before it shares no key
+  with a new one: `--max-delta-pct` fails it (`no ok rows violation`); re-run
+  the baseline.
+
+- **A benchmark history holds one timing form, and says which** (FND-454,
+  #773). Each `pi-benchmark-history.sh` row ends in a new column,
+  `elapsed_form`: `point` for a local `fnec --bench-csv` file (fnec's solve time
+  of one frequency point), `run` for a `pi-remote-benchmark.sh` file (the wall
+  clock of a whole run). `append` refuses a file of the other form, and
+  `trend` (which gains an `elapsed_form` column) refuses a history whose rows
+  carry both; before, both forms went into one history and `trend` averaged
+  them. `pi-benchmark-compare.sh` and `pi-benchmark-summary.sh` refuse a history
+  holding both (exit 1) and read one form's history as that form, so compare's
+  cross-form rule applies to it; a history without the column equals no form,
+  and `--max-delta-pct` refuses it. **Upgrade:** a history written before this
+  is refused by `append` and `trend`; if you know which form it holds, add the
+  column: `sed '1s/$/,elapsed_form/; 2,$s/$/,run/' old.csv > new.csv` (or
+  `point`). Design reviewed by Fable.
+
+- **The thread-invariance tests no longer compare a report with a digest taken
+  on another host** (FND-460, #756): a report's last printed digit depends on the
+  host's libm and the CPU it dispatches on, so the two committed digests in
+  `dense_cpu_threads.rs` held on CI only by chance. Each test now compares one
+  thread with a pool pinned to four (an unset pool is one thread on a one-core
+  host) and checks the report solved; bit identity to the old code stays with
+  the `nec_solver` unit tests.
+
+- **The Hallén solver forms the corner term of a bent or junctioned wire across
+  all cores** (FND-413, #753): the integral of every source over every observing
+  segment, which was nearly all of such a point's time, is formed row by row on
+  the rayon pool from 128 segments up, bit for bit what the serial loop gave. An
+  inverted V on a vertical feeder over PEC (443 segments, a junction), one
+  frequency: 3.17 s → 0.22 s on 32 threads; the same V as a bend, 1.22 s →
+  0.09 s. A sweep with more points than cores gains little, since its points
+  already run in parallel. The report is byte-identical on one thread and on all.
+
+- **The pre-push gate and CI check that no apostrophe ends a single-quoted
+  program in a shell script** (FND-459, #755), with `shellcheck -i SC1011`: an
+  apostrophe in an awk comment did so twice, and with two of them the script
+  still parses and the program is spliced silently. `scripts/check-all.sh`
+  now needs `shellcheck` installed.
+
+- **`--solver sinusoidal` forms its Galerkin projection about twelve times
+  faster** (FND-414, #752). The projection `Tᵀ·Z·T` summed each element down a
+  column of row-major arrays, one cache miss per term, on one thread: 3.5 s of a
+  4.4 s single-thread solve of a 1201-segment dipole. It is now accumulated
+  along contiguous rows, four output rows per pass, and formed across the
+  thread pool from 128 basis functions. Every element keeps its terms and
+  their order, so the results are the same bits: a 1201-segment dipole takes
+  0.31 s instead of 3.8–4.0 s (1.78 s instead of 4.6 s on one thread).
+
+- **A malformed `FNEC_SWEEP_MEMORY_BUDGET_MB` budgets the sweep as if it were
+  unset** (FND-437, #742): on half of what the host and the process's cgroup
+  leave available (Linux), or with no cap where that is not known. A value that
+  is not a whole number of megabytes (`lots`, empty, `-1`, `1.5`) used to run the
+  sweep with no budget at all, after a warning; a value that is not Unicode used
+  to take the host's budget with nothing said, and since FND-436 is warned about
+  the same way. The warning now says what the sweep is budgeted on
+  (`…; the sweep is budgeted as if it were unset: half the available memory
+  (N MB)`). Accepted as before: blanks around the number and a leading `+`; a
+  number past what 64 bits hold now saturates, as any large value lifts the
+  budget, where it was refused as malformed; `0` stays a budget of nothing, one
+  point at a time. The `info:` line that says the budget caps the points in flight
+  now names an explicit budget as `FNEC_SWEEP_MEMORY_BUDGET_MB`'s, where it called
+  every budget "half the available memory".
+
+- **The main command's JSON writes every number in its shortest round-trip form**
+  (FND-429, #734): a whole number is a float (`"freq_mhz":14.0`, was `14`) and a
+  value below 1e-5 or from 1e16 uses an exponent (`-1.6354833868653675e-5`, was
+  `-0.000016354833868653675`). The values are identical; a script that compares
+  the JSON as text sees new bytes. This is the form `fnec converge` already wrote.
+
+- **`fnec sweep --resonance` refuses a template whose `FR` card asks for more than
+  one frequency** (FND-417, #731). It searched at the card's first point and
+  printed a result that names no frequency, exit 0: a five-point card converged to
+  the one-point card's answer, and a descending card searched at its highest
+  frequency. It now exits 1 and says to give the card one point. `fnec converge`
+  and the main command still solve every point.
+
+- **`fnec sweep --resonance` refuses a template that drives more than one segment**
+  (FND-427, #733). It tuned the first feedpoint's reactance while the others kept
+  driving, and printed a result that names no port, exit 0. It now exits 1 and
+  says to drive one segment; two `EX 0` cards on one segment are still one
+  feedpoint and are searched.
+
+- **The far-field power integral runs on every thread: a 1201-segment point with an
+  `RP` card solves in 0.30 s where it took 4.25 s, with the same digits** (FND-412,
+  #712). With an `RP` card every frequency point integrates the radiated power
+  over the sphere (181 × 360 directions × N segments), twice — once to normalise
+  the pattern and once for the gain correction — in two copies of the loop, one
+  thread each: 1.2 s of a 1201-segment point. There is now one copy; its terms
+  are computed a θ row per task across the rayon pool and added in the serial
+  order, so the sum is bit-identical (a unit test compares it with both old
+  copies word for word). Measured 2026-12-06, median of 5, load average 8 to 10:
+  1201 segments with `RP`, `--exec cpu` 4.25 s → 0.296 s (1.51 s with FND-404
+  alone; 2.16 s on one thread), `--exec gpu` 2.38 s → 0.54 s; 301 segments 0.357 s
+  → 0.034 s. The integral is still evaluated twice per point: the two consumers
+  compute the wavenumber two ways (`2π/(c/f)` and `2πf/c`), which differ in the
+  last bit for about a third of frequencies, so one shared value would not be
+  bit-identical (FND-412 stays open for that).
+
+- **The dense CPU route uses every thread: a 1201-segment point solves in 0.21 s
+  where it took 3.0 s, with the same digits** (FND-404, #710). From 128 segments
+  the Z-matrix fill and the normal matrix's rows run across the rayon pool, and the
+  LU updates the rows below each pivot concurrently while 64 or more remain; below
+  those sizes each runs on one thread, so a sweep of small decks (its points
+  already on every core) is unchanged: a 200-point, 51-segment sweep reads 13 ms
+  before and after. Each kernel does the same operations in the same order per
+  element, so every result is bit-identical to one thread (unit tests per kernel,
+  and a CLI test pins the 1201-segment report to the pre-change digest at
+  `RAYON_NUM_THREADS=1` and at the default). Measured 2026-12-06 on a shared
+  32-thread Ryzen 9 9950X3D, median of 5, load average 5 to 9: 1201 segments, no
+  pattern, 2.98 s → 0.214 s (4 threads 0.281 s, 1 thread 0.879 s; nec2c 1.3.1
+  takes 0.60 s); with an `RP` card 4.11 s → 1.46 s, the rest being the far-field
+  power integral (FND-412); a 64-point, 301-segment sweep 0.229 s → 0.136 s.
+  `RAYON_NUM_THREADS` now bounds the threads inside a point as well, and a sweep
+  point's printed time is wall time that can include another point's work. **Run
+  `fnec calibrate` again:** the calibration epoch is now 2 and a file from epoch 1
+  is refused (the run stays on the CPU and says so), because the CPU now beats the
+  device on decks the old crossover sent to it. The per-point memory figure was
+  re-measured and stands at about 7 × 16·N².
+
+- **The CPU route forms its normal matrix about 6× faster, with the same bits**
+  (FND-404, #709). The Hallén least-squares solve formed `MᴴM` with a triple loop
+  that read two entries one heap row apart for every term and computed both
+  triangles of a Hermitian matrix: 2.24 s of a 2.86 s point on a 1201-segment
+  dipole (78 %; the fill is 3 %, the LU 15 %). The sums now run over a
+  column-major copy, upper triangle only, four columns at a time, and the lower
+  triangle is the exact mirror. Every entry is the same terms added in the same
+  order, so the matrix is bit-identical (a unit test compares every word with the
+  old loop) and every printed digit is unchanged. Still one thread: the 1201-segment
+  point takes 1.15 s where it took 3.55 s (median of 5, load average 6 to 14 on a
+  shared 32-thread host). The column-major copy costs one more `16·N²` bytes while
+  the matrix is formed.
+
+- **A GPU crossover that rests on fewer winning sizes than `fnec calibrate` stops
+  at says so** (FND-411, #713). A calibration stops after three winning sizes in a row,
+  or earlier once a CPU run passes 4 s, so a threshold can rest on one win at the
+  edge of what was measured: this workstation's sweep crossover (1000 segments)
+  does. `fnec calibrate`'s summary and the automatic pick's reason now add "the
+  GPU won at only the largest size measured" (or "the 2 largest sizes") in that
+  case. The pick itself and what is measured are unchanged; recalibrating on a
+  quiet host is how to firm such a threshold up.
+- **One pricing for every feedpoint: the CLI, `fnec_py`, the GUI, the worker and the
+  gain correction price through `nec_solver::price_feedpoints`** (FND-380, #695).
+  Five frontends each walked the driven segments, resolved the drive voltage and
+  divided it by the current, and three more copies of `Σ ½Re(V·I*)` sat beside
+  them. Two differences between the copies were pinned and decided: a zero current
+  at a tag-0 `EX` card named the card's own `tag 0, segment 32` in the CLI and the
+  resolved `tag 2, segment 11` in `fnec_py`; it now names the resolved segment
+  everywhere (FND-282). A current source is priced from the current the solve
+  holds at its segment in every frontend, where `fnec_py`, the GUI and the worker
+  used the card's `i0` — the same number to the printed digit, because the
+  constraint holds the current at `i0` (a `TL`/`NT` at a current source is
+  refused). Corpus digits, the GUI and the Python bindings are unchanged.
+
+- **A worker names the task it could not decode when it can read the task's id**
+  (FND-355, #696). `fnec worker --stdio` answered a task line it could not fully
+  decode (a `null` or missing `frequency_hz`, a wrong-typed field) with
+  `task_id: "unknown"`, so the operator's message and any pipelined controller lost
+  which task failed. It now answers with the line's own `task_id` when that is a
+  string; a line with no readable id, a duplicated `task_id` and an over-long line
+  still answer `"unknown"`. Controllers are unchanged: they accept the task's id or
+  `"unknown"`, so every released controller reads the new answers.
+
+- **The Hallén "reciprocity" tests say what they test** (FND-353, #693). Three unit
+  tests in `nec_solver::matrix` named reciprocity used a mirrored pair of identical
+  segments, so they held by geometry and could not fail on a confused observer and
+  source (the point-matched pulse-basis Hallén matrix is not symmetric for unequal
+  segments). They are renamed for what holds, and two tests through
+  `assemble_z_matrix` pin what the element reads: the source segment's length, not
+  the observer's, and `abs(A01)/abs(A10) = l1/l0` far apart, which fails on a
+  transposed fill. Tests only; no change to the product. A port-level reciprocity
+  gate was not added: no sabotage it would fail was found (see the ledger).
+
+- **The scratch-path test gate sees more than one spelling** (FND-352, #688).
+  `scripts/check-scratch-paths.py` matched `temp_dir(` only, and seven CLI test files
+  that built their scratch paths another way passed it while printing OK. It now
+  also matches `CARGO_TARGET_TMPDIR`, `OUT_DIR`, a `.tmp/` path, a `"/tmp` literal
+  and the link and copy primitives `symlink(`, `hard_link(` and `fs::copy(`, and
+  says in its docstring what it still cannot see. The last four files move onto
+  `TempDeck` / `TempDir`. Tests and tooling only; no change to the product.
+
+- **A sweep's run-level stderr lines come after its points, and a sweep killed
+  half way leaves a prefix on stdout** (FND-332, part 2). The lines that need every
+  point (`N of M sweep points solved on the GPU`, the surface-wave note, the
+  residual caveat and the negative-resistance aggregate) now follow the last
+  point and precede the closing `SWEEP_POINTS` section or JSON document; before,
+  they preceded the first. A single-frequency run keeps its order byte for byte,
+  and `--hosts`, which holds no tables, keeps its own. A text sweep that dies
+  (an allocation abort, a panic, a closed pipe, Ctrl-C) used to leave stdout
+  empty and now leaves the complete blocks printed so far, with no closing
+  `SWEEP_POINTS` section and a non-zero status; a script that reads stdout
+  should check the status.
+
+- **A deck's observation grids are capped in total, and a NEC-2D report has a row
+  cap** (FND-332, part 1, #677). `MAX_GRID_POINTS` capped each `RP`, `NE` or `NH`
+  card on its own, but a frequency point builds every card's table at once: four
+  maximal `RP` cards at one frequency held 833 MB with nothing bounding their
+  number, and a 1000 x 1000 grid held about 180 MB per frequency of a sweep (112 MB
+  of it after the point was done; nec2c holds 3.0 MB flat). The cards' points are
+  now summed against the same 1 000 000 at the shared gate, so a deck of two such
+  cards is refused in every frontend before solving, as one that large already was
+  when it sat on one card. A NEC-2D report, which is built whole, is refused before
+  the solve above 1 000 000 rows (grid points x frequencies). Part 2 (a sweep that
+  prints each frequency as it completes) follows; until then a text or JSON sweep
+  still holds every frequency's tables. Tests: `grid_run_budget.rs` and
+  `the_grid_cards_of_one_deck_are_capped_in_total`.
+
+- **The negative-resistance caveat is decided on net input power when several
+  sources drive the deck, so a phased array's absorbing port is no longer called
+  "physically impossible"** (FND-330, #676). A passive N-port accepts non-negative
+  *net* power, `Σ ½Re(V·I*) ≥ 0`; one port's active impedance carries the mutual
+  coupling and is negative on a correct array — two 5 m dipoles 1.25 m apart,
+  `EX 0 1 11 0 1 0` / `EX 0 2 11 0 -0.7071 -0.7071`, 29.9 MHz: nec2c 1.3.1 prints
+  feed 2 at −6.3977 + j53.763 Ω absorbing 1.0912e-3 W of the 6.1230e-3 W feed 1
+  delivers (INPUT POWER 5.0318e-3 W = RADIATED), and fnec's −5.715 + j50.991 had
+  the same sign and a "result is unreliable — please report it" line, in the CLI,
+  the sweep aggregate ("4 of 5 sweep points…"), the GUI and `fnec_py`. A point
+  whose ports together accept power is now silent; one that delivers negative
+  power is ONE line naming the net power and the negative ports. A single source
+  is unchanged to the byte (`Re Z < 0`), and a second source does not silence a
+  wrong solve: the corpus U plus a 1 µV dipole 500 m away still warns (net
+  −5.35e-6 W; nec2c +5.52e-6 W). The pulse and continuity bases take the same
+  predicate. The GUI's single solve decides on net power; its sweep points carry
+  one feed (FND-336), so a several-source GUI sweep gets no negative-resistance
+  aggregate. Anchors and the order-swapped deck:
+  `apps/nec-cli/tests/negative_resistance_array.rs`.
+
+- **`--output-format nec2d` without `--exec`, or with `--exec hybrid`, stays on the
+  CPU** (FND-334, #675). The automatic pick and hybrid's GPU lane chose the device
+  for a free-space deck with an `RP` card; the device pattern keeps no field
+  components, so the solve was paid for and the report then refused: a 505-segment
+  dipole exited 1 with 0 bytes on stdout, and a 55-segment `--exec hybrid` sweep
+  did the same (the lane has no size threshold). The request is now decided
+  before the pick, ahead of the device probe and the calibration offer: exit 0 with
+  the `--exec cpu` report, and one `info:` line giving the reason (the pick's own
+  line, or hybrid's "runs on the CPU only"). An explicit `--exec gpu` is still
+  refused before solving. The guide's example drops `--exec cpu`.
+
+- **A group of `LD`, `EX` or `TL`/`NT` cards that another card interrupts is
+  discarded when the family's next card arrives, as nec2c discards it**
+  (FND-327, #674). nec2c's `iflow` frees the earlier cards of a family when an
+  LD, EX or TL/NT card follows any card but its own family's, PT's or PQ's; fnec
+  kept every card, exit 0, no word. `LD 5 / EX / LD 17` on a 10 m dipole now
+  gives 83.549 − j58.430 as nec2c does, where fnec gave 101.57 − j63.44 with both
+  loads; two dipoles with `EX 1 / LD / EX 2` drive tag 2 alone (41.089 − j99.902,
+  INPUT POWER 1.7607e-3 W, one FEEDPOINTS row), and `TL 50 / EX / TL 300` is the
+  300 Ω line alone. `FR`, `GN`, `GD` and the other cards fnec ignores break a
+  group too; `PT`, `PQ`, `CM` and comment lines do not. The parser drops the
+  earlier cards with one warning naming the restarting card, the card that
+  broke the group and each discarded card; the deck echo keeps them, as nec2c's
+  does. A discarded card is not shown by the GUI editor nor written by Save-as.
+  See the card-support matrix's [Program-control cards](card-support-matrix.md#program-control-cards).
+- **An `EX` voltage source written with no voltage is driven at 1 V, as NEC-2
+  drives it** (FND-328, #672). nec2c replaces a type-0 or type-5 voltage below
+  1e-20 — `EX 0 1 11 0`, blank fields read as zero — with 1 + j0 V; fnec kept
+  the 0. A lone such source exited 1 with a diagnosis blaming "a zero-amplitude
+  source and a frequency so small the solve underflows"; one beside a driven
+  source solved silently at 0 V, a parasitic element nec2c does not have. Two
+  parallel dipoles, `EX 0 1 11 0 1 0` / `EX 0 2 11 0 0 0`, now give both rows
+  V = 1, 154.62 + j46.507 Ω (nec2c 154.74 + j49.819), and the lone source
+  78.955 + j43.484 Ω (nec2c 79.034 + j45.856), with a warning naming the line
+  (`write the voltage to silence this`). The 1 V reaches the solve, the SOURCES
+  table, NEC-2D's INPUT PARAMETERS and the GUI editor alike; the card echo keeps
+  the card as written, as nec2c's does. fnec's own `EX 4` current source at 0 A,
+  which NEC-2 has no default for, is refused by name before a solve.
+- **`url` 2.5.8 → 2.5.9 (RUSTSEC-2026-0592)**, a stack overflow in
+  `Url::origin()` on nested `blob:` URLs; `cargo audit` failed on it from
+  2026-12-02. `Cargo.lock` only (`form_urlencoded` 1.2.2 → 1.2.3 with it).
+- **The benchmark comparison scripts no longer pass when they compared
+  nothing** (FND-351). `scripts/benchmark-compare-json.sh` printed "Result:
+  PASSED" for a candidate that was not JSON, a missing file or an empty
+  summary, because its loops read `jq` through a process substitution whose
+  failure `set -e` never sees; the dashboard's "Compare against CI baseline"
+  step then reported `gate=passed`. It now refuses each of those, and a
+  candidate that shares no entry with the baseline, with exit 1.
+  `scripts/pi-benchmark-compare.sh` exits 3 when no row pair was compared (an
+  empty CSV, or GPU rows that all failed), in its G5 and two-file modes.
+  `scripts/test-benchmark-gate.sh` covers every case and now runs in
+  `scripts/check-all.sh` as well as in CI.
+- **A deck line beginning with `#` or a space is a comment, as nec2c reads it;
+  an indented card is no longer applied** (FND-329, #671). nec2c's `load_line`
+  discards a line whose first character is `#` or a space; fnec trimmed every
+  line first, so ` LD 0 1 11 11 100 0 0` on a 10 m dipole loaded 100 Ω that
+  nec2c never applies — 163.69 − j57.72 Ω, exit 0, no warning, where nec2c
+  reads 64.355 − j55.751 — and ` GW 2 …` built a parasitic element nec2c does
+  not have. The first byte now decides, before the trim, in the geometry, the
+  program cards and the CM/CE block alike: fnec gives 63.687 − j57.724 for the
+  indented load, with a warning naming the line when its first word is a card
+  (`remove the indent to make it a card`); `#` lines (`#LD …`, `# a note`),
+  which fnec refused as unknown cards, are skipped silently, also between a
+  tapered `GW` and its `GC`; and a tab-led line, which nec2c refuses and fnec
+  solved as a card, is refused by name ("remove the tab, or start the line with
+  `#`"). The NEC-2D output's COMMENTS block reads the same rule. `'` stays a
+  comment, a documented superset of nec2c. See the card-support matrix's
+  [Line conventions](card-support-matrix.md#line-conventions).
+- **`--ground-solver sommerfeld` declines a mesh coarser than its height instead
+  of returning a reactance up to 500× wrong** (FND-325). Its reaction sum samples
+  the reflected kernel once per segment pair, and where a segment is longer than
+  its height above ground it keeps the kernel's peak and never samples the lobe
+  that cancels it: a λ/2 dipole 0.02 m up on 0.238 m segments read
+  1185.64 + j132187.3 Ω, exit 0, against nec2c's 177.86 + j255.89, and the
+  low-ground warning named the flag as the remedy. The correction now applies
+  only where every segment is no longer than its midpoint's height — the same
+  bound for horizontal and tilted wires, measured ≤ 2.5 % from nec2c at 1.0 —
+  and otherwise keeps the reflection-coefficient result with a warning naming
+  `--solver mpie` (`gsolver=sommerfeld-declined-resolution`). Below 0.01 λ an
+  applied correction carries a caveat on its `info:` line (first-order in the
+  current, it reads R 5–20 % low there). The low-ground warning names the flag
+  only where it applies inside both bounds — one verdict,
+  `sommerfeld::correction_verdict`, for the solve, the caveat, the advice and
+  the `diag:` line. `fnec converge` says a decline once per run, naming the
+  meshes it hit. The ρ-grid's interpolation error inside the bound is FND-354.
+- **The mint's CI gate says pending, cancelled or failed, and judges the push CI
+  run** (FND-324). Dispatched 21 s after a merge, the Mint release tag workflow
+  refused with "CI is not green (failed)" while two jobs were still running; a
+  run cancelled by a later push read "failed" too. `scripts/mint-ci-verdict.py`
+  now judges every job of the push-event `CI` run at the commit and names the
+  state, the jobs, the run and the remedy (wait, `gh run rerun`, fix main),
+  reading every page of the API itself: `gh api --paginate --jq` reduced each
+  page separately, so a commit with more than 30 check runs could never be
+  minted. Scheduled and dispatch runs no longer decide, so the weekly run that
+  fails on an unminted release's age cannot block that release's mint; they are
+  listed in the run summary. `docs/release-process.md` step 2 says what each
+  refusal word asks for.
+
+- **The controller's read of a worker's answer is bounded** (FND-331). The
+  distributed controller read each worker's stdout with an unbounded `lines()`,
+  so a worker (local or over `--hosts`) writing a line without end grew one
+  string until the controller aborted on out-of-memory; the 15-minute deadline
+  bounded the wait, not the allocation. It now reads with the same bounded,
+  draining read the worker has used on its own stdin since FND-096: a line past
+  the protocol's 4 MiB maximum is refused without being allocated, its tail is
+  drained so the next line is read as itself, and the line is skipped as a
+  stray, with a warning, while the worker stays in the pool (FND-326). `MAX_LINE_BYTES` and that read now live once, in
+  `nec_worker::protocol`, for both ends.
+- **A distributed sweep's answers are paired with the frequencies they answer**
+  (FND-326). The controller took the next line on a worker's stdout as the
+  answer to the task just sent, and over SSH that stdout also carries whatever
+  the remote login shell prints: one `.bashrc` `echo` failed the first point
+  ("unusable result") and printed every later impedance against the next
+  frequency — 13.5 MHz showed 13 MHz's 60.70 − j80.94 — with exit 1 and no word
+  of the shift. The controller now reads until the line that names the task by
+  `task_id` (or the worker's `"unknown"`, its answer to a task line it could not
+  read). A line that is not a result, a result for another task and an
+  over-long line (FND-331) are skipped, and a warning names the worker, quotes
+  the lines and asks for its shell startup to be kept silent on stdout; the run
+  exits 0 with the right numbers. A solved answer whose `frequency_hz` is not
+  the task's fails that point and keeps the worker; a worker that writes 64
+  lines that answer nothing for one task is removed from the pool, and the
+  controller holds at most 65 unread lines from a worker however fast it writes
+  (FND-356).
+  The CLI also checks each point's frequency against the one it asked for.
+
 ### Added
 
 - **`--hallen-basis linear` solves junctions, closed loops and radius steps over ground,
@@ -1427,466 +1926,6 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   `ulimit -v` 1 GB abort unbatched and finish at 566 MB. The report on stdout is
   byte-identical whatever the batch size or thread count. A NEC-2D run moves its
   point reports instead of cloning each one beside the original.
-
-### Changed
-
-- **A straight run one segment long is solved in three pieces** (FND-504, #826): **default
-  results change** on decks with a run between bends, junctions, changes of radius or the
-  ground that is written as one segment; every other deck reads as before to the bit. The
-  geometry is the one the deck written with three segments there has, and tables, loads,
-  feeds and networks keep the deck's numbers. The MPIE is unchanged.
-  - **Refused before, solved now**, in both bases of Hallén: a loop or junction with such a
-    run, a folded dipole with one-segment ends included. `--hallen-basis linear` also takes
-    bent wires, grounded risers and changes of radius with one, and `GC` radius tapers.
-    Nineteen such decks in `linear` are within 1 % of nec2c on nine times the segments.
-  - **Moved in the default basis:** a bent wire with one now has its bends modelled:
-    `corpus/u-one-segment-negative-r-freesp.nec` −2.117 − j444.86 → 2.296 − j454.42 Ω, nec2c
-    2.354 − j461.67; a jog of 0.4 m in a 10 m wire 75.59 + j23.08 → 68.30 − j1.15, nec2c
-    68.64 + j0.67; an inverted V fed on a 0.2 m wire 61.13 − j0.18 → 55.49 − j18.49, nec2c
-    55.77 − j16.78. A grounded riser of one segment moves by 0.1 to 0.2 Ω, and a T on
-    one 0.9038 − j165.29 → 0.8823 − j159.46, nec2c 0.8822 − j160.42.
-  - **Worse in the default basis: very short runs, most of all fed ones.** On an inverted V
-    of 1 mm wire at 14.2 MHz fed on a 5 mm wire `pulse` was 24 Ω from `linear` and is 29; on
-    one of 2.1 mm it was 36 and is 115. Above about 10 mm it is nearer than before. An unfed
-    jog of 20 mm goes from 0.4 to 5.6 Ω off. Shallow bends are worse at any length: a wire
-    with a run between two bends of 10° was up to 7.4 Ω off with a run of 0.1 m or more
-    and is up to 13.5.
-  - **`GC` radius tapers** are solved as one wire a segment, each step a joint. In the
-    default basis a taper of ratio 1.05 goes from 2.9 to 5.2 % off its refined value; a
-    telescoping element written with one segment a tube goes from 24 to 10 Ω off, and no
-    longer jumps by 34 Ω when one tube gets a second segment. The caveat that Hallén does
-    not model a taper (FND-252) is gone with its cause.
-  - **Two new warnings in the default basis.** Every run solved in three pieces is named,
-    with `--hallen-basis linear` as the remedy, because no rule by length told the runs
-    `pulse` gets wrong from the others. And a change of radius warns that no trusted
-    reference value exists for it, as `linear` already did; no number changes with it.
-  - A run under 3 µm stays whole and is refused or warned about as before, because the
-    ends of its thirds would count as one point. A deck that the split takes past the
-    segment limit is refused and told so. `fnec converge` solves such a run in three pieces at 1×
-    and at 3×; its refusal of a feed on a one-segment wire names `--ends centre` first.
-  - One committed test tolerance is wider: the 189-segment row of the radius taper in
-    `linear`, 0.3 to 1.5 %, the 63-segment row's, because its reference is itself uncertain by
-    0.4 %.
-
-- **The Hallén session's public signatures take the basis asked for** (FND-504):
-  `solve_hallen_routed`, `solve_hallen_planewave_routed`, `plan_hallen_planewave`,
-  `gpu_resident_decline` and `ResidualInputs::plain` gained a `HallenBasis`
-  argument; `HallenRouted` and `PlaneWavePlan` report the basis solved in.
-  `plan_hallen_planewave` and `ResidualInputs::residual` now return `Result`: a
-  matrix of another basis than the one asked for is `SolveError::BasisMismatch`
-  there, as it is at the entry of `solve_hallen`, `solve_hallen_paths`,
-  `solve_hallen_planewave`, `solve_hallen_sinusoidal_basis` and the section graph.
-  `ZMatrix` carries the basis it was assembled in (`ZMatrix::basis`).
-
-- **A Sommerfeld correction applied below its measured band says so outside
-  stderr** (FND-497, #792). Below 0.01 λ the `diag:` line read
-  `gsolver=sommerfeld-applied`, the value of a correction inside the band, and
-  only the run's `info:` line carried the caveat that the resistance reads low.
-  It now reads `sommerfeld-applied-below-band`, and so do the JSON record's
-  `gsolver` and `fnec converge`'s `GSOLVER` / `meshes[].gsolver`. `fnec match`
-  adds a note to such a block, in text and in `notes[]`: the matched resistance
-  reads low, and `--solver mpie` is the measured remedy. Read the value by
-  prefix: `sommerfeld-applied…` means the impedance includes the correction.
-
-- **Hallén digits on electrically long bent wires** (FND-487, #783). A
-  90° L with 10 λ arms at 14 MHz, fed λ/4 from its end, reads 284.2 − j36.1 Ω
-  instead of 277.5 − j58.1 (nec2c 290.8 − j24.8); at twice the segments,
-  285.4 − j21.8 instead of 279.9 − j44.3 (nec2c 286.9 − j17.7). The other
-  decks measured (L, U, Z and H shapes, sections up to 5 λ) moved by less
-  than 0.1 Ω.
-
-- **Two projections skip the work they always threw away** (FND-455, #782).
-  `--solver sinusoidal`'s projection summed every row of `T` for every basis
-  function, though `T` is zero outside each wire's own block; it now sums only
-  over the nonzero span it reads from `T`, and takes the whole range when any
-  element of `Z·T` is not finite, where a skipped `0·∞` would have been a NaN.
-  `--solver continuity` walked every row of a column to find its few nonzero
-  coefficients; it now lists them once. Both give the same bits: a 5-wire,
-  1205-segment yagi solves in 1.23 s instead of 1.93 s on one thread with
-  `--solver sinusoidal`, and a 1201-segment dipole with `--solver continuity`
-  (which then falls back to pulse) in 0.96 s instead of 3.0 s.
-
-- **`fnec converge` calls a row whose meshes priced different ground models
-  `SETTLED not-comparable`** (FND-481, #781). Under `--ground-solver
-  sommerfeld` the correction can apply on one mesh and decline on another
-  (an end-fed λ/2 0.03 λ up declines at 63 segments and applies at 189); such
-  a row was judged as a mesh series, including the existing mix of
-  `sommerfeld-declined-resolution` and `sommerfeld-applied`. It now gets no
-  tail, class or extrapolation, a warning, and `ALL_SETTLED false`; the exit
-  stays 0. Each `MESH` line ends `GSOLVER <value>` under the flag, and each
-  JSON mesh carries `gsolver` (`null` without it). The run's decline warning
-  is said once per kind of decline, naming each frequency's meshes, where it
-  kept only the first decline's sentence.
-
-- **A local bench record says the run's schedule: `run_exec`, last in
-  `bench_csv:` and a key in `bench_json:`** (FND-478, #776). `exec` names the
-  device that solved the point, so a `--exec hybrid` sweep split its records
-  between `gpu` and `cpu` by a race, and nothing told a hybrid file from
-  separate gpu and cpu runs. `run_exec` is `cpu`, `gpu` or `hybrid`, the last
-  only when the GPU lane opened (a hybrid run without one is the CPU pool and
-  says `cpu`; a `--hosts` record is never `hybrid`). The benchmark scripts key a
-  row whose `run_exec` is `hybrid` as `exec=hybrid`, as a remote hybrid row
-  was: two hybrid files compare on one key with every point on both sides (a
-  throughput proxy while both had the same lanes); G5 reads no hybrid row and
-  notes a key that has them and lacks a side, and notes a local file without
-  `run_exec`; a hybrid lane that fell back is warned (it retired); history
-  `append` writes such a row with `exec_mode` `hybrid`, its header unchanged.
-  The local header gains a 16th field: a reader matching it exactly must add
-  `run_exec`, and one counting columns from the end of a record finds every
-  field one place further left. A hybrid baseline from before it shares no key
-  with a new one: `--max-delta-pct` fails it (`no ok rows violation`); re-run
-  the baseline.
-
-- **A benchmark history holds one timing form, and says which** (FND-454,
-  #773). Each `pi-benchmark-history.sh` row ends in a new column,
-  `elapsed_form`: `point` for a local `fnec --bench-csv` file (fnec's solve time
-  of one frequency point), `run` for a `pi-remote-benchmark.sh` file (the wall
-  clock of a whole run). `append` refuses a file of the other form, and
-  `trend` (which gains an `elapsed_form` column) refuses a history whose rows
-  carry both; before, both forms went into one history and `trend` averaged
-  them. `pi-benchmark-compare.sh` and `pi-benchmark-summary.sh` refuse a history
-  holding both (exit 1) and read one form's history as that form, so compare's
-  cross-form rule applies to it; a history without the column equals no form,
-  and `--max-delta-pct` refuses it. **Upgrade:** a history written before this
-  is refused by `append` and `trend`; if you know which form it holds, add the
-  column: `sed '1s/$/,elapsed_form/; 2,$s/$/,run/' old.csv > new.csv` (or
-  `point`). Design reviewed by Fable.
-
-- **The thread-invariance tests no longer compare a report with a digest taken
-  on another host** (FND-460, #756): a report's last printed digit depends on the
-  host's libm and the CPU it dispatches on, so the two committed digests in
-  `dense_cpu_threads.rs` held on CI only by chance. Each test now compares one
-  thread with a pool pinned to four (an unset pool is one thread on a one-core
-  host) and checks the report solved; bit identity to the old code stays with
-  the `nec_solver` unit tests.
-
-- **The Hallén solver forms the corner term of a bent or junctioned wire across
-  all cores** (FND-413, #753): the integral of every source over every observing
-  segment, which was nearly all of such a point's time, is formed row by row on
-  the rayon pool from 128 segments up, bit for bit what the serial loop gave. An
-  inverted V on a vertical feeder over PEC (443 segments, a junction), one
-  frequency: 3.17 s → 0.22 s on 32 threads; the same V as a bend, 1.22 s →
-  0.09 s. A sweep with more points than cores gains little, since its points
-  already run in parallel. The report is byte-identical on one thread and on all.
-
-- **The pre-push gate and CI check that no apostrophe ends a single-quoted
-  program in a shell script** (FND-459, #755), with `shellcheck -i SC1011`: an
-  apostrophe in an awk comment did so twice, and with two of them the script
-  still parses and the program is spliced silently. `scripts/check-all.sh`
-  now needs `shellcheck` installed.
-
-- **`--solver sinusoidal` forms its Galerkin projection about twelve times
-  faster** (FND-414, #752). The projection `Tᵀ·Z·T` summed each element down a
-  column of row-major arrays, one cache miss per term, on one thread: 3.5 s of a
-  4.4 s single-thread solve of a 1201-segment dipole. It is now accumulated
-  along contiguous rows, four output rows per pass, and formed across the
-  thread pool from 128 basis functions. Every element keeps its terms and
-  their order, so the results are the same bits: a 1201-segment dipole takes
-  0.31 s instead of 3.8–4.0 s (1.78 s instead of 4.6 s on one thread).
-
-- **A malformed `FNEC_SWEEP_MEMORY_BUDGET_MB` budgets the sweep as if it were
-  unset** (FND-437, #742): on half of what the host and the process's cgroup
-  leave available (Linux), or with no cap where that is not known. A value that
-  is not a whole number of megabytes (`lots`, empty, `-1`, `1.5`) used to run the
-  sweep with no budget at all, after a warning; a value that is not Unicode used
-  to take the host's budget with nothing said, and since FND-436 is warned about
-  the same way. The warning now says what the sweep is budgeted on
-  (`…; the sweep is budgeted as if it were unset: half the available memory
-  (N MB)`). Accepted as before: blanks around the number and a leading `+`; a
-  number past what 64 bits hold now saturates, as any large value lifts the
-  budget, where it was refused as malformed; `0` stays a budget of nothing, one
-  point at a time. The `info:` line that says the budget caps the points in flight
-  now names an explicit budget as `FNEC_SWEEP_MEMORY_BUDGET_MB`'s, where it called
-  every budget "half the available memory".
-
-- **The main command's JSON writes every number in its shortest round-trip form**
-  (FND-429, #734): a whole number is a float (`"freq_mhz":14.0`, was `14`) and a
-  value below 1e-5 or from 1e16 uses an exponent (`-1.6354833868653675e-5`, was
-  `-0.000016354833868653675`). The values are identical; a script that compares
-  the JSON as text sees new bytes. This is the form `fnec converge` already wrote.
-
-- **`fnec sweep --resonance` refuses a template whose `FR` card asks for more than
-  one frequency** (FND-417, #731). It searched at the card's first point and
-  printed a result that names no frequency, exit 0: a five-point card converged to
-  the one-point card's answer, and a descending card searched at its highest
-  frequency. It now exits 1 and says to give the card one point. `fnec converge`
-  and the main command still solve every point.
-
-- **`fnec sweep --resonance` refuses a template that drives more than one segment**
-  (FND-427, #733). It tuned the first feedpoint's reactance while the others kept
-  driving, and printed a result that names no port, exit 0. It now exits 1 and
-  says to drive one segment; two `EX 0` cards on one segment are still one
-  feedpoint and are searched.
-
-- **The far-field power integral runs on every thread: a 1201-segment point with an
-  `RP` card solves in 0.30 s where it took 4.25 s, with the same digits** (FND-412,
-  #712). With an `RP` card every frequency point integrates the radiated power
-  over the sphere (181 × 360 directions × N segments), twice — once to normalise
-  the pattern and once for the gain correction — in two copies of the loop, one
-  thread each: 1.2 s of a 1201-segment point. There is now one copy; its terms
-  are computed a θ row per task across the rayon pool and added in the serial
-  order, so the sum is bit-identical (a unit test compares it with both old
-  copies word for word). Measured 2026-12-06, median of 5, load average 8 to 10:
-  1201 segments with `RP`, `--exec cpu` 4.25 s → 0.296 s (1.51 s with FND-404
-  alone; 2.16 s on one thread), `--exec gpu` 2.38 s → 0.54 s; 301 segments 0.357 s
-  → 0.034 s. The integral is still evaluated twice per point: the two consumers
-  compute the wavenumber two ways (`2π/(c/f)` and `2πf/c`), which differ in the
-  last bit for about a third of frequencies, so one shared value would not be
-  bit-identical (FND-412 stays open for that).
-
-- **The dense CPU route uses every thread: a 1201-segment point solves in 0.21 s
-  where it took 3.0 s, with the same digits** (FND-404, #710). From 128 segments
-  the Z-matrix fill and the normal matrix's rows run across the rayon pool, and the
-  LU updates the rows below each pivot concurrently while 64 or more remain; below
-  those sizes each runs on one thread, so a sweep of small decks (its points
-  already on every core) is unchanged: a 200-point, 51-segment sweep reads 13 ms
-  before and after. Each kernel does the same operations in the same order per
-  element, so every result is bit-identical to one thread (unit tests per kernel,
-  and a CLI test pins the 1201-segment report to the pre-change digest at
-  `RAYON_NUM_THREADS=1` and at the default). Measured 2026-12-06 on a shared
-  32-thread Ryzen 9 9950X3D, median of 5, load average 5 to 9: 1201 segments, no
-  pattern, 2.98 s → 0.214 s (4 threads 0.281 s, 1 thread 0.879 s; nec2c 1.3.1
-  takes 0.60 s); with an `RP` card 4.11 s → 1.46 s, the rest being the far-field
-  power integral (FND-412); a 64-point, 301-segment sweep 0.229 s → 0.136 s.
-  `RAYON_NUM_THREADS` now bounds the threads inside a point as well, and a sweep
-  point's printed time is wall time that can include another point's work. **Run
-  `fnec calibrate` again:** the calibration epoch is now 2 and a file from epoch 1
-  is refused (the run stays on the CPU and says so), because the CPU now beats the
-  device on decks the old crossover sent to it. The per-point memory figure was
-  re-measured and stands at about 7 × 16·N².
-
-- **The CPU route forms its normal matrix about 6× faster, with the same bits**
-  (FND-404, #709). The Hallén least-squares solve formed `MᴴM` with a triple loop
-  that read two entries one heap row apart for every term and computed both
-  triangles of a Hermitian matrix: 2.24 s of a 2.86 s point on a 1201-segment
-  dipole (78 %; the fill is 3 %, the LU 15 %). The sums now run over a
-  column-major copy, upper triangle only, four columns at a time, and the lower
-  triangle is the exact mirror. Every entry is the same terms added in the same
-  order, so the matrix is bit-identical (a unit test compares every word with the
-  old loop) and every printed digit is unchanged. Still one thread: the 1201-segment
-  point takes 1.15 s where it took 3.55 s (median of 5, load average 6 to 14 on a
-  shared 32-thread host). The column-major copy costs one more `16·N²` bytes while
-  the matrix is formed.
-
-- **A GPU crossover that rests on fewer winning sizes than `fnec calibrate` stops
-  at says so** (FND-411, #713). A calibration stops after three winning sizes in a row,
-  or earlier once a CPU run passes 4 s, so a threshold can rest on one win at the
-  edge of what was measured: this workstation's sweep crossover (1000 segments)
-  does. `fnec calibrate`'s summary and the automatic pick's reason now add "the
-  GPU won at only the largest size measured" (or "the 2 largest sizes") in that
-  case. The pick itself and what is measured are unchanged; recalibrating on a
-  quiet host is how to firm such a threshold up.
-- **One pricing for every feedpoint: the CLI, `fnec_py`, the GUI, the worker and the
-  gain correction price through `nec_solver::price_feedpoints`** (FND-380, #695).
-  Five frontends each walked the driven segments, resolved the drive voltage and
-  divided it by the current, and three more copies of `Σ ½Re(V·I*)` sat beside
-  them. Two differences between the copies were pinned and decided: a zero current
-  at a tag-0 `EX` card named the card's own `tag 0, segment 32` in the CLI and the
-  resolved `tag 2, segment 11` in `fnec_py`; it now names the resolved segment
-  everywhere (FND-282). A current source is priced from the current the solve
-  holds at its segment in every frontend, where `fnec_py`, the GUI and the worker
-  used the card's `i0` — the same number to the printed digit, because the
-  constraint holds the current at `i0` (a `TL`/`NT` at a current source is
-  refused). Corpus digits, the GUI and the Python bindings are unchanged.
-
-- **A worker names the task it could not decode when it can read the task's id**
-  (FND-355, #696). `fnec worker --stdio` answered a task line it could not fully
-  decode (a `null` or missing `frequency_hz`, a wrong-typed field) with
-  `task_id: "unknown"`, so the operator's message and any pipelined controller lost
-  which task failed. It now answers with the line's own `task_id` when that is a
-  string; a line with no readable id, a duplicated `task_id` and an over-long line
-  still answer `"unknown"`. Controllers are unchanged: they accept the task's id or
-  `"unknown"`, so every released controller reads the new answers.
-
-- **The Hallén "reciprocity" tests say what they test** (FND-353, #693). Three unit
-  tests in `nec_solver::matrix` named reciprocity used a mirrored pair of identical
-  segments, so they held by geometry and could not fail on a confused observer and
-  source (the point-matched pulse-basis Hallén matrix is not symmetric for unequal
-  segments). They are renamed for what holds, and two tests through
-  `assemble_z_matrix` pin what the element reads: the source segment's length, not
-  the observer's, and `abs(A01)/abs(A10) = l1/l0` far apart, which fails on a
-  transposed fill. Tests only; no change to the product. A port-level reciprocity
-  gate was not added: no sabotage it would fail was found (see the ledger).
-
-- **The scratch-path test gate sees more than one spelling** (FND-352, #688).
-  `scripts/check-scratch-paths.py` matched `temp_dir(` only, and seven CLI test files
-  that built their scratch paths another way passed it while printing OK. It now
-  also matches `CARGO_TARGET_TMPDIR`, `OUT_DIR`, a `.tmp/` path, a `"/tmp` literal
-  and the link and copy primitives `symlink(`, `hard_link(` and `fs::copy(`, and
-  says in its docstring what it still cannot see. The last four files move onto
-  `TempDeck` / `TempDir`. Tests and tooling only; no change to the product.
-
-- **A sweep's run-level stderr lines come after its points, and a sweep killed
-  half way leaves a prefix on stdout** (FND-332, part 2). The lines that need every
-  point (`N of M sweep points solved on the GPU`, the surface-wave note, the
-  residual caveat and the negative-resistance aggregate) now follow the last
-  point and precede the closing `SWEEP_POINTS` section or JSON document; before,
-  they preceded the first. A single-frequency run keeps its order byte for byte,
-  and `--hosts`, which holds no tables, keeps its own. A text sweep that dies
-  (an allocation abort, a panic, a closed pipe, Ctrl-C) used to leave stdout
-  empty and now leaves the complete blocks printed so far, with no closing
-  `SWEEP_POINTS` section and a non-zero status; a script that reads stdout
-  should check the status.
-
-- **A deck's observation grids are capped in total, and a NEC-2D report has a row
-  cap** (FND-332, part 1, #677). `MAX_GRID_POINTS` capped each `RP`, `NE` or `NH`
-  card on its own, but a frequency point builds every card's table at once: four
-  maximal `RP` cards at one frequency held 833 MB with nothing bounding their
-  number, and a 1000 x 1000 grid held about 180 MB per frequency of a sweep (112 MB
-  of it after the point was done; nec2c holds 3.0 MB flat). The cards' points are
-  now summed against the same 1 000 000 at the shared gate, so a deck of two such
-  cards is refused in every frontend before solving, as one that large already was
-  when it sat on one card. A NEC-2D report, which is built whole, is refused before
-  the solve above 1 000 000 rows (grid points x frequencies). Part 2 (a sweep that
-  prints each frequency as it completes) follows; until then a text or JSON sweep
-  still holds every frequency's tables. Tests: `grid_run_budget.rs` and
-  `the_grid_cards_of_one_deck_are_capped_in_total`.
-
-- **The negative-resistance caveat is decided on net input power when several
-  sources drive the deck, so a phased array's absorbing port is no longer called
-  "physically impossible"** (FND-330, #676). A passive N-port accepts non-negative
-  *net* power, `Σ ½Re(V·I*) ≥ 0`; one port's active impedance carries the mutual
-  coupling and is negative on a correct array — two 5 m dipoles 1.25 m apart,
-  `EX 0 1 11 0 1 0` / `EX 0 2 11 0 -0.7071 -0.7071`, 29.9 MHz: nec2c 1.3.1 prints
-  feed 2 at −6.3977 + j53.763 Ω absorbing 1.0912e-3 W of the 6.1230e-3 W feed 1
-  delivers (INPUT POWER 5.0318e-3 W = RADIATED), and fnec's −5.715 + j50.991 had
-  the same sign and a "result is unreliable — please report it" line, in the CLI,
-  the sweep aggregate ("4 of 5 sweep points…"), the GUI and `fnec_py`. A point
-  whose ports together accept power is now silent; one that delivers negative
-  power is ONE line naming the net power and the negative ports. A single source
-  is unchanged to the byte (`Re Z < 0`), and a second source does not silence a
-  wrong solve: the corpus U plus a 1 µV dipole 500 m away still warns (net
-  −5.35e-6 W; nec2c +5.52e-6 W). The pulse and continuity bases take the same
-  predicate. The GUI's single solve decides on net power; its sweep points carry
-  one feed (FND-336), so a several-source GUI sweep gets no negative-resistance
-  aggregate. Anchors and the order-swapped deck:
-  `apps/nec-cli/tests/negative_resistance_array.rs`.
-
-- **`--output-format nec2d` without `--exec`, or with `--exec hybrid`, stays on the
-  CPU** (FND-334, #675). The automatic pick and hybrid's GPU lane chose the device
-  for a free-space deck with an `RP` card; the device pattern keeps no field
-  components, so the solve was paid for and the report then refused: a 505-segment
-  dipole exited 1 with 0 bytes on stdout, and a 55-segment `--exec hybrid` sweep
-  did the same (the lane has no size threshold). The request is now decided
-  before the pick, ahead of the device probe and the calibration offer: exit 0 with
-  the `--exec cpu` report, and one `info:` line giving the reason (the pick's own
-  line, or hybrid's "runs on the CPU only"). An explicit `--exec gpu` is still
-  refused before solving. The guide's example drops `--exec cpu`.
-
-- **A group of `LD`, `EX` or `TL`/`NT` cards that another card interrupts is
-  discarded when the family's next card arrives, as nec2c discards it**
-  (FND-327, #674). nec2c's `iflow` frees the earlier cards of a family when an
-  LD, EX or TL/NT card follows any card but its own family's, PT's or PQ's; fnec
-  kept every card, exit 0, no word. `LD 5 / EX / LD 17` on a 10 m dipole now
-  gives 83.549 − j58.430 as nec2c does, where fnec gave 101.57 − j63.44 with both
-  loads; two dipoles with `EX 1 / LD / EX 2` drive tag 2 alone (41.089 − j99.902,
-  INPUT POWER 1.7607e-3 W, one FEEDPOINTS row), and `TL 50 / EX / TL 300` is the
-  300 Ω line alone. `FR`, `GN`, `GD` and the other cards fnec ignores break a
-  group too; `PT`, `PQ`, `CM` and comment lines do not. The parser drops the
-  earlier cards with one warning naming the restarting card, the card that
-  broke the group and each discarded card; the deck echo keeps them, as nec2c's
-  does. A discarded card is not shown by the GUI editor nor written by Save-as.
-  See the card-support matrix's [Program-control cards](card-support-matrix.md#program-control-cards).
-- **An `EX` voltage source written with no voltage is driven at 1 V, as NEC-2
-  drives it** (FND-328, #672). nec2c replaces a type-0 or type-5 voltage below
-  1e-20 — `EX 0 1 11 0`, blank fields read as zero — with 1 + j0 V; fnec kept
-  the 0. A lone such source exited 1 with a diagnosis blaming "a zero-amplitude
-  source and a frequency so small the solve underflows"; one beside a driven
-  source solved silently at 0 V, a parasitic element nec2c does not have. Two
-  parallel dipoles, `EX 0 1 11 0 1 0` / `EX 0 2 11 0 0 0`, now give both rows
-  V = 1, 154.62 + j46.507 Ω (nec2c 154.74 + j49.819), and the lone source
-  78.955 + j43.484 Ω (nec2c 79.034 + j45.856), with a warning naming the line
-  (`write the voltage to silence this`). The 1 V reaches the solve, the SOURCES
-  table, NEC-2D's INPUT PARAMETERS and the GUI editor alike; the card echo keeps
-  the card as written, as nec2c's does. fnec's own `EX 4` current source at 0 A,
-  which NEC-2 has no default for, is refused by name before a solve.
-- **`url` 2.5.8 → 2.5.9 (RUSTSEC-2026-0592)**, a stack overflow in
-  `Url::origin()` on nested `blob:` URLs; `cargo audit` failed on it from
-  2026-12-02. `Cargo.lock` only (`form_urlencoded` 1.2.2 → 1.2.3 with it).
-- **The benchmark comparison scripts no longer pass when they compared
-  nothing** (FND-351). `scripts/benchmark-compare-json.sh` printed "Result:
-  PASSED" for a candidate that was not JSON, a missing file or an empty
-  summary, because its loops read `jq` through a process substitution whose
-  failure `set -e` never sees; the dashboard's "Compare against CI baseline"
-  step then reported `gate=passed`. It now refuses each of those, and a
-  candidate that shares no entry with the baseline, with exit 1.
-  `scripts/pi-benchmark-compare.sh` exits 3 when no row pair was compared (an
-  empty CSV, or GPU rows that all failed), in its G5 and two-file modes.
-  `scripts/test-benchmark-gate.sh` covers every case and now runs in
-  `scripts/check-all.sh` as well as in CI.
-- **A deck line beginning with `#` or a space is a comment, as nec2c reads it;
-  an indented card is no longer applied** (FND-329, #671). nec2c's `load_line`
-  discards a line whose first character is `#` or a space; fnec trimmed every
-  line first, so ` LD 0 1 11 11 100 0 0` on a 10 m dipole loaded 100 Ω that
-  nec2c never applies — 163.69 − j57.72 Ω, exit 0, no warning, where nec2c
-  reads 64.355 − j55.751 — and ` GW 2 …` built a parasitic element nec2c does
-  not have. The first byte now decides, before the trim, in the geometry, the
-  program cards and the CM/CE block alike: fnec gives 63.687 − j57.724 for the
-  indented load, with a warning naming the line when its first word is a card
-  (`remove the indent to make it a card`); `#` lines (`#LD …`, `# a note`),
-  which fnec refused as unknown cards, are skipped silently, also between a
-  tapered `GW` and its `GC`; and a tab-led line, which nec2c refuses and fnec
-  solved as a card, is refused by name ("remove the tab, or start the line with
-  `#`"). The NEC-2D output's COMMENTS block reads the same rule. `'` stays a
-  comment, a documented superset of nec2c. See the card-support matrix's
-  [Line conventions](card-support-matrix.md#line-conventions).
-- **`--ground-solver sommerfeld` declines a mesh coarser than its height instead
-  of returning a reactance up to 500× wrong** (FND-325). Its reaction sum samples
-  the reflected kernel once per segment pair, and where a segment is longer than
-  its height above ground it keeps the kernel's peak and never samples the lobe
-  that cancels it: a λ/2 dipole 0.02 m up on 0.238 m segments read
-  1185.64 + j132187.3 Ω, exit 0, against nec2c's 177.86 + j255.89, and the
-  low-ground warning named the flag as the remedy. The correction now applies
-  only where every segment is no longer than its midpoint's height — the same
-  bound for horizontal and tilted wires, measured ≤ 2.5 % from nec2c at 1.0 —
-  and otherwise keeps the reflection-coefficient result with a warning naming
-  `--solver mpie` (`gsolver=sommerfeld-declined-resolution`). Below 0.01 λ an
-  applied correction carries a caveat on its `info:` line (first-order in the
-  current, it reads R 5–20 % low there). The low-ground warning names the flag
-  only where it applies inside both bounds — one verdict,
-  `sommerfeld::correction_verdict`, for the solve, the caveat, the advice and
-  the `diag:` line. `fnec converge` says a decline once per run, naming the
-  meshes it hit. The ρ-grid's interpolation error inside the bound is FND-354.
-- **The mint's CI gate says pending, cancelled or failed, and judges the push CI
-  run** (FND-324). Dispatched 21 s after a merge, the Mint release tag workflow
-  refused with "CI is not green (failed)" while two jobs were still running; a
-  run cancelled by a later push read "failed" too. `scripts/mint-ci-verdict.py`
-  now judges every job of the push-event `CI` run at the commit and names the
-  state, the jobs, the run and the remedy (wait, `gh run rerun`, fix main),
-  reading every page of the API itself: `gh api --paginate --jq` reduced each
-  page separately, so a commit with more than 30 check runs could never be
-  minted. Scheduled and dispatch runs no longer decide, so the weekly run that
-  fails on an unminted release's age cannot block that release's mint; they are
-  listed in the run summary. `docs/release-process.md` step 2 says what each
-  refusal word asks for.
-
-- **The controller's read of a worker's answer is bounded** (FND-331). The
-  distributed controller read each worker's stdout with an unbounded `lines()`,
-  so a worker (local or over `--hosts`) writing a line without end grew one
-  string until the controller aborted on out-of-memory; the 15-minute deadline
-  bounded the wait, not the allocation. It now reads with the same bounded,
-  draining read the worker has used on its own stdin since FND-096: a line past
-  the protocol's 4 MiB maximum is refused without being allocated, its tail is
-  drained so the next line is read as itself, and the line is skipped as a
-  stray, with a warning, while the worker stays in the pool (FND-326). `MAX_LINE_BYTES` and that read now live once, in
-  `nec_worker::protocol`, for both ends.
-- **A distributed sweep's answers are paired with the frequencies they answer**
-  (FND-326). The controller took the next line on a worker's stdout as the
-  answer to the task just sent, and over SSH that stdout also carries whatever
-  the remote login shell prints: one `.bashrc` `echo` failed the first point
-  ("unusable result") and printed every later impedance against the next
-  frequency — 13.5 MHz showed 13 MHz's 60.70 − j80.94 — with exit 1 and no word
-  of the shift. The controller now reads until the line that names the task by
-  `task_id` (or the worker's `"unknown"`, its answer to a task line it could not
-  read). A line that is not a result, a result for another task and an
-  over-long line (FND-331) are skipped, and a warning names the worker, quotes
-  the lines and asks for its shell startup to be kept silent on stdout; the run
-  exits 0 with the right numbers. A solved answer whose `frequency_hz` is not
-  the task's fails that point and keeps the worker; a worker that writes 64
-  lines that answer nothing for one task is removed from the pool, and the
-  controller holds at most 65 unread lines from a worker however fast it writes
-  (FND-356).
-  The CLI also checks each point's frequency against the one it asked for.
 
 ### Docs
 

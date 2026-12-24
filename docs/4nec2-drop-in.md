@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/4nec2-drop-in.md
 status: living
-last_updated: 2026-12-16
+last_updated: 2026-12-24
 ---
 
 # fnec as 4nec2's kernel
@@ -24,7 +24,9 @@ This is a drop-in at an early evidence tier. Read this list before installing.
 - **Not tested:** real Windows, and therefore Windows Defender and SmartScreen. The binary is **unsigned**.
 - **64-bit Windows only.** 4nec2 itself is 32-bit, and starting a 64-bit kernel from it works under Wine's win64 prefix. There is no 32-bit build.
 - **CPU only; on a large deck faster than a NEC-2 kernel from four threads, slower on one:** the kernel always runs fnec with `--exec cpu`; a calibrated default is not implemented: FND-357's device solve with a CPU pattern is in place, but the kernel stays on the CPU, because the Windows build has never opened a GPU device outside Wine and the digits would change with the graphics driver. The CPU route uses every thread since FND-404. Measured 2026-12-06 on a 32-thread Ryzen 9 9950X3D host shared with other jobs (load average 5 to 6; release build, median of five, a 1201-segment, 10.4 m dipole at 14.2 MHz, no pattern): the kernel route 0.224 s, 0.286 s with `RAYON_NUM_THREADS=4` and 0.896 s with `RAYON_NUM_THREADS=1`; nec2c 1.3.1 (a stand-in, **not** 4nec2's kernel) 0.60 s; `fnec --exec gpu` 0.41 s. With an `RP` card the kernel route takes 0.294 s (2.08 s on one thread). Before FND-404 the kernel route took 2.90 s, on one core whatever the thread count. The only 4nec2 measurement is the original finding's, on another host and a longer deck (`nec2dxs1K5.exe` under Wine 2.270 s against the kernel route's 12.893 s, 5.7×; the two decks' impedances are 79.7 + j46.6 Ω and 75.7 + j22.9 Ω, so they are different decks, not a changed answer). At 401 segments the finder measured 0.130 s against 0.169 s; that was not re-measured. Below a few hundred segments the difference is not noticeable.
-- **fnec's answer, not NEC-2's.** The report has NEC-2's layout, but fnec solves it, with a Hallén formulation that differs from NEC-2's own. Its numbers differ from the old kernel's by fnec's discretisation; both converge to the same values as the mesh is refined. On a coarse mesh fnec's reactance error is 2.5–3× nec2c's (a dipole at 11 segments a half-wave: 4.8 % of |Z|, at 81: 1.2 %), so a deck meshed for NEC-2's accuracy needs 3–4× the segments for the same reactance in fnec (FND-315). A line before `RUN TIME` names fnec as the solver.
+- **fnec's answer, not NEC-2's.** The report has NEC-2's layout, but fnec solves it, with a Hallén formulation that differs from NEC-2's own. Its numbers differ from the old kernel's by fnec's discretisation; both converge to the same values as the mesh is refined. On a plain dipole its error is no larger than nec2c's on the same mesh (at 11 segments a half-wave 1.3 % of |Z| against 2.5 %). A line before `RUN TIME` names fnec as the solver and the Hallén basis it solved in.
+- **The numbers changed with the default basis (FND-504, #827).** Up to v0.26.0 the kernel solved in the `pulse` basis; now it solves in `linear`, and its option line has no basis switch. For the old numbers run fnec yourself on the deck: `fnec --exec cpu --hallen-basis pulse --output-format nec2d NAME.inp`. A run too short for the new basis (one segment under 3 µm) is refused with that flag in the message.
+- **A feed on a very short wire of one segment** between two bends reads very differently from NEC-2, while fnec's two formulations agree: on an inverted V at 14.2 MHz (21 segments a leg, 1 mm wire) fed on a 5 mm piece fnec reads 52.03 − j44.63 Ω, its MPIE solver 51.99 − j45.33 and nec2c 20.50 − j17.70; on a 0.1 m piece 52.29 − j42.00, 52.34 − j42.69 and 49.36 − j39.92.
 - **What fnec cannot print yet is refused.** For those decks, 4nec2 shows "NEC error?", and F8 shows fnec's reason:
   - networks and transmission lines (`NT`, `TL`);
   - Sommerfeld ground (`GN 2`);

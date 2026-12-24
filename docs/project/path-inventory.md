@@ -298,7 +298,8 @@ antennas from PR 9a on) once per route and asserts the
 5 and 6, plus `converge` and `match`, which reach row 1 through the main command. On the
 pulse basis every route agrees to 1.9e-7 Ω or better except the section graph (0.0738 Ω,
 FND-506). The flag's half (PR 4): every case also runs under `--hallen-basis pulse`, which
-must print run 1's numbers bit for bit and `current_basis=pulse`, and under
+must print run 1's numbers bit for bit and `current_basis=pulse` (since #827, when `linear`
+became the default, run 1 names `pulse` and a plain run must print the linear run's), and under
 `--hallen-basis linear`, which must solve where the table says `solve` (R1 pinned 2.5–2.9 Ω
 from its pulse Z, the aliases and `EX 4` within 1e-5 Ω of R1's linear Z, R4c within 0.01;
 the feed's `NT` against R1 shunted, R9u and R10 against their twins, and R10's load 29–30 Ω
@@ -426,7 +427,7 @@ basis its own way (`Remedies::linear`).
 ## C9 — Which basis a Hallén solve is asked for, and which it answered in
 
 The Hallén current basis (FND-504, FND-505): `--hallen-basis pulse|linear`, default
-`DEFAULT_HALLEN_BASIS` (pulse). Two halves, both per path. The basis asked for must
+`DEFAULT_HALLEN_BASIS` (linear since #827). Two halves, both per path. The basis asked for must
 reach the session (`solve_hallen_routed`, `plan_hallen_planewave`), which solves
 `linear` on separate conductors, in free space, over any ground or standing on perfect
 ground, straight or bent,
@@ -438,9 +439,9 @@ and the basis the session answered in must be checked against the one asked for
 (`HallenBasis::confirm`) before the frontend prints anything — the only way to get the
 printable label, `ConfirmedBasis`. A frontend that passes the flag to its check but not
 to its session fails with the mismatch text instead of the route's, and one that drops
-the flag answers in pulse under a pulse label, which the route table's R1 reads as
-0 Ω from its pulse Z. Only `linear` detects a dropped flag in this release: the default
-and `pulse` are one value. The caveats follow the basis too: FND-505's short-tip caveat
+the flag answers in the default under its label, which the route table's R1 reads as
+0 Ω between the bases. Only `pulse` detects a dropped flag: the default
+and `linear` are one value. The caveats follow the basis too: FND-505's short-tip caveat
 is produced for `pulse` only (`SolverContext::hallen_basis`, and a `basis` argument to
 `hallen_geometry_caveats` and `_swept`), pinned by `apps/nec-cli/tests/hallen_gate.rs`
 `the_short_tip_caveat_is_not_printed_under_linear` and `crates/nec_solver/src/validate.rs`
@@ -451,17 +452,18 @@ is produced for `pulse` only (`SolverContext::hallen_basis`, and a `basis` argum
 |:--|:-----|:------------------------|:--------|:---------|
 | 1 | CLI `--solver hallen`, local solve | `nec-cli/src/solve_session.rs` `solve_frequency_point` → `solve_hallen_routed`; confirmed before `decision_record` and the report | yes | `apps/nec-cli/tests/hallen_basis_routes.rs` (R1–R7, R9, R10: three runs each); `apps/nec-cli/tests/core_flags_contract.rs` `the_hallen_basis_is_printed_before_the_build_line_and_on_the_diag_line` |
 | 2 | CLI receive-pattern sweep | `plane_wave_receive_sweep` → `plan_hallen_planewave`, confirmed against `PlaneWavePlan::basis` | yes | `apps/nec-cli/tests/hallen_basis_routes.rs` (R8); `crates/nec_solver/src/hallen_session.rs` `the_receive_plan_refuses_and_answers_as_the_deck_route_does` |
-| 3 | CLI `--exec gpu` / `hybrid` | `gpu_resident_decline` declines a basis other than `PULSE_ROUTE_BASIS`, then row 1 | yes | `apps/nec-cli/tests/hallen_basis_routes.rs` (R12, R13); `crates/nec_solver/tests/gpu_resident_decline.rs` `a_linear_basis_run_is_declined` |
+| 3 | CLI `--exec gpu` / `hybrid`, and no `--exec` | `exec_profile::basis_off_the_device` keeps a basis other than `PULSE_ROUTE_BASIS` on the CPU and says so once, `auto_off_the_device` where the host's calibration would have picked the device; `gpu_resident_decline` declines it too, then row 1 | yes | `apps/nec-cli/tests/default_basis_exec.rs` (no `--exec`); `apps/nec-cli/tests/exec_modes.rs` `a_device_mode_without_a_basis_solves_the_default_on_the_cpu_and_says_so_once`; `apps/nec-cli/tests/hallen_basis_routes.rs` (R12, R13); `crates/nec_solver/tests/gpu_resident_decline.rs` `a_linear_basis_run_is_declined` |
 | 4 | CLI `--hosts` → worker | `run_distributed_solve` sends `HallenBasis::worker_basis`; the worker (`nec_worker/src/solve.rs`, `from_worker_basis`) refuses by route; the pool checks the reply (`nec_worker/src/pool.rs`), the controller confirms it before printing | yes | `apps/nec-cli/tests/hallen_basis_routes.rs` (R14); `apps/nec-cli/tests/worker_basis.rs`; `crates/nec_worker/src/solve.rs` `the_basis_string_is_parsed_and_linear_is_decided_by_route` |
 | 5 | `fnec converge` | its own parser (`converge_cmd.rs`), `probe_config` → row 1 through `probe_feedpoints`; `ProbePoint` carries the confirmed label to `MESH` and JSON | yes | `apps/nec-cli/tests/hallen_basis_routes.rs` (R17) |
 | 6 | `fnec match` | forwards the flag to the main command and checks each child record's `hallen_basis` against the forwarded arguments (`solve_deck_feedpoints`) | yes | `apps/nec-cli/tests/hallen_basis_routes.rs` (R18) |
-| 7 | GUI | `GUI_HALLEN_BASIS` (pulse, no control) → `solve_hallen_routed` in `solve_currents`, confirmed; `impedance_lines` prints it | yes | `apps/nec-gui/src/solve.rs` `the_impedance_lines_name_the_hallen_basis` |
-| 8 | Python bindings | `hallen_basis=` → `solve_structure` → `solve_hallen_routed`, confirmed; the dict's `hallen_basis` | yes | `bindings/fnec_py/tests/test_smoke.py` (`test_the_linear_hallen_basis_solves_separate_wires_and_refuses_others_by_route`, `test_an_explicit_pulse_basis_is_the_default_exactly`) |
-| 9 | `fnec sweep --resonance` | takes no solver options: `run_sweep_subcommand` asks `DEFAULT_HALLEN_BASIS` and prints no basis | **NO** — no flag; the default flip must decide it (FND-504) | — |
-| 10 | 4nec2 kernel | `KERNEL_ARGS` is fixed: the default basis, not printed in the NEC-2D report | **NO** — no flag; the default flip must decide it (FND-504) | — |
-| 11 | `fnec calibrate` timing runs | `time_run` (`exec_calibration.rs`) runs the default basis | **NO** — no flag; the default flip must decide it (FND-504) | — |
+| 7 | GUI | `GUI_HALLEN_BASIS` (the default, no control) → `solve_hallen_routed` in `solve_currents`, confirmed; `impedance_lines` prints it | yes | `apps/nec-gui/src/solve.rs` `the_impedance_lines_name_the_hallen_basis` |
+| 8 | Python bindings | `hallen_basis=` → `solve_structure` → `solve_hallen_routed`, confirmed; the dict's `hallen_basis` | yes | `bindings/fnec_py/tests/test_smoke.py` (`test_the_linear_hallen_basis_solves_separate_wires_and_refuses_others_by_route`, `test_an_explicit_linear_basis_is_the_default_exactly`) |
+| 9 | `fnec sweep --resonance` | takes no solver options: `run_sweep_subcommand` asks `DEFAULT_HALLEN_BASIS`, confirmed; `print_result` prints it as `HALLEN_BASIS` | yes | `apps/nec-cli/tests/resonance_contract.rs` `resonance_search_worked_example_converges` |
+| 10 | 4nec2 kernel | `KERNEL_ARGS` is fixed: the default basis, named on the NEC-2D report's `SOLVED BY` line (`nec2d_out.rs`) | yes | `apps/nec-cli/tests/nec2d_ground_route.rs` |
+| 11 | `fnec calibrate` timing runs | `time_run` (`exec_calibration.rs`) names `pulse`, the only basis the device solves | yes | `apps/nec-cli/src/exec_calibration.rs` `the_timing_runs_name_the_pulse_basis` |
 
-Rows 9–11 change basis silently when the default flips: that PR owns them.
+`--solver sinusoidal`, `pulse` and `continuity` use `PULSE_ROUTE_BASIS` and do not follow the
+default (`solve_session.rs` `only_the_hallen_mode_follows_the_default_basis`).
 
 ---
 

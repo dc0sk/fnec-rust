@@ -42,11 +42,11 @@ is a usage error naming it; rename the file.
 | Option | Values | Default | Description |
 |--------|--------|---------|-------------|
 | `--solver` | `hallen` \| `pulse` \| `continuity` \| `sinusoidal` \| `mpie` | `hallen` | MoM solver to use (see below) |
-| `--hallen-basis` | `pulse` \| `linear` | `pulse` | The current basis of the Hallén solve (FND-504). `pulse` is the basis every release has solved in. `linear` (**experimental**, FND-504, FND-505) solves **one or more separate conductors, straight or bent, in free space, standing on perfect ground (`GN 1`), or over perfect or finite ground without touching it** — an array, a wire beside a bent one, a pair of verticals; each conductor is one wire, or several `GW` cards that join end to end into one, written in any order and either direction — fed by voltage sources (`EX 0`/`EX 5`) or a current source (`EX 4`), or receiving an incident plane wave (`EX 1`/`2`/`3`, a sweep of directions included), with any loads (`LD`, `--loads-config`) and with `TL`/`NT` networks between any two segments, on one wire or on two (with voltage sources only, as in `pulse`). Loads, `EX 4` and networks on a bent or a grounded wire or on one of several, two or more grounded wires, and a bent wire beside another are covered by identity tests, not by a nec2c-referenced gate family. **It also solves junctions of three or more wires, closed loops, and wires that change radius** (`route=graph`) in every arrangement above: in free space, over any ground, standing on perfect ground, and receiving. Over or on a ground and under a wave these rest on identity tests (the antenna against itself and its image written out, against the separate-conductor route, and by symmetry), not on a nec2c-referenced gate family. On five practice antennas with three or four arms at one point it is 0.36 to 1.21 Ω from nec2c's converged value at two meshes each, `pulse` 1.5 to 6.5 Ω. Two of them 1.5 m over a perfect ground read 0.42 to 0.92 Ω from nec2c's converged value there, `pulse` 1.8 to 6.3; over a finite ground 0.42 to 0.95 Ω from nec2c's with its reflection-coefficient ground (`GN 0`), `pulse` 1.8 to 6.4, but 2.1 to 2.9 Ω from nec2c's Sommerfeld ground (`GN 2`), where the ground model decides and `pulse` is the nearer on the finer mesh (1.5 and 1.9). Closed loops rest on exact self-checks and convergence, because no trusted reference value exists for them; where wires of different radius meet, a junction of unequal wires included, the results are not checked against a reference at all. `linear` prints a warning on both, over and on the ground too, and on a loop that only the ground closes (two legs standing on it and a bar across them); `pulse` prints the one on radius. It also warns when the system it solved is nearly singular (`the linear system is nearly singular`), on every route: it happens when wire is cut into segments far shorter than its radius, a short piece between two junctions or a thick wire in very many segments. The numbers look plausible there and may be unreliable; it can also be printed where they are still good. A large load does not cause it. Conductors are separate when their ends do not meet: a wire end that touches the inside of another wire's segment, and wires that pass within a few radii of each other at an angle, solve as separate conductors without a warning, as under `pulse`. A grounded wire is solved with its image as one free-space wire, so a sloped one is a bent one, and its `diag:` line prints `rel_res=n/a`, as under `pulse`. It prints `info: --hallen-basis linear is experimental (FND-504, FND-505)`. Its results differ from the default: on a 21-segment λ/2 dipole at 14 MHz it reads 79.18 + j44.97 Ω where `pulse` reads 78.75 + j42.33. Every other deck is refused with `error: the linear Hallén basis is not implemented for this deck's route (<route>) yet …`, naming the route: `unsupported-topology`, or `one-segment-section` (a straight run of one segment under 3 µm, which is too short to be split; see "Straight runs one segment long" under `hallen`). A `GC` radius taper solves, as the wires of one radius each that it stands for. Over a finite ground it uses the same model as `pulse`, the scalar reflection coefficient (not nec2c's `GN 2`), with the same warnings about low height, and `--ground-solver sommerfeld` adds the same correction to it, with the same limits. On practice antennas over ground (level, sloped, a bent V, and one with the Sommerfeld correction) it is 0.55 to 1.13 Ω from nec2c's converged value at two meshes each, `pulse` 2.2 to 4.9 Ω. Two receiving practice antennas in free space, a straight λ/2 wire and an inverted V, read a current 0.6 to 1.8 % of its size from nec2c's converged value, `pulse` 2.8 to 10 %; several wires, loads, elliptic waves and a ground under a wave are covered by identity tests, not by a nec2c-referenced family. FND-505's short-tip caveat and FND-278's joined-gaps caveat are pulse-basis caveats and are not printed under `linear`; the close-spacing warning (FND-274) is printed under both. Applies to `--solver hallen` only: with any other solver it is a usage error (exit 2). Not the same thing as `--solver pulse`, the Pocklington pulse solver, which has no Hallén basis (`current_basis=n/a`). The basis a run answered in is printed: `current_basis=` on the `diag:` line, `HALLEN_BASIS` in the text report, `hallen_basis` in JSON |
+| `--hallen-basis` | `linear` \| `pulse` | `linear` | The current basis of the Hallén solve (FND-504). `linear` is the default since FND-504's last step (#827); **`pulse` is the basis every release up to v0.26.0 solved in, and naming it gives those releases' method** and the only one the graphics card solves (see `--exec`). The basis never changes silently: a deck `linear` cannot solve is refused, not solved in `pulse`. `linear` solves **one or more separate conductors, straight or bent, in free space, standing on perfect ground (`GN 1`), or over perfect or finite ground without touching it** — an array, a wire beside a bent one, a pair of verticals; each conductor is one wire, or several `GW` cards that join end to end into one, written in any order and either direction — fed by voltage sources (`EX 0`/`EX 5`) or a current source (`EX 4`), or receiving an incident plane wave (`EX 1`/`2`/`3`, a sweep of directions included), with any loads (`LD`, `--loads-config`) and with `TL`/`NT` networks between any two segments, on one wire or on two (with voltage sources only, as in `pulse`). Loads, `EX 4` and networks on a bent or a grounded wire or on one of several, two or more grounded wires, and a bent wire beside another are covered by identity tests, not by a nec2c-referenced gate family. **It also solves junctions of three or more wires, closed loops, and wires that change radius** (`route=graph`) in every arrangement above: in free space, over any ground, standing on perfect ground, and receiving. Over or on a ground and under a wave these rest on identity tests (the antenna against itself and its image written out, against the separate-conductor route, and by symmetry), not on a nec2c-referenced gate family. On five practice antennas with three or four arms at one point it is 0.36 to 1.21 Ω from nec2c's converged value at two meshes each, `pulse` 1.5 to 6.5 Ω. Two of them 1.5 m over a perfect ground read 0.42 to 0.92 Ω from nec2c's converged value there, `pulse` 1.8 to 6.3; over a finite ground 0.42 to 0.95 Ω from nec2c's with its reflection-coefficient ground (`GN 0`), `pulse` 1.8 to 6.4, but 2.1 to 2.9 Ω from nec2c's Sommerfeld ground (`GN 2`), where the ground model decides and `pulse` is the nearer on the finer mesh (1.5 and 1.9). Closed loops rest on exact self-checks and convergence, because no trusted reference value exists for them; where wires of different radius meet, a junction of unequal wires included, the results are not checked against a reference at all. `linear` prints a warning on both, over and on the ground too, and on a loop that only the ground closes (two legs standing on it and a bar across them); `pulse` prints the one on radius. It also warns when the system it solved is nearly singular (`the linear system is nearly singular`), on every route: it happens when wire is cut into segments far shorter than its radius, a short piece between two junctions or a thick wire in very many segments. The numbers look plausible there and may be unreliable; it can also be printed where they are still good. A large load does not cause it. Conductors are separate when their ends do not meet: a wire end that touches the inside of another wire's segment, and wires that pass within a few radii of each other at an angle, solve as separate conductors without a warning, as under `pulse`. A grounded wire is solved with its image as one free-space wire, so a sloped one is a bent one, and its `diag:` line prints `rel_res=n/a`, as under `pulse`. The two bases differ most on a coarse mesh and close on each other as it is refined: on a 21-segment λ/2 dipole at 14 MHz `linear` reads 79.18 + j44.97 Ω where `pulse` reads 78.75 + j42.33. On wire of 6 mm radius and segments of 2 to 10 radii it differs from `--solver mpie` by about 1.3 %, and which is right near 2 radii is open (FND-524). Every other deck is refused with `error: the linear Hallén basis is not implemented for this deck's route (<route>) yet …` and `--hallen-basis pulse`, naming the route: `unsupported-topology`, or `one-segment-section` (a straight run of one segment under 3 µm, which is too short to be split; see "Straight runs one segment long" under `hallen`). A `GC` radius taper solves, as the wires of one radius each that it stands for. Over a finite ground it uses the same model as `pulse`, the scalar reflection coefficient (not nec2c's `GN 2`), with the same warnings about low height, and `--ground-solver sommerfeld` adds the same correction to it, with the same limits. On practice antennas over ground (level, sloped, a bent V, and one with the Sommerfeld correction) it is 0.55 to 1.13 Ω from nec2c's converged value at two meshes each, `pulse` 2.2 to 4.9 Ω. Two receiving practice antennas in free space, a straight λ/2 wire and an inverted V, read a current 0.6 to 1.8 % of its size from nec2c's converged value, `pulse` 2.8 to 10 %; several wires, loads, elliptic waves and a ground under a wave are covered by identity tests, not by a nec2c-referenced family. FND-505's short-tip caveat and FND-278's joined-gaps caveat are pulse-basis caveats and are not printed under `linear`; the close-spacing warning (FND-274) is printed under both. Applies to `--solver hallen` only: with any other solver it is a usage error (exit 2). `--solver sinusoidal` goes on solving on the pulse matrix. Not the same thing as `--solver pulse`, the Pocklington pulse solver, which has no Hallén basis (`current_basis=n/a`). The basis a run answered in is printed: `current_basis=` on the `diag:` line, `HALLEN_BASIS` in the text report, `hallen_basis` in JSON |
 | `--ground-solver` | `rcm` \| `sommerfeld` | `rcm` | Near-ground model for a `GN` finite ground. `rcm` uses the normal-incidence scalar reflection coefficient; `sommerfeld` uses the exact Sommerfeld–Norton surface wave (PH9-CHK-006), which is what matters below ~0.1 λ. Corrects the feedpoint impedance of a single **straight** wire — one line of collinear segments, horizontal, vertical or tilted — with **one feed and no TL/NT network**; bent, mixed or side-by-side parallel wires, several feeds, or a network are declined with a warning and keep the `rcm` result (FND-206, FND-208). A mesh with a segment longer than its own height above ground is declined too, naming `--solver mpie` — the correction's reaction sum is unresolved there and read 2× to 500× wrong (FND-325) — and below 0.01 λ an applied correction carries a caveat: it reads R 5–20 % low there. Currents and patterns are unaffected either way — for those, use `--solver mpie`. A run where the correction applies says so on an `info:` line, and `--output-format nec2d` refuses the flag over a finite ground (FND-286) |
 | `--pulse-rhs` | `raw` \| `nec2` | `nec2` | RHS scaling for pulse/continuity modes |
 | `--experimental-solver` | flag | off | Required to run `--solver pulse` or `continuity`, which are unvalidated (FND-080). Without it those modes are refused; with it every result carries a `CAVEAT` line (text) or `caveat` field (JSON) |
-| `--exec` | `cpu` \| `hybrid` \| `gpu` | `auto` (`cpu`, or `gpu` for a supported deck past this host's calibrated crossover — `fnec calibrate`; see the Execution modes notes) | Execution backend preference. `cpu` solves the FR points of a sweep in parallel (rayon; `RAYON_NUM_THREADS` bounds it) with deterministic ordered output, and from 128 segments fills, forms the normal matrix and factorises each point across the same threads (FND-404): the digits are the one-thread route's, bit for bit. `hybrid` does that and runs a GPU lane beside the CPU pool, both taking points from one counter, for a deck the GPU solves when a hardware GPU is present (otherwise it says why and runs on the CPU only). `gpu` runs real wgpu kernels for the RP far-field and takes the **GPU-resident dense solve** on a free-space deck with no `LD`/`TL`/`NT` stamps and ≥ **16** segments; for such a point of ≥ 128 segments the host's Z-matrix is filled on the device too (a point the resident solve declines is filled in f64 on the CPU, FND-293; `fill_exec` in the `diag:` line says which), which warns, once, when the deck is below this host's calibrated crossover, where the device loses to the CPU (FND-185) — a sweep's crossover for a sweep, the single point's for one point, as the pick judges it (FND-402); nothing is said on an uncalibrated host, or from a calibration the pick would not use (another GPU, driver or CPU, or a sweep measured on another thread count). |
+| `--exec` | `cpu` \| `hybrid` \| `gpu` | `auto` (`cpu`; with `--hallen-basis pulse`, `gpu` for a supported deck past this host's calibrated crossover — `fnec calibrate`; see the Execution modes notes) | Execution backend preference. **The device solves `--hallen-basis pulse` only** (FND-504): `gpu` or `hybrid` without it solves on the CPU in the default basis `linear`, prints one line that says so and names the flag, and exits as any declined device run does; a radiation pattern may still run on the device under `gpu`. `cpu` solves the FR points of a sweep in parallel (rayon; `RAYON_NUM_THREADS` bounds it) with deterministic ordered output, and from 128 segments fills, forms the normal matrix and factorises each point across the same threads (FND-404): the digits are the one-thread route's, bit for bit. `hybrid` does that and runs a GPU lane beside the CPU pool, both taking points from one counter, for a deck the GPU solves when a hardware GPU is present (otherwise it says why and runs on the CPU only). `gpu` runs real wgpu kernels for the RP far-field and takes the **GPU-resident dense solve** on a free-space deck with no `LD`/`TL`/`NT` stamps and ≥ **16** segments; for such a point of ≥ 128 segments the host's Z-matrix is filled on the device too (a point the resident solve declines is filled in f64 on the CPU, FND-293; `fill_exec` in the `diag:` line says which), which warns, once, when the deck is below this host's calibrated crossover, where the device loses to the CPU (FND-185) — a sweep's crossover for a sweep, the single point's for one point, as the pick judges it (FND-402); nothing is said on an uncalibrated host, or from a calibration the pick would not use (another GPU, driver or CPU, or a sweep measured on another thread count). |
 | `--sin-fallback-rel-max` | positive float | `1e-2` | Sinusoidal-only relative residual threshold for guarded fallback to Hallen. CLI flag takes precedence over `FNEC_SIN_FALLBACK_REL_MAX` env var |
 | `--hallen-residual-caveat` | positive float | `1e-5` | The relative residual above which an f64 Hallén solve prints the FND-302 caveat (see `rel_res` under Diagnostics). CLI flag takes precedence over the `FNEC_HALLEN_REL_RESIDUAL_CAVEAT` env var, which `fnec converge`, `sweep --resonance`, `fnec worker` (so a `--hosts` run's workers), the GUI and `fnec_py` read too; an invalid value is refused (exit 2). No corpus deck reaches the default — the override exists to show the caveat firing, and to tighten it |
 | `--allow-noncollinear-hallen` | flag | off | Compatibility placeholder; accepted but silently ignored. Has no effect on solver behaviour (Phase 1). |
@@ -191,7 +191,8 @@ ends ` BASIS <pulse|linear>`, the basis the probe answered in (FND-504), after
 JSON mesh object's `hallen_basis` is `null` for it. `SETTLED`
 means the remaining drift is within the tolerance, not that a limit was reached:
 a delta-gap feed's reactance drifts slowly with the mesh in every code, nec2c's
-included (FND-232).
+included (FND-232). The class can read `diverging` on a series whose steps are far below
+the tolerance, because it looks at their ratio alone (FND-523).
 
 The deck's own warnings are printed once per mesh, under that mesh's prefix: a
 superseded `FR` card, an `FR` card asking for more than 100 000 points (only the
@@ -209,14 +210,14 @@ ENDS keep
 TOL_OHM 0.500000 TOL_PCT 1.000000
 ROW 1 FREQ_MHZ 14.200000 TAG 1 SEG 26
 REF EX 1 26 -> 1x 26, 3x 77, 9x 230
-MESH 1 SEGMENTS 51 Z_RE 79.331456 Z_IM 45.036813 ROUTE plain
-MESH 3 SEGMENTS 153 Z_RE 79.543131 Z_IM 45.934783 ROUTE plain
-MESH 9 SEGMENTS 459 Z_RE 79.647332 Z_IM 46.362007 ROUTE plain
-STEPS_R 0.211675 0.104201
-STEPS_X 0.897970 0.427224
-TAIL_R 0.101028 TAIL_X 0.387726
+MESH 1 SEGMENTS 51 Z_RE 79.595712 Z_IM 46.379450 ROUTE plain BASIS linear
+MESH 3 SEGMENTS 153 Z_RE 79.676350 Z_IM 46.555120 ROUTE plain BASIS linear
+MESH 9 SEGMENTS 459 Z_RE 79.717753 Z_IM 46.669773 ROUTE plain BASIS linear
+STEPS_R 0.080638 0.041403
+STEPS_X 0.175671 0.114652
+TAIL_R 0.043690 TAIL_X 0.215431
 CLASS settling
-Z_EXTRAPOLATED 79.748360 46.749733
+Z_EXTRAPOLATED 79.761443 46.885203
 SETTLED true
 ALL_SETTLED true
 ```
@@ -377,14 +378,17 @@ analytic singularity subtraction.  Produces physically accurate feedpoint
 impedance for thin-wire antennas when all wires are collinear with the driven
 segment axis.
 
-The current is expanded in pulses, one per segment: the `pulse` Hallén basis,
-printed as `current_basis=pulse` on the `diag:` line and `HALLEN_BASIS pulse` in
-the report. A piecewise-linear basis is being built (FND-504, FND-505):
-`--hallen-basis linear` solves separate conductors, straight or bent, in free space,
-standing on perfect ground, or over perfect or finite ground, `--ground-solver
-sommerfeld` included, driven or receiving a plane wave, and in all of these junctions, closed
-loops and radius steps too (experimental; its numbers differ from the default), and refuses every other deck, naming its route. `--solver sinusoidal` solves on the same pulse matrix and
-prints `pulse` too, but takes no `--hallen-basis`.
+The current is expanded in one of two bases (FND-504), printed as `current_basis=` on the
+`diag:` line and `HALLEN_BASIS` in the report. **`linear`**, the default, is piecewise
+linear; it solves separate conductors, straight or bent, junctions, closed loops and radius
+steps, in free space, standing on perfect ground, or over perfect or finite ground,
+`--ground-solver sommerfeld` included, driven or receiving a plane wave, and refuses every
+other deck, naming its route. **`pulse`** (`--hallen-basis pulse`) has one constant per
+segment; it was the only basis up to v0.26.0, is what the graphics card solves, and is less
+accurate at the same mesh. Nearly every Hallén impedance changed with the default: a plain
+21-segment λ/2 dipole at 14.2 MHz reads 79.39 + j46.13 Ω where it read 78.96 + j43.48, and nec2c
+at 65 times the mesh 79.71 + j46.74. `--solver sinusoidal` solves on the pulse matrix and
+prints `pulse`; it takes no `--hallen-basis` and did not change.
 
 A tag addresses a segment and nothing else: which segments form a wire, a loop or
 a stepped element is decided by the cards that built them (one `GW`, `GA`, `GH` or
@@ -417,13 +421,12 @@ cannot have one (PH9-CHK-005); with several sources a port's own resistance may
 be negative on a correct phased array, so the warning reads the net input power
 and fires only when the sources together deliver negative power (FND-330).
 
-**Coarse meshes.** On a straight dipole Hallén converges to nec2c's answer, but
-its error on a coarse mesh is 2.5–3× nec2c's (FND-315): the 5 m, 1 mm dipole at
-28 MHz reads X 3.6 Ω (4.8 % of |Z|) from nec2c at 11 segments, 1.2 % at 81 and
-0.3 % at 641, and both codes then reach the same limit (an offset under 0.1 % of
-|Z| on a 0.2 mm wire, measured to 2561 segments). For nec2c's reactance error on
-such a wire, give fnec 3–4× the segments; `fnec converge` shows where the series
-stands.
+**Coarse meshes.** On a straight dipole Hallén converges to nec2c's answer. In the
+default basis its error on a coarse mesh is no larger than nec2c's: against nec2c at 641
+segments, the 5 m, 1 mm dipole at 28 MHz is 1.3 % of |Z| off at 11 segments and 0.4 %
+at 81, nec2c on the same meshes 2.5 and 0.6 %, `--hallen-basis pulse` 7.1 and 1.7 %. In
+`pulse` give a wire 3–4× nec2c's segments for nec2c's reactance error (FND-315);
+`fnec converge` shows where the series stands.
 
 **Free wire ends are refined** (FND-227): every segment at a free wire end — an end
 no other segment shares, and not on the ground plane over a ground — is split into
@@ -431,8 +434,7 @@ three equal thirds for the Hallén and sinusoidal solves. The deck's segment is 
 middle third: same tag and number, same midpoint, so `EX`, `LD`, `TL`, `NT` and `PT`
 cards, the CURRENTS block and the FEEDPOINTS rows mean what they did. A source, load
 or port on an end segment is therefore seen (it was not: ~10¹⁰ Ω, or no effect), and
-every answer moves toward nec2c — the 51-segment dipole above reads
-79.33 + j45.04 Ω. A deck solves two segments more per free end. The MPIE solves the
+every answer moves toward nec2c. A deck solves two segments more per free end. The MPIE solves the
 deck's own segments.
 
 **Straight runs one segment long are split** (FND-504): a run between two bends,
@@ -462,7 +464,7 @@ A **feed on a free-end segment** (`EX 0/4/5` on a wire's first or last segment, 
 end not joined to another wire or the ground) solves, with a warning (FND-294): a
 gap there is singular in the thin-wire model, so its impedance keeps changing as the
 mesh is refined — in nec2c too — and is not a property of the antenna. A 5 m wire
-fed on segment 1 at 29.9 MHz reads 1839 − j1839 / 1244 − j5690 / 746 − j11638 Ω at
+fed on segment 1 at 29.9 MHz reads 1852 − j1838 / 1205 − j5459 / 721 − j10980 Ω at
 11 / 33 / 99 segments (nec2c 3078 − j1554 / 2793 − j8345 / 1701 − j17519). Feed a
 segment in from the end, or model the feed's real geometry. A base-fed monopole on
 `GN 1` is not at a free end and gets no warning (on `GN 0`/`2` the contact is
@@ -477,23 +479,22 @@ network carries no feed, converges and is not caveated; nor is an `NT` with
 `Y12 = 0`, which couples nothing.
 
 A **short piece at a free wire end beside a much longer segment** reads the
-conductance low on Hallén (FND-505): on λ/2 dipoles whose end segment was cut into
+conductance low in the `pulse` basis (FND-505); the default does not, and prints no caveat: on λ/2 dipoles whose end segment was cut into
 a tip piece and the rest, G is 2.4–20 % low, by more the shorter the tip piece,
-where nec2c and `--solver mpie` stay within a few percent. Until the basis is
-redesigned such a deck warns, once per free end, naming the end and the long
+where nec2c and `--solver mpie` stay within a few percent. Under `--hallen-basis pulse`
+such a deck warns, once per free end, naming the end and the long
 segment. The rule reads the deck's own segments, walking in from the tip along
 the straight conductor (across `GW` cards joined end to end, to a bend or a
 junction): a segment `h` long whose near end is `d` from the tip trips it when
 `h/d ≥ 7` and `ln((h/d)/3)·(d + h)/λ ≥ 0.01`, at a sweep's highest frequency
 (`fnec converge` and `--hosts` judge the sweep once there; the main command judges
 each point at its own). The thresholds are empirical — fitted on λ/2 dipoles at
-14 MHz, 0.1–10 mm radii — and go with the fix. Give the two comparable lengths, or
-use `--solver mpie`, which does not warn.
+14 MHz, 0.1–10 mm radii. Give the two comparable lengths, or solve in the default basis.
 
-A **mesh coarser than λ/20** warns on every solver (FND-504): fnec's Hallén and
-MPIE solvers converge slowly on such a mesh — on a λ/2 dipole at 18 segments per
-wavelength both read the conductance 8 % high, and 26 to 32 % high at 6 (against
-nec2c's extrapolated limit). The run warns once when any segment of the deck's own
+A **mesh coarser than λ/20** warns on every solver and in both bases (FND-504): fnec's
+`pulse` basis and its MPIE solver converge slowly on such a mesh — on a λ/2 dipole at 18
+segments per wavelength both read the conductance 8 % high, and 26 to 32 % high at 6
+(against nec2c's extrapolated limit). The run warns once when any segment of the deck's own
 mesh (not Hallén's refined free ends) is longer than λ/20 at the run's highest
 usable frequency — the deck's `FR`, or `--sweep-config`'s list where it replaces
 it — naming the longest segment and the count on its tag that brings it under:
@@ -515,7 +516,8 @@ accepted for backward compatibility and silently ignored.
 Validated result — 51-segment λ/2 dipole, 14.2 MHz:
 
 ```
-79.331456 + j45.036813 Ω  (nec2c: 79.35 + j46.22 Ω; 78.834 + j42.440 before FND-227 refined the free ends)
+79.595712 + j46.379450 Ω  (nec2c: 79.35 + j46.22 Ω on this mesh, 79.71 + j46.74 at 27 times it;
+                           --hallen-basis pulse: 79.331433 + j45.036800 Ω)
 ```
 
 ### `pulse` (EXPERIMENTAL — opt-in only)
@@ -587,8 +589,7 @@ vector and scalar potentials separately. It solves:
   `z = 0` plane is rejected.
 
 On the 51-segment λ/2 dipole the MPIE gives 79.15 + j45.95 Ω, against
-Hallén's 79.33 + j45.04 Ω and nec2c's 79.35 + j46.22 Ω. It is now the most accurate
-solver in fnec: 8.20 + j55.78 Ω on the 5-element Yagi (nec2c 8.17 + j56.54) and
+Hallén's 79.60 + j46.38 Ω and nec2c's 79.35 + j46.22 Ω. It reads 8.20 + j55.78 Ω on the 5-element Yagi (nec2c 8.17 + j56.54) and
 67.44 − j63.68 Ω on a Y-junction (nec2c 67.22 − j63.03; 65.44 − j61.60 before the
 centred feed, FND-224). Until FND-157 it read
 6% low on the dipole, 35 Ω off on the Yagi and 260 Ω off in reactance on the
@@ -726,7 +727,7 @@ Formatting and ordering rules:
 A diagnostic line is always printed after the solve:
 
 ```
-diag: mode=hallen pulse_rhs=Nec2 exec=cpu freq_mhz=14.200000 abs_res=3.456789e-10 rel_res=2.345678e-08 diag_spread=1.000000e0 sin_rel_res=n/a sin_fallback_rel_max=1.000000e-02 route=plain contact=no drive=voltage ground=free gsolver=n/a loads=none fill_exec=cpu solve_exec=cpu rp_exec=none nf_exec=none current_basis=pulse
+diag: mode=hallen pulse_rhs=Nec2 exec=cpu freq_mhz=14.200000 abs_res=3.456789e-10 rel_res=2.345678e-08 diag_spread=1.000000e0 sin_rel_res=n/a sin_fallback_rel_max=1.000000e-02 route=plain contact=no drive=voltage ground=free gsolver=n/a loads=none fill_exec=cpu solve_exec=cpu rp_exec=none nf_exec=none current_basis=linear
 ```
 
 | Field | Description |
@@ -805,8 +806,8 @@ fnec --solver hallen dipole.nec
 
 ```bash
 fnec --exec cpu dipole.nec
-fnec --exec hybrid dipole.nec
-fnec --exec gpu dipole.nec
+fnec --exec hybrid --hallen-basis pulse dipole.nec   # the device solves the pulse basis only
+fnec --exec gpu --hallen-basis pulse dipole.nec
 ```
 
 `cpu` solves a sweep's FR points in parallel (24 points of a 601-segment dipole: 12.2 s sequential, 3.7 s now). `hybrid` adds a GPU lane beside the CPU pool (see the Execution modes notes for when it pays). `gpu` runs the points in turn on the device. When `--exec` is omitted the native profile picks `cpu` or `gpu` from the deck (see the Execution modes notes).
@@ -865,8 +866,14 @@ CPU route became about 12× faster on a 32-thread host (a 1201-segment point 2.8
 it is wrong. Epoch 3 (FND-518): the CPU route no longer forms the normal matrix, 0.169 s →
 0.098 s at 1001 segments and 0.848 s → 0.393 s at 2001, one run each.
 
+A calibration times `--hallen-basis pulse`, the only basis the device solves, so it decides
+only runs that name that basis: a run in the default basis stays on the CPU whatever it
+says. Where the calibration would have picked the device for the deck, the
+`info: exec auto` line adds that `--hallen-basis pulse` solves on the GPU; a missing or
+stale one is not mentioned there (FND-504).
+
 **fnec offers to calibrate.** An interactive run (stdin and stderr both a
-terminal) without `--exec`, of a deck the GPU solves and of at least 100 segments,
+terminal) with `--hallen-basis pulse` and without `--exec`, of a deck the GPU solves and of at least 100 segments,
 asks once when the host has no calibration — or when its GPU, driver or CPU changed
 since the calibration was measured:
 
@@ -988,11 +995,14 @@ deck: a `FEEDPOINTS` block per frequency and the `SWEEP_POINTS` summary, with no
 or `CURRENTS` section (a 3-frequency, 21-segment dipole: 24 lines against 129, FND-403). Each
 point's block ends with `HALLEN_BASIS <basis>`, the basis the worker answered in; a worker
 answering in another basis than the task asked for fails that task (FND-504).
-`--hallen-basis linear` is decided by the workers, not by the controller: a deck the
+The default basis is decided by the workers, not by the controller: a deck the
 linear basis solves (separate conductors, junctions, loops and radius steps, in free space,
 standing on perfect ground, or over perfect or finite ground) is solved there,
 and any other is refused by each worker as that task's error, after the hosts are dialled
-(a worker older than this release refuses `linear` on every deck, in its own words). Field reference and deployment steps:
+(a worker of v0.26.0 or earlier refuses the default basis on every deck in its own words, and the
+controller adds `; the worker is older than this fnec: install the same version on it, or use
+--hallen-basis pulse to keep using it`). With
+`--exec gpu` and no basis named the controller says once that the workers solve on their CPUs. Field reference and deployment steps:
 `docs/worker-deployment.md`.
 
 ### Frequency sweep via external config file
@@ -1082,7 +1092,7 @@ fnec --output-format nec2d dipole.nec > dipole.out
 This writes fnec's answer in the report layout NEC-2's Fortran kernel prints, with the same sections, line for line, column for column. 4nec2 reads only that layout: it rejects nec2c's valid output for the same deck. So this is the output a drop-in replacement for 4nec2's kernel must write (PAR-011). The layout follows NEC-2's own FORMAT statements and is gated against 15 decks that 4nec2 wrote and its kernel solved (`apps/nec-cli/tests/fixtures/par011/`).
 
 **What the report holds.**
-- The numbers are fnec's own: its impedances, currents, fields and power budget. A line before `RUN TIME` names fnec as the solver.
+- The numbers are fnec's own: its impedances, currents, fields and power budget. A line before `RUN TIME` names fnec as the solver, and the Hallén basis it solved in: `… HALLEN/MPIE FORMULATION (LINEAR BASIS), NEC-2D OUTPUT LAYOUT` (FND-504; no basis under `--solver mpie`).
 - fnec does not time the matrix fill and the factorisation separately, so `MATRIX TIMING` prints the point's whole solve as FILL.
 - The `APPROXIMATE INTEGRATION` line repeats NEC-2's default range, which fnec does not use.
 
@@ -1097,7 +1107,7 @@ This writes fnec's answer in the report layout NEC-2's Fortran kernel prints, wi
 
 It is also refused with `--sweep-config`, `--loads-config` and `--hosts`.
 
-Under `--exec gpu`, under `--exec hybrid`'s GPU lane, and without `--exec` on a host whose calibration picks the device, a NEC-2D run may be solved on the GPU (FND-357). Its pattern always runs on the CPU, from the device's currents, because the report prints the field components (E_θ, E_φ) that the device's far-field kernel does not keep; an `info:` line says so, and the `diag:` line reads `solve_exec=gpu rp_exec=cpu`. The device solve is single precision, so a report with any point it solved carries the line `SOLVED ON THE GPU IN SINGLE PRECISION: THE LAST DIGITS PRINTED ARE NOT SIGNIFICANT` before `RUN TIME`. Measured against the CPU report on 2026-12-06 (RX 9070 XT): the feed impedance within 3e-5 relative at 2401 segments (1e-5 at 1201, 2e-6 or less on the PAR-011 fixtures), the currents within 1e-4 of the largest current, a field that is zero by symmetry printing about 5e-7 of the largest field where the CPU prints about 1e-9. `--exec cpu` gives the CPU's digits.
+Under `--exec gpu`, under `--exec hybrid`'s GPU lane, and without `--exec` on a host whose calibration picks the device, a NEC-2D run with `--hallen-basis pulse` may be solved on the GPU (FND-357); in the default basis it is solved on the CPU. Its pattern always runs on the CPU, from the device's currents, because the report prints the field components (E_θ, E_φ) that the device's far-field kernel does not keep; an `info:` line says so, and the `diag:` line reads `solve_exec=gpu rp_exec=cpu`. The device solve is single precision, so a report with any point it solved carries the line `SOLVED ON THE GPU IN SINGLE PRECISION: THE LAST DIGITS PRINTED ARE NOT SIGNIFICANT` before `RUN TIME`. Measured against the CPU report on 2026-12-06 (RX 9070 XT): the feed impedance within 3e-5 relative at 2401 segments (1e-5 at 1201, 2e-6 or less on the PAR-011 fixtures), the currents within 1e-4 of the largest current, a field that is zero by symmetry printing about 5e-7 of the largest field where the CPU prints about 1e-9. `--exec cpu` gives the CPU's digits.
 
 It is refused with `--ground-solver sommerfeld` over a finite ground (FND-286). That correction adds the surface wave to the feedpoint impedance only. NEC-2 derives the feed row's impedance from V and I, and the report's currents, power and pattern come from the uncorrected solve, so no block printed from that run would be consistent. For the corrected impedance use `--output-format text` or `json`. For a NEC-2D report that includes the surface wave use `--solver mpie`, which models it in the whole solve. Over free space or a perfect ground the flag requests nothing, and the report prints.
 
@@ -1471,7 +1481,7 @@ Quick reference:
 | GN type 2 | Partial | Aliases the GN 0 path by default; the true Sommerfeld surface wave comes from `--ground-solver sommerfeld` (feedpoint Z of a straight wire whose segments are no longer than their height; caveated below 0.01 λ, FND-325) or `--solver mpie` (currents and patterns, any geometry above ground) |
 | GN fields | — | Read by position, `GN I1 I2 I3 I4 F1 F2 F3 F4 F5 F6` (FND-283). A radial-wire screen (`I2` ≠ 0) over `GN 0` or `GN 2` is refused — nec2c's currents change with it and fnec does not model one; over `GN 1`/`GN -1` it is ignored with a warning, as nec2c ignores it. A finite `GN 0` or `GN 2` with F1 = F2 = 0 names no medium, and takes average ground (ε_r 13, σ 0.005 S/m) with a warning, where nec2c computes NAN; `--output-format nec2d` prints the same medium the solve uses (FND-338). `I3`/`I4` (never read by NEC-2) and a second medium in `F3`–`F6` (read only by `RP` modes 2/3/5/6) are ignored with a warning |
 | EX type 0 | Full | Applied-field voltage-gap source, on every solver path. I4's units digit 1 prints the input impedance over a sweep, normalized to F3 (`INPUT_IMPEDANCE`, FND-309); 2–9 are refused |
-| EX type 1 | Partial | Incident plane wave, linear polarization — solves on `--solver hallen` (receiving antenna → induced currents, no feedpoint), in both Hallén bases (`--hallen-basis linear`: junctions, loops and radius steps included, which rest on identity tests under a wave; experimental), including degree-2 junctioned geometry, and degree-3+ junctions and closed loops on the section graph (FND-162 stage 5; loads included, FND-197); in free space and over perfect or finite ground, with the ground-reflected wave (FND-170; `--ground-solver sommerfeld` does not apply to a receive solve, and says so), including wires touching perfect ground — from below the ground plane refused. `--solver pulse` fails fast |
+| EX type 1 | Partial | Incident plane wave, linear polarization — solves on `--solver hallen` (receiving antenna → induced currents, no feedpoint), in both Hallén bases (the default, `linear`: junctions, loops and radius steps included, which rest on identity tests under a wave), including degree-2 junctioned geometry, and degree-3+ junctions and closed loops on the section graph (FND-162 stage 5; loads included, FND-197); in free space and over perfect or finite ground, with the ground-reflected wave (FND-170; `--ground-solver sommerfeld` does not apply to a receive solve, and says so), including wires touching perfect ground — from below the ground plane refused. `--solver pulse` fails fast |
 | EX type 2 | Partial | Incident plane wave, right-hand elliptic; solves on `--solver hallen` via the complex polarization vector |
 | EX type 3 | Partial | Incident plane wave, left-hand elliptic (type 2 with opposite handedness). The legacy `--ex3-i4-mode` flag is an obsolete no-op |
 | EX type 4 | Partial | Current source — solves on `--solver hallen`, forcing the specified current and reporting `Z = V/i0`; degree-2 junctions included, and degree-3+ junctions and loops on the section graph (the unit-gap solve scaled to `i0`, FND-162 stage 5) |
@@ -1527,9 +1537,9 @@ Validated against nec2c: `TL 1 26 2 26 50.0 0.1` across two λ/2 dipoles 1 m apa
 ## Notes
 
 - Multi-source decks (multiple `EX` cards) are supported; one output line per source.
-- The Hallén solver handles collinear, bent, and degree-2 junctioned geometry, and degree-3+ (T/Y) junctions and closed loops on its section graph when the deck is in scope (voltage or current sources, lumped loads and `TL`/`NT` networks allowed, perfect-ground contact through the image problem — see `hallen` above). A straight run one segment long is solved in three pieces (FND-504), with a warning in the `pulse` basis. Only a run under 3 µm stays whole: a junction or loop with one is *refused* (FND-251), naming the run and `--solver mpie` where the MPIE takes the deck, and a bent conductor with one solves with a caveat that none of its bends is modelled. `--allow-noncollinear-hallen` and `--ex3-i4-mode` are obsolete no-ops kept for backward compatibility.
+- The Hallén solver handles collinear, bent, and degree-2 junctioned geometry, and degree-3+ (T/Y) junctions and closed loops on its section graph when the deck is in scope (voltage or current sources, lumped loads and `TL`/`NT` networks allowed, perfect-ground contact through the image problem — see `hallen` above). A straight run one segment long is solved in three pieces (FND-504), with a warning in the `pulse` basis. Only a run under 3 µm stays whole: a junction or loop with one is *refused* (FND-251), naming the run and `--solver mpie` where the MPIE takes the deck; a bent conductor with one is refused in the default basis, and in `pulse` solves with a caveat that none of its bends is modelled. `--allow-noncollinear-hallen` and `--ex3-i4-mode` are obsolete no-ops kept for backward compatibility.
 - `EX` type 0 is implemented on every solver path. Types 1–5 solve on `--solver hallen`; the plane-wave types (1, 2, 3) produce induced currents for a receiving antenna rather than a feedpoint impedance. See the card table above for the per-type geometry limits.
 - `--exec cpu` and `--exec hybrid` solve FR points in parallel and keep the report in frequency order. Per-point warnings on stderr are whole lines but arrive in completion order; each `diag:` line names its `freq_mhz`. `RAYON_NUM_THREADS=1` restores a sequential sweep and one-thread kernels inside each point. A point's own kernels (the fill and the LU, from 128 segments, FND-404) share the pool with the sweep's points: a thread waiting on one may work on another point meanwhile, so a point's printed time (`--bench`, the NEC-2D `FILL=` line) is wall time and can include work done for another point, not the point's CPU time. Each point in flight holds its own matrices — up to about 7 × 16·N² bytes for N segments (measured per solver, re-measured 2026-12-06 with the threaded kernels and unchanged; the sinusoidal solver is the heaviest) — so the points in flight are also bounded by memory (FND-187): half of what the host and the process's cgroup leave available (Linux), which can cap `RAYON_NUM_THREADS` too. When it does, an `info:` line says how many points run at a time and why. `FNEC_SWEEP_MEMORY_BUDGET_MB` sets the budget explicitly in whole megabytes (a large value lifts it; `0` solves one point at a time); a value that is not a whole number, or not Unicode, is warned about and the sweep is budgeted as if the variable were unset (FND-437); a single-point run and `--exec gpu` are not budgeted in flight. A sweep is also printed a batch at a time (FND-332): it solves as many frequencies as the budget leaves room for beside the points in flight (at least the points in flight), prints them in frequency order, drops their tables and goes on, so its memory does not grow with the number of frequencies. `--output-format nec2d` still builds one report and is capped instead (above). The lines that need every point (the device count, the surface-wave note, the residual and negative-resistance caveats) are printed after the last point. A run that dies part way (an allocation failure, a panic, a closed pipe) leaves the blocks already printed on stdout and no closing `SWEEP_POINTS` section, with a non-zero status: check the status before trusting a short sweep. Independently of the sweep, the observation points of all the deck's `RP`, `NE` and `NH` cards together are limited to 1 000 000 per frequency (each card is limited to the same number), because every frequency point builds all their tables at once (FND-332); a deck over the limit is refused before solving.
-- **Without `--exec`, the deck picks the CPU or the GPU.** A free-space, voltage-driven Hallén deck that stamps nothing into the matrix at any run frequency — no `TL`/`NT` network, no Laplace load, no `LD` with a non-zero value (an `LD` that stamps zero is no load, FND-297 a) — on the plain basis (no bend, junction or loop), goes to the GPU when it solves at least **this host's crossover** in segments (its own plus two per free wire end), measured by `fnec calibrate` (below), when the calibration was measured on this host's GPU, driver and CPU. **Without a calibration the pick is the CPU**, and the `info:` line says to run `fnec calibrate`: the crossover is the device's start-up and per-point cost against the CPU's N³ solve, so it belongs to the card, its driver and the CPU beside it — on the project's RTX 2080 Ti beside a Ryzen 9 3900X it is about 600 segments, on a GTX 1080 Ti it was about 500, and on an integrated GPU the device may never win. A wrong threshold only costs time; an unmeasured one would be a guess. Everything else stays on the CPU, as do distributed (`--hosts`) runs: a worker is told `gpu` only when you pass it. An `--output-format nec2d` run is picked like any other; on the device its pattern runs on the CPU (see *NEC-2D output*). One `info: exec auto: selected_exec=… (reason)` line says what was picked and why. The device solve is f32, residual-checked and within 2 Ω of the CPU (measured ≤ 0.002 Ω on dipoles up to 3001 segments), so its trailing digits differ from a CPU run; `--exec cpu` gives the CPU's.
+- **Without `--exec`, a run in the default basis solves on the CPU** (`info: exec auto: selected_exec=cpu (the default basis `linear` runs on the CPU)`; FND-504). **With `--hallen-basis pulse` the deck picks the CPU or the GPU.** A free-space, voltage-driven Hallén deck that stamps nothing into the matrix at any run frequency — no `TL`/`NT` network, no Laplace load, no `LD` with a non-zero value (an `LD` that stamps zero is no load, FND-297 a) — on the plain basis (no bend, junction or loop), goes to the GPU when it solves at least **this host's crossover** in segments (its own plus two per free wire end), measured by `fnec calibrate` (below), when the calibration was measured on this host's GPU, driver and CPU. **Without a calibration the pick is the CPU**, and the `info:` line says to run `fnec calibrate`: the crossover is the device's start-up and per-point cost against the CPU's N³ solve, so it belongs to the card, its driver and the CPU beside it — on the project's RTX 2080 Ti beside a Ryzen 9 3900X it is about 600 segments, on a GTX 1080 Ti it was about 500, and on an integrated GPU the device may never win. A wrong threshold only costs time; an unmeasured one would be a guess. Everything else stays on the CPU, as do distributed (`--hosts`) runs: a worker is told `gpu` only when you pass it. An `--output-format nec2d` run is picked like any other; on the device its pattern runs on the CPU (see *NEC-2D output*). One `info: exec auto: selected_exec=… (reason)` line says what was picked and why. The device solve is f32, residual-checked and within 2 Ω of the CPU (measured ≤ 0.002 Ω on dipoles up to 3001 segments), so its trailing digits differ from a CPU run; `--exec cpu` gives the CPU's.
 - The `exec=` field of each `diag:` line says what solved that point: `gpu` when the device did, `gpu(cpu-fallback)` when an `--exec gpu` point fell back (each fallback prints its reason). A GPU sweep ends with `info: k of M sweep points solved on the GPU`.
 - **`--exec hybrid` runs a GPU lane beside the CPU pool.** One thread solves points on the GPU while every CPU worker solves points on the CPU, all taking the next point from one counter; each point's `exec=` says which (`gpu` or `cpu`), and the run ends with `k of M sweep points solved on the GPU`. `--exec hybrid` says nothing about a deck below the crossover (its lane is additive: it takes points the CPU pool would otherwise queue), and a sentence about a device point — the pattern fallback, a declined device solve — names the request (`--exec hybrid (GPU lane)`, `exec auto`, `--exec gpu`) rather than `--exec gpu` whatever you typed (FND-358). The lane opens for a deck the GPU solves when a hardware GPU is present and the system fits; otherwise one `info:` line says why and the run is CPU-only. If a GPU point comes back from the CPU (a lost device, FND-190), the lane stops and the rest runs on the CPU. **When it pays, measured** (GTX 1080 Ti, 24 threads): on long sweeps, points ≫ threads, by 9–13 % over the better of `cpu` and `gpu` (200 points: 401 segments 2.66 s against `cpu` 2.92 s; 601 segments 14.9 s against `gpu` 17.2 s). On a sweep with no more points than CPU threads it does **not**: every CPU worker takes a point at once and the GPU lane is starved — 24 points of 801 segments took 10.3 s against `gpu` 3.8 s. So the automatic pick never chooses it; it is for long sweeps near the CPU/GPU crossover. A scheduler that predicts each lane's per-point time would fix the short-sweep case and is not built.
