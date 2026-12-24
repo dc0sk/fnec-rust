@@ -799,18 +799,21 @@ EN
 """
 
 
-#: A wire with two arms at its top: a junction of three wires.
-JUNCTION = TWO_PARALLEL_WIRES.replace("Two parallel wires, the first fed", "A T").replace(
+#: A bent wire whose middle piece is one segment long. (No T here: a T-shaped antenna in
+#: the linear basis is the Hallen gate's to solve first.)
+ONE_SEGMENT_PIECE = TWO_PARALLEL_WIRES.replace(
+    "Two parallel wires, the first fed", "One segment between two bends"
+).replace(
     "GW 2 51 2.0 0.0 -5.0 2.0 0.0 5.0 0.001",
-    "GW 2 9 0.0 0.0 5.0 1.5 0.0 5.0 0.001\nGW 3 9 0.0 0.0 5.0 -1.5 0.0 5.0 0.001",
+    "GW 2 1 0.0 0.0 5.0 0.5 0.0 5.0 0.001\nGW 3 9 0.5 0.0 5.0 0.5 0.0 3.0 0.001",
 )
 
 
 def test_the_linear_hallen_basis_solves_separate_wires_and_refuses_others_by_route():
     """FND-504 (PR 6): ``hallen_basis="linear"`` reaches the Hallén session, which
     solves separate conductors in free space (PR 9c; these are straight) and says so, with a
-    number that is not the pulse basis's, their loads included (PR 7); a junction is refused
-    naming its route."""
+    number that is not the pulse basis's, their loads included (PR 7); a one-segment
+    piece between two bends is refused naming its route."""
     lin = fnec_py.solve_deck_str(DIPOLE_14MHZ, hallen_basis="linear")
     pulse = fnec_py.solve_deck_str(DIPOLE_14MHZ)
     assert lin["hallen_basis"] == "linear"
@@ -840,10 +843,10 @@ def test_the_linear_hallen_basis_solves_separate_wires_and_refuses_others_by_rou
     assert abs(pair["z_re"] - alone["z_re"]) > 10, f"{pair} against {alone}"
     currents = fnec_py.solve_currents_deck_str(TWO_PARALLEL_WIRES, hallen_basis="linear")
     assert currents["hallen_basis"] == "linear"
-    with pytest.raises(RuntimeError, match=r"\(section-graph\)"):
-        fnec_py.solve_deck_str(JUNCTION, hallen_basis="linear")
-    with pytest.raises(RuntimeError, match=r"\(section-graph\)"):
-        fnec_py.solve_currents_deck_str(JUNCTION, hallen_basis="linear")
+    with pytest.raises(RuntimeError, match=r"\(one-segment-section\)"):
+        fnec_py.solve_deck_str(ONE_SEGMENT_PIECE, hallen_basis="linear")
+    with pytest.raises(RuntimeError, match=r"\(one-segment-section\)"):
+        fnec_py.solve_currents_deck_str(ONE_SEGMENT_PIECE, hallen_basis="linear")
 
 
 def test_the_linear_hallen_basis_solves_a_receive_deck():
@@ -860,6 +863,34 @@ def test_the_linear_hallen_basis_solves_a_receive_deck():
     want = RECEIVE_NEC2C[26]
     off = {name: abs(v[26] - want) / abs(want) for name, v in i.items()}
     assert off["linear"] < off["pulse"] < 0.05, off
+
+
+#: Two Y-shaped nodes 4 mm apart on 1 mm wire, the bar between them in 0.13 mm pieces.
+SHORT_BAR = """\
+CE
+GW 1 90 4.63621222 0 -2.67671838 0 0 0 0.001
+GW 2 90 -4.63621222 0 -2.67671838 0 0 0 0.001
+GW 3 30 0 0 0 0 0 0.004 0.001
+GW 4 75 0 0 0.004 3.70896978 0 2.1453747 0.001
+GW 5 75 0 0 0.004 -3.70896978 0 2.1453747 0.001
+GE 0
+EX 0 1 54 0 1 0
+FR 0 1 0 0 14 0
+EN
+"""
+
+
+def test_a_nearly_singular_linear_solve_warns():
+    """PR 9h: the linear basis says when its system on a junction is nearly singular, where
+    the numbers look plausible; the pulse basis has no such figure."""
+
+    def said(basis):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            fnec_py.solve_deck_str(SHORT_BAR, hallen_basis=basis)
+        return sum("nearly singular" in str(w.message) for w in caught)
+
+    assert (said("linear"), said("pulse")) == (1, 0)
 
 
 def test_an_explicit_pulse_basis_is_the_default_exactly():

@@ -322,6 +322,9 @@ pub(super) struct FrequencySolveResult {
     /// (judged by `--sin-fallback-rel-max`) and the pulse and continuity bases
     /// (printed, not judged).
     pub(super) hallen_rel_res: Option<f64>,
+    /// The pivot ratio of this point's linear solve on the section graph, for
+    /// `validate::pivot_ratio_caveat`; `None` for every other route (PR 9h).
+    pub(super) hallen_pivot_ratio: Option<f64>,
     /// The Hallén basis this point answered in, confirmed against the one asked
     /// for (FND-504); `None` for a solver with no Hallén basis.
     pub(super) hallen_basis: Option<ConfirmedBasis>,
@@ -1734,6 +1737,7 @@ pub(crate) fn probe_feedpoints(
     // solve, as the main command refuses it.
     let threshold = nec_solver::validate::residual_caveat_threshold()?;
     let mut worst_rel: Option<f64> = None;
+    let mut worst_pivot: Option<f64> = None;
     let mut points = Vec::with_capacity(freqs.len());
     let freqs_all = freqs.clone();
     for freq_hz in freqs {
@@ -1771,6 +1775,8 @@ pub(crate) fn probe_feedpoints(
             eprintln!("{}warning: {w}", cfg.stderr_prefix);
         }
         worst_rel = nec_solver::validate::worst_residual(worst_rel, solved.hallen_rel_res);
+        worst_pivot =
+            nec_solver::validate::worst_pivot_ratio(worst_pivot, solved.hallen_pivot_ratio);
         let feedpoints = match solved.report {
             PointOutput::Tables(point) => point.rows.clone(),
             PointOutput::Text(_) => {
@@ -1802,10 +1808,8 @@ pub(crate) fn probe_feedpoints(
             eprintln!("{}warning: {w}", cfg.stderr_prefix);
         }
     }
-    // FND-302 once per probe, at its worst point, as the main command does per run.
-    if let Some(w) =
-        worst_rel.and_then(|rel| nec_solver::validate::residual_caveat_at(rel, threshold))
-    {
+    // Once per probe, at its worst point, as the main command does per run (FND-302).
+    for w in nec_solver::validate::solved_system_caveats(worst_rel, threshold, worst_pivot) {
         eprintln!("{}warning: {w}", cfg.stderr_prefix);
     }
     Ok(points)
@@ -2227,6 +2231,7 @@ pub(super) fn solve_frequency_point(
     let mut sin_rel_res: Option<f64> = None;
     // Set by the current-source path: the solved port voltage V (feedpoint Z=V/i0).
     let mut current_source_port: Option<Complex64> = None;
+    let mut hallen_pivot_ratio: Option<f64> = None;
 
     // The current each source delivers where it differs from its wire current: a
     // driven segment that is also a TL/NT port feeds the network in parallel.
@@ -2325,6 +2330,7 @@ pub(super) fn solve_frequency_point(
                     diag_spread = matrix_diagonal_spread(&z_mat);
                 }
                 current_source_port = routed.port_voltage;
+                hallen_pivot_ratio = routed.pivot_ratio;
                 network_branch.clone_from(&routed.network_branch);
                 // Computed by the session against the system it solved, corner term
                 // included (FND-302); `None` where the route computes none, which
@@ -2914,6 +2920,7 @@ pub(super) fn solve_frequency_point(
         .map(|((_, r), _)| r);
     Ok(FrequencySolveResult {
         hallen_rel_res,
+        hallen_pivot_ratio,
         report,
         diag_line,
         bench,

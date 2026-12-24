@@ -87,9 +87,11 @@ impl SectionGraph {
     /// Whether this geometry needs the graph at all: a node of degree ≥ 3, or a
     /// cycle. Anything else is a set of chains, which the path solve handles.
     pub fn has_junction_or_loop(&self) -> bool {
-        if self.nodes.iter().any(|n| n.ends.len() >= 3) {
-            return true;
-        }
+        self.nodes.iter().any(|n| n.ends.len() >= 3) || self.has_loop()
+    }
+
+    /// Whether the sections close a loop, junctions on it or not.
+    pub fn has_loop(&self) -> bool {
         // A cycle: sections − (nodes − components) > 0. With every node of
         // degree ≤ 2 a component is a chain or a ring; a ring has no free end.
         let mut parent: Vec<usize> = (0..self.nodes.len()).collect();
@@ -114,6 +116,25 @@ impl SectionGraph {
         false
     }
 
+    /// The piece at a section's end `(section, at_end)`, and its sign along the section.
+    pub(crate) fn end_piece(&self, (sec, at_end): (usize, bool)) -> (usize, f64) {
+        let s = &self.sections[sec];
+        let i = if at_end { s.segs.len() - 1 } else { 0 };
+        (s.segs[i], s.signs[i])
+    }
+
+    /// How far the radii of the pieces that meet at `node` are apart (m).
+    pub(crate) fn radius_spread(&self, node: usize, segs: &[Segment]) -> f64 {
+        let radii = self.nodes[node]
+            .ends
+            .iter()
+            .map(|&e| segs[self.end_piece(e).0].radius);
+        let (lo, hi) = radii.fold((f64::INFINITY, 0.0_f64), |(lo, hi), a| {
+            (lo.min(a), hi.max(a))
+        });
+        hi - lo
+    }
+
     /// Whether two sections meet where the wire's radius changes: a node of
     /// degree 2 whose two end segments differ in radius by the builder's own
     /// tolerance — the test that made it a node ([`section_graph`]'s `continues`).
@@ -124,19 +145,16 @@ impl SectionGraph {
     /// current jump instead. The graph's node rows keep the current continuous and
     /// the scalar potential equal.
     pub fn has_radius_step(&self, segs: &[Segment]) -> bool {
-        let end_seg = |&(sec, at_end): &(usize, bool)| {
-            let s = &self.sections[sec].segs;
-            if at_end {
-                s[s.len() - 1]
-            } else {
-                s[0]
-            }
-        };
-        self.nodes.iter().any(|n| {
-            n.ends.len() == 2
-                && (segs[end_seg(&n.ends[0])].radius - segs[end_seg(&n.ends[1])].radius).abs()
-                    >= JUNCTION_TOL_M
-        })
+        (0..self.nodes.len())
+            .any(|n| self.nodes[n].ends.len() == 2 && self.radius_spread(n, segs) >= JUNCTION_TOL_M)
+    }
+
+    /// The number of nodes where wires of different radius meet, junctions included: the
+    /// linear basis has no reference value for any of them ([`crate::validate`]).
+    pub(crate) fn unequal_radii(&self, segs: &[Segment]) -> usize {
+        (0..self.nodes.len())
+            .filter(|&n| self.radius_spread(n, segs) >= JUNCTION_TOL_M)
+            .count()
     }
 }
 

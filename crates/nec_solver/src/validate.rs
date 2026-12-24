@@ -1366,6 +1366,55 @@ pub fn residual_caveat(rel: f64) -> Option<String> {
     residual_caveat_at(rel, HALLEN_REL_RESIDUAL_CAVEAT)
 }
 
+/// The pivot ratio ([`crate::HallenRouted::pivot_ratio`]) below which
+/// [`pivot_ratio_caveat`] speaks. Healthy antennas, junctions of up to 12 arms, loops and
+/// radius steps included, read 7.7e-3 to 0.13; a 4 mm bar between two junctions reads
+/// 5.6e-5 in pieces of 0.22 mm, 1.0e-7 at 0.13 mm, where a change that should move nothing
+/// moves the currents by 1e-5, and 3.6e-12 at 0.074 mm, where it moves them by half while
+/// `Z` stays plausible (PR 9h).
+pub const LINEAR_PIVOT_RATIO_CAVEAT: f64 = 1e-6;
+
+/// The caveat for a linear-basis solve on the section graph whose pivots span more than
+/// [`LINEAR_PIVOT_RATIO_CAVEAT`] allows, or `None`. The residual cannot say it: an
+/// elimination satisfies its equations whatever its answer is worth. `NaN` is caveated.
+pub fn pivot_ratio_caveat(ratio: f64) -> Option<String> {
+    if ratio >= LINEAR_PIVOT_RATIO_CAVEAT {
+        return None;
+    }
+    Some(format!(
+        "the linear system is nearly singular; a section's pieces are probably far shorter \
+         than the wire radius (smallest over largest pivot {ratio:.1e}, below \
+         {LINEAR_PIVOT_RATIO_CAVEAT:.0e}): the currents and the feedpoint impedance can be \
+         wrong though they look plausible (FND-504)"
+    ))
+}
+
+/// The caveats about how well a Hallén system was solved, for a run's worst relative
+/// residual `rel` against `threshold` ([`residual_caveat_at`]) and its worst pivot ratio
+/// ([`pivot_ratio_caveat`]), each `None` where no route of the run has one. The one list
+/// for the CLI's run and probe, the worker and the bindings. The GUI solves in the pulse
+/// basis, which has no pivot ratio, and asks for the residual's alone.
+pub fn solved_system_caveats(
+    rel: Option<f64>,
+    threshold: f64,
+    pivot_ratio: Option<f64>,
+) -> Vec<String> {
+    rel.and_then(|rel| residual_caveat_at(rel, threshold))
+        .into_iter()
+        .chain(pivot_ratio.and_then(pivot_ratio_caveat))
+        .collect()
+}
+
+/// The worse of a run's pivot ratio so far and the next point's: the smaller, `NaN` the
+/// worst there is. `None` (a point whose route has none) changes nothing.
+pub fn worst_pivot_ratio(acc: Option<f64>, next: Option<f64>) -> Option<f64> {
+    match (acc, next) {
+        (Some(a), Some(r)) if a.is_nan() || a <= r => Some(a),
+        (_, Some(r)) => Some(r),
+        (a, None) => a,
+    }
+}
+
 /// The worse of a run's residual so far and the next point's, for a run's one
 /// FND-302 line. `NaN` is the worst there is: it is kept once seen, and taken
 /// when it arrives. `None` (a point with no judged residual) changes nothing.
@@ -1574,8 +1623,49 @@ pub fn hallen_geometry_caveats(
         ));
         out.extend(short_free_end_warnings(deck, freq_hz, remedies.mpie));
     }
+    out.extend(unreferenced_graph_caveats(deck, segs, basis));
     if let Some(w) = low_finite_ground_warning(segs, ground, freq_hz, surface_wave_modelled) {
         out.push(with_low_ground_remedies(w, deck, segs, freq_hz, remedies));
+    }
+    out
+}
+
+/// What the linear basis solves without a trusted value to compare it with (FND-504,
+/// PR 9h): a closed loop, and a place where wires of different radius meet, a junction of
+/// unequal wires included. Both rest on exact self-checks and on convergence. Said once
+/// each; a plain junction, a chain and every pulse solve say nothing.
+///
+/// Asked of the graph the solve takes, so a merged step under
+/// [`crate::hallen_session::JUNCTION_TOL_M`] is silent.
+fn unreferenced_graph_caveats(
+    deck: &NecDeck,
+    segs: &[Segment],
+    basis: crate::HallenBasis,
+) -> Vec<String> {
+    // A graph this basis refuses is not one it solves.
+    if basis != crate::HallenBasis::Linear
+        || !crate::hallen_session::takes_graph(deck, segs)
+        || crate::hallen_session::linear_unimplemented(deck, segs).is_some()
+    {
+        return Vec::new();
+    }
+    let Some(graph) = crate::section_graph::build_section_graph(segs) else {
+        return Vec::new();
+    };
+    let label = |what: &str, kind: &str| {
+        format!(
+            "the linear basis solves {what}, but no trusted reference value exists for \
+             {kind}: it rests on exact self-checks and convergence only (FND-504)"
+        )
+    };
+    let mut out = Vec::new();
+    if graph.has_loop() {
+        out.push(label("this closed loop", "loops"));
+    }
+    match graph.unequal_radii(segs) {
+        0 => {}
+        1 => out.push(label("this radius step", "radius steps")),
+        _ => out.push(label("these radius steps", "radius steps")),
     }
     out
 }
@@ -2254,6 +2344,7 @@ pub fn hallen_geometry_caveats_swept(
     {
         out.extend(short_free_end_warnings(deck, f, remedies.mpie));
     }
+    out.extend(unreferenced_graph_caveats(deck, segs, basis));
     if let Some(w) = low_ground_caveat_swept(
         deck,
         segs,
@@ -5249,6 +5340,149 @@ mod short_tip_basis_tests {
             assert_eq!(joined(l), 0, "{l:?}");
             assert_eq!(p.len() - l.len(), 1, "only that one goes: {p:?} {l:?}");
         }
+    }
+
+    /// The caveats of `deck` in `basis`, for one frequency and for a sweep.
+    fn both(src: &str, basis: crate::HallenBasis) -> [Vec<String>; 2] {
+        let (deck, segs) = deck_and_segs(src);
+        let ground = crate::ground_model_from_deck(&deck);
+        let r = SolverContext::cli_hallen().remedies();
+        [
+            hallen_geometry_caveats(&deck, &segs, &[], &ground, 14e6, false, r, basis),
+            hallen_geometry_caveats_swept(
+                &deck,
+                &segs,
+                &[],
+                &ground,
+                &[13e6, 14e6],
+                false,
+                r,
+                basis,
+            ),
+        ]
+    }
+
+    /// The label of an antenna the linear basis has no reference value for (PR 9h): the
+    /// kinds named, once each, in both producers alike.
+    fn unreferenced(src: &str, basis: crate::HallenBasis) -> Vec<&'static str> {
+        let [at, swept] = both(src, basis).map(|all| {
+            let labels: Vec<String> = all
+                .into_iter()
+                .filter(|w| w.contains("no trusted reference value exists"))
+                .collect();
+            labels
+        });
+        assert_eq!(at, swept);
+        let kinds = ["this closed loop", "this radius step", "these radius steps"];
+        let of = |w: &String| {
+            let kind = kinds
+                .iter()
+                .find(|k| w.contains(&format!("solves {k}, but")));
+            *kind.expect("a known label")
+        };
+        at.iter().map(of).collect()
+    }
+
+    /// Which nodes and loops carry the label, and that a deck the basis refuses does not:
+    /// a loop; a step along one wire; a junction of unequal wires, which has no node of two
+    /// ends of different radius; a loop with a step; nothing at a plain junction, at a step
+    /// under the junction tolerance, over ground, under a wave, or in pulse. Nothing is
+    /// solved.
+    #[test]
+    fn the_unreferenced_label_is_on_loops_and_on_unequal_radii_only() {
+        let deck = |gws: &str| format!("CE\n{gws}GE 0\nEX 0 1 3 0 1 0\nFR 0 1 0 0 14 0\nEN\n");
+        let y = |r: &str| {
+            deck(&format!(
+                "GW 1 6 0 0 -5 0 0 0 0.001\nGW 2 6 0 0 0 4 0 3 0.001\n\
+                 GW 3 6 0 0 0 -4 0 2 {r}\n"
+            ))
+        };
+        let wire = |r: &str| {
+            deck(&format!(
+                "GW 1 7 0 0 -5 0 0 0 0.001\nGW 2 7 0 0 0 0 0 5 {r}\n"
+            ))
+        };
+        let ring = |r: &str| {
+            deck(&format!(
+                "GW 1 5 0 0 0 4 0 0 0.001\nGW 2 5 4 0 0 2 0 5 0.001\nGW 3 5 2 0 5 0 0 0 {r}\n"
+            ))
+        };
+        let taper =
+            deck("GW 1 7 0 0 -5 0 0 0 0.001\nGW 2 7 0 0 0 0 0 3 0.002\nGW 3 3 0 0 3 0 0 5 0.003\n");
+        for (src, want) in [
+            (y("0.001"), vec![]),
+            (y("0.002"), vec!["this radius step"]),
+            (wire("0.001"), vec![]),
+            (wire("0.0010005"), vec![]),
+            (wire("0.002"), vec!["this radius step"]),
+            (ring("0.001"), vec!["this closed loop"]),
+            (
+                ring("0.002"),
+                vec!["this closed loop", "these radius steps"],
+            ),
+            (taper, vec!["these radius steps"]),
+        ] {
+            let got = unreferenced(&src, crate::HallenBasis::Linear);
+            assert_eq!(got, want, "{src}");
+            assert!(unreferenced(&src, crate::HallenBasis::Pulse).is_empty());
+            for refused in [
+                src.replace("GE 0", "GM 0 0 0 0 0 0 0 9 0\nGE 0\nGN 1"),
+                src.replace("EX 0 1 3 0 1 0", "EX 1 1 1 0 45 0 0"),
+            ] {
+                let got = unreferenced(&refused, crate::HallenBasis::Linear);
+                assert!(got.is_empty(), "{refused}: {got:?}");
+            }
+        }
+    }
+
+    /// Of every committed deck of the gate and of the development antennas, the label is on
+    /// these alone, and no other caveat came or went with the graph route: the linear list
+    /// is the pulse list without the pulse rows' own and with the label. Nothing is solved,
+    /// the reserved rows included.
+    #[test]
+    fn the_unreferenced_label_is_on_the_listed_decks_only() {
+        let data =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/nec-cli/tests/data");
+        let mut seen = std::collections::BTreeMap::new();
+        let mut asked = 0;
+        for dir in ["hallen-gate/decks", "hallen-dev/decks"] {
+            for f in std::fs::read_dir(data.join(dir)).expect("decks") {
+                let path = f.expect("an entry").path();
+                let src = std::fs::read_to_string(&path).expect("a deck");
+                asked += 1;
+                let labels = unreferenced(&src, crate::HallenBasis::Linear);
+                let pulse = both(&src, crate::HallenBasis::Pulse);
+                for (p, l) in pulse.iter().zip(&both(&src, crate::HallenBasis::Linear)) {
+                    let rest = |w: &&String| {
+                        !["FND-278", "FND-505", "no trusted reference value exists"]
+                            .iter()
+                            .any(|id| w.contains(id))
+                    };
+                    let (p, l): (Vec<_>, Vec<_>) = (
+                        p.iter().filter(rest).collect(),
+                        l.iter().filter(rest).collect(),
+                    );
+                    assert_eq!(p, l, "{}", path.display());
+                }
+                if !labels.is_empty() {
+                    let stem = path.file_stem().expect("a name").to_string_lossy();
+                    let family = stem.split('.').next().expect("a family").to_string();
+                    let was = seen.insert(family.clone(), labels.clone());
+                    assert!(was.is_none_or(|w| w == labels), "{family}");
+                }
+            }
+        }
+        assert!(asked > 200, "{asked} decks");
+        let want = [
+            ("DQ", vec!["this closed loop"]),
+            ("DQ-r", vec!["this closed loop"]),
+            ("DS", vec!["this radius step"]),
+            ("F17", vec!["these radius steps"]),
+        ];
+        assert_eq!(
+            seen.into_iter().collect::<Vec<_>>(),
+            want.map(|(f, l)| (f.to_string(), l)).to_vec()
+        );
     }
 
     /// The short-tip caveat on a bent path (#796) is the pulse basis's too (D6): a tip

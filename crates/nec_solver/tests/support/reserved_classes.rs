@@ -18,14 +18,14 @@
 
 /// Row class, and the slug its rows refuse with in the linear basis, or `None` once
 /// their route solves (`ground-contact`, PR 9b; `array`, 9c; the grounds, 9d;
-/// `plane-wave`, 9e).
+/// `plane-wave`, 9e; `junction` and `radius-step`, 9h: every one of them now).
 pub const RESERVED_CLASSES: &[(&str, Option<&str>)] = &[
     ("plane-wave", None),
     ("ground-contact", None),
     ("ground-image", None),
     ("ground-finite", None),
-    ("junction", Some("section-graph")),
-    ("radius-step", Some("section-graph")),
+    ("junction", None),
+    ("radius-step", None),
     ("array", None),
 ];
 

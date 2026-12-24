@@ -149,7 +149,7 @@ impl ZMatrix {
 
     /// A matrix integrated for the linear Hallén basis (FND-504): `data` row-major,
     /// `n × n`, one row per piece midpoint and one column per hat, built by
-    /// `hallen_linear::PathLinear::matrix` and nothing else. Tagged
+    /// `hallen_linear::LinearRoute`'s two routes and nothing else. Tagged
     /// [`HallenBasis::Linear`], so a pulse solver refuses it.
     pub(crate) fn linear_from_flat(segs: &[Segment], data: Vec<Complex64>) -> Self {
         let mut z = Self::from_flat(segs.len(), data);

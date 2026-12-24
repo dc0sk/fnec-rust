@@ -1529,10 +1529,10 @@ fn remote_failure(message: String, freq_hz: f64) -> solve_session::PointFailure 
     solve_session::PointFailure::new(message, "ssh-unknown", "unknown", freq_hz)
 }
 
-/// Print the run's FND-302 caveat once, at its worst judged residual: the
-/// residual is a property of the solve, and a sweep should not repeat it per
-/// point. Local runs only — a `--hosts` point carries no residual, and the
-/// worker sends its own caveat among its warnings.
+/// Print the run's FND-302 caveat once, at its worst judged residual, and beside it
+/// the near-singular one at its smallest pivot ratio (PR 9h): each is a property of the
+/// solve, and a sweep should not repeat it per point. Local runs only — a `--hosts` point
+/// carries neither figure, and the worker sends its own caveats among its warnings.
 fn warn_residual_for_run<T>(
     solved: &[(
         usize,
@@ -1541,14 +1541,16 @@ fn warn_residual_for_run<T>(
     )],
     threshold: f64,
 ) {
-    let worst = solved
-        .iter()
-        .filter_map(|(_, r, _)| r.as_ref().ok())
-        .fold(None, |acc, r| {
-            nec_solver::validate::worst_residual(acc, r.hallen_rel_res)
-        });
-    if let Some(w) = worst.and_then(|rel| nec_solver::validate::residual_caveat_at(rel, threshold))
-    {
+    let worst = solved.iter().filter_map(|(_, r, _)| r.as_ref().ok()).fold(
+        (None, None),
+        |(rel, pivot), r| {
+            (
+                nec_solver::validate::worst_residual(rel, r.hallen_rel_res),
+                nec_solver::validate::worst_pivot_ratio(pivot, r.hallen_pivot_ratio),
+            )
+        },
+    );
+    for w in nec_solver::validate::solved_system_caveats(worst.0, threshold, worst.1) {
         eprintln!("warning: {w}");
     }
 }
@@ -1918,6 +1920,7 @@ fn run_distributed_solve(
                     // The worker judges its own residual and sends the caveat
                     // among its warnings, which the controller prints.
                     hallen_rel_res: None,
+                    hallen_pivot_ratio: None,
                     report: PointOutput::Text(report),
                     diag_line,
                     bench,
