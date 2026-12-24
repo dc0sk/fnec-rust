@@ -2169,16 +2169,21 @@ pub fn ground_joins_wire_ends(deck: &NecDeck) -> bool {
 ///
 /// On the Hallén geometry ([`build_geometry`]) a deck segment at a free end has
 /// been split into thirds and the deck's reference resolves to the centre third,
-/// whose own ends are shared with its flanks, so it is the [`SegmentPart::Centre`]
-/// arm that answers. On the deck's own geometry ([`build_deck_geometry`]: the
+/// whose own ends are shared with its flanks, so a flank beside it that is free
+/// answers for it. That it is a centre does not: a straight run one segment long
+/// between two nodes is split too. On the deck's own geometry ([`build_deck_geometry`]: the
 /// MPIE, the pulse and continuity bases) every part is `Whole` and
 /// [`free_end_segments`] answers. One definition of "a feed at a free end" for
 /// the Hallén caveat and the MPIE refusal (FND-294).
 pub fn at_free_end(segs: &[Segment], grounded: bool) -> Vec<bool> {
-    free_end_segments(segs, grounded)
-        .into_iter()
-        .zip(segs)
-        .map(|(free, s)| free || s.part == SegmentPart::Centre)
+    let free = free_end_segments(segs, grounded);
+    let free_flank = |j: usize| free[j] && matches!(segs[j].part, SegmentPart::Flank { .. });
+    (0..segs.len())
+        .map(|i| {
+            free[i]
+                || segs[i].part == SegmentPart::Centre
+                    && (i > 0 && free_flank(i - 1) || i + 1 < segs.len() && free_flank(i + 1))
+        })
         .collect()
 }
 
@@ -3974,6 +3979,31 @@ mod tests {
             let tip = crate::find_deck_segment(&segs, 1, 5).unwrap();
             assert!(!at[base] && at[tip], "{gn}");
         }
+    }
+
+    /// The centre of a segment split away from every free end is at none: a source on
+    /// the one-piece feed wire of an inverted V is not an end feed. The V's tips are, on
+    /// both geometries.
+    #[test]
+    fn a_split_segment_between_two_bends_is_at_no_free_end() {
+        let own = build_deck_geometry(&parsed(
+            "CE\nGW 1 3 -4 0 7 -.1 0 10 .001\nGW 2 1 -.1 0 10 .1 0 10 .001\n\
+             GW 3 3 .1 0 10 4 0 7 .001\nGE 0\nEX 0 2 1 0 1 0\nFR 0 1 0 0 14 0\nEN\n",
+        ))
+        .unwrap();
+        let mut split = free_end_segments(&own, false);
+        assert_eq!(split, [true, false, false, false, false, false, true]);
+        split[3] = true;
+        let segs = number(refine(own, &split));
+        let at = at_free_end(&segs, false);
+        let of = |tag, n| at[crate::find_deck_segment(&segs, tag, n).unwrap()];
+        assert!(!of(2, 1), "the feed wire's centre");
+        assert!(of(1, 1) && of(3, 3), "the tips' centres");
+        assert_eq!(
+            at.iter().filter(|&&a| a).count(),
+            4,
+            "each tip's flank and centre"
+        );
     }
 
     /// A touch in the middle of a segment is no junction, as in NEC: that end
