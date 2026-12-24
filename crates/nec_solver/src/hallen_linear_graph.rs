@@ -22,7 +22,7 @@
 //!   the node add up to zero, and the scalar potential is the same at every end.
 //!
 //! So a node of `d` ends has `d` rows, or `2d` with `d` more unknowns: the system is
-//! square, and it is solved by elimination ([`crate::linear::solve_scaled_square`]).
+//! square, and it is solved by elimination ([`crate::factored::FactoredSquare`]).
 //!
 //! # A plane wave
 //!
@@ -42,15 +42,15 @@
 //! The `n` midpoint currents, the `e` end currents `J`, then every section's `C` and every
 //! section's `D`. The matrix every frontend holds is the `n × n` part, tagged linear, as
 //! the path route's; the rest is kept here. `J` leaves the solver nowhere: a residual row
-//! counts it into its homogeneous value ([`GraphLinear::solve`]).
+//! counts it into its homogeneous value ([`LinearSystem::response`]).
 
 use super::{
-    ends_of, gap_at, gap_slope_at, gaps_at, no_source, row_at, section_corner, site_at, wave_at,
-    wave_slope_at, CornerSource, Excitation, HatColumn, LinearResponse, Site,
+    ends_of, gap_at, gap_slope_at, gaps_at, row_at, section_corner, site_at, wave_at,
+    wave_slope_at, CornerSource, Excitation, HatColumn, LinearResponse, LinearSystem, Site,
 };
 use crate::constants::C0;
 use crate::geometry::{ConductorPath, GroundModel, Segment};
-use crate::hallen_session::{HallenSessionError, ResidualRow, JUNCTION_TOL_M};
+use crate::hallen_session::{ResidualRow, JUNCTION_TOL_M};
 use crate::hat_elem::Observer;
 use crate::linear::SolveError;
 use crate::matrix::ZMatrix;
@@ -539,10 +539,36 @@ impl<'a> GraphLinear<'a> {
         (at.sign * cos, at.sign * sin)
     }
 
-    /// The whole system over `(I, J, C, D)`; `z` is [`Self::matrix`] with the loads
-    /// stamped. Its rows are the midpoints' and then [`Self::rows`].
-    fn system(&self, z: &ZMatrix) -> Vec<Vec<Complex64>> {
+    /// What the incident `field` gives a row at `at`. A slope is taken at a section's end
+    /// only.
+    fn wave(&self, at: &Site, take: Take, field: &IncidentField) -> Complex64 {
+        let (segs, paths, midpoints) = (&*self.segs, &*self.paths, &*self.midpoints);
+        match take {
+            Take::Value => wave_at(segs, paths, midpoints, at, field),
+            Take::Slope => wave_slope_at(segs, paths, midpoints, at, field, self.k),
+        }
+    }
+}
+
+impl LinearSystem for GraphLinear<'_> {
+    /// The end currents before the constants are no homogeneous solution (FND-227).
+    fn first_constant(&self) -> usize {
+        self.currents()
+    }
+
+    /// The whole system over `(I, J, C, D)`. Its rows are the midpoints' and then
+    /// [`Self::rows`].
+    fn system(&self, z: &ZMatrix) -> Result<Vec<Vec<Complex64>>, SolveError> {
+        if z.basis() != crate::HallenBasis::Linear {
+            return Err(SolveError::BasisMismatch {
+                matrix: z.basis(),
+                solver: crate::HallenBasis::Linear,
+            });
+        }
         let (n, currents, sections) = (self.segs.len(), self.currents(), self.paths.len());
+        if z.n != n {
+            return Err(SolveError::DimensionMismatch { z_n: z.n, v_len: n });
+        }
         let width = currents + 2 * sections;
         let mut m = vec![vec![ZERO; width]; n + self.rows.len()];
         let constants = |row: &mut [Complex64], (x, cos, sin): (usize, f64, f64)| {
@@ -566,12 +592,10 @@ impl<'a> GraphLinear<'a> {
                 constants(row, t);
             }
         }
-        m
+        Ok(m)
     }
 
-    /// The right-hand side of [`Self::system`] for `drive`.
-    fn right_side<'e>(&self, drive: impl Into<Excitation<'e>>) -> Vec<Complex64> {
-        let drive = drive.into();
+    fn right_side(&self, drive: Excitation) -> Vec<Complex64> {
         let at_midpoints = self.midpoints[..self.segs.len()]
             .iter()
             .map(|at| match drive {
@@ -593,59 +617,11 @@ impl<'a> GraphLinear<'a> {
         at_midpoints.chain(at_nodes).collect()
     }
 
-    /// What the incident `field` gives a row at `at`. A slope is taken at a section's end
-    /// only.
-    fn wave(&self, at: &Site, take: Take, field: &IncidentField) -> Complex64 {
-        let (segs, paths, midpoints) = (&*self.segs, &*self.paths, &*self.midpoints);
-        match take {
-            Take::Value => wave_at(segs, paths, midpoints, at, field),
-            Take::Slope => wave_slope_at(segs, paths, midpoints, at, field, self.k),
-        }
-    }
-
-    /// Whether the constants absorb the right side `y` whole (FND-227). Asked from the
-    /// first constant's column on: the end currents before it are no homogeneous solution.
-    fn absorbed(&self, m: &[Vec<Complex64>], y: &[Complex64]) -> bool {
-        crate::linear::augmented_excitation_in_homogeneous_span(m, y, self.currents())
-    }
-
-    /// The response to `drive`; `z` is [`Self::matrix`] with the same loads stamped. No gap
-    /// at all is an error, a wave that drives nothing is not, as on the path route.
-    ///
     /// The residual's `homogeneous` of every row takes, besides the section's constants,
     /// minus the row's share of the end currents: `entries · I − homogeneous − rhs` is the
     /// residual of the system solved, and no frontend has to know of `J`.
-    pub(crate) fn solve<'e>(
-        &self,
-        z: &ZMatrix,
-        drive: impl Into<Excitation<'e>>,
-    ) -> Result<LinearResponse, HallenSessionError> {
-        let drive = drive.into();
-        if matches!(drive, Excitation::Gaps([])) {
-            return Err(no_source());
-        }
-        if z.basis() != crate::HallenBasis::Linear {
-            return Err(HallenSessionError::Solve(SolveError::BasisMismatch {
-                matrix: z.basis(),
-                solver: crate::HallenBasis::Linear,
-            }));
-        }
+    fn response(&self, x: &[Complex64], y: &[Complex64], pivot_ratio: f64) -> LinearResponse {
         let (n, currents, sections) = (self.segs.len(), self.currents(), self.paths.len());
-        if z.n != n {
-            return Err(HallenSessionError::Solve(SolveError::DimensionMismatch {
-                z_n: z.n,
-                v_len: n,
-            }));
-        }
-        let m = self.system(z);
-        let y = self.right_side(drive);
-        if self.absorbed(&m, &y) {
-            return Err(HallenSessionError::Solve(
-                SolveError::ExcitationInHomogeneousSpan,
-            ));
-        }
-        let (x, pivot_ratio) =
-            crate::linear::solve_scaled_square(m, y.clone()).map_err(HallenSessionError::Solve)?;
         let (j, c) = (&x[n..currents], &x[currents..]);
         let share =
             |row: &[Complex64]| -> Complex64 { row.iter().zip(j).map(|(a, b)| a * b).sum() };
@@ -673,13 +649,13 @@ impl<'a> GraphLinear<'a> {
                 }
             })
             .collect();
-        Ok(LinearResponse {
+        LinearResponse {
             currents: x[..n].to_vec(),
             homogeneous,
             rhs: y[..n].to_vec(),
             extra_rows,
-            pivot_ratio: Some(pivot_ratio),
-        })
+            pivot_ratio,
+        }
     }
 }
 

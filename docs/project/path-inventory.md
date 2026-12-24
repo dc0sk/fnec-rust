@@ -395,6 +395,14 @@ change; the label of a loop or a radius step is asked of the doubled wires
 (`validate::unreferenced_graph_caveats`), a loop the ground closes included. A `--hosts` run
 takes that label from the controller, the near-singular caveat from the worker.
 
+FND-504/505, PR 10a (#824): no new path. Both kinds of `LinearRoute` are factored by one
+function, `LinearRoute::factor`, after the loads are stamped, and the factors
+(`FactoredRoute`, over `factored.rs` `FactoredSquare`) answer every drive: the deck's gaps, a
+network port's unit gap, an `EX 4` unit source, each direction of a receive sweep. No solve
+takes the matrix again. The path route no longer passes through `solve_normal_equations`,
+which pulse and the sinusoidal solver keep, so the near-singular caveat, already printed by
+the CLI, the worker and the bindings, now covers separate conductors too.
+
 ## C9 — Which basis a Hallén solve is asked for, and which it answered in
 
 The Hallén current basis (FND-504, FND-505): `--hallen-basis pulse|linear`, default
@@ -405,7 +413,7 @@ ground, straight or bent,
 with voltage or current feeds or under a plane wave, loads and networks, on junctions, loops
 and radius steps too, and refuses it on every other route
 (`linear_unimplemented`, one of three slugs; PR 6 to PR 9i). Every solve of that route — the deck's gaps, a network port's unit gap, an
-`EX 4` source's — goes through `hallen_linear::LinearRoute::solve` with its own source list;
+`EX 4` source's — goes through `hallen_linear::FactoredRoute::solve` with its own source list;
 and the basis the session answered in must be checked against the one asked for
 (`HallenBasis::confirm`) before the frontend prints anything — the only way to get the
 printable label, `ConfirmedBasis`. A frontend that passes the flag to its check but not

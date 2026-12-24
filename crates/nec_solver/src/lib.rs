@@ -7,6 +7,7 @@ pub mod convergence;
 mod corner;
 pub mod current_source;
 pub mod excitation;
+mod factored;
 pub mod farfield;
 pub mod feedpoint;
 pub mod frequency;

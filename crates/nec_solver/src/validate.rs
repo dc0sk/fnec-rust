@@ -1367,25 +1367,33 @@ pub fn residual_caveat(rel: f64) -> Option<String> {
 }
 
 /// The pivot ratio ([`crate::HallenRouted::pivot_ratio`]) below which
-/// [`pivot_ratio_caveat`] speaks. Healthy antennas, junctions of up to 12 arms, loops and
-/// radius steps included, read 7.7e-3 to 0.13; a 4 mm bar between two junctions reads
-/// 5.6e-5 in pieces of 0.22 mm, 1.0e-7 at 0.13 mm, where a change that should move nothing
-/// moves the currents by 1e-5, and 3.6e-12 at 0.074 mm, where it moves them by half while
-/// `Z` stays plausible (PR 9h).
+/// [`pivot_ratio_caveat`] speaks. The columns of the matrix are scaled before its rows
+/// (PR 10a), so a large load does not lower it (FND-519).
+///
+/// Measured with that scaling, each ratio with how far a change that should move nothing
+/// moves the currents, of the largest. Junctions, loops and radius steps in usual pieces:
+/// 3e-2 to 0.33. A 4 mm bar between two junctions on 1 mm wire: 1.9e-3 in pieces of 0.22 mm
+/// (6e-10), 4.9e-6 at 0.13 mm (8.6e-6, not announced), 4.0e-7 at 0.12 mm (1.5e-4,
+/// announced), 7.9e-11 at 0.074 mm (0.7, `Z` still plausible). A 0.2 m thick wire beside a
+/// dipole: 6.6e-14 in pieces of a sixteenth of its radius (0.5).
+///
+/// Known to be announced though sound: a parasitic wire of 5 cm radius and 10 m in 801
+/// pieces reads 7.3e-7, and its answer is good to 7e-9.
 pub const LINEAR_PIVOT_RATIO_CAVEAT: f64 = 1e-6;
 
-/// The caveat for a linear-basis solve on the section graph whose pivots span more than
-/// [`LINEAR_PIVOT_RATIO_CAVEAT`] allows, or `None`. The residual cannot say it: an
+/// The caveat for a linear-basis solve, on conductor paths or on the section graph, whose
+/// pivots span more than [`LINEAR_PIVOT_RATIO_CAVEAT`] allows, or `None`. It says that the
+/// answer may be unreliable, not that it is wrong. The residual cannot say it: an
 /// elimination satisfies its equations whatever its answer is worth. `NaN` is caveated.
 pub fn pivot_ratio_caveat(ratio: f64) -> Option<String> {
     if ratio >= LINEAR_PIVOT_RATIO_CAVEAT {
         return None;
     }
     Some(format!(
-        "the linear system is nearly singular; a section's pieces are probably far shorter \
-         than the wire radius (smallest over largest pivot {ratio:.1e}, below \
-         {LINEAR_PIVOT_RATIO_CAVEAT:.0e}): the currents and the feedpoint impedance can be \
-         wrong though they look plausible (FND-504)"
+        "the linear system is nearly singular; some pieces are probably far shorter than \
+         their wire's radius (smallest over largest pivot {ratio:.1e}, below \
+         {LINEAR_PIVOT_RATIO_CAVEAT:.0e}): the currents and the feedpoint impedance may be \
+         unreliable though they look plausible (FND-504)"
     ))
 }
 

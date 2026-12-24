@@ -346,6 +346,27 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`--hallen-basis linear` no longer answers wrongly for a thick wire in very short pieces,
+  and solves large antennas faster** (FND-518, FND-519, #824;
+  experimental). A dipole 1 m from a parasitic of 5 cm radius read 2.39 − j52.95 Ω with the
+  parasitic in 201 pieces and 11.02 − j56.16 with 801, exit 0 and no warning; it now settles,
+  2.35 − j52.27 at 401 and 2.32 − j51.66 at 801. The cause was a small term added to the
+  equations to keep them solvable. The linear basis is now solved by elimination with
+  pivoting and no such term, factored once per frequency for all sources, network ports and
+  wave directions. **The default basis, `pulse`, still has the fault** (14.73 − j58.48 Ω at
+  801 pieces of 0.25 radii, no warning): FND-518 stays open for it, and its results are
+  unchanged to the bit. **Linear results move slightly**: of the gate's 222 rows, 37 by more
+  than 1e-6 Ω, 35 of these by less than 4e-5. Two move further, both a 10 mm thick λ/2 wire
+  with 4.3 mm end pieces and both beyond the bound set for this change (1e-4 Ω + 1e-8 of
+  abs(Z)): F3.E27.n31 by 4.93e-4 Ω and F3.T27.n31 by 4.69e-4. The term is why, measured on
+  their own equations: with it the old values come back exactly, with its weight at zero the
+  old method is 1.29e-7 and 1.16e-7 Ω from the new values. No verdict changes. The near-singular warning now covers separate
+  wires too, no longer appears because of a large load (1e8 Ω on one segment set it off), and
+  says that the numbers may be unreliable: it can also appear on a sound answer, as on the
+  801 pieces above. Whole run with one source on 32 threads: separate wires of 1000, 2000 and 3000
+  segments 0.27, 1.07 and 2.5 s (0.34, 1.7 and 6.2 before), a junction 0.51, 1.9 and 4.2 s
+  (0.56, 2.2 and 5.9).
+
 - **A finely curved wire is no longer solved as a straight one with a false
   field of its own** (FND-515, #818). **Default results change for a wire written
   as many cards that each turn by less than 0.0026° (4.47e-5 rad) against the one
