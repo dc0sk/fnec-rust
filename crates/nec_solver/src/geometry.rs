@@ -504,6 +504,11 @@ pub enum GeometryError {
     /// answer, and the caller asked for something this solver will not build
     /// (FND-125).
     SegmentBudgetExceeded { card: &'static str, projected: u64 },
+    /// The deck is within [`MAX_SEGMENTS`], and past it once each of its `runs` straight
+    /// runs one segment long is split into thirds: `solved` segments. A wire grid of
+    /// one-segment sides becomes three times as large. Hallén's alone, since no other
+    /// solver splits them; `mpie` says whether the MPIE takes the deck.
+    RunSplitExceedsBudget { runs: u64, solved: u64, mpie: bool },
     /// A `GM` or `GR` card's tag arithmetic left the `u32` tag-number space.
     ///
     /// Unchecked, this was an `attempt to multiply with overflow` panic in debug
@@ -603,6 +608,12 @@ impl std::fmt::Display for GeometryError {
                  {MAX_SEGMENTS} this solver will build — the impedance matrix is \
                  16*N^2 bytes and its factorisation O(N^3), so the cap is already \
                  about 1.6 GB of matrix"
+            ),
+            GeometryError::RunSplitExceedsBudget { runs, solved, .. } => write!(
+                f,
+                "the deck has {runs} straight runs one segment long, and the Hallén solve \
+                 splits each into three: that makes {solved} segments, past the \
+                 {MAX_SEGMENTS} this solver will build (the impedance matrix is 16*N^2 bytes)"
             ),
             GeometryError::StartTagNotFound { tag, empty: false } => write!(
                 f,
@@ -740,7 +751,9 @@ impl GeometryError {
     pub fn is_hallen_only(&self) -> bool {
         matches!(
             self,
-            GeometryError::CurvedForHallen { .. } | GeometryError::OneSegmentRunTopology { .. }
+            GeometryError::CurvedForHallen { .. }
+                | GeometryError::OneSegmentRunTopology { .. }
+                | GeometryError::RunSplitExceedsBudget { .. }
         )
     }
 
@@ -751,6 +764,7 @@ impl GeometryError {
             self,
             GeometryError::CurvedForHallen { mpie: true, .. }
                 | GeometryError::OneSegmentRunTopology { mpie: true, .. }
+                | GeometryError::RunSplitExceedsBudget { mpie: true, .. }
         )
     }
 
@@ -1577,12 +1591,49 @@ pub fn build_geometry(deck: &NecDeck) -> Result<Vec<Segment>, GeometryError> {
         });
     }
     let segments = build_unnumbered(deck)?;
-    let free = free_end_segments(&segments, ground_joins_wire_ends(deck));
-    let segs = number(refine(segments, &free));
+    let mut split = free_end_segments(&segments, ground_joins_wire_ends(deck));
+    let mut runs = 0u64;
+    for i in one_segment_runs(&segments) {
+        // A third under the junction tolerance would join wires that do not touch, so a
+        // run that short stays whole, and is refused or caveated as one.
+        if !split[i] && segments[i].length >= MIN_SPLIT_SEGMENT_M {
+            split[i] = true;
+            runs += 1;
+        }
+    }
+    // Asked again only of a deck the runs made longer: the ends add four to a wire.
+    let solved = segments.len() as u64 + 2 * split.iter().filter(|&&s| s).count() as u64;
+    if runs > 0 && solved > MAX_SEGMENTS as u64 {
+        return Err(GeometryError::RunSplitExceedsBudget {
+            runs,
+            solved,
+            mpie: crate::validate::mpie_compatible_deck(deck),
+        });
+    }
+    let segs = number(refine(segments, &split));
+    // What the split is for, asked as it was before there was one: no run of one segment
+    // is left that a loop or a junction cannot be solved with.
     match one_segment_run_topology(deck, &segs) {
         Some(e) => Err(e),
         None => Ok(segs),
     }
+}
+
+/// Every straight run of the deck's own segments that is one segment long, between free
+/// ends, bends, junctions, radius steps and the ground, in deck order.
+///
+/// The runs the two solves would find, asked of their own walks and not of a rule beside
+/// them: a wire of many cards turning by less than the solver calls a bend is cut where its
+/// turns add up (FND-515), which no look at one segment and its neighbours tells. The
+/// section graph's walk sees junctions, loops and radius steps; the conductor paths' is the
+/// one the linear basis refuses by. A riser standing on the ground is one segment long here;
+/// with its image it would be two.
+pub fn one_segment_runs(segs: &[Segment]) -> Vec<usize> {
+    let mut runs = crate::section_graph::one_segment_runs(segs);
+    runs.extend(crate::hallen_linear::single_piece_sections(segs));
+    runs.sort_unstable();
+    runs.dedup();
+    runs
 }
 
 /// A loop or junction the Hallén solve has no reliable answer for (FND-251): one
@@ -2349,10 +2400,10 @@ pub fn coarse_segments(segs: &[Segment], wavelength_m: f64) -> Option<CoarseMesh
     })
 }
 
-/// Split each segment `free` marks into three equal thirds: flank, centre, flank.
-fn refine(segs: Vec<Segment>, free: &[bool]) -> Vec<Segment> {
-    let mut out = Vec::with_capacity(segs.len() + 2 * free.iter().filter(|&&f| f).count());
-    for (s, &f) in segs.into_iter().zip(free) {
+/// Split each segment `split` marks into three equal thirds: flank, centre, flank.
+fn refine(segs: Vec<Segment>, split: &[bool]) -> Vec<Segment> {
+    let mut out = Vec::with_capacity(segs.len() + 2 * split.iter().filter(|&&f| f).count());
+    for (s, &f) in segs.into_iter().zip(split) {
         if !f {
             out.push(s);
             continue;
@@ -2445,7 +2496,10 @@ thread_local! {
 /// The shortest segment a `GC` taper may make, absolute: three junction
 /// tolerances, since the Hallén refinement splits a free-end segment into thirds
 /// before the tolerance is applied to them (FND-227).
-const MIN_TAPER_SEGMENT_M: f64 = 3.0 * crate::hallen_session::JUNCTION_TOL_M;
+const MIN_TAPER_SEGMENT_M: f64 = MIN_SPLIT_SEGMENT_M;
+
+/// The shortest segment whose thirds keep their ends apart, by the junction tolerance.
+const MIN_SPLIT_SEGMENT_M: f64 = 3.0 * crate::hallen_session::JUNCTION_TOL_M;
 
 /// A `GW` of radius 0 tapered by its `GC`: nec2c's `wire`, in its float order.
 /// Each segment `RDEL` times the one before (the first `L(1 − RDEL)/(1 − RDEL^NS)`;

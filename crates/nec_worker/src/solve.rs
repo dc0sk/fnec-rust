@@ -577,7 +577,8 @@ fn solve_inner(
     let segs = build_geometry(&deck).map_err(|e| match e {
         // Well-formed deck, supported geometry, simply too big — a different
         // remedy from "this config is not supported", so a different code.
-        nec_solver::GeometryError::SegmentBudgetExceeded { .. } => {
+        nec_solver::GeometryError::SegmentBudgetExceeded { .. }
+        | nec_solver::GeometryError::RunSplitExceedsBudget { .. } => {
             SolveError::ResourceExhausted(e.to_string())
         }
         other => SolveError::GeometryError(other.to_string()),

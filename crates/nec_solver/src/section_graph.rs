@@ -198,6 +198,23 @@ pub fn build_section_graph(segs: &[Segment]) -> Option<SectionGraph> {
 /// builder models: a straight run one segment long (its single row cannot fix
 /// two constants).
 pub fn section_graph(segs: &[Segment]) -> Result<SectionGraph, GraphRefusal> {
+    walk(segs, None)
+}
+
+/// Every straight run one segment long that [`section_graph`] would refuse, as segment
+/// indices: the builder's own walk, which goes on past them.
+pub(crate) fn one_segment_runs(segs: &[Segment]) -> Vec<usize> {
+    let mut found = Vec::new();
+    // Its graph lacks those runs, and is dropped.
+    let _ = walk(segs, Some(&mut found));
+    found
+}
+
+/// [`section_graph`]; with `found`, a run one segment long is listed and not refused.
+fn walk(
+    segs: &[Segment],
+    mut found: Option<&mut Vec<usize>>,
+) -> Result<SectionGraph, GraphRefusal> {
     // One generated wire per entry (`Segment::wire`), straight by construction for a
     // `GW`; a `GA` or `GH` is refused for Hallén upstream. The tag is not read: a
     // loop written on one tag is four wires, not one run with three bends in it
@@ -345,6 +362,10 @@ pub fn section_graph(segs: &[Segment]) -> Result<SectionGraph, GraphRefusal> {
             cf = !ne; // entering nw at its end means walking it backwards
         }
         if sec_segs.len() < 2 {
+            if let Some(found) = found.as_deref_mut() {
+                found.push(sec_segs[0]);
+                continue;
+            }
             let one = &segs[sec_segs[0]];
             return Err(GraphRefusal::OneSegmentRun {
                 tag: one.tag,
