@@ -26,7 +26,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   and symmetric antennas stay symmetric, all to rounding. Two practice junctions 1.5 m over
   a perfect or a finite ground read 0.42 to 0.95 Ω from nec2c's converged value with the
   same kind of ground, `pulse` 1.8 to 6.4 Ω; against nec2c's Sommerfeld ground both bases
-  are 1.5 to 4.1 Ω off, `linear` the further on the finer mesh. The warning about loops and
+  are 1.5 to 4.1 Ω off, `linear` the further on the finer mesh, because fnec's Sommerfeld
+  correction does not cover these antennas in either basis (it warns). The warning about loops and
   radius steps without a reference value now covers these decks and names a loop that only
   the ground closes. The refusals `section-graph-ground` and `section-graph-wave` are gone; a
   grounded riser of one segment (`one-segment-section`) and a `GC` taper (`tapered-wire`)
