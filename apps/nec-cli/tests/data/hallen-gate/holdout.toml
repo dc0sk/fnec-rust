@@ -590,3 +590,10 @@ c4 = "C4' can fail only on F16.U.s1, with a definite negative G error (below -1.
 # The surprise limits (design sec. 11, R9): above either the reading goes to the user before
 # the merge, though the gate be green.
 surprise_above_ohm = { "F16.U.s1" = 3.8, "F16.U.s3" = 2.5 }
+
+[registered.result]
+date = "2026-12-24"
+result_commit = "f442144e9e0e4e415da4eb291c7eeb816cb77eb0"
+report_sha256 = "2e5c3808eb680470e12dda7407d09624bf4cfac000b9594bb43d80d27e2d5df3"
+values_sha256 = "b1bb82b4be12da106af900e5b95831c9fe8925402d7d42d6e18a8ec374bdde42"
+text = "The prediction holds. F16.U.s1 170.0675 + j71.1058 ohm, d_fix 3.251: C1 6.741, C2 15.238, C3 10.369, all green. F16.U.s3 171.7808 + j71.7356, d_fix 1.561: C1 4.726 and C2 8.062 green, inside the unclaimed C3 (3.193) too. C4' green on both; no waiver and no corner-definite listing. THE FORECAST WAS TOO LOW: it said 1.9-2.6 and 1.2-1.3 ohm, so s1 is 0.65 above its top and s3 0.26, both by less than u (1.217) and both under the surprise limits, 3.8 and 2.5. The ratios to pulse are 0.254 and 0.277 where the practice antennas fed inside an arm gave 0.15 to 0.20 and 0.21 to 0.23. No cause was looked for: with u at 1.2 ohm the limit's own uncertainty covers the difference. Both rows are nearer the limit than nec2c on the same mesh (4.307 and 2.291). Printed and not judged: F17.U.s1 74.8876 - j1.1485 ohm, F17.T27.s1 75.1722 - j0.0348. The other 218 rows did not move. The ten DJ rows and the exact tests were green on the same commit before the run."

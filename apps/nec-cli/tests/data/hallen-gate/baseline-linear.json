@@ -1,7 +1,7 @@
 {
-  "captured_utc": "2026-12-23T22:30:41Z",
-  "commit": "4f29683a6945de9e21e1ae47123614174678df07",
-  "fnec_version": "fnec 0.26.0 (4f29683a6945)",
+  "captured_utc": "2026-12-24T08:11:06Z",
+  "commit": "f6d75d6ef71e26e3563ab07c69690e9295dc3459",
+  "fnec_version": "fnec 0.26.0 (f6d75d6ef71e)",
   "rows": {
     "DA-d.U.n15": {
       "route": "plain",
@@ -1489,6 +1489,60 @@
       "value": [
         2698.7847131291187,
         -967.384308264868
+      ]
+    },
+    "F16.U.s1": {
+      "route": "graph",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        170.06745658670147,
+        71.1058414927496
+      ]
+    },
+    "F16.U.s3": {
+      "route": "graph",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "xq"
+      ],
+      "value": [
+        171.78082393195288,
+        71.7356217179216
+      ]
+    },
+    "F17.T27.s1": {
+      "route": "graph",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "warning: the linear basis solves these radius st",
+        "xq"
+      ],
+      "value": [
+        75.1722019841201,
+        -0.034840370987273994
+      ]
+    },
+    "F17.U.s1": {
+      "route": "graph",
+      "scope": "in",
+      "stderr": [
+        "diag",
+        "info: --hallen-basis linear is experimental (FND",
+        "warning: the linear basis solves these radius st",
+        "xq"
+      ],
+      "value": [
+        74.88756679134167,
+        -1.1485168749413022
       ]
     },
     "F2.E27.n11": {

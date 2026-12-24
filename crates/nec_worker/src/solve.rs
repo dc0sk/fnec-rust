@@ -344,16 +344,16 @@ mod tests {
         let p = solve_deck_at_frequency(pair, 14.0e6, "hallen-linear").expect("an array solves");
         assert_eq!(p.hallen_basis, "linear");
         assert!((p.impedance_re - lin.impedance_re).abs() > 10.0, "{p:?}");
-        // A junction is refused by its route.
-        let tee = pair.replace(
+        // A straight piece of one segment between two bends is refused by its route.
+        let single = pair.replace(
             "GW 2 21 2 0 -5.282 2 0 5.282 0.001",
-            "GW 2 5 0 0 5.282 1.5 0 5.282 0.001\nGW 3 5 0 0 5.282 -1.5 0 5.282 0.001",
+            "GW 2 1 0 0 5.282 0.5 0 5.282 0.001\nGW 3 5 0.5 0 5.282 0.5 0 3.0 0.001",
         );
-        match solve_deck_at_frequency(&tee, 14.0e6, "hallen-linear") {
+        match solve_deck_at_frequency(&single, 14.0e6, "hallen-linear") {
             Err(SolveError::UnsupportedConfig(m)) => assert_eq!(
                 m,
                 "the linear Hallén basis is not implemented for this deck's route \
-                 (section-graph) yet (FND-504, FND-505); solve it in the pulse basis"
+                 (one-segment-section) yet (FND-504, FND-505); solve it in the pulse basis"
             ),
             other => panic!("expected the session's refusal, got {other:?}"),
         }
@@ -368,6 +368,24 @@ mod tests {
                 ),
                 other => panic!("{bad:?}: expected the basis refusal, got {other:?}"),
             }
+        }
+    }
+
+    /// A linear solve whose system is nearly singular says so among the warnings (PR 9h):
+    /// two Y-shaped nodes 4 mm apart on 1 mm wire, the bar between them in 0.13 mm pieces.
+    /// The pulse basis has no such figure.
+    #[test]
+    fn a_nearly_singular_linear_solve_is_among_the_warnings() {
+        let bar = "CE\nGW 1 90 4.63621222 0 -2.67671838 0 0 0 0.001\n\
+                   GW 2 90 -4.63621222 0 -2.67671838 0 0 0 0.001\n\
+                   GW 3 30 0 0 0 0 0 0.004 0.001\n\
+                   GW 4 75 0 0 0.004 3.70896978 0 2.1453747 0.001\n\
+                   GW 5 75 0 0 0.004 -3.70896978 0 2.1453747 0.001\n\
+                   GE 0\nEX 0 1 54 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
+        for (basis, want) in [("hallen-linear", 1), ("hallen", 0)] {
+            let r = solve_deck_at_frequency(bar, 14.0e6, basis).expect("solves");
+            let said = r.warnings.iter().filter(|w| w.contains("nearly singular"));
+            assert_eq!(said.count(), want, "{basis}: {:?}", r.warnings);
         }
     }
 
@@ -779,12 +797,11 @@ fn solve_inner(
         // caveat's wiring can be shown to fire across the wire.
         let threshold = nec_solver::validate::residual_caveat_threshold()
             .map_err(SolveError::UnsupportedConfig)?;
-        if let Some(w) = routed
-            .residual
-            .and_then(|(_, rel)| nec_solver::validate::residual_caveat_at(rel, threshold))
-        {
-            warnings.push(w);
-        }
+        warnings.extend(nec_solver::validate::solved_system_caveats(
+            routed.residual.map(|(_, rel)| rel),
+            threshold,
+            routed.pivot_ratio,
+        ));
         // Only the feedpoint is read from these, so they are the SOURCE currents:
         // a feed that is also a TL/NT port includes the network branch (FND-123).
         (routed.source_currents(), "cpu", routed.basis)

@@ -71,6 +71,12 @@
 //! and its image (`crate::ground_contact`, PR 9b). The ground point is an interior node
 //! of that path like any other piece boundary: no row and no term here knows of it.
 //!
+//! # A junction, a closed loop, a radius step
+//!
+//! None of the three is a path. A deck with one of them is solved on the graph of its
+//! straight sections ([`GraphLinear`], PR 9h), by the same row functions; every other deck
+//! keeps the path route, bit for bit ([`LinearRoute`]).
+//!
 //! # One of each
 //!
 //! Every row is one [`Site`], a point on a conductor with the tangent it is seen along:
@@ -92,6 +98,7 @@ use crate::hallen_session::{CornerSource, HallenSessionError, ResidualRow};
 use crate::hat_elem::{hat_elem, Observer};
 use crate::matrix::ZMatrix;
 use crate::planewave::IncidentField;
+use crate::section_graph::{GraphRefusal, SectionGraph};
 use std::borrow::Cow;
 
 /// One basis column: the pieces it covers, each with its weight at the piece's
@@ -151,9 +158,8 @@ fn path_hats(segs: &[Segment], path: &ConductorPath, cols: &mut [HatColumn]) {
 /// One row of the linear system at an observer: entry `j` is column `j`'s
 /// vector potential there, its images' included.
 ///
-/// `sources` is [`crate::hallen_session::corner_sources`]' list: the pieces in deck order
-/// and, over a ground, their images in the same order, so each run of `cols.len()` of them
-/// is one copy of the wires at one weight.
+/// `sources` is [`crate::hallen_session::corner_sources`]' list, taken copy by copy
+/// ([`pieces_in`]).
 pub(crate) fn row_at(
     obs: &Observer,
     sources: &[CornerSource],
@@ -165,9 +171,18 @@ pub(crate) fn row_at(
             .map(|&(p, w)| hat_elem(obs, &copy[p].seg, k, w) * copy[p].weight)
             .sum()
     };
+    let pieces = pieces_in(sources);
     cols.iter()
-        .map(|c| sources.chunks(cols.len()).map(|copy| on(c, copy)).sum())
+        .map(|c| sources.chunks(pieces).map(|copy| on(c, copy)).sum())
         .collect()
+}
+
+/// How many pieces the wires have, read from the list of what a row sums over: the pieces
+/// in deck order and, over a ground, their images in the same order, so each run of this
+/// many is one copy of the wires at one weight. Not the number of columns, which a graph
+/// with end currents has more of ([`GraphLinear`]).
+fn pieces_in(sources: &[CornerSource]) -> usize {
+    sources.last().map_or(1, |s| s.col + 1)
 }
 
 /// A point on the path at which Hallén's equation is written.
@@ -178,7 +193,8 @@ pub(crate) struct Site {
     /// The straight section whose `(C, D)` the row takes.
     section: usize,
     /// The conductor it is on, an index into [`PathLinear::paths`]: arc lengths of two
-    /// conductors have nothing to do with each other.
+    /// conductors have nothing to do with each other. On a graph it is the section
+    /// ([`GraphLinear::paths`]): arc length runs along no more than that.
     conductor: usize,
     /// Arc length, from its path's homogeneous origin.
     s: f64,
@@ -201,15 +217,43 @@ pub(crate) struct ExtraRow {
 /// chains (or there is none), and `one-segment-section` where a conductor has a straight
 /// section of a single piece, one collocation point for two constants (PR 8 decision D7:
 /// unexamined, so refused). A conductor of one piece is such a section.
+///
+/// Nor a change of radius: a section has one `(C, D)`, which takes a stepped wire for a
+/// uniform one and leaves most of the step's reactance out. A step between two wires is a
+/// node of the section graph, so one arrives here only where that graph does not take the
+/// wires, because a straight run between nodes has one segment (`one-segment-section`), or
+/// where no wire ends at the step, inside a `GC` taper (`tapered-wire`). Every path route is
+/// built from this list, driven or receiving, over a ground or of a grounded deck's doubled
+/// wires.
 pub(crate) fn linear_paths(segs: &[Segment]) -> Result<Vec<ConductorPath>, &'static str> {
     let paths = crate::geometry::build_conductor_paths(segs).unwrap_or_default();
     if paths.is_empty() {
         Err("unsupported-topology")
     } else if has_single_piece_section(segs) {
         Err("one-segment-section")
+    } else if paths.iter().any(|p| radius_changes(segs, &p.segs)) {
+        Err(match crate::section_graph::section_graph(segs) {
+            Err(GraphRefusal::OneSegmentRun { .. }) => "one-segment-section",
+            _ => TAPERED_WIRE,
+        })
     } else {
         Ok(paths)
     }
+}
+
+/// Whether two neighbours of the pieces `run`, in walk order, differ in radius by the
+/// junction tolerance or more. A smaller step is none, as on the section graph (FND-517).
+fn radius_changes(segs: &[Segment], run: &[usize]) -> bool {
+    run.windows(2).any(|w| {
+        (segs[w[0]].radius - segs[w[1]].radius).abs() >= crate::hallen_session::JUNCTION_TOL_M
+    })
+}
+
+/// Whether a section of `graph` changes radius along itself: a `GC` taper on a deck that is
+/// on the graph for a junction, a loop or a step elsewhere. Its section has one `(C, D)`
+/// too, and [`linear_paths`] is not asked there.
+pub(crate) fn has_tapered_section(segs: &[Segment], graph: &SectionGraph) -> bool {
+    graph.sections.iter().any(|s| radius_changes(segs, &s.segs))
 }
 
 /// Whether a conductor path of `segs` has a straight section of a single piece. Asked of
@@ -297,9 +341,22 @@ fn section_ends(
     starts: &[usize],
     x: usize,
 ) -> SectionEnds {
-    let (first, last) = (starts[x], starts[x + 1] - 1);
+    ends_of(segs, path, c, section_of, starts[x]..starts[x + 1], x == 0)
+}
+
+/// The two ends of the section over `pieces` of `path`, referenced at its end node where
+/// `at_end`, else at its start node.
+fn ends_of(
+    segs: &[Segment],
+    path: &ConductorPath,
+    c: usize,
+    section_of: &[usize],
+    pieces: std::ops::Range<usize>,
+    at_end: bool,
+) -> SectionEnds {
+    let (first, last) = (pieces.start, pieces.end - 1);
     let site = |i: usize, side: f64| site_at(segs, path, c, section_of, i, side);
-    let (reference, other) = if x == 0 {
+    let (reference, other) = if at_end {
         (site(last, 1.0), site(first, -1.0))
     } else {
         (site(first, -1.0), site(last, 1.0))
@@ -312,7 +369,7 @@ fn section_ends(
     );
     let origin = (reference.s, reference.obs.point, tan);
     SectionEnds {
-        frame: crate::hallen_session::path_frame(segs, path, first..last + 1, origin),
+        frame: crate::hallen_session::path_frame(segs, path, pieces, origin),
         other,
     }
 }
@@ -369,8 +426,8 @@ fn section_corner(
         }
         Some((cos, sin))
     };
-    let n = cols.len();
-    let units: Vec<Option<Units>> = if n >= crate::section_graph::CORNER_PARALLEL_MIN_ROWS {
+    let (n, pieces) = (cols.len(), pieces_in(sources));
+    let units: Vec<Option<Units>> = if pieces >= crate::section_graph::CORNER_PARALLEL_MIN_ROWS {
         sources.par_iter().map(pass).collect()
     } else {
         sources.iter().map(pass).collect()
@@ -382,7 +439,7 @@ fn section_corner(
     let mut sin = vec![zero; n];
     for (j, col) in cols.iter().enumerate() {
         for (copy, &(p, w)) in units
-            .chunks(n)
+            .chunks(pieces)
             .flat_map(|c| col.iter().map(move |e| (c, e)))
         {
             if let Some((c, s)) = &copy[p] {
@@ -684,13 +741,7 @@ impl<'a> PathLinear<'a> {
         drive: impl Into<Excitation<'e>>,
     ) -> (f64, f64, Complex64) {
         let rhs = match drive.into() {
-            Excitation::Gaps(gaps) => {
-                let mut rhs = Complex64::new(0.0, 0.0);
-                for &(f, v) in gaps {
-                    rhs += gap_at(&self.midpoints, at, f, v, self.k);
-                }
-                rhs
-            }
+            Excitation::Gaps(gaps) => gaps_at(&self.midpoints, at, gaps, self.k),
             Excitation::Wave(field) => self.wave_at(at, field),
         };
         let (sin, cos) = (self.k * at.s).sin_cos();
@@ -764,9 +815,7 @@ impl<'a> PathLinear<'a> {
     ) -> Result<LinearResponse, HallenSessionError> {
         let drive = drive.into();
         if matches!(drive, Excitation::Gaps([])) {
-            return Err(HallenSessionError::Excitation(
-                "the linear Hallén route was asked for the response to no source".into(),
-            ));
+            return Err(no_source());
         }
         let v = self.midpoint_vectors(drive);
         let extra = self.extra_rows(drive);
@@ -795,8 +844,16 @@ impl<'a> PathLinear<'a> {
                 })
                 .collect(),
             currents: sol.currents,
+            pivot_ratio: None,
         })
     }
+}
+
+/// The refusal of an empty list of gaps, on either route ([`PathLinear::solve`]).
+fn no_source() -> HallenSessionError {
+    HallenSessionError::Excitation(
+        "the linear Hallén route was asked for the response to no source".into(),
+    )
 }
 
 /// The source term of a gap of `volts` across piece `f`'s midpoint, in its own sense,
@@ -812,6 +869,27 @@ fn gap_at(midpoints: &[Site], at: &Site, f: usize, volts: Complex64, k: f64) -> 
     crate::excitation::path_gap_entry(k, (at.s - src.s).abs(), volts, at.sign * src.sign)
 }
 
+/// [`gap_at`] of every gap `(segment, volts)`.
+fn gaps_at(midpoints: &[Site], at: &Site, gaps: &[(usize, Complex64)], k: f64) -> Complex64 {
+    let mut sum = Complex64::new(0.0, 0.0);
+    for &(f, v) in gaps {
+        sum += gap_at(midpoints, at, f, v, k);
+    }
+    sum
+}
+
+/// The derivative of [`gap_at`]'s source term along the site's conductor, over `k`: the same
+/// function a quarter wave further from the gap, times the side of it the site is on. What
+/// a row of the scalar potential takes.
+fn gap_slope_at(midpoints: &[Site], at: &Site, f: usize, volts: Complex64, k: f64) -> Complex64 {
+    let away = if at.s > midpoints[f].s { 1.0 } else { -1.0 };
+    let further = Site {
+        s: at.s + away * std::f64::consts::FRAC_PI_2 / k,
+        ..*at
+    };
+    gap_at(midpoints, &further, f, volts, k) * away
+}
+
 /// What one solve of the linear route returns: the currents, and what the residual
 /// needs of the system they solve.
 pub(crate) struct LinearResponse {
@@ -822,7 +900,91 @@ pub(crate) struct LinearResponse {
     pub(crate) rhs: Vec<Complex64>,
     /// The rows beyond the matrix's, as solved ([`PathLinear::extra_rows`]).
     pub(crate) extra_rows: Vec<ResidualRow>,
+    /// The smallest pivot of the solve over its largest, its rows scaled: how nearly
+    /// singular the system is ([`crate::validate::pivot_ratio_caveat`]). Only a graph is
+    /// solved by elimination.
+    pub(crate) pivot_ratio: Option<f64>,
 }
+
+/// The linear route of a driven deck: one of two over one set of row functions
+/// (FND-504/505, PR 9h).
+///
+/// Which one is [`crate::hallen_session::graph_of`]'s answer, as in the pulse basis: a
+/// junction, a closed loop or a radius step sends the whole deck to the graph.
+pub(crate) enum LinearRoute<'a> {
+    Path(PathLinear<'a>),
+    Graph(GraphLinear<'a>),
+}
+
+impl<'a> LinearRoute<'a> {
+    /// The route for `segs` over `ground` with the series impedances `loads`, or the slug
+    /// of what it does not solve.
+    pub(crate) fn new(
+        segs: &'a [Segment],
+        ground: &GroundModel,
+        freq_hz: f64,
+        loads: &[Complex64],
+    ) -> Result<Self, &'static str> {
+        match crate::hallen_session::graph_of(segs, ground) {
+            None => PathLinear::new(segs, ground, freq_hz, loads).map(Self::Path),
+            Some(_) if !matches!(ground, GroundModel::FreeSpace) => Err(GRAPH_OVER_GROUND),
+            Some(graph) if has_tapered_section(segs, &graph) => Err(TAPERED_WIRE),
+            Some(graph) => Ok(Self::Graph(GraphLinear::new(segs, &graph, freq_hz, loads))),
+        }
+    }
+
+    /// The matrix of the route, unloaded: `n × n`, row and column `i` at piece `i`'s
+    /// midpoint, tagged [`crate::HallenBasis::Linear`]. A graph's system has more columns,
+    /// which it keeps ([`GraphLinear`]).
+    pub(crate) fn matrix(&self) -> ZMatrix {
+        match self {
+            Self::Path(p) => p.matrix(),
+            Self::Graph(g) => g.matrix(),
+        }
+    }
+
+    /// What the loads are stamped on ([`crate::stamps::stamp_hallen_load_columns`]): the
+    /// conductors, or a graph's sections, each in its own frame.
+    pub(crate) fn paths(&self) -> &[ConductorPath] {
+        match self {
+            Self::Path(p) => p.paths(),
+            Self::Graph(g) => g.paths(),
+        }
+    }
+
+    /// The transverse term of the midpoint rows ([`PathLinear::corner`]).
+    pub(crate) fn corner(&self) -> &[(usize, usize, Complex64)] {
+        match self {
+            Self::Path(p) => p.corner(),
+            Self::Graph(g) => g.corner(),
+        }
+    }
+
+    /// The response to delta gaps `(segment, volts)`; `z` is [`Self::matrix`] with the
+    /// same loads stamped. No gap at all is an error ([`PathLinear::solve`]).
+    pub(crate) fn solve(
+        &self,
+        z: &ZMatrix,
+        gaps: &[(usize, Complex64)],
+    ) -> Result<LinearResponse, HallenSessionError> {
+        match self {
+            Self::Path(p) => p.solve(z, gaps),
+            Self::Graph(g) => g.solve(z, gaps),
+        }
+    }
+}
+
+/// The slug of a graph over a ground, touched or not: PR 9i's.
+pub(crate) const GRAPH_OVER_GROUND: &str = "section-graph-ground";
+/// The slug of a graph under a plane wave: PR 9i's.
+pub(crate) const GRAPH_UNDER_WAVE: &str = "section-graph-wave";
+
+/// The slug of a wire whose radius changes along itself (a `GC` taper), on either route.
+pub(crate) const TAPERED_WIRE: &str = "tapered-wire";
+
+#[path = "hallen_linear_graph.rs"]
+mod graph;
+pub(crate) use graph::GraphLinear;
 
 #[cfg(test)]
 #[path = "hallen_linear_array_tests.rs"]

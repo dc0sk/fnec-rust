@@ -99,10 +99,13 @@ any order or direction, fed by
 voltage sources or a current source (`EX 4`) or receiving a plane wave (`EX 1`/`2`/`3`,
 `solve_currents_deck_str` only), with any loads and with `TL`/`NT` between
 any two segments, on one wire or on two (on a bent or grounded wire or on one of several
-those three are covered by identity tests, not by a nec2c-referenced gate family), and the result's
+those three are covered by identity tests, not by a nec2c-referenced gate family), and in free
+space also junctions of three or more wires, closed loops and wires that change radius (not under
+a plane wave; a loop or a change of radius warns that no trusted reference value exists for it; a `GC` radius taper is refused, as
+`tapered-wire`). The result's
 `hallen_basis` reads `"linear"`; its numbers differ from the default. Any other deck
 raises `RuntimeError` naming the deck's route, e.g. `the linear Hallén basis
-is not implemented for this deck's route (section-graph) yet …` for a junction of three wires. Any other
+is not implemented for this deck's route (section-graph-ground) yet …` for a junction of three wires over ground. Any other
 string raises `ValueError("unknown hallen_basis '<s>' (expected: pulse|linear)")`, and
 a string given with `solver="mpie"` raises `ValueError("hallen_basis applies to
 solver='hallen' only")`. The same keyword, with the same rules, is on `sweep_deck_str`

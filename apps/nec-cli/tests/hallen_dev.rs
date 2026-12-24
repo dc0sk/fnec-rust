@@ -25,8 +25,8 @@
 //! The junction work's (PR 9g; `fnd504-505-pr9f-junctions.md` §5, §11 to §13): three or four
 //! arms at one node, none a T (DJ-a, DJ-b, DJ-p, DJ-q, DJ-n), whose limits, power, bounds and
 //! pulse distances are asserted; two closed loops, printed only (DQ-r, DQ); and a radius
-//! step, which has no limit (DS). Under the linear basis they are PENDING: it refuses every
-//! one of them as `section-graph`, which is asserted here until PR 9h.
+//! step, which has no limit (DS). The linear basis solves them since PR 9h, and the DJ rows
+//! are held to C1, C2 and C3.
 //!
 //! Every distance is printed before anything is asserted.
 
@@ -309,14 +309,13 @@ struct DevJ {
     c3: f64,
 }
 
-/// PR 9g: the practice antennas of the junction work, before the linear basis solves any
-/// of them in the product. On the DJ rows, what a bound needs: a settled limit, its power
+/// The practice antennas of the junction work (committed by PR 9g, solved since PR 9h). On
+/// the DJ rows, what a bound needs: a settled limit, its power
 /// against pulse, and the distances and bounds as the design has them; pulse is outside C1
-/// on all ten. The loops are printed: DQ-r's `u` is not trusted (`families.json` says
-/// why) and DQ is unsettled. DS has no limit. The linear half is pending: all sixteen decks
-/// are refused as `section-graph`, and nothing is held to C1 here.
+/// on all ten, and linear is held to C1, C2 and C3 on them. The loops are printed: DQ-r's
+/// `u` is not trusted (`families.json` says why) and DQ is unsettled. DS has no limit.
 #[test]
-fn the_junction_practice_antennas_have_power_and_await_their_route() {
+fn the_junction_practice_antennas_have_power_and_meet_their_clauses() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/hallen-dev");
     let json = |name: &str| -> serde_json::Value {
         serde_json::from_str(&std::fs::read_to_string(dir.join(name)).expect("data")).expect("json")
@@ -376,8 +375,7 @@ fn the_junction_practice_antennas_have_power_and_await_their_route() {
         assert_eq!(limits["families"][f]["status"], status, "{f}");
     }
 
-    let sentence = "error: the linear Hallén basis is not implemented for this deck's route \
-                    (section-graph)";
+    let mut failures = Vec::new();
     for row in &committed {
         let id = row["id"].as_str().expect("id");
         assert_eq!(row["args"], serde_json::json!([]), "{id}");
@@ -388,15 +386,7 @@ fn the_junction_practice_antennas_have_power_and_await_their_route() {
         f15_like::assert_not_family_like(&parsed, &segs, &ground_model_from_deck(&parsed), 14e6);
         let pulse = z(&deck, "pulse", &[], "graph");
 
-        // PENDING (PR 9h): the linear basis refuses the deck by its route.
-        let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
-            .args(["--exec", "cpu", "--hallen-basis", "linear"])
-            .arg(&deck)
-            .output()
-            .expect("run fnec");
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(!out.status.success(), "{id}: linear solved it");
-        assert!(stderr.contains(sentence), "{id}: {stderr}");
+        let linear = z(&deck, "linear", &[], "graph");
 
         let r = &refs["rows"][id];
         let family = &limits["families"][row["family"].as_str().expect("family")];
@@ -405,18 +395,21 @@ fn the_junction_practice_antennas_have_power_and_await_their_route() {
                 r["nec2c"].is_null() && r["no_reference"].is_string(),
                 "{id}"
             );
-            println!("{id}: pulse {:.6} + j{:.6}; no limit", pulse.re, pulse.im);
+            println!(
+                "{id}: linear {:.6} + j{:.6}, pulse {:.6} + j{:.6}; no limit",
+                linear.re, linear.im, pulse.re, pulse.im
+            );
             continue;
         }
         let limit = pair(&family["limit"]);
         let u = family["u"].as_f64().expect("u");
         let d_nec = (pair(&r["nec2c"]["value"]) - limit).norm();
-        let d_main = (pulse - limit).norm();
-        let (c1, c3) = (d_nec + 2.0 * u, d_main - 2.0 * u);
+        let (d_fix, d_main) = ((linear - limit).norm(), (pulse - limit).norm());
+        let (c1, c2, c3) = (d_nec + 2.0 * u, d_main + 2.0 * u, d_main - 2.0 * u);
         println!(
-            "{id}: pulse {:.6} + j{:.6}, d_pulse {d_main:.3}, d_nec {d_nec:.3}, u {u:.3}; \
-             C1 {c1:.3}, C3 {c3:.3} Ω",
-            pulse.re, pulse.im
+            "{id}: linear {:.6} + j{:.6}, d_fix {d_fix:.3}, d_pulse {d_main:.3}, \
+             d_nec {d_nec:.3}, u {u:.3}; C1 {c1:.3}, C2 {c2:.3}, C3 {c3:.3} Ω",
+            linear.re, linear.im
         );
         let Some(t) = table.iter().find(|t| t.id == id) else {
             println!("{id}: printed, no clause");
@@ -436,7 +429,13 @@ fn the_junction_practice_antennas_have_power_and_await_their_route() {
         }
         assert!(2.0 * u <= d_main / 2.0, "{id}: LOW-POWER");
         assert!(d_main > c1, "{id}: pulse is inside C1");
+        for (what, bound) in [("C1", c1), ("C2", c2), ("C3", c3)] {
+            if d_fix.is_nan() || d_fix > bound {
+                failures.push(format!("{id}: {what}, {d_fix:.3} over {bound:.3} Ω"));
+            }
+        }
     }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// A receive sweep under the linear basis is its single directions (PR 9 spec §19 item 3):

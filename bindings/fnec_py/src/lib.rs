@@ -170,12 +170,11 @@ fn solve_structure(
             nec_solver::HallenBasis::confirm(basis, routed.basis).map_err(|e| e.to_string())?;
         // The one residual predicate the CLI and the worker render (FND-302).
         let threshold = nec_solver::validate::residual_caveat_threshold()?;
-        if let Some(w) = routed
-            .residual
-            .and_then(|(_, rel)| nec_solver::validate::residual_caveat_at(rel, threshold))
-        {
-            warnings.push(w);
-        }
+        warnings.extend(nec_solver::validate::solved_system_caveats(
+            routed.residual.map(|(_, rel)| rel),
+            threshold,
+            routed.pivot_ratio,
+        ));
         // The source currents: a feed that is also a TL/NT port delivers the
         // network branch too, and the impedance is priced from that (FND-123).
         let source = routed.source_currents();

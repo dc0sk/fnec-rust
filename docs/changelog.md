@@ -17,6 +17,27 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Added
 
+- **`--hallen-basis linear` solves junctions, closed loops and radius steps in free space**
+  (FND-504, FND-505, #822; experimental). Three or more wires that meet at a point, closed
+  loops, and wires that change radius now solve in the linear basis with voltage or current
+  sources, loads, `TL`/`NT` networks and sweeps; **its results differ from the default**. On
+  five practice antennas with three or four arms at one point it is 0.36 to 1.21 Ω from
+  nec2c's converged value at two meshes each, where `pulse` is 1.5 to 6.5 Ω. On the gate's
+  T-shaped antenna, registered before any was solved and run once, it is 3.3 and 1.6 Ω away
+  and `pulse` 12.8 and 5.6; that reference is itself uncertain by 1.2 Ω. Closed loops
+  and changes of radius have no trusted reference value: loops rest on exact self-checks and
+  convergence, a change of radius is not checked against a reference, and `linear` warns of
+  both. A second new warning, `the linear system is nearly singular`, covers a short piece
+  between two junctions cut into segments far shorter than the wire radius, where the
+  impedance looks plausible and can be wrong. The same antennas over any ground or under a
+  plane wave are still refused, now as `section-graph-ground` and `section-graph-wave`
+  instead of `section-graph`. `linear` now also refuses two decks it took for a wire of one
+  radius: a `GC` radius taper (`tapered-wire`) and a change of radius on a deck where a
+  straight run is one segment long (`one-segment-section`), where a 3:1 step read 9.7 Ω from
+  the same wire on a finer mesh. A solve on 18 to 390 segments takes 10 to 57 ms against 3 to
+  37 ms for `pulse` (whole run, 32 threads). Pulse results, and the linear results of every other deck
+  that solved before, are unchanged to the bit.
+
 - **The Hallén gate judges a T-shaped antenna and registers the linear basis's prediction
   for junctions** (FND-504, FND-505, #821). `pulse` fails its accuracy bound on both of the
   T's rows, 12.8 and 5.6 Ω from nec2c's converged value (85 rows in all), and the coarser

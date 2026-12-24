@@ -1798,6 +1798,37 @@ pub(crate) fn solve_square_in_place(
     a: &mut [Vec<Complex64>],
     b: &mut [Complex64],
 ) -> Result<Vec<Complex64>, SolveError> {
+    eliminate_square(a, b).map(|(x, _)| x)
+}
+
+/// Solves the square system `m · x = y` by elimination, each row first divided by its
+/// largest entry: the linear basis on a graph, whose rows are of three kinds and sizes.
+/// Beside the solution, the smallest pivot over the largest: a healthy antenna's is above
+/// 7e-3, and it falls towards zero as the system nears a singular one, which the residual
+/// of an elimination does not show ([`crate::validate::pivot_ratio_caveat`]).
+pub(crate) fn solve_scaled_square(
+    mut m: Vec<Vec<Complex64>>,
+    mut y: Vec<Complex64>,
+) -> Result<(Vec<Complex64>, f64), SolveError> {
+    for (row, b) in m.iter_mut().zip(&mut y) {
+        let size = row.iter().fold(0.0, |t: f64, v| t.max(v.norm()));
+        if size == 0.0 {
+            return Err(SolveError::Singular);
+        }
+        row.iter_mut().for_each(|v| *v /= size);
+        *b /= size;
+    }
+    let (x, [smallest, largest]) = eliminate_square(&m, &y)?;
+    Ok((x, smallest / largest))
+}
+
+/// Gaussian elimination with partial pivoting: the solution, and the magnitudes of the
+/// smallest and the largest pivot.
+#[allow(clippy::type_complexity)]
+fn eliminate_square(
+    a: &[Vec<Complex64>],
+    b: &[Complex64],
+) -> Result<(Vec<Complex64>, [f64; 2]), SolveError> {
     let n = a.len();
     if b.len() != n {
         return Err(SolveError::DimensionMismatch {
@@ -1815,7 +1846,7 @@ pub(crate) fn solve_square_in_place(
         })
         .collect();
 
-    // Gaussian elimination with partial pivoting.
+    let mut pivots = [f64::INFINITY, 0.0_f64];
     for col in 0..n {
         // Find pivot row (max |a[row][col]|).
         let pivot = (col..n)
@@ -1834,6 +1865,7 @@ pub(crate) fn solve_square_in_place(
         aug.swap(col, pivot);
 
         let diag = aug[col][col];
+        pivots = [pivots[0].min(diag.norm()), pivots[1].max(diag.norm())];
         // Eliminate rows below. Each row's update reads only itself and the pivot
         // row, so the rows run concurrently with no operation or order changed
         // within a row (FND-404); pivot search, swap and back-substitution stay
@@ -1861,7 +1893,7 @@ pub(crate) fn solve_square_in_place(
         x[i] = sum / aug[i][i];
     }
 
-    Ok(x)
+    Ok((x, pivots))
 }
 
 /// One row's update for pivot column `col`: `row[k] -= (row[col] / diag) ·

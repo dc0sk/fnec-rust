@@ -361,9 +361,26 @@ sums it at a midpoint (`at`), linear integrates it along each piece (`path_entry
 holds the linear matrix and route; the caller's matrix is read under a pulse plan only.
 
 FND-504/505, PR 9g (#821): no path is new and none is gone. Junctions, loops and radius
-steps still refuse the linear basis under `section-graph` on every frontend; sixteen
-practice decks of theirs (`data/hallen-dev`: DJ, DQ, DS) assert the refusal, and pulse
+steps still refused the linear basis under `section-graph` on every frontend; sixteen
+practice decks of theirs (`data/hallen-dev`: DJ, DQ, DS) asserted the refusal, and pulse
 solves all of them on `route=graph`.
+
+FND-504/505, PR 9h (#822): one new path, the linear basis on the section graph in free
+space (`crates/nec_solver/src/hallen_linear_graph.rs`, `GraphLinear`), beside the path route
+(`PathLinear`) behind one type, `LinearRoute`. Which of the two a deck takes is
+`hallen_session::graph_of`, the function pulse asks, so `route=` is the same in both bases.
+The rows, elements, transverse term and source terms are the path route's functions; the
+nodes' rows, the end currents and the elimination are the graph's own. The session's gap,
+`EX 4` and network arms call `LinearRoute` and do not know which it is. The slug
+`section-graph` is gone and two are new, `section-graph-ground` (asked of the doubled wires
+where the antenna touches the ground) and `section-graph-wave`. A change of radius the graph
+does not carry is refused where every path route is built, `hallen_linear::linear_paths`
+(driven, receiving, over a ground, doubled): `one-segment-section` where a straight run of
+one segment keeps the graph from taking the deck, `tapered-wire` inside a `GC` taper, which
+`has_tapered_section` asks of a graph's sections too. The receive plan has no
+graph in the linear basis: it refuses one by name. Three frontends print the new
+near-singular caveat, the CLI, the worker and the Python bindings, from one list,
+`validate::solved_system_caveats`; the GUI solves in pulse, which has no such figure.
 
 ## C9 — Which basis a Hallén solve is asked for, and which it answered in
 
@@ -372,9 +389,10 @@ The Hallén current basis (FND-504, FND-505): `--hallen-basis pulse|linear`, def
 reach the session (`solve_hallen_routed`, `plan_hallen_planewave`), which solves
 `linear` on separate conductors, in free space, over any ground or standing on perfect
 ground, straight or bent,
-with voltage or current feeds or under a plane wave, loads and networks, and refuses it on every other route
-(`linear_unimplemented`, one of three slugs; PR 6 to PR 9e). Every solve of that route — the deck's gaps, a network port's unit gap, an
-`EX 4` source's — goes through `hallen_linear::PathLinear::solve` with its own source list;
+with voltage or current feeds or under a plane wave, loads and networks, on junctions, loops
+and radius steps in free space with voltage or current feeds, loads and networks, and refuses it on every other route
+(`linear_unimplemented`, one of five slugs; PR 6 to PR 9h). Every solve of that route — the deck's gaps, a network port's unit gap, an
+`EX 4` source's — goes through `hallen_linear::LinearRoute::solve` with its own source list;
 and the basis the session answered in must be checked against the one asked for
 (`HallenBasis::confirm`) before the frontend prints anything — the only way to get the
 printable label, `ConfirmedBasis`. A frontend that passes the flag to its check but not
