@@ -1590,7 +1590,7 @@ pub fn build_geometry(deck: &NecDeck) -> Result<Vec<Segment>, GeometryError> {
             mpie: crate::validate::mpie_compatible_deck(deck),
         });
     }
-    let segments = build_unnumbered(deck)?;
+    let segments = build_unnumbered(deck, true)?;
     let mut split = free_end_segments(&segments, ground_joins_wire_ends(deck));
     let mut runs = 0u64;
     for i in one_segment_runs(&segments) {
@@ -1670,7 +1670,7 @@ fn one_segment_run_topology(deck: &NecDeck, segs: &[Segment]) -> Option<Geometry
 /// applies — for the solvers that do not take it (the MPIE, the experimental
 /// pulse and continuity bases), so their answers do not change with it.
 pub fn build_deck_geometry(deck: &NecDeck) -> Result<Vec<Segment>, GeometryError> {
-    Ok(number(build_unnumbered(deck)?))
+    Ok(number(build_unnumbered(deck, false)?))
 }
 
 /// The geometry `solver` solves: refined at free ends ([`build_geometry`]) for
@@ -1690,7 +1690,14 @@ pub fn geometry_for(
     }
 }
 
-fn build_unnumbered(deck: &NecDeck) -> Result<Vec<Segment>, GeometryError> {
+/// The segments the deck's cards make, before they are numbered.
+///
+/// `tapers_apart` gives each segment of a `GC` taper a wire of its own, as the taper
+/// written as one `GW` a piece has: the Hallén geometry's, whose sections end where the
+/// radius steps and whose graph sees a step only at a wire's end. One antenna then has one
+/// answer however it is written. The deck's own segments, which the MPIE solves and the
+/// reports name, keep the one wire (`Segment::wire`).
+fn build_unnumbered(deck: &NecDeck, tapers_apart: bool) -> Result<Vec<Segment>, GeometryError> {
     nec_model::card::taper_pairing(&deck.cards).map_err(GeometryError::TaperPairing)?;
     let mut segments: Vec<Segment> = Vec::new();
     // The segments each GC made, by index: GM, GR and GX only append and GS keeps
@@ -1724,10 +1731,12 @@ fn build_unnumbered(deck: &NecDeck) -> Result<Vec<Segment>, GeometryError> {
         }
         // A wire-making card made exactly one wire; the copy cards stamped theirs.
         if matches!(card, Card::Gw(_) | Card::Ga(_) | Card::Gh(_)) {
+            let apart = tapers_apart && tapered.last().is_some_and(|r| r.start == first);
             for s in &mut segments[first..] {
                 s.wire = next_wire;
+                next_wire += u32::from(apart);
             }
-            next_wire += 1;
+            next_wire += u32::from(!apart);
         }
     }
 
@@ -4371,7 +4380,7 @@ mod tests {
                 s.wire = wire as u32;
             }
         }
-        assert_eq!(build_unnumbered(&deck).unwrap(), expanded);
+        assert_eq!(build_unnumbered(&deck, false).unwrap(), expanded);
     }
 
     /// The group moves onto its earliest end: the bar (tag 1) stays where its
@@ -4406,7 +4415,7 @@ mod tests {
                 "CE\nGW 1 1 {xa} 0 -1 {xa} 0 0 .001\nGW 2 1 {xb} 0 0 {xb} 0 1 .001\nGE 0\n\
                  EX 0 1 1 0 1 0\nFR 0 1 0 0 100 0\nEN\n"
             ));
-            let segs = build_unnumbered(&deck).unwrap();
+            let segs = build_unnumbered(&deck, false).unwrap();
             assert_eq!(segs[1].start, segs[0].end, "{xa} / {xb}");
         }
     }

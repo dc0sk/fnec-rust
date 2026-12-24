@@ -166,3 +166,45 @@ fn the_size_limit_is_asked_again_after_the_split() {
     // The deck's own segments, which the MPIE solves, are inside it.
     assert_eq!(build_deck_geometry(&deck(&text)).unwrap().len(), fits + 1);
 }
+
+/// A taper of `n` pieces on z, `rdel` in length and `r1` to `r2` in radius: as its `GC`
+/// card and as one `GW` a piece, made in nec2c's own order of operations.
+fn taper(n: u32, rdel: f64, r1: f64, r2: f64) -> [String; 2] {
+    let card = format!("GW 1 {n} 0 0 1 0 0 6 0\nGC 0 0 {rdel} {r1} {r2}\n");
+    let step = |s: &Segment| {
+        format!(
+            "GW 1 1 {} {} {} {} {} {} {}\n",
+            s.start[0], s.start[1], s.start[2], s.end[0], s.end[1], s.end[2], s.radius
+        )
+    };
+    let own = build_deck_geometry(&deck(&format!("CE\n{card}GE 0\nEN\n"))).unwrap();
+    [card, own.iter().map(step).collect()]
+}
+
+/// A `GC` taper and its pieces written out have one Hallén geometry, every field of it,
+/// alone and under each card that copies wires; and a taper is one wire in the deck's
+/// own segments, which the MPIE solves.
+#[test]
+fn a_taper_card_and_its_pieces_written_out_are_one_geometry() {
+    for (rdel, r1, r2) in [
+        (1.1, 0.002, 0.002),
+        (1.0, 0.0005, 0.002),
+        (1.05, 0.002, 0.0005),
+    ] {
+        let [card, pieces] = taper(9, rdel, r1, r2);
+        for (copy, of) in [
+            ("", 1),
+            ("GM 1 2 0 0 0 1.5 0 0\n", 3),
+            ("GM 0 0 0 0 0 1.5 1 2\nGR 1 3\n", 3),
+            ("GX 1 001\n", 2),
+            ("GW 7 4 5 0 0 5 0 3 0.001\n", 2),
+        ] {
+            let build = |g: &str| build_geometry(&deck(&format!("CE\n{g}{copy}GE 0\nEN\n")));
+            let (a, b) = (build(&card).unwrap(), build(&pieces).unwrap());
+            assert_eq!(a, b, "{rdel} {r1} {r2} {copy:?}");
+            let own = build_deck_geometry(&deck(&format!("CE\n{card}{copy}GE 0\nEN\n"))).unwrap();
+            let wires: std::collections::BTreeSet<_> = own.iter().map(|s| s.wire).collect();
+            assert_eq!(wires.len(), of, "{copy:?}");
+        }
+    }
+}
