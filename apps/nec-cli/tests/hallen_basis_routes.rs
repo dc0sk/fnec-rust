@@ -637,16 +637,18 @@ fn hosts_dir(dir: &Path) -> (PathBuf, String) {
 /// The `info:` line a valid `--hallen-basis linear` run prints before the solve.
 const LINEAR_INFO: &str = "info: --hallen-basis linear is experimental (FND-504, FND-505)";
 
-/// The four route slugs of the session's refusal (PR 8 spec §1.3: `conductor-paths`
+/// The five route slugs of the session's refusal (PR 8 spec §1.3: `conductor-paths`
 /// went when the route became a conductor path, and `one-segment-section` came; PR 9b:
 /// `pec-contact` went when a grounded conductor solved; PR 9c: `several-conductors` when
 /// arrays did; PR 9d: `ground-image`; PR 9e: `plane-wave`; PR 9h: `section-graph` solved
-/// in free space and became the two that name what is still refused over it).
-const SLUGS: [&str; 4] = [
+/// in free space and became the two that name what is still refused over it, and
+/// `tapered-wire` came).
+const SLUGS: [&str; 5] = [
     "unsupported-topology",
     "section-graph-ground",
     "section-graph-wave",
     "one-segment-section",
+    "tapered-wire",
 ];
 
 /// One `fnec` run of a case: its spelling or its twin, with the arguments that go
@@ -971,7 +973,7 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
     let routes = table["route"].as_array().expect("[[route]]");
 
     // Completeness first: every case has a `linear` outcome, and a refusal names one
-    // of the four slugs — for its twin too, where it has one. A row without one fails
+    // of the five slugs — for its twin too, where it has one. A row without one fails
     // here by name.
     for r in routes {
         let id = r["id"].as_str().expect("id");

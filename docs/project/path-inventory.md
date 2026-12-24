@@ -373,7 +373,11 @@ The rows, elements, transverse term and source terms are the path route's functi
 nodes' rows, the end currents and the elimination are the graph's own. The session's gap,
 `EX 4` and network arms call `LinearRoute` and do not know which it is. The slug
 `section-graph` is gone and two are new, `section-graph-ground` (asked of the doubled wires
-where the antenna touches the ground) and `section-graph-wave`. The receive plan has no
+where the antenna touches the ground) and `section-graph-wave`. A change of radius the graph
+does not carry is refused where every path route is built, `hallen_linear::linear_paths`
+(driven, receiving, over a ground, doubled): `one-segment-section` where a straight run of
+one segment keeps the graph from taking the deck, `tapered-wire` inside a `GC` taper, which
+`has_tapered_section` asks of a graph's sections too. The receive plan has no
 graph in the linear basis: it refuses one by name. Three frontends print the new
 near-singular caveat, the CLI, the worker and the Python bindings, from one list,
 `validate::solved_system_caveats`; the GUI solves in pulse, which has no such figure.
@@ -387,7 +391,7 @@ reach the session (`solve_hallen_routed`, `plan_hallen_planewave`), which solves
 ground, straight or bent,
 with voltage or current feeds or under a plane wave, loads and networks, on junctions, loops
 and radius steps in free space with voltage or current feeds, loads and networks, and refuses it on every other route
-(`linear_unimplemented`, one of four slugs; PR 6 to PR 9h). Every solve of that route — the deck's gaps, a network port's unit gap, an
+(`linear_unimplemented`, one of five slugs; PR 6 to PR 9h). Every solve of that route — the deck's gaps, a network port's unit gap, an
 `EX 4` source's — goes through `hallen_linear::LinearRoute::solve` with its own source list;
 and the basis the session answered in must be checked against the one asked for
 (`HallenBasis::confirm`) before the frontend prints anything — the only way to get the

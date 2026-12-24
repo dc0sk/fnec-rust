@@ -1633,7 +1633,8 @@ pub fn hallen_geometry_caveats(
 /// What the linear basis solves without a trusted value to compare it with (FND-504,
 /// PR 9h): a closed loop, and a place where wires of different radius meet, a junction of
 /// unequal wires included. Both rest on exact self-checks and on convergence. Said once
-/// each; a plain junction, a chain and every pulse solve say nothing.
+/// for each kind, however many places have it, and like every caveat of a deck's geometry
+/// again at each point of an `FR` sweep on the main command; a plain junction, a chain and every pulse solve say nothing.
 ///
 /// Asked of the graph the solve takes, so a merged step under
 /// [`crate::hallen_session::JUNCTION_TOL_M`] is silent.

@@ -413,7 +413,8 @@ pub fn hallen_route(deck: &NecDeck, segs: &[Segment]) -> HallenRoute {
 /// | 0 | `unsupported-topology` | a topology neither basis solves (degree-3+ junction, closed loop, off the section graph) |
 /// | 1 | `section-graph-ground` | the section graph over any ground, touched or not |
 /// | 2 | `section-graph-wave` | the section graph under a plane wave |
-/// | 3 | `one-segment-section` | a conductor has a straight section of a single piece |
+/// | 3 | `one-segment-section` | a conductor has a straight section of a single piece, or changes radius on a deck the section graph refuses for a straight run of one segment |
+/// | 4 | `tapered-wire` | a wire changes radius along itself (a `GC` taper) |
 /// | — | `None`: solve | separate conductors in free space, over perfect or finite ground or standing on perfect ground, each an open chain, straight or bent, their cards in any order and sense, delta gaps, a current source or an incident plane wave, with any loads and any networks between their segments; and since PR 9h, in free space and not under a wave, the section graph: junctions, closed loops and radius steps |
 ///
 /// Rows 1 and 2 were one, `section-graph`, until PR 9h solved the graph in free space
@@ -434,7 +435,9 @@ pub fn hallen_route(deck: &NecDeck, segs: &[Segment]) -> HallenRoute {
 /// the wires' own (PR 9d). What no basis models there, contact with a finite ground or a
 /// wire below it, is refused before a solve ([`crate::validate::geometry_error`]).
 ///
-/// Row 3 is [`crate::hallen_linear::linear_paths`]'s, which the route is built from.
+/// Rows 3 and 4 are [`crate::hallen_linear::linear_paths`]'s, which the route is built from;
+/// a taper on a section of the graph is asked for beside it
+/// ([`crate::hallen_linear::has_tapered_section`]).
 /// `conductor-paths` was a row until PR 8, `pec-contact` until PR 9b,
 /// `several-conductors` until PR 9c, `ground-image` until PR 9d, and `plane-wave` until
 /// PR 9e: a deck that is no
@@ -460,7 +463,7 @@ pub(crate) fn linear_unimplemented(deck: &NecDeck, segs: &[Segment]) -> Option<&
     }
 }
 
-/// Rows 1 to 3 of [`linear_unimplemented`]'s table, `received` being whether a plane wave
+/// Rows 1 to 4 of [`linear_unimplemented`]'s table, `received` being whether a plane wave
 /// is what drives the wires: also what [`plan_hallen_planewave`], which is given no deck,
 /// asks.
 fn linear_geometry_unimplemented(
@@ -477,11 +480,14 @@ fn linear_geometry_unimplemented(
         } else {
             crate::hallen_linear::linear_paths(&doubled).err()
         }
-    } else if graph_of(segs, ground).is_some() {
+    } else if let Some(graph) = graph_of(segs, ground) {
         if *ground != free {
             Some(crate::hallen_linear::GRAPH_OVER_GROUND)
+        } else if received {
+            Some(crate::hallen_linear::GRAPH_UNDER_WAVE)
         } else {
-            received.then_some(crate::hallen_linear::GRAPH_UNDER_WAVE)
+            crate::hallen_linear::has_tapered_section(segs, &graph)
+                .then_some(crate::hallen_linear::TAPERED_WIRE)
         }
     } else {
         crate::hallen_linear::linear_paths(segs).err()
@@ -3631,7 +3637,23 @@ mod basis_tests {
             "GE 1",
             "GW 3 6 2.1413747 0 3.2120621 2.1413747 0 0 0.001\nGE 1",
         );
-        let cases: [(&str, String); 17] = [
+        let step_and_one = step_beside_one_segment("0.001", "0.003");
+        let taper = taper_of_two("0.001", "0.003");
+        let on_ground = |text: &str| text.replace("GE 0", "GE 1\nGN 1");
+        let cases: [(&str, String); 25] = [
+            // A radius step the graph does not take, beside a run of one segment, and a
+            // `GC` taper: in free space, over a ground, on one and under a wave.
+            ("one-segment-section", step_and_one.clone()),
+            ("one-segment-section", over_ground(&step_and_one, "GN 1")),
+            ("one-segment-section", on_ground(&step_and_one)),
+            (
+                "one-segment-section",
+                step_and_one.replace("EX 0 1 6 0 1 0", wave),
+            ),
+            ("tapered-wire", taper.clone()),
+            ("tapered-wire", over_ground(&taper, "GN 1")),
+            ("tapered-wire", on_ground(&taper)),
+            ("tapered-wire", taper.replace("EX 0 1 1 0 1 0", wave)),
             // On perfect ground (PR 9b) the doubled structure answers: a junction, a wire
             // grounded at both ends (a loop with its image). A riser of one piece is the
             // deck's own question.
@@ -3741,6 +3763,10 @@ mod basis_tests {
             // Since PR 9h on the section graph in free space: a junction and a loop with a
             // separate wire beside them, a radius step, each under a current source too,
             // and a network and a load on them.
+            // A step merged under the junction tolerance is no step, beside a run of one
+            // segment and along a taper too.
+            step_beside_one_segment("0.001", "0.0010005"),
+            taper_of_two("0.001", "0.0010005"),
             stepped.clone(),
             stepped.replace("EX 0 2 1 0 1 0", "EX 4 2 1 0 1 0"),
             junction_beside_a_wire.clone(),
@@ -3751,6 +3777,105 @@ mod basis_tests {
         ] {
             assert_eq!(slug(&text), None, "{text}");
         }
+    }
+
+    /// Twelve segments of radius `a`, one of `b`, a bend and nine of `b`: a step beside a
+    /// straight run of one segment, which the section graph refuses.
+    fn step_beside_one_segment(a: &str, b: &str) -> String {
+        format!(
+            "CE\nGW 1 12 0 0 0 0 0 3 {a}\nGW 2 1 0 0 3 0 0 3.25 {b}\n\
+             GW 3 9 0 0 3.25 2.25 0 3.75 {b}\nGE 0\nEX 0 1 6 0 1 0\nFR 0 1 0 0 14 0\nEN\n"
+        )
+    }
+
+    /// One wire of two pieces of radius `a` and `b`, a `GC` taper.
+    fn taper_of_two(a: &str, b: &str) -> String {
+        format!(
+            "CE\nGW 1 2 0 0 0 0 0 5 0\nGC 0 0 1 {a} {b}\nGE 0\nEX 0 1 1 0 1 0\n\
+             FR 0 1 0 0 14 0\nEN\n"
+        )
+    }
+
+    /// The deck of `text` as it is, over perfect and over finite ground, standing on perfect
+    /// ground, and each under a plane wave.
+    fn everywhere(text: &str) -> Vec<String> {
+        let over =
+            |gn: &str| text.replace("GE 0", &format!("GM 0 0 0 0 0 1.1 0 7.7 0\nGE 0\n{gn}"));
+        let grounds = [
+            text.to_string(),
+            over("GN 1"),
+            over("GN 2 0 0 0 13 0.005"),
+            text.replace("GE 0", "GE 1\nGN 1"),
+        ];
+        let ex = text.lines().find(|l| l.starts_with("EX")).expect("an EX");
+        let lit = grounds.clone().map(|t| t.replace(ex, "EX 1 1 1 0 45 0 0"));
+        grounds.into_iter().chain(lit).collect()
+    }
+
+    /// A change of radius the section graph does not carry is refused on every path route,
+    /// free, over a ground, on one and under a wave, by the seam, by the solve and by the
+    /// receive plan: beside a straight run of one segment, and along one wire, a `GC` taper.
+    /// The path route would take the stepped wire for a uniform one. A step under the
+    /// junction tolerance is none and solves as before. Nothing is solved here.
+    #[test]
+    fn a_change_of_radius_the_graph_does_not_carry_is_refused() {
+        let tapers_and_steps = [
+            (
+                "one-segment-section",
+                step_beside_one_segment("0.001", "0.003"),
+            ),
+            ("tapered-wire", taper_of_two("0.001", "0.003")),
+        ];
+        for (want, text) in &tapers_and_steps {
+            for text in everywhere(text) {
+                assert_eq!(slug(&text), Some(*want), "{text}");
+                let deck = nec_parser::parse(&text).expect("parses").deck;
+                let segs = build_geometry(&deck).expect("geometry");
+                let ground = ground_model_from_deck(&deck);
+                // Neither older rule sees it, and the pulse basis takes no graph for it.
+                assert!(!crate::hallen_linear::has_single_piece_section(&segs));
+                assert!(!hallen_route(&deck, &segs).graph, "{text}");
+                let refused = |e: HallenSessionError| {
+                    assert!(
+                        matches!(e, HallenSessionError::BasisUnimplemented { route } if route == *want),
+                        "{text}: {e:?}"
+                    );
+                };
+                let linear = HallenBasis::Linear;
+                let plan = plan_hallen_planewave(&segs, F, &ground, &[], linear);
+                refused(plan.expect_err("no plan"));
+                let mut z = assemble_z_matrix_with_ground(&segs, F, &ground);
+                let solved = solve_hallen_routed(&deck, &segs, &mut z, F, &[], linear);
+                refused(solved.map(|_| ()).expect_err("no solve"));
+                // The route's own constructor, past the seam.
+                if crate::ground_contact::doubled_segments(&segs, &ground)
+                    .is_ok_and(|d| d.is_none())
+                {
+                    let route = LinearRoute::new(&segs, &ground, F, &[]);
+                    assert_eq!(route.err(), Some(*want), "{text}");
+                }
+            }
+        }
+        for text in [
+            step_beside_one_segment("0.001", "0.0010005"),
+            taper_of_two("0.001", "0.0010005"),
+        ]
+        .iter()
+        .flat_map(|t| everywhere(t))
+        {
+            assert_eq!(slug(&text), None, "{text}");
+        }
+        // A taper on a deck that is on the graph for something else, a radius step of two
+        // cards: its section is no more uniform there.
+        let stepped = three_wires(true, "0.001002");
+        let both = stepped.replace("GE 0", "GW 4 2 3 0 0 3 0 5 0\nGC 0 0 1 0.001 0.003\nGE 0");
+        assert_eq!(slug(&stepped), None);
+        assert_eq!(slug(&both), Some("tapered-wire"));
+        let deck = nec_parser::parse(&both).expect("parses").deck;
+        let segs = build_geometry(&deck).expect("geometry");
+        assert!(hallen_route(&deck, &segs).graph);
+        let route = LinearRoute::new(&segs, &crate::GroundModel::FreeSpace, F, &[]);
+        assert_eq!(route.err(), Some("tapered-wire"));
     }
 
     /// Every committed deck of the Hallén gate's reserved classes is refused by the slug

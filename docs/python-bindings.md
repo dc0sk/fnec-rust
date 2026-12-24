@@ -101,7 +101,8 @@ voltage sources or a current source (`EX 4`) or receiving a plane wave (`EX 1`/`
 any two segments, on one wire or on two (on a bent or grounded wire or on one of several
 those three are covered by identity tests, not by a nec2c-referenced gate family), and in free
 space also junctions of three or more wires, closed loops and wires that change radius (not under
-a plane wave; a loop or a change of radius warns that no trusted reference value exists for it). The result's
+a plane wave; a loop or a change of radius warns that no trusted reference value exists for it; a `GC` radius taper is refused, as
+`tapered-wire`). The result's
 `hallen_basis` reads `"linear"`; its numbers differ from the default. Any other deck
 raises `RuntimeError` naming the deck's route, e.g. `the linear Hallén basis
 is not implemented for this deck's route (section-graph-ground) yet …` for a junction of three wires over ground. Any other

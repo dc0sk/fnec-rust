@@ -29,9 +29,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   between two junctions cut into segments far shorter than the wire radius, where the
   impedance looks plausible and can be wrong. The same antennas over any ground or under a
   plane wave are still refused, now as `section-graph-ground` and `section-graph-wave`
-  instead of `section-graph`. A solve on 18 to 390 segments takes 10 to 57 ms against 3 to
-  37 ms for `pulse` (whole run, 32 threads). Pulse results, and the linear results of every deck that
-  solved before, are unchanged to the bit.
+  instead of `section-graph`. `linear` now also refuses two decks it took for a wire of one
+  radius: a `GC` radius taper (`tapered-wire`) and a change of radius on a deck where a
+  straight run is one segment long (`one-segment-section`), where a 3:1 step read 9.7 Ω from
+  the same wire on a finer mesh. A solve on 18 to 390 segments takes 10 to 57 ms against 3 to
+  37 ms for `pulse` (whole run, 32 threads). Pulse results, and the linear results of every other deck
+  that solved before, are unchanged to the bit.
 
 - **The Hallén gate judges a T-shaped antenna and registers the linear basis's prediction
   for junctions** (FND-504, FND-505, #821). `pulse` fails its accuracy bound on both of the

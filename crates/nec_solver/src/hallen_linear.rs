@@ -98,6 +98,7 @@ use crate::hallen_session::{CornerSource, HallenSessionError, ResidualRow};
 use crate::hat_elem::{hat_elem, Observer};
 use crate::matrix::ZMatrix;
 use crate::planewave::IncidentField;
+use crate::section_graph::{GraphRefusal, SectionGraph};
 use std::borrow::Cow;
 
 /// One basis column: the pieces it covers, each with its weight at the piece's
@@ -216,15 +217,43 @@ pub(crate) struct ExtraRow {
 /// chains (or there is none), and `one-segment-section` where a conductor has a straight
 /// section of a single piece, one collocation point for two constants (PR 8 decision D7:
 /// unexamined, so refused). A conductor of one piece is such a section.
+///
+/// Nor a change of radius: a section has one `(C, D)`, which takes a stepped wire for a
+/// uniform one and leaves most of the step's reactance out. A step between two wires is a
+/// node of the section graph, so one arrives here only where that graph does not take the
+/// wires, because a straight run between nodes has one segment (`one-segment-section`), or
+/// where no wire ends at the step, inside a `GC` taper (`tapered-wire`). Every path route is
+/// built from this list, driven or receiving, over a ground or of a grounded deck's doubled
+/// wires.
 pub(crate) fn linear_paths(segs: &[Segment]) -> Result<Vec<ConductorPath>, &'static str> {
     let paths = crate::geometry::build_conductor_paths(segs).unwrap_or_default();
     if paths.is_empty() {
         Err("unsupported-topology")
     } else if has_single_piece_section(segs) {
         Err("one-segment-section")
+    } else if paths.iter().any(|p| radius_changes(segs, &p.segs)) {
+        Err(match crate::section_graph::section_graph(segs) {
+            Err(GraphRefusal::OneSegmentRun { .. }) => "one-segment-section",
+            _ => TAPERED_WIRE,
+        })
     } else {
         Ok(paths)
     }
+}
+
+/// Whether two neighbours of the pieces `run`, in walk order, differ in radius by the
+/// junction tolerance or more. A smaller step is none, as on the section graph (FND-517).
+fn radius_changes(segs: &[Segment], run: &[usize]) -> bool {
+    run.windows(2).any(|w| {
+        (segs[w[0]].radius - segs[w[1]].radius).abs() >= crate::hallen_session::JUNCTION_TOL_M
+    })
+}
+
+/// Whether a section of `graph` changes radius along itself: a `GC` taper on a deck that is
+/// on the graph for a junction, a loop or a step elsewhere. Its section has one `(C, D)`
+/// too, and [`linear_paths`] is not asked there.
+pub(crate) fn has_tapered_section(segs: &[Segment], graph: &SectionGraph) -> bool {
+    graph.sections.iter().any(|s| radius_changes(segs, &s.segs))
 }
 
 /// Whether a conductor path of `segs` has a straight section of a single piece. Asked of
@@ -899,6 +928,7 @@ impl<'a> LinearRoute<'a> {
         match crate::hallen_session::graph_of(segs, ground) {
             None => PathLinear::new(segs, ground, freq_hz, loads).map(Self::Path),
             Some(_) if !matches!(ground, GroundModel::FreeSpace) => Err(GRAPH_OVER_GROUND),
+            Some(graph) if has_tapered_section(segs, &graph) => Err(TAPERED_WIRE),
             Some(graph) => Ok(Self::Graph(GraphLinear::new(segs, &graph, freq_hz, loads))),
         }
     }
@@ -948,6 +978,9 @@ impl<'a> LinearRoute<'a> {
 pub(crate) const GRAPH_OVER_GROUND: &str = "section-graph-ground";
 /// The slug of a graph under a plane wave: PR 9i's.
 pub(crate) const GRAPH_UNDER_WAVE: &str = "section-graph-wave";
+
+/// The slug of a wire whose radius changes along itself (a `GC` taper), on either route.
+pub(crate) const TAPERED_WIRE: &str = "tapered-wire";
 
 #[path = "hallen_linear_graph.rs"]
 mod graph;
