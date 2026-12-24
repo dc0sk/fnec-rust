@@ -80,21 +80,28 @@ fn assert_tiny_residual(err: &str, what: &str, bound: f64) -> f64 {
 }
 
 /// The 3× U (committed fixture with its provenance): the conductor-path route
-/// with sections and both bends. Its residual is the solve's, ~1e-11, and its
-/// impedance is nec2c's at the same mesh (2.2719 − j448.82) within 1.5 % / 1 %.
+/// with sections and both bends, in both bases. Its residual is the solve's, ~1e-11,
+/// and its impedance is nec2c's within 1.5 % / 1 %: for the pulse basis at the same
+/// mesh (2.2719 − j448.82), for the linear one (2.2108 − j440.43) on three times the
+/// segments with the extended kernel (`EK 0`), 2.2191 − j442.40. nec2c 1.3.1 does not
+/// settle on this 7 mm wire: at nine times, 1.9 radii a segment, it reads
+/// 2.1668 − j438.38, and the linear basis goes the same way (2.1758 − j436.13 at three
+/// times), so the finest mesh well inside its kernel's range is the reference.
 #[test]
 fn the_bent_u_reports_the_residual_of_the_system_it_solved() {
     let deck = root().join("apps/nec-cli/tests/fixtures/fnd302/u-one-segment-negative-r-3x.nec");
-    let out = fnec(&[], &deck);
-    let err = stderr(&out);
-    common::assert_diag_field(&err, "route", "paths");
-    assert_tiny_residual(&err, "3x U", 1e-8);
-    let (r, x) = z_in(&out);
-    let (nr, nx) = (2.2719, -448.82);
-    assert!(
-        ((r - nr) / nr).abs() < 0.015 && ((x - nx) / nx).abs() < 0.01,
-        "3x U: {r} {x:+} against nec2c {nr} {nx:+}"
-    );
+    for (basis, (nr, nx)) in [("pulse", (2.2719, -448.82)), ("linear", (2.2191, -442.40))] {
+        let out = fnec(&["--exec", "cpu", "--hallen-basis", basis], &deck);
+        let err = stderr(&out);
+        common::assert_diag_field(&err, "route", "paths");
+        common::assert_diag_field(&err, "current_basis", basis);
+        assert_tiny_residual(&err, "3x U", 1e-8);
+        let (r, x) = z_in(&out);
+        assert!(
+            ((r - nr) / nr).abs() < 0.015 && ((x - nx) / nx).abs() < 0.01,
+            "3x U, {basis}: {r} {x:+} against nec2c {nr} {nx:+}"
+        );
+    }
 }
 
 /// The corpus split-V: a valid deck that read `rel_res = 0.96` before FND-302,

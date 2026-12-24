@@ -410,7 +410,8 @@ fn dipole_with_pattern(n: usize, points: usize) -> String {
 }
 
 /// Run fnec on `deck` with `args` and the calibration at `calibration`, whatever
-/// the exit status: (success, stdout, stderr).
+/// the exit status: (success, stdout, stderr). In the pulse basis by name, the one
+/// the device solves (FND-504).
 fn run_status(
     name: &str,
     deck: &str,
@@ -421,6 +422,7 @@ fn run_status(
     let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
         .env("FNEC_EXEC_CALIBRATION", calibration)
         .env("RAYON_NUM_THREADS", "4")
+        .args(["--hallen-basis", "pulse"])
         .args(args)
         .arg(&path)
         .output()
