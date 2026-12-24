@@ -22,6 +22,12 @@
 //! linear basis and are held to C1. C2 and C3 are printed there and not judged: the spec
 //! asks C1 alone.
 //!
+//! The junction work's (PR 9g; `fnd504-505-pr9f-junctions.md` §5, §11 to §13): three or four
+//! arms at one node, none a T (DJ-a, DJ-b, DJ-p, DJ-q, DJ-n), whose limits, power, bounds and
+//! pulse distances are asserted; two closed loops, printed only (DQ-r, DQ); and a radius
+//! step, which has no limit (DS). Under the linear basis they are PENDING: it refuses every
+//! one of them as `section-graph`, which is asserted here until PR 9h.
+//!
 //! Every distance is printed before anything is asserted.
 
 use num_complex::Complex64 as C;
@@ -167,6 +173,7 @@ fn the_development_antennas_of_pr_9_have_power_and_the_open_routes_meet_c1() {
         .iter()
         .map(|r| r["id"].as_str().expect("id"))
         .filter(|id| !id.starts_with("DR-") && !id.starts_with("DL-"))
+        .filter(|id| !SECTION_GRAPH_FAMILIES.contains(&id.split('.').next().expect("family")))
         .collect();
     assert_eq!(committed, known, "rows.json against this table");
     for t in &table {
@@ -286,6 +293,150 @@ fn the_development_antennas_of_pr_9_have_power_and_the_open_routes_meet_c1() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The practice families of section graphs (PR 9g), a test of their own.
+const SECTION_GRAPH_FAMILIES: [&str; 8] =
+    ["DJ-a", "DJ-b", "DJ-p", "DJ-q", "DJ-n", "DQ-r", "DQ", "DS"];
+
+/// One junction row: nec2c's and pulse's distance to the limit, C1 and C3, in ohm, as the
+/// junction design has them (`fnd504-505-pr9f-junctions.md` §5).
+struct DevJ {
+    id: &'static str,
+    d_nec: f64,
+    d_pulse: f64,
+    c1: f64,
+    c3: f64,
+}
+
+/// PR 9g: the practice antennas of the junction work, before the linear basis solves any
+/// of them in the product. On the DJ rows, what a bound needs: a settled limit, its power
+/// against pulse, and the distances and bounds as the design has them; pulse is outside C1
+/// on all ten. The loops are printed: DQ-r's `u` is not trusted (`families.json` says
+/// why) and DQ is unsettled. DS has no limit. The linear half is pending: all sixteen decks
+/// are refused as `section-graph`, and nothing is held to C1 here.
+#[test]
+fn the_junction_practice_antennas_have_power_and_await_their_route() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/hallen-dev");
+    let json = |name: &str| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(dir.join(name)).expect("data")).expect("json")
+    };
+    let (refs, limits, rows) = (json("refs.json"), json("limits.json"), json("rows.json"));
+    let families = json("families.json");
+    let j = |id, d_nec, d_pulse, c1, c3| DevJ {
+        id,
+        d_nec,
+        d_pulse,
+        c1,
+        c3,
+    };
+    let table = [
+        j("DJ-a.U.s1", 0.823, 3.882, 1.182, 3.523),
+        j("DJ-a.U.s3", 0.611, 1.756, 0.970, 1.397),
+        j("DJ-b.U.s1", 1.594, 6.024, 2.081, 5.537),
+        j("DJ-b.U.s3", 0.915, 2.619, 1.402, 2.132),
+        j("DJ-p.U.s1", 0.697, 3.461, 1.012, 3.145),
+        j("DJ-p.U.s3", 0.530, 1.545, 0.846, 1.230),
+        j("DJ-q.U.s1", 1.339, 5.277, 1.787, 4.830),
+        j("DJ-q.U.s3", 0.787, 2.299, 1.234, 1.852),
+        j("DJ-n.U.s1", 2.088, 6.502, 2.698, 5.892),
+        j("DJ-n.U.s3", 1.063, 2.818, 1.673, 2.208),
+    ];
+    let known: Vec<String> = SECTION_GRAPH_FAMILIES
+        .iter()
+        .flat_map(|f| ["s1", "s3"].map(|m| format!("{f}.U.{m}")))
+        .collect();
+    let committed: Vec<&serde_json::Value> = rows["rows"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .filter(|r| SECTION_GRAPH_FAMILIES.contains(&r["family"].as_str().expect("family")))
+        .collect();
+    let ids: Vec<&str> = committed
+        .iter()
+        .map(|r| r["id"].as_str().expect("id"))
+        .collect();
+    assert_eq!(ids, known, "rows.json against the families");
+    assert!(table.iter().all(|t| ids.contains(&t.id)));
+
+    // The loops and the step carry no clause, and the data say so.
+    let entry = |id: &str| {
+        let f = families["families"].as_array().expect("families").iter();
+        f.clone().find(|f| f["id"] == id).expect("the family")
+    };
+    for f in SECTION_GRAPH_FAMILIES {
+        let why = entry(f)["u_not_trusted"].as_str();
+        assert_eq!(why.is_some(), f == "DQ-r", "{f}: u_not_trusted");
+        assert!(why.map_or(true, |w| w.len() >= 40), "{f}: {why:?}");
+        let status = match f {
+            "DQ" => "unsettled",
+            "DS" => "no-limit",
+            _ => "settled",
+        };
+        assert_eq!(limits["families"][f]["status"], status, "{f}");
+    }
+
+    let sentence = "error: the linear Hallén basis is not implemented for this deck's route \
+                    (section-graph)";
+    for row in &committed {
+        let id = row["id"].as_str().expect("id");
+        assert_eq!(row["args"], serde_json::json!([]), "{id}");
+        let deck = dir.join(row["deck"].as_str().expect("deck"));
+        let text = std::fs::read_to_string(&deck).expect("the deck");
+        let parsed = nec_parser::parse(&text).expect("parses").deck;
+        let segs: Vec<Segment> = nec_solver::build_geometry(&parsed).expect("geometry");
+        f15_like::assert_not_family_like(&parsed, &segs, &ground_model_from_deck(&parsed), 14e6);
+        let pulse = z(&deck, "pulse", &[], "graph");
+
+        // PENDING (PR 9h): the linear basis refuses the deck by its route.
+        let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+            .args(["--exec", "cpu", "--hallen-basis", "linear"])
+            .arg(&deck)
+            .output()
+            .expect("run fnec");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{id}: linear solved it");
+        assert!(stderr.contains(sentence), "{id}: {stderr}");
+
+        let r = &refs["rows"][id];
+        let family = &limits["families"][row["family"].as_str().expect("family")];
+        if family["status"] == "no-limit" {
+            assert!(
+                r["nec2c"].is_null() && r["no_reference"].is_string(),
+                "{id}"
+            );
+            println!("{id}: pulse {:.6} + j{:.6}; no limit", pulse.re, pulse.im);
+            continue;
+        }
+        let limit = pair(&family["limit"]);
+        let u = family["u"].as_f64().expect("u");
+        let d_nec = (pair(&r["nec2c"]["value"]) - limit).norm();
+        let d_main = (pulse - limit).norm();
+        let (c1, c3) = (d_nec + 2.0 * u, d_main - 2.0 * u);
+        println!(
+            "{id}: pulse {:.6} + j{:.6}, d_pulse {d_main:.3}, d_nec {d_nec:.3}, u {u:.3}; \
+             C1 {c1:.3}, C3 {c3:.3} Ω",
+            pulse.re, pulse.im
+        );
+        let Some(t) = table.iter().find(|t| t.id == id) else {
+            println!("{id}: printed, no clause");
+            continue;
+        };
+        // The design's three decimals.
+        for (what, got, want) in [
+            ("d_nec", d_nec, t.d_nec),
+            ("d_pulse", d_main, t.d_pulse),
+            ("C1", c1, t.c1),
+            ("C3", c3, t.c3),
+        ] {
+            assert!(
+                (got - want).abs() < 1.1e-3,
+                "{id}: {what} {got}, not {want}"
+            );
+        }
+        assert!(2.0 * u <= d_main / 2.0, "{id}: LOW-POWER");
+        assert!(d_main > c1, "{id}: pulse is inside C1");
+    }
 }
 
 /// A receive sweep under the linear basis is its single directions (PR 9 spec §19 item 3):

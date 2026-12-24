@@ -565,6 +565,65 @@ fn the_development_antennas_and_single_dipoles_pass() {
          GE 0\nEX 1 1 1 0 60 20 0\nEN\n",
         14.0,
     );
+    // The junction work's (PR 9g): nodes of three and four arms, none a T, two loops and a
+    // wire of two radius runs. DJ-b and DJ-q are DJ-a and DJ-p fed elsewhere, which the
+    // guard does not read.
+    pass(
+        "DJ-a",
+        "CE\nGW 1 6 0 0 -5.3534368 0 0 0 0.001\n\
+         GW 2 6 0 0 0 4.6362123 0 2.6767184 0.001\n\
+         GW 3 6 0 0 0 -4.6362123 0 2.6767184 0.001\n\
+         GE 0\n\
+         EX 0 1 6 0 1 0\nEN\n",
+        14.0,
+    );
+    pass(
+        "DJ-p",
+        "CE\nGW 1 6 0 0 -5.3534368 0 0 0 0.001\n\
+         GW 2 6 0 0 0 5.0463716 0 1.7870139 0.001\n\
+         GW 3 6 0 0 0 -2.5231858 4.3702860 1.7870139 0.001\n\
+         GW 4 6 0 0 0 -2.5231858 -4.3702860 1.7870139 0.001\n\
+         GE 0\n\
+         EX 0 1 6 0 1 0\nEN\n",
+        14.0,
+    );
+    pass(
+        "DJ-n",
+        "CE\nGW 1 6 0.8552454 0 -4.8503375 0 0 0 0.001\n\
+         GW 2 6 0 0 0 4.1208140 1.4998536 3.0706052 0.001\n\
+         GW 3 6 0 0 0 -4.9239990 1.7921891 2.4434569 0.001\n\
+         GE 0\n\
+         EX 0 1 4 0 1 0\nEN\n",
+        14.0,
+    );
+    pass(
+        "DQ-r",
+        "CE\nGW 1 5 0 0 0 4.2827494 0 0 0.001\n\
+         GW 2 8 4.2827494 0 0 4.2827494 0 6.8523990 0.001\n\
+         GW 3 5 4.2827494 0 6.8523990 0 0 6.8523990 0.001\n\
+         GW 4 8 0 0 6.8523990 0 0 0 0.001\n\
+         GE 0\n\
+         EX 0 1 3 0 1 0\nEN\n",
+        14.0,
+    );
+    pass(
+        "DQ",
+        "CE\nGW 1 7 0 0 0 5.3534368 0 0 0.001\n\
+         GW 2 7 5.3534368 0 0 5.3534368 0 5.3534368 0.001\n\
+         GW 3 7 5.3534368 0 5.3534368 0 0 5.3534368 0.001\n\
+         GW 4 7 0 0 5.3534368 0 0 0 0.001\n\
+         GE 0\n\
+         EX 0 1 4 0 1 0\nEN\n",
+        14.0,
+    );
+    pass(
+        "DS",
+        "CE\nGW 1 7 0 0 -5.3534368 0 0 -1.7844789 0.001\n\
+         GW 2 14 0 0 -1.7844789 0 0 5.3534368 0.002\n\
+         GE 0\n\
+         EX 0 2 4 0 1 0\nEN\n",
+        14.0,
+    );
     // DG-a's explicit two-conductor deck, route row R6's twin.
     pass(
         "DG-a's twin",
