@@ -849,7 +849,7 @@ fn linear_expect(row: &Row) -> Expect {
         "plane-wave" => Expect::Solve,
         // PR 9h: junctions and radius steps in free space (P9J).
         "junction" | "radius-step" => Expect::Solve,
-        REFUSED_CLASS => Expect::Refuse("section-graph-wave"),
+        REFUSED_CLASS => Expect::Refuse("tapered-wire"),
         other => match reserved_refusal(other).flatten() {
             Some(slug) => Expect::Refuse(slug),
             None => panic!("{}: class {other:?} has no linear expectation", row.id),
@@ -3533,10 +3533,10 @@ fn the_linear_outcome_table_and_its_checker() {
     )
     .is_err());
     let refusal = "error: the linear Hallén basis is not implemented for this deck's route \
-                   (section-graph-wave) yet (FND-504, FND-505); solve it in the pulse basis\n";
+                   (tapered-wire) yet (FND-504, FND-505); solve it in the pulse basis\n";
     assert!(linear_outcome(
         "r",
-        Expect::Refuse("section-graph-wave"),
+        Expect::Refuse("tapered-wire"),
         true,
         &run(false, 1, "", refusal)
     )
@@ -3554,7 +3554,7 @@ fn the_linear_outcome_table_and_its_checker() {
     assert!(
         linear_outcome(
             "r",
-            Expect::Refuse("section-graph-wave"),
+            Expect::Refuse("tapered-wire"),
             true,
             &run(true, 0, json, &diag("linear"))
         )

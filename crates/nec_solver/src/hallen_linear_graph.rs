@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Simon Keimer (DC0SK)
 
-//! The linear Hallén basis on a graph of straight sections, in free space (FND-504/505,
-//! PR 9h): junctions, closed loops and radius steps.
+//! The linear Hallén basis on a graph of straight sections (FND-504/505): junctions, closed
+//! loops and radius steps, in free space (PR 9h), over ground, on perfect ground and under a
+//! plane wave (PR 9i).
 //!
 //! [`crate::section_graph`] gives the sections and the nodes their ends meet at. Each
 //! section has its own `(C, D)`, its own transverse term, and its own source term: along a
@@ -23,6 +24,19 @@
 //! So a node of `d` ends has `d` rows, or `2d` with `d` more unknowns: the system is
 //! square, and it is solved by elimination ([`crate::linear::solve_scaled_square`]).
 //!
+//! # A plane wave
+//!
+//! The source term is the incident field's, integrated along the one section the site is
+//! on. A row of the scalar potential takes its slope, which is the same integral a quarter
+//! wave further on, as a gap's is ([`super::wave_slope_at`]).
+//!
+//! # Ground
+//!
+//! The images are sources of every row, as on the path route: they have no nodes, no
+//! currents of their own and no rows. An end current's half hat has an image like a piece's
+//! hat. A structure standing on perfect ground is solved as itself and its mirror in free
+//! space, where a node on the ground has twice its ends.
+//!
 //! # The unknowns
 //!
 //! The `n` midpoint currents, the `e` end currents `J`, then every section's `C` and every
@@ -31,8 +45,8 @@
 //! counts it into its homogeneous value ([`GraphLinear::solve`]).
 
 use super::{
-    ends_of, gap_at, gap_slope_at, gaps_at, no_source, row_at, section_corner, site_at,
-    CornerSource, HatColumn, LinearResponse, Site,
+    ends_of, gap_at, gap_slope_at, gaps_at, no_source, row_at, section_corner, site_at, wave_at,
+    wave_slope_at, CornerSource, Excitation, HatColumn, LinearResponse, Site,
 };
 use crate::constants::C0;
 use crate::geometry::{ConductorPath, GroundModel, Segment};
@@ -40,8 +54,10 @@ use crate::hallen_session::{HallenSessionError, ResidualRow, JUNCTION_TOL_M};
 use crate::hat_elem::Observer;
 use crate::linear::SolveError;
 use crate::matrix::ZMatrix;
+use crate::planewave::IncidentField;
 use crate::section_graph::{Section, SectionGraph};
 use num_complex::Complex64;
+use std::borrow::Cow;
 
 const ZERO: Complex64 = Complex64::new(0.0, 0.0);
 
@@ -209,7 +225,9 @@ fn reference_at_end(kinds: &[NodeKind], sec: &Section) -> bool {
 
 /// The graph route at one frequency.
 pub(crate) struct GraphLinear<'a> {
-    segs: &'a [Segment],
+    /// Borrowed for one solve, owned by a receive plan ([`super::LinearRoute::into_owned`]).
+    segs: Cow<'a, [Segment]>,
+    /// The pieces and, over a ground, their images: what every row sums over.
     sources: Vec<CornerSource>,
     k: f64,
     /// Each section as a path of its own, arc length from its start node.
@@ -227,8 +245,8 @@ pub(crate) struct GraphLinear<'a> {
 }
 
 impl<'a> GraphLinear<'a> {
-    /// The route on `graph`, the section graph of `segs`, in free space, with the
-    /// per-segment series impedances `loads`.
+    /// The route on `graph`, the section graph of `segs`, over `ground`, which none of them
+    /// touches, with the per-segment series impedances `loads`.
     ///
     /// A load is a gap of `−Z_p·I_p` at piece `p`'s midpoint, as on the path route. The
     /// midpoint rows take it from the matrix stamp, given the sections as its paths; every
@@ -236,10 +254,12 @@ impl<'a> GraphLinear<'a> {
     pub(crate) fn new(
         segs: &'a [Segment],
         graph: &SectionGraph,
+        ground: &GroundModel,
         freq_hz: f64,
         loads: &[Complex64],
     ) -> Self {
-        Self::with_kinds(segs, graph, &node_kinds(segs, graph), freq_hz, loads)
+        let kinds = node_kinds(segs, graph);
+        Self::with_kinds(segs, graph, &kinds, ground, freq_hz, loads)
     }
 
     /// [`Self::new`] with the kind of each node given: a test closes a node that needs no
@@ -248,6 +268,7 @@ impl<'a> GraphLinear<'a> {
         segs: &'a [Segment],
         graph: &SectionGraph,
         kinds: &[NodeKind],
+        ground: &GroundModel,
         freq_hz: f64,
         loads: &[Complex64],
     ) -> Self {
@@ -281,8 +302,8 @@ impl<'a> GraphLinear<'a> {
         }
         let (ends, count) = end_currents(segs, graph, kinds);
         let mut route = Self {
-            segs,
-            sources: crate::hallen_session::corner_sources(segs, &GroundModel::FreeSpace, freq_hz),
+            segs: Cow::Borrowed(segs),
+            sources: crate::hallen_session::corner_sources(segs, ground, freq_hz),
             k: 2.0 * std::f64::consts::PI * freq_hz / C0,
             cols: graph_columns(segs, &graph.sections, &ends, count),
             paths,
@@ -312,6 +333,22 @@ impl<'a> GraphLinear<'a> {
         route
     }
 
+    /// [`super::LinearRoute::into_owned`].
+    pub(super) fn into_owned(self) -> GraphLinear<'static> {
+        GraphLinear {
+            segs: Cow::Owned(self.segs.into_owned()),
+            sources: self.sources,
+            k: self.k,
+            paths: self.paths,
+            section_of: self.section_of,
+            cols: self.cols,
+            midpoints: self.midpoints,
+            corner: self.corner,
+            over_ends: self.over_ends,
+            rows: self.rows,
+        }
+    }
+
     /// The number of current unknowns.
     fn currents(&self) -> usize {
         self.cols.len()
@@ -325,7 +362,7 @@ impl<'a> GraphLinear<'a> {
         } else {
             (0, -1.0)
         };
-        site_at(self.segs, path, x, &self.section_of, i, side)
+        site_at(&self.segs, path, x, &self.section_of, i, side)
     }
 
     /// The midpoint rows over the columns `of`, parallel from `par_min` pieces.
@@ -349,7 +386,14 @@ impl<'a> GraphLinear<'a> {
         for (x, (sec, path)) in graph.sections.iter().zip(&self.paths).enumerate() {
             let at_end = reference_at_end(kinds, sec);
             let pieces = 0..path.segs.len();
-            let ends = ends_of(self.segs, path, x, &self.section_of, pieces.clone(), at_end);
+            let ends = ends_of(
+                &self.segs,
+                path,
+                x,
+                &self.section_of,
+                pieces.clone(),
+                at_end,
+            );
             let targets = ends.targets(path, &pieces, &self.midpoints);
             let term = section_corner(
                 &self.sources,
@@ -475,7 +519,7 @@ impl<'a> GraphLinear<'a> {
     /// The `n × n` matrix, unloaded ([`super::LinearRoute::matrix`]).
     pub(crate) fn matrix(&self) -> ZMatrix {
         let rows = self.midpoint_rows(0..self.segs.len(), crate::matrix::FILL_PARALLEL_MIN_SEGS);
-        ZMatrix::linear_from_flat(self.segs, rows.into_iter().flatten().collect())
+        ZMatrix::linear_from_flat(&self.segs, rows.into_iter().flatten().collect())
     }
 
     /// The sections, each in its own frame: what the loads are stamped on.
@@ -525,21 +569,38 @@ impl<'a> GraphLinear<'a> {
         m
     }
 
-    /// The right-hand side of [`Self::system`] for `gaps`.
-    fn right_side(&self, gaps: &[(usize, Complex64)]) -> Vec<Complex64> {
+    /// The right-hand side of [`Self::system`] for `drive`.
+    fn right_side<'e>(&self, drive: impl Into<Excitation<'e>>) -> Vec<Complex64> {
+        let drive = drive.into();
         let at_midpoints = self.midpoints[..self.segs.len()]
             .iter()
-            .map(|at| gaps_at(&self.midpoints, at, gaps, self.k));
+            .map(|at| match drive {
+                Excitation::Gaps(gaps) => gaps_at(&self.midpoints, at, gaps, self.k),
+                Excitation::Wave(field) => self.wave(at, Take::Value, field),
+            });
         let at_nodes = self.rows.iter().map(|r| {
-            r.sources
-                .iter()
-                .flat_map(|(at, take, f)| {
-                    gaps.iter()
-                        .map(move |&(g, v)| source(&self.midpoints, at, *take, g, v, self.k) * *f)
-                })
-                .sum()
+            let of = |(at, take, f): &(Site, Take, f64)| -> Vec<Complex64> {
+                match drive {
+                    Excitation::Gaps(gaps) => gaps
+                        .iter()
+                        .map(|&(g, v)| source(&self.midpoints, at, *take, g, v, self.k) * *f)
+                        .collect(),
+                    Excitation::Wave(field) => vec![self.wave(at, *take, field) * *f],
+                }
+            };
+            r.sources.iter().flat_map(of).sum()
         });
         at_midpoints.chain(at_nodes).collect()
+    }
+
+    /// What the incident `field` gives a row at `at`. A slope is taken at a section's end
+    /// only.
+    fn wave(&self, at: &Site, take: Take, field: &IncidentField) -> Complex64 {
+        let (segs, paths, midpoints) = (&*self.segs, &*self.paths, &*self.midpoints);
+        match take {
+            Take::Value => wave_at(segs, paths, midpoints, at, field),
+            Take::Slope => wave_slope_at(segs, paths, midpoints, at, field, self.k),
+        }
     }
 
     /// Whether the constants absorb the right side `y` whole (FND-227). Asked from the
@@ -548,17 +609,19 @@ impl<'a> GraphLinear<'a> {
         crate::linear::augmented_excitation_in_homogeneous_span(m, y, self.currents())
     }
 
-    /// The response to `gaps`; `z` is [`Self::matrix`] with the same loads stamped.
+    /// The response to `drive`; `z` is [`Self::matrix`] with the same loads stamped. No gap
+    /// at all is an error, a wave that drives nothing is not, as on the path route.
     ///
     /// The residual's `homogeneous` of every row takes, besides the section's constants,
     /// minus the row's share of the end currents: `entries · I − homogeneous − rhs` is the
     /// residual of the system solved, and no frontend has to know of `J`.
-    pub(crate) fn solve(
+    pub(crate) fn solve<'e>(
         &self,
         z: &ZMatrix,
-        gaps: &[(usize, Complex64)],
+        drive: impl Into<Excitation<'e>>,
     ) -> Result<LinearResponse, HallenSessionError> {
-        if gaps.is_empty() {
+        let drive = drive.into();
+        if matches!(drive, Excitation::Gaps([])) {
             return Err(no_source());
         }
         if z.basis() != crate::HallenBasis::Linear {
@@ -575,7 +638,7 @@ impl<'a> GraphLinear<'a> {
             }));
         }
         let m = self.system(z);
-        let y = self.right_side(gaps);
+        let y = self.right_side(drive);
         if self.absorbed(&m, &y) {
             return Err(HallenSessionError::Solve(
                 SolveError::ExcitationInHomogeneousSpan,

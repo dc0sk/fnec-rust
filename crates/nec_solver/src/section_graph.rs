@@ -149,12 +149,15 @@ impl SectionGraph {
             .any(|n| self.nodes[n].ends.len() == 2 && self.radius_spread(n, segs) >= JUNCTION_TOL_M)
     }
 
-    /// The number of nodes where wires of different radius meet, junctions included: the
-    /// linear basis has no reference value for any of them ([`crate::validate`]).
-    pub(crate) fn unequal_radii(&self, segs: &[Segment]) -> usize {
+    /// The nodes where wires of different radius meet, junctions included: the linear basis
+    /// has no reference value for any of them ([`crate::validate`]).
+    pub(crate) fn unequal_radii<'a>(
+        &'a self,
+        segs: &'a [Segment],
+    ) -> impl Iterator<Item = [f64; 3]> + 'a {
         (0..self.nodes.len())
             .filter(|&n| self.radius_spread(n, segs) >= JUNCTION_TOL_M)
-            .count()
+            .map(|n| self.nodes[n].point)
     }
 }
 

@@ -74,8 +74,9 @@
 //! # A junction, a closed loop, a radius step
 //!
 //! None of the three is a path. A deck with one of them is solved on the graph of its
-//! straight sections ([`GraphLinear`], PR 9h), by the same row functions; every other deck
-//! keeps the path route, bit for bit ([`LinearRoute`]).
+//! straight sections ([`GraphLinear`], PR 9h; over ground, on it and under a wave since
+//! PR 9i), by the same row functions; every other deck keeps the path route, bit for bit
+//! ([`LinearRoute`]).
 //!
 //! # One of each
 //!
@@ -469,7 +470,7 @@ impl<'e, T: AsRef<[(usize, Complex64)]> + ?Sized> From<&'e T> for Excitation<'e>
     }
 }
 
-/// The linear route at one frequency: every solve of it — the deck's own response, each
+/// The path route at one frequency: every solve of it — the deck's own response, each
 /// network port's unit-gap response, an `EX 4` deck's unit solve, each direction of a
 /// receiving antenna's — goes through [`PathLinear::solve`] with its own [`Excitation`]
 /// (FND-504, PR 7, PR 9e).
@@ -478,7 +479,7 @@ impl<'e, T: AsRef<[(usize, Complex64)]> + ?Sized> From<&'e T> for Excitation<'e>
 /// source terms belong to one excitation, and `solve` takes those from the list it is
 /// given.
 pub(crate) struct PathLinear<'a> {
-    /// Borrowed for one solve, owned by a receive plan ([`Self::into_owned`]).
+    /// Borrowed for one solve, owned by a receive plan ([`LinearRoute::into_owned`]).
     segs: Cow<'a, [Segment]>,
     /// The pieces and, over a ground, their images: what every row sums over
     /// ([`crate::hallen_session::corner_sources`]).
@@ -573,9 +574,8 @@ impl<'a> PathLinear<'a> {
         Ok(route)
     }
 
-    /// The route with its own copy of the segments, to outlive the caller's: what a
-    /// receive plan keeps for every direction of a sweep.
-    pub(crate) fn into_owned(self) -> PathLinear<'static> {
+    /// [`LinearRoute::into_owned`].
+    fn into_owned(self) -> PathLinear<'static> {
         PathLinear {
             segs: Cow::Owned(self.segs.into_owned()),
             sources: self.sources,
@@ -742,29 +742,10 @@ impl<'a> PathLinear<'a> {
     ) -> (f64, f64, Complex64) {
         let rhs = match drive.into() {
             Excitation::Gaps(gaps) => gaps_at(&self.midpoints, at, gaps, self.k),
-            Excitation::Wave(field) => self.wave_at(at, field),
+            Excitation::Wave(field) => wave_at(&self.segs, &self.paths, &self.midpoints, at, field),
         };
         let (sin, cos) = (self.k * at.s).sin_cos();
         (at.sign * cos, at.sign * sin, rhs)
-    }
-
-    /// The source term of the incident `field` at the site `at`: its integral over the
-    /// whole conductor the site is on, bends included, and over no other. As a gap's, it
-    /// is one function of arc length, continuous at a bend with its slope, so no bend row
-    /// has a share of it (PR 9 spec §15.3).
-    fn wave_at(&self, at: &Site, field: &IncidentField) -> Complex64 {
-        let path = &self.paths[at.conductor];
-        let sum: Complex64 = path
-            .segs
-            .iter()
-            .zip(&path.signs)
-            .map(|(&m, &sign)| {
-                let (seg, mid) = (&self.segs[m], &self.midpoints[m]);
-                let walk = seg.direction.map(|d| d * sign);
-                field.path_entry(seg.midpoint, walk, seg.length, at.s - mid.s)
-            })
-            .sum();
-        at.sign * sum
     }
 
     /// The midpoint rows' vectors for `drive`.
@@ -849,7 +830,7 @@ impl<'a> PathLinear<'a> {
     }
 }
 
-/// The refusal of an empty list of gaps, on either route ([`PathLinear::solve`]).
+/// The refusal of an empty list of gaps, on either route ([`LinearRoute::solve`]).
 fn no_source() -> HallenSessionError {
     HallenSessionError::Excitation(
         "the linear Hallén route was asked for the response to no source".into(),
@@ -882,12 +863,66 @@ fn gaps_at(midpoints: &[Site], at: &Site, gaps: &[(usize, Complex64)], k: f64) -
 /// function a quarter wave further from the gap, times the side of it the site is on. What
 /// a row of the scalar potential takes.
 fn gap_slope_at(midpoints: &[Site], at: &Site, f: usize, volts: Complex64, k: f64) -> Complex64 {
-    let away = if at.s > midpoints[f].s { 1.0 } else { -1.0 };
-    let further = Site {
+    let away = side_of(at, &midpoints[f]);
+    gap_at(midpoints, &quarter_wave_on(at, away, k), f, volts, k) * away
+}
+
+/// The source term of the incident `field` at the site `at`: its integral over the whole
+/// conductor of `paths` the site is on, and over no other. As a gap's, it is one function
+/// of arc length: on the path route it runs on through a bend, continuous with its slope,
+/// so no bend row has a share of it (PR 9 spec §15.3); on the graph a conductor is one
+/// section, and its nodes' rows take it.
+fn wave_at(
+    segs: &[Segment],
+    paths: &[ConductorPath],
+    midpoints: &[Site],
+    at: &Site,
+    field: &IncidentField,
+) -> Complex64 {
+    let path = &paths[at.conductor];
+    let sum: Complex64 = path
+        .segs
+        .iter()
+        .zip(&path.signs)
+        .map(|(&m, &sign)| {
+            let (seg, mid) = (&segs[m], &midpoints[m]);
+            let walk = seg.direction.map(|d| d * sign);
+            field.path_entry(seg.midpoint, walk, seg.length, at.s - mid.s)
+        })
+        .sum();
+    at.sign * sum
+}
+
+/// The derivative of [`wave_at`]'s source term along the site's conductor, over `k`, at an
+/// end of that conductor: every piece is on one side of it, so it is [`gap_slope_at`]'s
+/// rule of all of them at once.
+fn wave_slope_at(
+    segs: &[Segment],
+    paths: &[ConductorPath],
+    midpoints: &[Site],
+    at: &Site,
+    field: &IncidentField,
+    k: f64,
+) -> Complex64 {
+    let away = side_of(at, &midpoints[paths[at.conductor].segs[0]]);
+    wave_at(segs, paths, midpoints, &quarter_wave_on(at, away, k), field) * away
+}
+
+/// The side of `from` the site `at` is on, along their conductor.
+fn side_of(at: &Site, from: &Site) -> f64 {
+    if at.s > from.s {
+        1.0
+    } else {
+        -1.0
+    }
+}
+
+/// `at` moved a quarter wave along its conductor to the side `away`.
+fn quarter_wave_on(at: &Site, away: f64, k: f64) -> Site {
+    Site {
         s: at.s + away * std::f64::consts::FRAC_PI_2 / k,
         ..*at
-    };
-    gap_at(midpoints, &further, f, volts, k) * away
+    }
 }
 
 /// What one solve of the linear route returns: the currents, and what the residual
@@ -906,8 +941,8 @@ pub(crate) struct LinearResponse {
     pub(crate) pivot_ratio: Option<f64>,
 }
 
-/// The linear route of a driven deck: one of two over one set of row functions
-/// (FND-504/505, PR 9h).
+/// The linear route of a deck, driven or receiving: one of two over one set of row
+/// functions (FND-504/505, PR 9h).
 ///
 /// Which one is [`crate::hallen_session::graph_of`]'s answer, as in the pulse basis: a
 /// junction, a closed loop or a radius step sends the whole deck to the graph.
@@ -918,7 +953,9 @@ pub(crate) enum LinearRoute<'a> {
 
 impl<'a> LinearRoute<'a> {
     /// The route for `segs` over `ground` with the series impedances `loads`, or the slug
-    /// of what it does not solve.
+    /// of what it does not solve. Wires standing on perfect ground come here as the doubled
+    /// structure in free space, which cannot show a riser of one segment: that is asked of
+    /// the deck's own ([`crate::hallen_session::linear_unimplemented`]).
     pub(crate) fn new(
         segs: &'a [Segment],
         ground: &GroundModel,
@@ -927,9 +964,19 @@ impl<'a> LinearRoute<'a> {
     ) -> Result<Self, &'static str> {
         match crate::hallen_session::graph_of(segs, ground) {
             None => PathLinear::new(segs, ground, freq_hz, loads).map(Self::Path),
-            Some(_) if !matches!(ground, GroundModel::FreeSpace) => Err(GRAPH_OVER_GROUND),
             Some(graph) if has_tapered_section(segs, &graph) => Err(TAPERED_WIRE),
-            Some(graph) => Ok(Self::Graph(GraphLinear::new(segs, &graph, freq_hz, loads))),
+            Some(graph) => Ok(Self::Graph(GraphLinear::new(
+                segs, &graph, ground, freq_hz, loads,
+            ))),
+        }
+    }
+
+    /// The route with its own copy of the segments, to outlive the caller's: what a
+    /// receive plan keeps for every direction of a sweep.
+    pub(crate) fn into_owned(self) -> LinearRoute<'static> {
+        match self {
+            Self::Path(p) => LinearRoute::Path(p.into_owned()),
+            Self::Graph(g) => LinearRoute::Graph(g.into_owned()),
         }
     }
 
@@ -960,24 +1007,20 @@ impl<'a> LinearRoute<'a> {
         }
     }
 
-    /// The response to delta gaps `(segment, volts)`; `z` is [`Self::matrix`] with the
-    /// same loads stamped. No gap at all is an error ([`PathLinear::solve`]).
-    pub(crate) fn solve(
+    /// The response to delta gaps `(segment, volts)` or to a plane wave; `z` is
+    /// [`Self::matrix`] with the same loads stamped. No gap at all is an error, a wave that
+    /// drives nothing is not ([`PathLinear::solve`]).
+    pub(crate) fn solve<'e>(
         &self,
         z: &ZMatrix,
-        gaps: &[(usize, Complex64)],
+        drive: impl Into<Excitation<'e>>,
     ) -> Result<LinearResponse, HallenSessionError> {
         match self {
-            Self::Path(p) => p.solve(z, gaps),
-            Self::Graph(g) => g.solve(z, gaps),
+            Self::Path(p) => p.solve(z, drive),
+            Self::Graph(g) => g.solve(z, drive),
         }
     }
 }
-
-/// The slug of a graph over a ground, touched or not: PR 9i's.
-pub(crate) const GRAPH_OVER_GROUND: &str = "section-graph-ground";
-/// The slug of a graph under a plane wave: PR 9i's.
-pub(crate) const GRAPH_UNDER_WAVE: &str = "section-graph-wave";
 
 /// The slug of a wire whose radius changes along itself (a `GC` taper), on either route.
 pub(crate) const TAPERED_WIRE: &str = "tapered-wire";

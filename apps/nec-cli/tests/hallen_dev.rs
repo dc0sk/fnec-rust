@@ -438,10 +438,112 @@ fn the_junction_practice_antennas_have_power_and_meet_their_clauses() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+type OverGround = (&'static str, f64, &'static str, (f64, f64), [(f64, f64); 2]);
+/// Antenna, metres raised, ground, nec2c's limit there and its readings at `s1` and `s3`.
+const ROWS_OVER_GROUND: [OverGround; 6] = [
+    (
+        "DJ-a",
+        6.853437,
+        "perfect",
+        (60.995, 21.264),
+        [(61.033, 20.640), (60.742, 20.772)],
+    ),
+    (
+        "DJ-a",
+        6.853437,
+        "finite",
+        (54.942, 21.714),
+        [(54.964, 21.000), (54.713, 21.191)],
+    ),
+    (
+        "DJ-a",
+        6.853437,
+        "sommerfeld",
+        (56.089, 19.692),
+        [(56.145, 18.992), (55.864, 19.183)],
+    ),
+    (
+        "DJ-n",
+        6.350338,
+        "perfect",
+        (92.492, -51.693),
+        [(93.363, -53.274), (92.793, -52.573)],
+    ),
+    (
+        "DJ-n",
+        6.350338,
+        "finite",
+        (83.199, -51.803),
+        [(83.971, -53.584), (83.462, -52.757)],
+    ),
+    (
+        "DJ-n",
+        6.350338,
+        "sommerfeld",
+        (85.094, -54.634),
+        [(85.946, -56.399), (85.384, -55.580)],
+    ),
+];
+
+/// Printed and not judged (PR 9i, design section 7): DJ-a and DJ-n with their lowest point
+/// 1.5 m up, over a perfect ground, a finite one, and the finite one with nec2c's Sommerfeld
+/// ground, whose correction fnec does not take on a bent wire. nec2c's limits are extrapolated from ten
+/// meshes of 90 to 1638 segments (`nec2c-limit.py`, 2026-12-24, all settled, u 0.18 to
+/// 0.31 Ω). Over the finite ground fnec's reflection coefficient is the normal-incidence
+/// one, nec2c's the angle's own (`GN 0`), so that distance is the ground models' too. No
+/// registration covers these, so nothing but the route and the basis is asserted.
+#[test]
+fn the_junctions_over_ground_are_printed_beside_nec2c() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/hallen-dev/decks");
+    let scratch = common::TempDir::new("hallen-dev-over-ground");
+    const FINITE: &str = "GE 0\nGN 2 0 0 0 13 0.005";
+    let mut nearer = 0;
+    for (name, up, ground, limit, nec) in ROWS_OVER_GROUND {
+        for (mesh, nec) in ["s1", "s3"].iter().zip(nec) {
+            let text = std::fs::read_to_string(dir.join(format!("{name}.U.{mesh}.nec")))
+                .expect("a development deck");
+            let raise = |l: &str| -> String {
+                let mut f: Vec<String> = l.split_whitespace().map(str::to_string).collect();
+                if f[0] == "GW" {
+                    for z in [5, 8] {
+                        f[z] = format!("{:.7}", f[z].parse::<f64>().expect("a height") + up);
+                    }
+                }
+                f.join(" ") + "\n"
+            };
+            let card = if ground == "perfect" {
+                "GE 0\nGN 1"
+            } else {
+                FINITE
+            };
+            let text = text.lines().map(raise).collect::<String>();
+            assert!(text.contains("\nGE 0\n"), "{name}");
+            let text = text.replace("GE 0", card);
+            let parsed = nec_parser::parse(&text).expect("parses").deck;
+            let segs: Vec<Segment> = nec_solver::build_geometry(&parsed).expect("geometry");
+            let model = ground_model_from_deck(&parsed);
+            assert!(!matches!(model, GroundModel::FreeSpace), "{name}");
+            f15_like::assert_not_family_like(&parsed, &segs, &model, 14e6);
+            let deck = scratch.join("over.nec");
+            std::fs::write(&deck, &text).expect("write the deck");
+            let limit = C::new(limit.0, limit.1);
+            let [lin, pulse] = ["linear", "pulse"].map(|b| z(&deck, b, &[], "graph"));
+            let d = [lin, pulse, C::new(nec.0, nec.1)].map(|v| (v - limit).norm());
+            println!(
+                "{name} {ground:10} {mesh}: linear {lin:.3} at {:.3} ohm, pulse {pulse:.3} at {:.3}, nec2c at {:.3}",
+                d[0], d[1], d[2]
+            );
+            nearer += usize::from(d[0] < d[1]);
+        }
+    }
+    println!("linear is the nearer to nec2c's limit on {nearer} of 12");
+}
+
 /// A receive sweep under the linear basis is its single directions (PR 9 spec §19 item 3):
 /// on DW-v at 21 + 21 segments and on DC-L on perfect ground, two arrivals in θ by two in
 /// φ, each row the largest current of that direction's own run over the sweep's largest,
-/// to the four decimals of a decibel the report prints. It says `linear` once.
+/// to the four decimals of a decibel the report prints. It says `linear` once. On DJ-b, a
+/// junction, too (PR 9i).
 #[test]
 fn a_linear_receive_sweep_is_its_single_directions() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/hallen-dev/decks");
@@ -449,6 +551,7 @@ fn a_linear_receive_sweep_is_its_single_directions() {
     for (name, from) in [
         ("DW-v.U.s3", "EX 1 1 1 0 60 20 0"),
         ("DC-L.U.s1", "EX 0 1 1 0 1 0"),
+        ("DJ-b.U.s1", "EX 0 1 4 0 1 0"),
     ] {
         let text = std::fs::read_to_string(dir.join(format!("{name}.nec"))).expect("the deck");
         let run = |ex: &str, basis: &str| -> String {

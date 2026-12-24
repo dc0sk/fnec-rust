@@ -314,8 +314,8 @@ mod tests {
 
     /// FND-504: `"hallen"` is the pulse basis and says so; `"hallen-linear"`
     /// reaches the session, which solves separate conductors in the linear basis (PR 6,
-    /// bent ones PR 8, several PR 9c), their loads included (PR 7), and refuses a junction by
-    /// route, its sentence verbatim; any other string
+    /// bent ones PR 8, several PR 9c), their loads included (PR 7), and refuses a one-segment
+    /// piece by route, its sentence verbatim; any other string
     /// is refused before the deck is read.
     #[test]
     fn the_basis_string_is_parsed_and_linear_is_decided_by_route() {
@@ -382,6 +382,24 @@ mod tests {
                    GW 4 75 0 0 0.004 3.70896978 0 2.1453747 0.001\n\
                    GW 5 75 0 0 0.004 -3.70896978 0 2.1453747 0.001\n\
                    GE 0\nEX 0 1 54 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
+        for (basis, want) in [("hallen-linear", 1), ("hallen", 0)] {
+            let r = solve_deck_at_frequency(bar, 14.0e6, basis).expect("solves");
+            let said = r.warnings.iter().filter(|w| w.contains("nearly singular"));
+            assert_eq!(said.count(), want, "{basis}: {:?}", r.warnings);
+        }
+    }
+
+    /// So it does over a perfect ground, 6 m up (PR 9i). The missing reference of a loop or a
+    /// radius step is the controller's to say, as every caveat read from the deck is
+    /// (`the_controller_labels_what_linear_has_no_reference_for` in the CLI).
+    #[test]
+    fn a_nearly_singular_linear_solve_over_the_ground_is_among_the_warnings() {
+        let bar = "CE\nGW 1 90 4.63621222 0 3.32328162 0 0 6 0.001\n\
+                   GW 2 90 -4.63621222 0 3.32328162 0 0 6 0.001\n\
+                   GW 3 30 0 0 6 0 0 6.004 0.001\n\
+                   GW 4 75 0 0 6.004 3.70896978 0 8.1453747 0.001\n\
+                   GW 5 75 0 0 6.004 -3.70896978 0 8.1453747 0.001\n\
+                   GE 0\nGN 1\nEX 0 1 54 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
         for (basis, want) in [("hallen-linear", 1), ("hallen", 0)] {
             let r = solve_deck_at_frequency(bar, 14.0e6, basis).expect("solves");
             let said = r.warnings.iter().filter(|w| w.contains("nearly singular"));
