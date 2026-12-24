@@ -105,20 +105,20 @@ fn a_correction_that_makes_the_resistance_negative_is_declined() {
     assert_eq!(w.len(), 1, "one warning for one point:\n{err}");
     let w = w[0];
     assert!(
-        w.contains("the feed carries 0.16× the peak current")
+        w.contains("the feed carries 0.17× the peak current")
             && w.contains(MPIE_REMEDY)
             && w.contains(CONVERGE_REMEDY)
             && w.contains("no better trusted")
             && !w.contains("antiresonance"),
         "{w}"
     );
-    // What the correction would have printed (−2296.5 + j2224.2 Ω, 2026-12-14)
-    // is in the warning, negative.
-    assert!(w.contains("impedance -2"), "{w}");
+    // What the correction would have printed (−1959.4 + j2170.8 Ω in the linear
+    // basis, FND-504; −2296.5 + j2224.2 in pulse) is in the warning, negative.
+    assert!(w.contains("impedance -1959."), "{w}");
     // One minus sign for R and X, the ASCII one the tables print: the rcm value
-    // here is 2931.8 − j3592.6.
+    // here is 2787.6 − j3560.6.
     assert!(
-        w.contains(" - j3592.") && !w.contains('\u{2212}'),
+        w.contains(" - j3560.") && !w.contains('\u{2212}'),
         "a negative X must read like a negative R: {w}"
     );
 }
@@ -280,9 +280,9 @@ fn converge_calls_a_row_with_mixed_ground_models_not_comparable() {
     assert!(
         meshes.len() == 2
             && meshes[0].contains("SEGMENTS 63")
-            && meshes[0].ends_with("GSOLVER sommerfeld-declined-nonphysical BASIS pulse")
+            && meshes[0].ends_with("GSOLVER sommerfeld-declined-nonphysical BASIS linear")
             && meshes[1].contains("SEGMENTS 189")
-            && meshes[1].ends_with("GSOLVER sommerfeld-applied BASIS pulse"),
+            && meshes[1].ends_with("GSOLVER sommerfeld-applied BASIS linear"),
         "{out}"
     );
     assert!(

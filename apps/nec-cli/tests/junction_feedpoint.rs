@@ -250,9 +250,17 @@ const SQUARE_LOOP_ONE_SEGMENT_SIDE: &str =
 #[test]
 fn closed_loop_now_solves() {
     let (stdout, stderr, _status) = run(SQUARE_LOOP_FED_MIDWIRE, "square-loop");
+    // The linear basis, the default, says that a loop has no trusted reference
+    // (FND-504), once, and nothing else of the loop or of its resistance.
+    let warned: Vec<&str> = stderr
+        .lines()
+        .filter(|l| l.contains("closed loop"))
+        .collect();
     assert!(
-        !stderr.contains("closed loop") && !stderr.contains("negative resistance"),
-        "a solved loop must not warn; stderr:\n{stderr}"
+        warned.len() == 1
+            && warned[0].contains("the linear basis solves this closed loop")
+            && !stderr.contains("negative resistance"),
+        "a solved loop says only that it has no reference; stderr:\n{stderr}"
     );
     let r = feedpoint_r(&stdout);
     assert!(

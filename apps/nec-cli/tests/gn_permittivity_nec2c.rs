@@ -17,8 +17,10 @@ use std::process::Command;
 
 mod common;
 
-/// nec2c 1.3.1 on the vertical dipole over `GN 0 0 0 0 13 0.005`.
-const NEC2C_EPS13: (f64, f64) = (80.079, 41.458);
+/// nec2c 1.3.1 on the vertical dipole over `GN 0 0 0 0 13 0.005`, on nine times the
+/// pieces; it was 80.079 + j41.458, on the deck's own mesh, until the linear basis
+/// became the default (FND-504).
+const NEC2C_EPS13: (f64, f64) = (80.73, 42.27);
 
 /// A 5 m vertical dipole from z = 5 m, 21 segments, centre-fed, 29.9 MHz.
 fn vertical(gn: &str) -> String {
@@ -40,6 +42,10 @@ fn fnec(deck: &str) -> Result<((f64, f64), String), String> {
         return Err(stderr);
     }
     let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.lines().any(|l| l == "HALLEN_BASIS linear"),
+        "the default basis is linear:\n{stdout}"
+    );
     let row: Vec<f64> = stdout
         .lines()
         .skip_while(|l| *l != "FEEDPOINTS")

@@ -5,15 +5,19 @@
 //! count, and the wire after it solves as the plain dipole.
 //!
 //! nec2c 1.3.1 (2026-12-05) solves each deck below in a millisecond to 79.004 plus
-//! j41.448 (5 m dipole, 21 segments, 1 mm, 29.9 MHz); fnec Hallen gives 78.857968 plus
-//! j38.828591, inside the 0.5 % / 7 % band the dipole gates use at this mesh.
+//! j41.448 (5 m dipole, 21 segments, 1 mm, 29.9 MHz), and nine times the pieces to
+//! 79.647 + j42.268; fnec's linear Hallen basis gives 79.403546 + j41.673567, inside
+//! the 0.5 % / 7 % band the dipole gates use at this mesh.
 //! `GR 5 2147483647` was refused after 6 s with a tag overflow about a structure
 //! that had no tags, which is what makes this deterministic without a clock.
 use std::process::Command;
 
 mod common;
 
-const NEC2C_Z: (f64, f64) = (79.004, 41.448);
+/// nec2c 1.3.1 on nine times the pieces (27x with `EK 0`: 79.768 + j42.452). It was
+/// 79.004 + j41.448, nec2c on the deck's own mesh, until the linear basis became the
+/// default (FND-504): that basis is nearer nec2c's limit at 21 pieces than nec2c is.
+const NEC2C_Z: (f64, f64) = (79.647, 42.268);
 
 fn z(deck: &str) -> Result<(f64, f64), String> {
     let dir = common::TempDir::new("copy_on_empty");
@@ -28,6 +32,10 @@ fn z(deck: &str) -> Result<(f64, f64), String> {
         return Err(String::from_utf8_lossy(&out.stderr).into_owned());
     }
     let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.lines().any(|l| l == "HALLEN_BASIS linear"),
+        "the default basis is linear:\n{stdout}"
+    );
     let row: Vec<f64> = stdout
         .lines()
         .skip_while(|l| *l != "FEEDPOINTS")

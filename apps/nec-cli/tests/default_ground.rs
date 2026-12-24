@@ -6,8 +6,8 @@
 //! nec2c 1.3.1 (2026-12-05) prints NAN in every column for it, so there is no
 //! number to gate the default on; what it does give is the explicit card, which
 //! this file anchors. Vertical dipole z = 2.5..7.5 m, 21 segments, 1 mm, 29.9 MHz:
-//! `GN 0 0 0 0 13 0.005` is 76.421 + j41.272 in nec2c and 76.272519 + j38.678110
-//! in fnec Hallen (inside the 0.5 % / 7 % band the dipole gates use at this mesh).
+//! `GN 0 0 0 0 13 0.005` is 76.421 + j41.272 in nec2c, 77.04 + j42.12 on nine times
+//! the pieces, and 76.80369 + j41.524722 in fnec's linear Hallen basis (inside the 0.5 % / 7 % band the dipole gates use at this mesh).
 //! The bare card must (a) say that it took average ground, (b) solve to exactly the
 //! explicit card's digits, and (c) print the medium it solved with in the NEC-2D
 //! report, which printed ε_r 0.000 and σ 0 over a 13 / 0.005 solve.
@@ -15,7 +15,9 @@ use std::process::{Command, Output};
 
 mod common;
 
-const NEC2C_EXPLICIT: (f64, f64) = (76.421, 41.272);
+/// nec2c on nine times the pieces; it was 76.421 + j41.272, on the deck's own mesh,
+/// until the linear basis became the default (FND-504).
+const NEC2C_EXPLICIT: (f64, f64) = (77.04, 42.12);
 
 fn deck(gn: &str) -> String {
     format!(
@@ -43,6 +45,10 @@ fn z(out: &Output) -> (f64, f64) {
         String::from_utf8_lossy(&out.stderr)
     );
     let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.lines().any(|l| l == "HALLEN_BASIS linear"),
+        "the default basis is linear:\n{stdout}"
+    );
     let row: Vec<f64> = stdout
         .lines()
         .skip_while(|l| *l != "FEEDPOINTS")

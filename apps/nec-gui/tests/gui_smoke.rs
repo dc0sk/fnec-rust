@@ -2776,7 +2776,7 @@ fn a_free_space_pattern_is_not_shifted_by_the_ground_correction() {
 /// CLI. The correction was applied over a lossy finite ground only, so a λ/2
 /// dipole with 100 Ω at its feed showed its directivity, 2.17 dBi, where nec2c
 /// gives −1.20 (efficiency 45.89 %). Pinned absolutely against the CLI's
-/// −1.2678 for the same deck (`apps/nec-cli/tests/gain_load_loss.rs`).
+/// −1.1499 for the same deck (`apps/nec-cli/tests/gain_load_loss.rs`).
 #[test]
 fn the_gui_pattern_charges_a_lossy_load_in_free_space() {
     let deck = "CE\nGW 1 21 0 0 -0.25 0 0 0.25 .001\nGE 0\nLD 4 1 11 11 100 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 299.79 0\nEN\n";
@@ -2788,9 +2788,9 @@ fn the_gui_pattern_charges_a_lossy_load_in_free_space() {
         .map(|p| p.gain_total_dbi)
         .fold(f64::MIN, f64::max);
     assert!(
-        (peak - -1.2157).abs() < 0.01,
-        "GUI peak {peak:.4} dBi must match the CLI's -1.2157 for this loaded dipole \
-         (-1.2678 until FND-227 refined the free ends); \
+        (peak - -1.1499).abs() < 0.01,
+        "GUI peak {peak:.4} dBi must match the CLI's -1.1499 for this loaded dipole \
+         (-1.2157 in the pulse basis, the default until FND-504); \
          2.17 would mean the load loss is unaccounted for"
     );
 }

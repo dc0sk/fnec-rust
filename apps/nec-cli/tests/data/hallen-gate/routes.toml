@@ -15,8 +15,7 @@
 # The basis flag's half (PR 4 spec sec. 8; PR 6 spec sec. 3): every entry has a `linear`
 # key. `refuse` names the route slug the session's refusal must print for the spelling
 # (`route`) and, where the entry has a twin spelling, for the twin (`twin_route`); `usage`
-# is a usage error, exit 2, whose text must contain `text`; `solve` is exit 0, the info:
-# line, the linear label on the diag line and in the record, a rel_res number, and either
+# is a usage error, exit 2, whose text must contain `text`; `solve` is exit 0, the linear label on the diag line and in the record, a rel_res number, and either
 # `pulse_gap` (R1: [min, max] ohm from the pulse Z of the same deck) or a `ref` with
 # `max_ohm`: "R1" (R1's linear Z), "shunt" (it in parallel with 0.002 S), "twin" (the
 # twin's linear Z) or an earlier row's id (its linear Z). `rel_res = "n/a"` replaces the

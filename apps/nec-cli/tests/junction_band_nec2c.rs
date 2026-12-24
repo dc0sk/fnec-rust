@@ -102,6 +102,9 @@ fn split_dipole(dx: f64, dy: f64, dz: f64) -> String {
 /// and open (0.3 mm, 1 mm).
 const TEE_JOINED: (f64, f64) = (3.4152, -1758.4);
 const TEE_OPEN: (f64, f64) = (1.8059, -2704.3);
+/// The open T on 27 times the pieces (`EK 0`). Hallén's linear basis, the default since
+/// FND-504, is held to it; the pulse basis was held to the deck's own mesh, as the MPIE is.
+const TEE_OPEN_REFINED: (f64, f64) = (1.6496, -2555.0);
 /// nec2c 1.3.1: the split dipole joined (gap 0, 50 µm, 0.2 mm axial; 0.1 mm
 /// sideways; 0.08 mm on each axis, L1 0.24 mm).
 const DIPOLE_JOINED: (f64, f64) = (84.504, 47.723);
@@ -123,10 +126,14 @@ fn a_t_whose_stem_stops_short_inside_the_band_joins_the_bar() {
                 "{solver} gap {gap}: {z:?} vs exact {exact:?}"
             );
         }
+        let open = match solver {
+            "mpie" => TEE_OPEN,
+            _ => TEE_OPEN_REFINED,
+        };
         for gap in [0.3e-3, 1e-3] {
             let z = solves(solver, &tee(gap));
             assert!(
-                rel(z, TEE_OPEN) < JOINED_TOL,
+                rel(z, open) < JOINED_TOL,
                 "{solver} gap {gap}: {z:?}, open in nec2c"
             );
         }

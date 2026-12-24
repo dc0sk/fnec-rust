@@ -15,15 +15,15 @@
 //!
 //! The basis flag's half (PR 4 spec §8). Every case runs three times:
 //!
-//! 1. no flag — the assertions above, plus `current_basis=pulse` on the `diag:` line
-//!    and the basis in the record (`"hallen_basis":"pulse"`, or `HALLEN_BASIS pulse`
-//!    in a text report);
-//! 2. `--hallen-basis pulse` — exit 0, the same two, every number **bit-equal** to
-//!    run 1 and the same stderr class list;
-//! 3. `--hallen-basis linear` — on a `refuse` row a non-zero exit, empty stdout, the
-//!    `info:` line, and the session's refusal naming exactly the route slug
+//! 1. no flag — the linear basis, the default since FND-504 (PR 11): run 3's outcome,
+//!    every number **bit-equal** to run 3's and the same stderr class list;
+//! 2. `--hallen-basis pulse` — exit 0, the assertions above, `current_basis=pulse` on
+//!    the `diag:` line and the basis in the record (`"hallen_basis":"pulse"`, or
+//!    `HALLEN_BASIS pulse` in a text report);
+//! 3. `--hallen-basis linear` — on a `refuse` row a non-zero exit, empty stdout,
+//!    and the session's refusal naming exactly the route slug
 //!    `routes.toml` gives (a usage row: exit 2 and its usage text); on a `solve` row
-//!    (PR 6) exit 0, the `info:` line, `current_basis=linear`, a `rel_res` number
+//!    (PR 6) exit 0, `current_basis=linear`, a `rel_res` number
 //!    (`rel_res=n/a` on a grounded row, R5 and R5v: its residual would be the doubled
 //!    system's, PR 9 spec §15.9) and the basis in the record, and the Z pinned: R1's at a distance from its pulse Z,
 //!    the others within `max_ohm` of R1's linear Z, of it shunted (R9), of the
@@ -36,11 +36,10 @@
 //! the `BasisMismatch` text, which is not the slug sentence (red on the text). On a
 //! `solve` row a dropped flag prints the pulse Z labelled pulse (red on the label and
 //! on R1's pulse gap), and a mislabelled one prints the pulse Z labelled linear (red
-//! on the gap and on the distance from R1). **Run 2
-//! cannot see a dropped flag**: the default and an explicit `pulse` are the same
-//! value until the default flips (PR 11), so run 3 is the only detector in this PR.
-//! The PR that flips the default must make run 2 a detector by adding
-//! `current_basis=pulse` under an explicit `pulse` to its own acceptance.
+//! on the gap and on the distance from R1). **Run 3
+//! cannot see a dropped flag**: the default and an explicit `linear` are the same value
+//! (until FND-504 changed the default that was run 2). Run 2 is the detector: it asserts
+//! `current_basis=pulse` and the pulse spreads.
 //!
 //! R3o, R3b, R3e, R3x and R3s (PR 8a; PR 8 spec §6) are the conductor-path route
 //! beyond R3's straight wire: cards out of order, a 35° bend and its re-spelling, the
@@ -654,8 +653,9 @@ fn hosts_dir(dir: &Path) -> (PathBuf, String) {
     (hosts, path)
 }
 
-/// The `info:` line a valid `--hallen-basis linear` run prints before the solve.
-const LINEAR_INFO: &str = "info: --hallen-basis linear is experimental (FND-504, FND-505)";
+/// What a `--hallen-basis linear` run said before the solve until that basis became the
+/// default (FND-504): no run says it.
+const EXPERIMENTAL: &str = "is experimental";
 
 /// The three route slugs of the session's refusal (PR 8 spec §1.3: `conductor-paths`
 /// went when the route became a conductor path, and `one-segment-section` came; PR 9b:
@@ -910,8 +910,8 @@ fn check_flag_outcome(id: &str, which: &str, want: &toml::Value, o: &Out) -> Res
             if o.code != Some(0) {
                 return fail("must solve in the linear basis");
             }
-            if !o.stderr.contains(LINEAR_INFO) {
-                return fail("the info: line is missing");
+            if o.stderr.contains(EXPERIMENTAL) {
+                return fail("the linear basis is the default, not an experiment");
             }
             basis_label(id, which, o, "linear")?;
             // The residual covers the tip rows and is printed (PR 6 spec §4.5 test 3).
@@ -959,8 +959,8 @@ fn check_flag_outcome(id: &str, which: &str, want: &toml::Value, o: &Out) -> Res
             if !o.stderr.contains(&sentence) {
                 return fail(&format!("the refusal naming ({slug}) is missing"));
             }
-            if !o.stderr.contains(LINEAR_INFO) {
-                return fail("the info: line is missing");
+            if o.stderr.contains(EXPERIMENTAL) {
+                return fail("the linear basis is the default, not an experiment");
             }
             if !no_record(&o.stdout) {
                 return fail("stdout must carry no record");
@@ -1069,6 +1069,7 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
         (h.to_str().expect("utf-8").to_string(), p)
     };
     let json = ["--exec", "cpu", "--output-format", "json"];
+    let json: Vec<&str> = [&json[..], &["--hallen-basis", "pulse"]].concat();
     let r1_out = fnec(&dir, &json, "R1.nec", &r1(), None);
     let z1 = feeds(&r1_out)[0];
     let mut spreads: BTreeMap<String, f64> = BTreeMap::new();
@@ -1095,6 +1096,41 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
             if let Err(e) = check_flag_outcome(id, inv.role(), want, &o) {
                 failures.push(format!("linear: {e}"));
                 continue;
+            }
+            // No flag is the linear basis, the default since FND-504: the same outcome, the
+            // same numbers bit for bit, and the same lines, but that the device line says
+            // `the default basis`. Not of a flag error, which no flag cannot make.
+            if want["outcome"].as_str() != Some("usage") {
+                let d = inv.run(&dir, None);
+                if let Err(e) = check_flag_outcome(id, inv.role(), want, &d) {
+                    failures.push(format!("no flag: {e}"));
+                    continue;
+                }
+                let lines = |o: &Out| {
+                    stderr_classes(&o.stderr.replace("the default basis `", "the basis `"))
+                };
+                assert_eq!(
+                    lines(&d),
+                    lines(&o),
+                    "{id} ({}): the stderr class lists differ",
+                    inv.role()
+                );
+                if want["outcome"].as_str() == Some("solve") {
+                    let bits = |o: &Out| {
+                        numbers(id, o)
+                            .iter()
+                            .map(|x| x.to_bits())
+                            .collect::<Vec<_>>()
+                    };
+                    if bits(&d) != bits(&o) {
+                        failures.push(format!(
+                            "{id} ({}): no flag printed {:?}, --hallen-basis linear {:?}",
+                            inv.role(),
+                            numbers(id, &d),
+                            numbers(id, &o)
+                        ));
+                    }
+                }
             }
             if want["outcome"].as_str() != Some("solve") {
                 continue;
@@ -1233,11 +1269,11 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
             "{id}: pulse outcome"
         );
 
-        // Run 1: no flag.
+        // Run 2: `--hallen-basis pulse`.
         let run1: Vec<Out> = invs
             .iter()
             .map(|inv| {
-                let o = inv.run(&dir, None);
+                let o = inv.run(&dir, Some("pulse"));
                 assert_eq!(
                     o.code,
                     Some(0),
@@ -1259,34 +1295,6 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
             };
             check_diag(id, inv.role(), &o.stderr, r.get(key));
             assert_pulse_basis(id, inv.role(), o);
-        }
-
-        // Run 2: `--hallen-basis pulse` is run 1, bit for bit.
-        for (inv, o1) in invs.iter().zip(&run1) {
-            let o2 = inv.run(&dir, Some("pulse"));
-            assert_eq!(
-                o2.code,
-                Some(0),
-                "{id} ({}) --hallen-basis pulse: exit {:?}\n{}",
-                inv.role(),
-                o2.code,
-                o2.stderr
-            );
-            assert_pulse_basis(id, inv.role(), &o2);
-            let (a, b) = (numbers(id, o1), numbers(id, &o2));
-            let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
-            if bits(&a) != bits(&b) {
-                failures.push(format!(
-                    "{id} ({}): --hallen-basis pulse printed {b:?}, no flag {a:?}",
-                    inv.role()
-                ));
-            }
-            assert_eq!(
-                stderr_classes(&o1.stderr),
-                stderr_classes(&o2.stderr),
-                "{id} ({}): the stderr class lists differ",
-                inv.role()
-            );
         }
 
         let spread = match id {
@@ -1312,6 +1320,7 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
                     .map(String::as_str)
                     .filter(|a| *a != "--output-format" && *a != "json")
                     .collect();
+                let args = [&args[..], &["--hallen-basis", "pulse"]].concat();
                 let text = fnec(&dir, &args, "R17.nec", &invs[0].body, None);
                 let mesh: Vec<&str> = text
                     .stdout
@@ -1661,6 +1670,7 @@ fn the_linear_basis_caveats_are_printed_once_and_change_no_record() {
     };
     const SINGULAR: &str = "warning: the linear system is nearly singular";
     let lin = ["--exec", "cpu", "--hallen-basis", "linear"];
+    let pulse = ["--exec", "cpu", "--hallen-basis", "pulse"];
     let one = "FR 0 1 0 0 14 0";
     guarded(&four_millimetre_bar(1, one), 14.1);
     let bar_over = |fr: &str| {
@@ -1694,7 +1704,8 @@ fn the_linear_basis_caveats_are_printed_once_and_change_no_record() {
             bar_wave("EX 1 2 2 0 40 20 10 30 50"),
             1,
         ),
-        ("pulse", &lin[..2], four_millimetre_bar(1, one), 0),
+        ("no flag", &lin[..2], four_millimetre_bar(1, one), 1),
+        ("pulse", &pulse[..], four_millimetre_bar(1, one), 0),
     ] {
         assert_eq!(said(args, &body, SINGULAR), want, "{what}");
     }
@@ -1782,13 +1793,13 @@ fn the_linear_basis_caveats_are_printed_once_and_change_no_record() {
         // Pulse says the radius steps, by its own name, and no loop.
         let step = kind.filter(|k| k.contains("radius step"));
         assert_eq!(
-            said(&lin[..2], &body, label),
+            said(&pulse, &body, label),
             usize::from(step.is_some()),
             "{name} in pulse"
         );
         if let Some(step) = step {
             let own = format!("the pulse basis solves {step}");
-            assert_eq!(said(&lin[..2], &body, &own), 1, "{name} in pulse");
+            assert_eq!(said(&pulse, &body, &own), 1, "{name} in pulse");
         }
         let keys = |basis: &str| -> Vec<String> {
             let args = [
