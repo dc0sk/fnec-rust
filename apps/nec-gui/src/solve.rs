@@ -146,8 +146,8 @@ fn gui_ctx(solver: SolverKind) -> nec_solver::validate::SolverContext<'static> {
         // The GUI's loads are the deck's own; the negative-resistance sites
         // describe them with `with_loads` (FND-209).
         loads: nec_solver::validate::RunLoads::NONE,
-        // The GUI has no basis control (PR 6 decision D6): it solves in pulse.
-        hallen_basis: nec_solver::HallenBasis::Pulse,
+        // The basis every GUI solve asks for, so the caveats describe that solve.
+        hallen_basis: GUI_HALLEN_BASIS,
     }
 }
 

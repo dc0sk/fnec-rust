@@ -912,9 +912,7 @@ fn warn_sommerfeld_once(outcomes: &[(u32, f64, solve_session::SommerfeldOutcome)
 fn probe_config<'a>(args: &Args, prefix: &'a str) -> ProbeConfig<'a> {
     ProbeConfig {
         solver_mode: args.solver_mode,
-        hallen_basis: args
-            .hallen_basis
-            .unwrap_or(nec_solver::DEFAULT_HALLEN_BASIS),
+        hallen_basis: solve_session::mode_basis(args.solver_mode, args.hallen_basis),
         ground_solver: args.ground_solver,
         execution_mode: args.execution_mode,
         refusal_mpie_remedy: CLI_MPIE_REMEDY,

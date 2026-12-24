@@ -72,7 +72,7 @@ pub use geometry::{
 // they are `pub(crate)`, because nothing outside this crate consumes them and a
 // public API with no caller is surface that no test constrains.
 pub use hallen_basis::{
-    BasisMismatch, ConfirmedBasis, HallenBasis, DEFAULT_HALLEN_BASIS, GPU_RESIDENT_BASIS,
+    BasisMismatch, ConfirmedBasis, HallenBasis, DEFAULT_HALLEN_BASIS, PULSE_ROUTE_BASIS,
 };
 pub use hallen_session::{
     deck_has_current_source, deck_has_plane_wave, gpu_resident_class, gpu_resident_decline,

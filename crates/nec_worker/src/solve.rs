@@ -761,7 +761,7 @@ fn solve_inner(
                 let (_, rel) = nec_solver::ResidualInputs::plain(
                     h,
                     hallen_rhs.rhs.clone(),
-                    nec_solver::GPU_RESIDENT_BASIS,
+                    nec_solver::PULSE_ROUTE_BASIS,
                 )
                 .residual(&z_mat, currents)
                 .map_err(|e| SolveError::UnsupportedConfig(e.to_string()))?;
@@ -791,7 +791,7 @@ fn solve_inner(
         // breaks this arm's build.
         const _: () =
             assert!(!nec_solver::validate::ResidualKind::DeviceSolveF64.judged_by_hallen_caveat());
-        (x, "gpu", nec_solver::GPU_RESIDENT_BASIS)
+        (x, "gpu", nec_solver::PULSE_ROUTE_BASIS)
     } else {
         // One call for every Hallén route: plane-wave, current-source, and
         // delta-gap on either the merged-conductor or the conductor-path basis.

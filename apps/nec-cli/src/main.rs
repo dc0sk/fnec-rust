@@ -523,9 +523,10 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    // The Hallén basis asked for, resolved once (FND-504): every solve below is
-    // handed this value, and each confirms what it answered in against it.
-    let hallen_basis = hallen_basis.unwrap_or(nec_solver::DEFAULT_HALLEN_BASIS);
+    // The basis this mode solves in, resolved once (FND-504): every solve below is
+    // handed this value, each confirms what it answered in against it, and the
+    // caveats describe it.
+    let hallen_basis = solve_session::mode_basis(solver_mode, hallen_basis);
     if hallen_basis == nec_solver::HallenBasis::Linear {
         eprintln!("{}", cli_args::LINEAR_BASIS_INFO);
     }
@@ -1250,7 +1251,7 @@ fn main() -> ExitCode {
             eprintln!("warning: {w}");
         }
         warn_residual_for_run(solved, hallen_residual_caveat);
-        warn_negative_resistance_for_run(solved, deck, &segs, solver_mode);
+        warn_negative_resistance_for_run(solved, deck, &segs, solver_mode, hallen_basis);
     };
 
     // A sweep's header goes out before its first batch; a single point's after
@@ -1571,6 +1572,7 @@ fn warn_negative_resistance_for_run<T>(
     deck: &nec_model::deck::NecDeck,
     segs: &[nec_solver::Segment],
     solver_mode: SolverMode,
+    hallen_basis: nec_solver::HallenBasis,
 ) {
     let ok: Vec<&FrequencySolveResult> = solved
         .iter()
@@ -1589,6 +1591,7 @@ fn warn_negative_resistance_for_run<T>(
         deck,
         segs,
         solver_mode,
+        hallen_basis,
         run_loads,
     ) {
         eprintln!("warning: {w}");
@@ -1620,6 +1623,7 @@ fn distributed_negative_resistance_warnings(
     deck: &nec_model::deck::NecDeck,
     segs: &[nec_solver::Segment],
     solver_mode: SolverMode,
+    hallen_basis: nec_solver::HallenBasis,
     freqs_hz: &[f64],
 ) -> Vec<String> {
     if !matches!(solver_mode, SolverMode::Hallen)
@@ -1637,7 +1641,7 @@ fn distributed_negative_resistance_warnings(
         seg,
         deck,
         segs,
-        nec_solver::validate::SolverContext::cli_hallen().with_loads(
+        nec_solver::validate::SolverContext::cli_hallen(hallen_basis).with_loads(
             nec_solver::validate::RunLoads::of_run(deck, segs, &[], freqs_hz),
         ),
     )
@@ -1908,6 +1912,7 @@ fn run_distributed_solve(
                     deck,
                     segs,
                     solver_mode,
+                    hallen_basis,
                     &[freq_mhz * 1e6],
                 );
                 let sweep_summary = Some(distributed_sweep_summary(
@@ -1995,7 +2000,7 @@ fn run_distributed_solve(
     // between the local and distributed sweep paths (verified: identical md5),
     // which is how a policy decision comes to be made twice and, eventually,
     // differently.
-    warn_negative_resistance_for_run(&solved, deck, segs, solver_mode);
+    warn_negative_resistance_for_run(&solved, deck, segs, solver_mode, hallen_basis);
     let failed = emit_sweep_points(
         &mut solved,
         output_format,
@@ -2702,6 +2707,27 @@ mod tests {
         }
     }
 
+    /// Every mode but Hallén solves in pulse whatever the default is, and whatever
+    /// basis is handed in: its caveats describe that (FND-504).
+    #[test]
+    fn only_the_hallen_mode_follows_the_default_basis() {
+        use nec_solver::HallenBasis::{Linear, Pulse};
+        for mode in [
+            SolverMode::Sinusoidal,
+            SolverMode::Pulse,
+            SolverMode::Continuity,
+            SolverMode::Mpie,
+        ] {
+            for named in [None, Some(Linear), Some(Pulse)] {
+                let b = super::solve_session::mode_basis(mode, named);
+                assert_eq!(b, Pulse, "{mode:?} {named:?}");
+            }
+        }
+        let hallen = |named| super::solve_session::mode_basis(SolverMode::Hallen, named);
+        assert_eq!(hallen(None), nec_solver::DEFAULT_HALLEN_BASIS);
+        assert_eq!((hallen(Some(Linear)), hallen(Some(Pulse))), (Linear, Pulse));
+    }
+
     /// FND-069: a sweep reports negative resistance once, counting the points;
     /// a single frequency keeps the per-point sentence that names the segment.
     #[test]
@@ -2716,6 +2742,7 @@ mod tests {
                     &deck,
                     &segs,
                     SolverMode::Hallen,
+                    nec_solver::HallenBasis::Pulse,
                     RunLoads::NONE,
                 )
             })
@@ -2727,6 +2754,7 @@ mod tests {
             &deck,
             &segs,
             SolverMode::Hallen,
+            nec_solver::HallenBasis::Pulse,
             RunLoads::NONE,
         );
         assert_eq!(w.len(), 1, "{w:?}");
@@ -2737,6 +2765,7 @@ mod tests {
             &deck,
             &segs,
             SolverMode::Hallen,
+            nec_solver::HallenBasis::Pulse,
             RunLoads::NONE,
         )];
         let w = run_negative_resistance_warnings(
@@ -2745,6 +2774,7 @@ mod tests {
             &deck,
             &segs,
             SolverMode::Hallen,
+            nec_solver::HallenBasis::Pulse,
             RunLoads::NONE,
         );
         assert_eq!(w.len(), 1, "{w:?}");
@@ -2759,6 +2789,7 @@ mod tests {
                     &deck,
                     &segs,
                     SolverMode::Pulse,
+                    nec_solver::HallenBasis::Pulse,
                     RunLoads::NONE,
                 )
             })
@@ -2769,6 +2800,7 @@ mod tests {
             &deck,
             &segs,
             SolverMode::Pulse,
+            nec_solver::HallenBasis::Pulse,
             RunLoads::NONE,
         );
         assert_eq!(w.len(), 1, "{w:?}");
@@ -2782,6 +2814,7 @@ mod tests {
             &deck,
             &segs,
             SolverMode::Hallen,
+            nec_solver::HallenBasis::Pulse,
             RunLoads::NONE,
         );
         assert!(w.is_empty(), "{w:?}");
@@ -2830,6 +2863,7 @@ mod tests {
             &deck,
             &segs,
             SolverMode::Mpie,
+            nec_solver::HallenBasis::Pulse,
             RunLoads::NONE,
         );
         assert_eq!(w.len(), 1, "{w:?}");
@@ -2857,22 +2891,34 @@ mod tests {
             &deck,
             &segs,
             SolverMode::Sinusoidal,
+            nec_solver::HallenBasis::Pulse,
             RunLoads::NONE,
         );
         assert_eq!(sin.len(), 1, "{sin:?}");
         assert!(sin[0].contains("-5.973"), "{}", sin[0]);
         for mode in [SolverMode::Pulse, SolverMode::Continuity] {
-            let w =
-                negative_resistance_warnings(&[row(-5.973)], &deck, &segs, mode, RunLoads::NONE);
+            let w = negative_resistance_warnings(
+                &[row(-5.973)],
+                &deck,
+                &segs,
+                mode,
+                nec_solver::HallenBasis::Pulse,
+                RunLoads::NONE,
+            );
             assert_eq!(w.len(), 1, "{mode:?}: {w:?}");
             assert!(w[0].contains("unvalidated solver"), "{mode:?}: {}", w[0]);
         }
         // Negative control: a physical resistance earns nothing.
         for mode in [SolverMode::Sinusoidal, SolverMode::Pulse] {
-            assert!(
-                negative_resistance_warnings(&[row(73.0)], &deck, &segs, mode, RunLoads::NONE)
-                    .is_empty()
-            );
+            assert!(negative_resistance_warnings(
+                &[row(73.0)],
+                &deck,
+                &segs,
+                mode,
+                nec_solver::HallenBasis::Pulse,
+                RunLoads::NONE
+            )
+            .is_empty());
         }
     }
 
@@ -2904,9 +2950,23 @@ mod tests {
             SolverMode::Pulse,
             SolverMode::Continuity,
         ] {
-            let w = negative_resistance_warnings(&passive, &deck, &segs, mode, RunLoads::NONE);
+            let w = negative_resistance_warnings(
+                &passive,
+                &deck,
+                &segs,
+                mode,
+                nec_solver::HallenBasis::Pulse,
+                RunLoads::NONE,
+            );
             assert!(w.is_empty(), "{mode:?}: a passive array earned {w:?}");
-            let w = negative_resistance_warnings(&wrong, &deck, &segs, mode, RunLoads::NONE);
+            let w = negative_resistance_warnings(
+                &wrong,
+                &deck,
+                &segs,
+                mode,
+                nec_solver::HallenBasis::Pulse,
+                RunLoads::NONE,
+            );
             assert_eq!(w.len(), 1, "{mode:?}: {w:?}");
             assert!(
                 w[0].contains("together deliver negative power"),
@@ -3458,6 +3518,7 @@ mod tests {
             &deck,
             &segs,
             SolverMode::Hallen,
+            nec_solver::HallenBasis::Pulse,
             &[14.2e6],
         );
         assert_eq!(w.len(), 1, "{w:?}");
@@ -3481,6 +3542,7 @@ mod tests {
             &deck,
             &segs,
             SolverMode::Hallen,
+            nec_solver::HallenBasis::Pulse,
             &[14.2e6]
         )
         .is_empty());
@@ -3502,6 +3564,7 @@ mod tests {
             &deck,
             &segs,
             SolverMode::Hallen,
+            nec_solver::HallenBasis::Pulse,
             &[14.2e6],
         );
         assert_eq!(w.len(), 1, "{w:?}");
@@ -3531,6 +3594,7 @@ mod tests {
             &deck,
             &segs,
             SolverMode::Hallen,
+            nec_solver::HallenBasis::Pulse,
             &[14.2e6],
         );
         assert_eq!(w.len(), 1, "{w:?}");
@@ -3552,6 +3616,7 @@ mod tests {
             &deck,
             &segs,
             SolverMode::Mpie,
+            nec_solver::HallenBasis::Pulse,
             &[14.2e6]
         )
         .is_empty());

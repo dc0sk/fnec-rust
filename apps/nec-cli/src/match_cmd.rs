@@ -155,12 +155,10 @@ pub fn run(args: &[String]) -> ExitCode {
         // flag, or the default, for the Hallén solver; the pulse basis for the
         // sinusoidal one, which is pinned to it; none for the others.
         let expected_basis = match parsed.solver_mode {
-            SolverMode::Hallen => Some(
-                parsed
-                    .hallen_basis
-                    .unwrap_or(nec_solver::DEFAULT_HALLEN_BASIS),
-            ),
-            SolverMode::Sinusoidal => Some(HallenBasis::Pulse),
+            SolverMode::Hallen | SolverMode::Sinusoidal => Some(crate::solve_session::mode_basis(
+                parsed.solver_mode,
+                parsed.hallen_basis,
+            )),
             SolverMode::Pulse | SolverMode::Continuity | SolverMode::Mpie => None,
         };
         match solve_deck_feedpoints(&forwarded, expected_basis) {

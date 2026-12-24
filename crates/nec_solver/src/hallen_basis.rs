@@ -23,10 +23,14 @@ pub enum HallenBasis {
     Linear,
 }
 
-/// What a frontend asks for when the user names nothing. PR 11 changes this line.
+/// What the Hallén solver is asked for when the user names nothing. PR 11 changes
+/// this line.
 pub const DEFAULT_HALLEN_BASIS: HallenBasis = HallenBasis::Pulse;
-/// What the device route solves. `nec_accel` cannot name this type.
-pub const GPU_RESIDENT_BASIS: HallenBasis = HallenBasis::Pulse;
+/// The basis of the routes that solve in pulse whatever the default is: the
+/// sinusoidal solver, the experimental `pulse` and `continuity` solvers, the
+/// device, and the execution calibration, which times the device. It does not
+/// follow [`DEFAULT_HALLEN_BASIS`]. `nec_accel` cannot name this type.
+pub const PULSE_ROUTE_BASIS: HallenBasis = HallenBasis::Pulse;
 
 /// The one place the two names are written.
 fn name(b: HallenBasis) -> &'static str {
