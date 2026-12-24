@@ -10,8 +10,10 @@ use serde_json::{Map, Value};
 
 /// Warning substrings no corpus case may emit, whatever its own
 /// `forbidden_warning_substrings` say. `FND-302` is the Hallén residual caveat
-/// (`validate::residual_caveat`): every corpus deck solves its own equations.
-const FORBIDDEN_IN_EVERY_CASE: &[&str] = &["FND-302"];
+/// (`validate::residual_caveat`): every corpus deck solves its own equations. "nearly
+/// singular" is the pivot ratio's (`validate::PivotRatio::caveat`), which an elimination's
+/// residual cannot stand in for (FND-518).
+const FORBIDDEN_IN_EVERY_CASE: &[&str] = &["FND-302", "nearly singular"];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct PatternSample {

@@ -1350,6 +1350,11 @@ pub fn device_residual_decline(origin: &str, rel: f64, max: f64) -> Option<Strin
 /// from [`crate::HallenRouted::residual`] and, in the CLI, from every residual
 /// whose [`ResidualKind::judged_by_hallen_caveat`] holds. `NaN` is caveated too:
 /// a residual that is not a number does not show the equations are satisfied.
+///
+/// An elimination leaves about 1e-15 on whatever square system it solves, so since FND-518
+/// no solve of the session's comes near the default threshold, and [`pivot_ratio_caveat`]
+/// is what tells a doubtful one. This stays for the least squares of a rectangular system
+/// and for a figure that is `NaN`.
 pub fn residual_caveat_at(rel: f64, threshold: f64) -> Option<String> {
     if rel <= threshold {
         return None;
@@ -1378,46 +1383,104 @@ pub fn residual_caveat(rel: f64) -> Option<String> {
 /// dipole: 6.6e-14 in pieces of a sixteenth of its radius (0.5).
 ///
 /// Known to be announced though sound: a parasitic wire of 5 cm radius and 10 m in 801
-/// pieces reads 7.3e-7, and its answer is good to 7e-9.
+/// pieces reads 7.3e-7 in the linear basis, and its answer is good to 7e-9.
+///
+/// The pulse basis is judged by it too (FND-518), and no deck is known to go below it there:
+/// that wire reads 3.1e-6 in the pulse basis, a dipole of 5 cm radius in 801 pieces 3.5e-6
+/// (its currents good to 2.1e-8), 1e9 ohm in a dipole 4.8e-2 and a loop at 1 kHz 4.6e-5. The
+/// sinusoidal solver has a limit of its own, [`SINUSOIDAL_PIVOT_RATIO_CAVEAT`].
 pub const LINEAR_PIVOT_RATIO_CAVEAT: f64 = 1e-6;
 
-/// The caveat for a linear-basis solve, on conductor paths or on the section graph, whose
-/// pivots span more than [`LINEAR_PIVOT_RATIO_CAVEAT`] allows, or `None`. It says that the
-/// answer may be unreliable, not that it is wrong. The residual cannot say it: an
-/// elimination satisfies its equations whatever its answer is worth. `NaN` is caveated.
-pub fn pivot_ratio_caveat(ratio: f64) -> Option<String> {
-    if ratio >= LINEAR_PIVOT_RATIO_CAVEAT {
-        return None;
+/// [`LINEAR_PIVOT_RATIO_CAVEAT`] for the sinusoidal solver, whose projected system a large
+/// load brings far lower while its answer stays sound (FND-518).
+///
+/// Measured with 1e7 to 1e18 ohm in a dipole and a three-element yagi, at the feed and beside
+/// it: the ratio falls as one over the load, 5.8e-7 at 1e9 ohm in the feed, and the largest
+/// error of a current against a QR of the same system is 1.5e-17 to 1.6e-16 over the ratio
+/// down to 1e-15, the same as what a change of one unit in the last place of the matrix does.
+/// So at the limit about 1e-6 of the largest current is in doubt: 1.1e-6 at 5.8e-11 (1e13
+/// ohm), 1.7e-4 at 5.2e-13 and 8 % at 1.2e-15. The lowest known on a deck anyone might write
+/// is 5.4e-7.
+///
+/// Nothing else watches for it. The residual that sends this solver back to the pulse basis
+/// does not see an error along the direction its system sees least (FND-520).
+pub const SINUSOIDAL_PIVOT_RATIO_CAVEAT: f64 = 1e-10;
+
+/// A solve's pivot ratio with the solver it is of, which has its own limit: a run may hold
+/// both, where the sinusoidal solver fell back at some of its points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PivotRatio {
+    /// [`crate::HallenRouted::pivot_ratio`], in either Hallén basis.
+    Hallen(f64),
+    /// [`crate::HallenSolution::pivot_ratio`] of [`crate::solve_hallen_sinusoidal_basis`].
+    Sinusoidal(f64),
+}
+
+impl PivotRatio {
+    /// The ratio, its limit, and what most likely took it below.
+    fn judged(self) -> (f64, f64, &'static str) {
+        match self {
+            Self::Hallen(r) => (
+                r,
+                LINEAR_PIVOT_RATIO_CAVEAT,
+                "some pieces are probably far shorter than their wire's radius",
+            ),
+            Self::Sinusoidal(r) => (
+                r,
+                SINUSOIDAL_PIVOT_RATIO_CAVEAT,
+                "a load is probably far larger than any real one",
+            ),
+        }
     }
-    Some(format!(
-        "the linear system is nearly singular; some pieces are probably far shorter than \
-         their wire's radius (smallest over largest pivot {ratio:.1e}, below \
-         {LINEAR_PIVOT_RATIO_CAVEAT:.0e}): the currents and the feedpoint impedance may be \
-         unreliable though they look plausible (FND-504)"
-    ))
+
+    /// The caveat for a solve whose pivots span more than its limit allows, or `None`. It says
+    /// that the answer may be unreliable, not that it is wrong. The residual cannot say it: an
+    /// elimination satisfies its equations whatever its answer is worth. `NaN` is caveated.
+    pub fn caveat(self) -> Option<String> {
+        let (ratio, limit, cause) = self.judged();
+        if ratio >= limit {
+            return None;
+        }
+        Some(format!(
+            "the linear system is nearly singular; {cause} (smallest over largest pivot \
+             {ratio:.1e}, below {limit:.0e}): the currents and the feedpoint impedance may be \
+             unreliable though they look plausible (FND-504)"
+        ))
+    }
+
+    /// How far above its limit the ratio is.
+    fn margin(self) -> f64 {
+        let (ratio, limit, _) = self.judged();
+        ratio / limit
+    }
+}
+
+/// [`PivotRatio::caveat`] of a solve in either Hallén basis, on conductor paths or on the
+/// section graph.
+pub fn pivot_ratio_caveat(ratio: f64) -> Option<String> {
+    PivotRatio::Hallen(ratio).caveat()
 }
 
 /// The caveats about how well a Hallén system was solved, for a run's worst relative
 /// residual `rel` against `threshold` ([`residual_caveat_at`]) and its worst pivot ratio
-/// ([`pivot_ratio_caveat`]), each `None` where no route of the run has one. The one list
-/// for the CLI's run and probe, the worker and the bindings. The GUI solves in the pulse
-/// basis, which has no pivot ratio, and asks for the residual's alone.
+/// ([`PivotRatio::caveat`]), each `None` where no route of the run has one. The one list
+/// for the CLI's run and probe, the worker, the bindings and the GUI.
 pub fn solved_system_caveats(
     rel: Option<f64>,
     threshold: f64,
-    pivot_ratio: Option<f64>,
+    pivot_ratio: Option<PivotRatio>,
 ) -> Vec<String> {
     rel.and_then(|rel| residual_caveat_at(rel, threshold))
         .into_iter()
-        .chain(pivot_ratio.and_then(pivot_ratio_caveat))
+        .chain(pivot_ratio.and_then(PivotRatio::caveat))
         .collect()
 }
 
-/// The worse of a run's pivot ratio so far and the next point's: the smaller, `NaN` the
-/// worst there is. `None` (a point whose route has none) changes nothing.
-pub fn worst_pivot_ratio(acc: Option<f64>, next: Option<f64>) -> Option<f64> {
+/// The worse of a run's pivot ratio so far and the next point's: the smaller of its own
+/// limit, `NaN` the worst there is. `None` (a point whose route has none) changes nothing.
+pub fn worst_pivot_ratio(acc: Option<PivotRatio>, next: Option<PivotRatio>) -> Option<PivotRatio> {
     match (acc, next) {
-        (Some(a), Some(r)) if a.is_nan() || a <= r => Some(a),
+        (Some(a), Some(r)) if a.margin().is_nan() || a.margin() <= r.margin() => Some(a),
         (_, Some(r)) => Some(r),
         (a, None) => a,
     }
@@ -5561,8 +5624,15 @@ mod short_tip_basis_tests {
     /// kept once seen, a point without one passed over; each caveat on its own.
     #[test]
     fn the_worst_pivot_ratio_of_a_run_is_kept() {
-        use super::{solved_system_caveats, worst_pivot_ratio};
-        let worst = |all: &[Option<f64>]| all.iter().fold(None, |a, &r| worst_pivot_ratio(a, r));
+        use super::{solved_system_caveats, worst_pivot_ratio, PivotRatio};
+        let of = |r: Option<f64>| r.map(PivotRatio::Hallen);
+        let worst = |all: &[Option<f64>]| match all
+            .iter()
+            .fold(None, |a, &r| worst_pivot_ratio(a, of(r)))
+        {
+            Some(PivotRatio::Hallen(r)) => Some(r),
+            _ => None,
+        };
         assert_eq!(
             worst(&[None, Some(1e-2), Some(1e-7), None, Some(1e-3)]),
             Some(1e-7)
@@ -5571,10 +5641,34 @@ mod short_tip_basis_tests {
         for all in [[Some(f64::NAN), Some(1e-2)], [Some(1e-2), Some(f64::NAN)]] {
             assert!(worst(&all).expect("a ratio").is_nan());
         }
-        let said = |rel, pivot| solved_system_caveats(rel, 1e-6, pivot).len();
+        let said = |rel, pivot| solved_system_caveats(rel, 1e-6, of(pivot)).len();
         assert_eq!(said(Some(1e-9), Some(1e-2)), 0);
         assert_eq!((said(Some(1e-3), None), said(None, Some(1e-7))), (1, 1));
         assert_eq!(said(Some(f64::NAN), Some(f64::NAN)), 2);
+    }
+
+    /// The sinusoidal solver has its own limit (FND-518), and in a run that fell back at some
+    /// points the worst is the ratio lowest of its own limit, not the smaller number.
+    #[test]
+    fn a_pivot_ratio_is_judged_by_its_own_solvers_limit() {
+        use super::{worst_pivot_ratio, PivotRatio::*};
+        assert_eq!(Sinusoidal(5e-7).caveat(), None);
+        assert!(Hallen(5e-7)
+            .caveat()
+            .is_some_and(|s| s.contains("below 1e-6")));
+        let said = Sinusoidal(5e-11).caveat().expect("below its limit");
+        assert!(
+            said.contains("below 1e-10") && said.contains("load"),
+            "{said}"
+        );
+        assert!(Sinusoidal(f64::NAN).caveat().is_some());
+        for (a, b, want) in [
+            (Sinusoidal(5e-7), Hallen(9e-7), Hallen(9e-7)),
+            (Sinusoidal(5e-11), Hallen(9e-7), Sinusoidal(5e-11)),
+        ] {
+            assert_eq!(worst_pivot_ratio(Some(a), Some(b)), Some(want));
+            assert_eq!(worst_pivot_ratio(Some(b), Some(a)), Some(want));
+        }
     }
 
     /// The short-tip caveat on a bent path (#796) is the pulse basis's too (D6): a tip

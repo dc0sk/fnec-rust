@@ -306,9 +306,9 @@ fn t8_the_pulse_basis_on_fine_curves_is_recorded_under_fnd_512() {
         (
             "arc",
             pulse(&dipole(100, arc(100, 4e-5), false)),
-            Complex64::new(79.358_612, 44.952_373),
+            Complex64::new(79.357_966, 44.952_008),
         ),
-        ("U", pulse(&u), Complex64::new(60.650_550, 182.991_701)),
+        ("U", pulse(&u), Complex64::new(60.650_510, 182.991_577)),
     ] {
         println!("T8 {name}: {z:.6}, recorded {want:.6}");
         assert!((z - want).norm() < 1e-5, "{name}: {z} against {want}");

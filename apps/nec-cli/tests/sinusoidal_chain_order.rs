@@ -14,18 +14,31 @@ use std::process::Command;
 
 mod common;
 
+/// Exit status, standard output and standard error. The output is the report and, where it
+/// solved, the JSON of a second run after it: the impedance at full precision ([`z_at`]).
 fn run(solver: &str, deck_text: &str) -> (bool, String, String) {
     let dir = common::TempDir::new("sin-chain-order");
     let path = dir.join("deck.nec");
     std::fs::write(&path, deck_text).expect("write deck");
-    let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
-        .args(["--solver", solver])
-        .arg(&path)
-        .output()
-        .expect("run fnec");
+    let run = |more: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_fnec"))
+            .args(["--exec", "cpu", "--solver", solver])
+            .args(more)
+            .arg(&path)
+            .output()
+            .expect("run fnec")
+    };
+    let out = run(&[]);
+    let mut stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    if out.status.success() {
+        let json = run(&["--output-format", "json"]);
+        assert!(json.status.success());
+        stdout.push('\n');
+        stdout.push_str(&String::from_utf8_lossy(&json.stdout));
+    }
     (
         out.status.success(),
-        String::from_utf8_lossy(&out.stdout).into_owned(),
+        stdout,
         String::from_utf8_lossy(&out.stderr).into_owned(),
     )
 }
@@ -39,15 +52,18 @@ fn deck(wires: &[&str], order: &[usize], tail: &str) -> String {
 
 const ORDERS: [[usize; 3]; 3] = [[0, 1, 2], [1, 2, 0], [2, 0, 1]];
 
-/// How close two orders' answers must be, relative to |Z| (and to the largest
-/// current). Card order changes the deck only at rounding level (`snap_junctions`
-/// keeps a junction node from its earliest card, one ulp apart here), and the
-/// sinusoidal solve's normal equations amplify that to about 1e-9 of |Z| (1.3e-7
-/// ohm under a row permutation of the same system; FND-509): 1e-7 of |Z| is
-/// about 1e-5 ohm, some 75 times that. Tighten it when FND-509 is fixed. A load stamped one
-/// segment off moves this deck's Z by 5.5 to 6.5 ohm (6e-2 of |Z|). Compared as
-/// printed digits, the FND-507 correction of the GL4 table flipped one (FND-507).
-const SAME_REL: f64 = 1e-7;
+/// How close two orders' impedances must be, relative to |Z|. Card order changes the deck
+/// only at rounding level (`snap_junctions` keeps a junction node from its earliest card, one
+/// ulp apart here). Measured over the six orders: 2.6e-16 of |Z|, so 1e-12 leaves some 4000
+/// times that for another machine's rounding. It was 5.6e-10 through the normal equations,
+/// and the bound 1e-7 (FND-509). A load stamped one segment off moves this deck's Z by 5.5 to
+/// 6.5 ohm (6e-2 of |Z|).
+const SAME_REL: f64 = 1e-12;
+
+/// The same for a current read off the printed table of seven digits, relative to the largest
+/// (unchanged by FND-509: the digits printed are what it compares). `pulse_direct_tests.rs`
+/// in `nec_solver` holds the currents themselves to 1e-12.
+const SAME_PRINTED: f64 = 1e-7;
 
 /// A λ/2 dipole at 29.9 MHz split over three collinear cards of unequal segment
 /// lengths, fed on the middle card and loaded on the top one. Unequal lengths and
@@ -62,20 +78,17 @@ const SPLIT_DIPOLE: [&str; 3] = [
 ];
 const LOADED_TAIL: &str = "GE 0\nLD 4 3 2 2 30 0 0\nEX 0 2 4 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n";
 
-/// The FEEDPOINTS row for `(tag, seg)`: (Re Z, Im Z).
-fn z_at(stdout: &str, tag: u32, seg: u32) -> (f64, f64) {
-    let row = stdout
-        .lines()
-        .find(|l| {
-            let c: Vec<&str> = l.split_whitespace().collect();
-            c.len() == 8 && c[0] == tag.to_string() && c[1] == seg.to_string()
-        })
-        .unwrap_or_else(|| panic!("no feedpoint row for {tag}/{seg}:\n{stdout}"));
-    let f: Vec<f64> = row
-        .split_whitespace()
-        .filter_map(|t| t.parse().ok())
-        .collect();
-    (f[6], f[7])
+/// `(tag, seg)`'s (Re Z, Im Z) in the JSON after [`run`]'s report.
+fn z_at(stdout: &str, tag: u64, seg: u64) -> (f64, f64) {
+    let json = &stdout[stdout.find("[{").expect("a JSON line")..];
+    let points: serde_json::Value = serde_json::from_str(json).expect("parses");
+    let feeds = points[0]["feedpoints"].as_array().expect("feedpoints");
+    let feed = feeds
+        .iter()
+        .find(|f| f["tag"] == tag && f["seg"] == seg)
+        .unwrap_or_else(|| panic!("no feedpoint {tag}/{seg}: {json}"));
+    let part = |k: &str| feed[k].as_f64().expect("a number");
+    (part("z_re"), part("z_im"))
 }
 
 /// The CURRENTS table: (tag, seg) → the row's text, sorted by key.
@@ -158,7 +171,7 @@ fn every_order_of_a_split_dipole_solves_the_same() {
                 let peak = i0.iter().map(|c| c.0.hypot(c.1)).fold(0.0, f64::max);
                 for (k, (a, b)) in i.iter().zip(&i0).enumerate() {
                     assert!(
-                        (a.0 - b.0).hypot(a.1 - b.1) <= SAME_REL * peak,
+                        (a.0 - b.0).hypot(a.1 - b.1) <= SAME_PRINTED * peak,
                         "order {order:?}: the current on {:?} moved with card order: \
                          {a:?} against {b:?}",
                         table[k].0

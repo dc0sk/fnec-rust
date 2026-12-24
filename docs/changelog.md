@@ -346,6 +346,38 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The default solver no longer answers wrongly for a thick wire in very short pieces**
+  (FND-518, FND-509, #825). **Default results change**, and so do `--solver sinusoidal`'s.
+  A small term added to the equations to keep them solvable (a Tikhonov term) is gone; they
+  are now solved by elimination with pivoting, as the linear basis's already were.
+  - *Where the change is large.* A dipole 1 m from a parasitic of 5 cm radius in 801 pieces
+    read 14.73 − j58.48 Ω, exit 0 and no warning; it now reads 2.33 − j53.49. In 401 pieces
+    2.424 − j54.350 becomes 2.379 − j54.302. A dipole of 5 cm radius itself in 801 pieces:
+    116.42 + j8.73 becomes 78.23 + j10.21, and 181.88 − j9.52 becomes 78.15 + j10.18 under
+    `sinusoidal`.
+  - *Ordinary antennas.* On every example, corpus and gate deck in the repository the
+    feedpoint impedance, or the largest received current, moves by at most 5.3e-6 of its size
+    (the five-element Yagi, 8.345854 + j54.507004 to 8.345826 + j54.506715 Ω), and by at most
+    2.4e-4 under `sinusoidal`. No verdict of the gate changes.
+  - *Antennas far smaller than a wavelength* with a bend, junction, loop or radius step move
+    more than 2e-5 when their total wire is below about 6e-4 wavelengths: at 1 kHz up to 0.2 %
+    of the reactance and 0.6 % of a received current on 10 m of wire. The new values are the
+    solution of the equations to 1e-9; the old ones were off.
+  - *`sinusoidal` answers itself where it used to fall back.* With a load of 1e7 Ω or more in a
+    dipole it gave up on its own solution, warned and printed the pulse basis's: 36.6855 −
+    j391.8263 Ω is now 36.2828 − j392.8180. With 1e6 Ω it did not notice, and 36.827 −
+    j400.402 is now 36.571 − j392.838. No deck in the repository is affected.
+  - *New warning.* A near-singular system is announced for the default basis too, below the
+    ratio the linear basis uses (1e-6), and for `sinusoidal` below 1e-10; no ordinary deck is
+    known to reach either. The check for a solve that misses its own equations (`FND-302`)
+    stays, but an elimination satisfies its equations whatever the answer is worth, so it no
+    longer fires at its default threshold.
+  - *A wire far too thin to compute with* (a radius near 1e-320) is still refused.
+  - *Faster.* A dipole of 1001 segments takes 0.10 s for 0.17, of 2001 segments 0.39 s for
+    0.85 (whole run, 32 threads, one run each). A calibration of `fnec calibrate` made before
+    this is refused as out of date; without `--exec`, runs stay on the CPU until it is made
+    again.
+
 - **`--hallen-basis linear` no longer answers wrongly for a thick wire in very short pieces,
   and solves large antennas faster** (FND-518, FND-519, #824;
   experimental). A dipole 1 m from a parasitic of 5 cm radius read 2.39 − j52.95 Ω with the
@@ -353,9 +385,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   2.35 − j52.27 at 401 and 2.32 − j51.66 at 801. The cause was a small term added to the
   equations to keep them solvable. The linear basis is now solved by elimination with
   pivoting and no such term, factored once per frequency for all sources, network ports and
-  wave directions. **The default basis, `pulse`, still has the fault** (14.73 − j58.48 Ω at
-  801 pieces of 0.25 radii, no warning): FND-518 stays open for it, and its results are
-  unchanged to the bit. **Linear results move slightly**: of the gate's 222 rows, 37 by more
+  wave directions. The default basis, `pulse`, had the same fault and is fixed separately
+  (#825, above). **Linear results move slightly**: of the gate's 222 rows, 37 by more
   than 1e-6 Ω, 35 of these by less than 4e-5. Two move further, both a 10 mm thick λ/2 wire
   with 4.3 mm end pieces and both beyond the bound set for this change (1e-4 Ω + 1e-8 of
   abs(Z)): F3.E27.n31 by 4.93e-4 Ω and F3.T27.n31 by 4.69e-4. The term is why, measured on

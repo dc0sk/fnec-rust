@@ -350,8 +350,8 @@ fn a_loaded_loop_receives_like_nec2c() {
 /// a series load Z_L at p is the unloaded receive plus the field of a source
 /// −Z_L·I_L[p] at p, so I_L = I_0 − Z_L·I_L[p]·g with g the DRIVEN graph's
 /// response to 1 V at p, and I_L[p] = I_0[p] / (1 + Z_L·g[p]). Measured
-/// residual 1.1e-9 of the peak (the regularised solves' floor); the solve built
-/// over the plain basis's stamps was 25 % off.
+/// residual 1.7e-15 of the peak (1.1e-9 while the solves were regularised,
+/// FND-518); the solve built over the plain basis's stamps was 25 % off.
 #[test]
 fn a_loaded_receive_is_the_unloaded_one_compensated() {
     let wave = "EX 1 1 1 0 90 0 0\n";
@@ -371,7 +371,7 @@ fn a_loaded_receive_is_the_unloaded_one_compensated() {
         .map(|i| (loaded[i] - (unloaded[i] - z_l * i_p * g[i])).norm() / peak)
         .fold(0.0, f64::max);
     println!("compensation residual: {worst:.3e} of the peak");
-    assert!(worst < 1e-6, "{worst:.3e}");
+    assert!(worst < 1e-11, "{worst:.3e}");
 }
 
 /// FND-198: a current source on a loaded junction deck prices exactly as the

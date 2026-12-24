@@ -557,7 +557,6 @@ pub(crate) struct GraphSystem {
     /// For each row past the collocation rows, what its right-hand side carries.
     forcing: Vec<Forcing>,
     n: usize,
-    cols: usize,
     k: f64,
 }
 
@@ -973,7 +972,6 @@ impl GraphSystem {
             m,
             forcing,
             n,
-            cols,
             k,
         })
     }
@@ -1060,14 +1058,19 @@ impl GraphSystem {
         }
     }
 
-    /// Solve for a set of gap sources; returns the segment currents.
-    pub(crate) fn solve(&self, gaps: &[GraphFeed]) -> Result<Vec<Complex64>, SolveError> {
+    /// Solve for a set of gap sources; returns the segment currents and the ratio of the
+    /// elimination's pivots ([`crate::linear::solve_augmented`]).
+    pub(crate) fn solve(
+        &self,
+        gaps: &[GraphFeed],
+    ) -> Result<(Vec<Complex64>, Option<f64>), SolveError> {
         let y = self.rhs(gaps);
         if crate::linear::augmented_excitation_in_homogeneous_span(&self.m, &y, self.n) {
             return Err(SolveError::ExcitationInHomogeneousSpan);
         }
-        let x = crate::linear::solve_normal_equations(&self.m, &y, self.cols)?;
-        Ok(x[..self.n].to_vec())
+        let (mut x, pivot_ratio) = crate::linear::solve_augmented(self.m.clone(), &y)?;
+        x.truncate(self.n);
+        Ok((x, pivot_ratio))
     }
 }
 

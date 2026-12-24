@@ -5,6 +5,7 @@
 //! by the GUI.  Returns every feedpoint's impedance, in deck order, the first of
 //! which is the one the chart and the headline fields show (FND-336).
 
+use nec_solver::validate::PivotRatio;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -646,7 +647,7 @@ pub(crate) fn solve_deck_str_at(
     let SolvedCurrents {
         source_currents,
         port_voltage,
-        residual_rel,
+        quality,
         hallen_basis,
         ..
     } = solve_currents(deck, &segs, &mut z_mat, freq_hz, &ground, solver)?;
@@ -688,12 +689,7 @@ pub(crate) fn solve_deck_str_at(
     ) {
         warnings.push(w);
     }
-    // The one residual predicate every frontend renders (FND-302).
-    if let Some(w) =
-        residual_rel.and_then(|rel| nec_solver::validate::residual_caveat_at(rel, caveat_threshold))
-    {
-        warnings.push(w);
-    }
+    warnings.extend(quality.caveats(caveat_threshold));
 
     Ok(SolveResult {
         freq_mhz: freq_hz / 1_000_000.0,
@@ -767,7 +763,7 @@ fn solve_currents(
             source_currents: currents.clone(),
             currents,
             port_voltage: None,
-            residual_rel: None,
+            quality: SolveQuality::default(),
             hallen_basis: None,
         });
     }
@@ -793,9 +789,37 @@ fn solve_currents(
         source_currents: routed.source_currents(),
         currents: routed.currents,
         port_voltage: routed.port_voltage,
-        residual_rel: routed.residual.map(|(_, rel)| rel),
+        quality: SolveQuality {
+            residual_rel: routed.residual.map(|(_, rel)| rel),
+            pivot_ratio: routed.pivot_ratio.map(PivotRatio::Hallen),
+        },
         hallen_basis: Some(confirmed),
     })
+}
+
+/// How well a Hallén system was solved, each figure `None` where its route has none.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SolveQuality {
+    /// The relative residual (FND-302/306).
+    pub residual_rel: Option<f64>,
+    /// [`nec_solver::HallenRouted::pivot_ratio`].
+    pub pivot_ratio: Option<PivotRatio>,
+}
+
+impl SolveQuality {
+    /// The worse of a run's figures so far and the next point's, each for itself.
+    pub fn worst(self, next: Self) -> Self {
+        use nec_solver::validate::{worst_pivot_ratio, worst_residual};
+        Self {
+            residual_rel: worst_residual(self.residual_rel, next.residual_rel),
+            pivot_ratio: worst_pivot_ratio(self.pivot_ratio, next.pivot_ratio),
+        }
+    }
+
+    /// The caveats every frontend renders for these figures.
+    fn caveats(self, threshold: f64) -> Vec<String> {
+        nec_solver::validate::solved_system_caveats(self.residual_rel, threshold, self.pivot_ratio)
+    }
 }
 
 /// What a solve hands back to this frontend.
@@ -807,9 +831,7 @@ struct SolvedCurrents {
     /// power come from these, never from `currents`.
     source_currents: Vec<Complex64>,
     port_voltage: Option<Complex64>,
-    /// The relative residual of the Hallén solve, `None` where the route computes
-    /// none (FND-302/306).
-    residual_rel: Option<f64>,
+    quality: SolveQuality,
     /// The Hallén basis the solve answered in, confirmed (FND-504); `None` on the
     /// MPIE.
     hallen_basis: Option<nec_solver::ConfirmedBasis>,
@@ -1045,26 +1067,23 @@ impl SweepJob {
 
     /// Solve the feedpoint impedance at one frequency (MHz).
     pub fn solve_at(&self, freq_mhz: f64) -> Result<SweepPoint, String> {
-        self.solve_at_with_residual(freq_mhz).map(|(p, _)| p)
+        self.solve_at_with_quality(freq_mhz).map(|(p, _)| p)
     }
 
     /// The run's caveats once its points are in: the negative-resistance
-    /// aggregate and, at the run's worst residual, the FND-302 line.
-    pub fn run_caveats(&self, points: &[SweepPoint], worst_rel: Option<f64>) -> Vec<String> {
+    /// aggregate and, at the run's `worst` point, those of its systems.
+    pub fn run_caveats(&self, points: &[SweepPoint], worst: SolveQuality) -> Vec<String> {
         self.negative_resistance_caveat(points)
             .into_iter()
-            .chain(worst_rel.and_then(|rel| {
-                nec_solver::validate::residual_caveat_at(rel, self.caveat_threshold)
-            }))
+            .chain(worst.caveats(self.caveat_threshold))
             .collect()
     }
 
-    /// [`Self::solve_at`] with the point's Hallén relative residual, `None` where
-    /// the route computes none.
-    pub fn solve_at_with_residual(
+    /// [`Self::solve_at`] with how well the point's Hallén system was solved.
+    pub fn solve_at_with_quality(
         &self,
         freq_mhz: f64,
-    ) -> Result<(SweepPoint, Option<f64>), String> {
+    ) -> Result<(SweepPoint, SolveQuality), String> {
         let freq_hz = freq_mhz * 1_000_000.0;
 
         // Per point, so the discarded fill cost the whole sweep, not one solve.
@@ -1073,7 +1092,7 @@ impl SweepJob {
         let SolvedCurrents {
             source_currents,
             port_voltage,
-            residual_rel,
+            quality,
             ..
         } = solve_currents(
             &self.deck,
@@ -1099,7 +1118,7 @@ impl SweepJob {
                 feeds: feed_rows(&priced),
                 net_power_w: nec_solver::net_input_power_w(&priced),
             },
-            residual_rel,
+            quality,
         ))
     }
 
@@ -1444,6 +1463,29 @@ mod tests {
         );
     }
 
+    /// The ratio of the pivots (FND-518) reaches the GUI from its solve, and a run's worst one
+    /// is announced once. No deck is known whose own ratio is, so the run is given one.
+    #[test]
+    fn the_worst_pivot_ratio_of_a_run_is_announced() {
+        let job = SweepJob::prepare(CLEAN_DIPOLE, 14.0, 14.2, 0.1, SolverKind::Hallen);
+        let job = job.expect("prepares");
+        let (_, sound) = job.solve_at_with_quality(14.0).expect("solves");
+        assert!(
+            matches!(sound.pivot_ratio, Some(PivotRatio::Hallen(r)) if r > 1e-3),
+            "{sound:?}"
+        );
+        assert!(job.run_caveats(&[], sound).is_empty());
+        let bad = SolveQuality {
+            pivot_ratio: Some(PivotRatio::Hallen(1e-9)),
+            ..sound
+        };
+        for run in [sound.worst(bad), bad.worst(sound)] {
+            let said = job.run_caveats(&[], run);
+            assert_eq!(said.len(), 1, "{said:?}");
+            assert!(said[0].contains("nearly singular"), "{said:?}");
+        }
+    }
+
     /// FND-271: a Hallén-only refusal tells the GUI user the GUI's way to the
     /// MPIE, once, and not the CLI's flag.
     #[test]
@@ -1681,7 +1723,7 @@ mod tests {
             .negative_resistance_caveat(&pts)
             .expect("the aggregate must fire");
         assert!(caveat.contains("3 of 3"), "{caveat}");
-        assert!(!job.run_caveats(&pts, None).is_empty());
+        assert!(!job.run_caveats(&pts, SolveQuality::default()).is_empty());
     }
 
     /// Pricing every feed refuses a deck whose second source carries no current,

@@ -12,7 +12,7 @@
 use iced::futures::{Sink, SinkExt};
 
 use crate::app_state::Message;
-use crate::solve::SweepJob;
+use crate::solve::{SolveQuality, SweepJob};
 
 /// Run a sweep, emitting messages as it goes.
 ///
@@ -80,12 +80,12 @@ pub(crate) async fn run_prepared_sweep_stream(
     // Accumulated here because the job holds the geometry and the UI thread does
     // not, so the aggregate has to be computed on this side.
     let mut seen = Vec::new();
-    // The worst Hallén residual of the run, for the one FND-302 line.
-    let mut worst_rel: Option<f64> = None;
+    // The worst of the run, for one line of each caveat about its systems.
+    let mut worst = SolveQuality::default();
     for &f in job.freqs_mhz() {
-        match job.solve_at_with_residual(f) {
-            Ok((pt, rel)) => {
-                worst_rel = nec_solver::validate::worst_residual(worst_rel, rel);
+        match job.solve_at_with_quality(f) {
+            Ok((pt, quality)) => {
+                worst = worst.worst(quality);
                 seen.push(pt.clone());
                 let _ = output.send(Message::SweepPointComputed(run, pt)).await;
             }
@@ -98,10 +98,7 @@ pub(crate) async fn run_prepared_sweep_stream(
                 // reached the chart and not the list (FND-099). Both views derive
                 // from `sweep_points()` now.
                 let _ = output
-                    .send(Message::SweepCaveats(
-                        run,
-                        job.run_caveats(&seen, worst_rel),
-                    ))
+                    .send(Message::SweepCaveats(run, job.run_caveats(&seen, worst)))
                     .await;
                 let _ = output.send(Message::SweepComplete(run, Err(e))).await;
                 return;
@@ -110,10 +107,7 @@ pub(crate) async fn run_prepared_sweep_stream(
     }
 
     let _ = output
-        .send(Message::SweepCaveats(
-            run,
-            job.run_caveats(&seen, worst_rel),
-        ))
+        .send(Message::SweepCaveats(run, job.run_caveats(&seen, worst)))
         .await;
     let _ = output.send(Message::SweepStreamDone(run)).await;
 }
@@ -376,7 +370,7 @@ mod tests {
 
     /// FND-302 positive control through the real stream: at a threshold of
     /// 1e-30 every judged point is above it, and the run sends the caveat exactly
-    /// once, in the final aggregate. Deleting the `worst_rel` fold or the
+    /// once, in the final aggregate. Deleting the `worst` fold or the
     /// `run_caveats` chain turns this red.
     #[test]
     fn the_residual_caveat_fires_once_per_sweep_when_the_threshold_is_crossed() {

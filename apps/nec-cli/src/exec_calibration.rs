@@ -34,7 +34,11 @@ pub(crate) const SCHEMA: u32 = 1;
 /// host, where the device takes 0.41 to 0.51 s. A crossover measured against the
 /// old CPU route (500 segments on that host) would send such a deck to the slower
 /// backend.
-pub(crate) const CALIBRATION_EPOCH: u32 = 2;
+///
+/// 3: a square Hallén system is factored directly, its normal matrix no longer formed
+/// (FND-518). A dipole on the CPU route, one run each on 32 threads: 0.169 s → 0.098 s at
+/// 1001 segments, 0.848 s → 0.393 s at 2001.
+pub(crate) const CALIBRATION_EPOCH: u32 = 3;
 
 /// What a calibration was measured on. A different adapter, driver or CPU moves
 /// the crossover, so a calibration applies only where all of these match.

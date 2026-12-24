@@ -35,9 +35,7 @@ use crate::geometry::{
 };
 use crate::hallen_basis::HallenBasis;
 use crate::hallen_linear::{FactoredRoute, LinearRoute};
-use crate::linear::{
-    solve_hallen, solve_hallen_paths, solve_hallen_planewave, ConstraintRow, SolveError,
-};
+use crate::linear::{solve_hallen, solve_hallen_paths, ConstraintRow, SolveError};
 use crate::matrix::ZMatrix;
 use crate::planewave::{build_planewave_hallen, build_planewave_hallen_paths};
 use nec_model::card::{Card, ExcitationKind};
@@ -295,7 +293,7 @@ pub(crate) fn solve_graph_unit_gap(
     graph: &crate::section_graph::SectionGraph,
     src: usize,
     loads: &[Complex64],
-) -> Result<Vec<Complex64>, crate::linear::SolveError> {
+) -> Result<(Vec<Complex64>, Option<f64>), crate::linear::SolveError> {
     let ground = crate::ground_model_from_deck(deck);
     let k = 2.0 * std::f64::consts::PI * freq_hz / crate::constants::C0;
     let sources = corner_sources(segs, &ground, freq_hz);
@@ -1831,11 +1829,6 @@ fn solve_planewave_on_plan(
     freq_hz: f64,
     plan: &PlaneWavePlan,
 ) -> Result<Received, HallenSessionError> {
-    // The pulse basis's systems have no pivot ratio.
-    let pulse = |currents: Vec<Complex64>| Received {
-        currents,
-        pivot_ratio: None,
-    };
     let PlaneWavePlan {
         paths,
         grouped,
@@ -1898,9 +1891,12 @@ fn solve_planewave_on_plan(
             .map_err(|e| HallenSessionError::PlaneWave(e.clone()))?;
         let gaps = crate::planewave::planewave_gaps(deck, segs, freq_hz, incident_ground)
             .map_err(|e| HallenSessionError::PlaneWave(e.to_string()))?;
-        let currents = system.solve(&gaps).map_err(HallenSessionError::Solve)?;
+        let (currents, pivot_ratio) = system.solve(&gaps).map_err(HallenSessionError::Solve)?;
         crate::check_currents_finite(&currents).map_err(HallenSessionError::NonFiniteCurrents)?;
-        return Ok(pulse(currents));
+        return Ok(Received {
+            currents,
+            pivot_ratio,
+        });
     }
 
     let pw = match paths {
@@ -1918,9 +1914,8 @@ fn solve_planewave_on_plan(
             group_of,
             free_ends,
             bends,
-        )
-        .map(|s| s.currents),
-        None => solve_hallen_planewave(
+        ),
+        None => crate::linear::planewave_solution(
             z_mat,
             &pw.rhs,
             &pw.cos_vec,
@@ -1929,15 +1924,19 @@ fn solve_planewave_on_plan(
         ),
     }
     .map_err(HallenSessionError::Solve)
-    .and_then(|currents| {
+    .and_then(|solved| {
         // The guard belongs to the seam, not to each caller. Both of today's
         // callers happen to check — `solve_hallen_routed` at its single exit,
         // the CLI sweep before its peak reduction — and that is exactly the
         // shape FND-126 was: a per-caller guard is one missing check away from a
         // silent NaN, and this function is `pub`, so the next caller is not in
         // this repo. The outer re-check is harmless.
-        crate::check_currents_finite(&currents).map_err(HallenSessionError::NonFiniteCurrents)?;
-        Ok(pulse(currents))
+        crate::check_currents_finite(&solved.currents)
+            .map_err(HallenSessionError::NonFiniteCurrents)?;
+        Ok(Received {
+            currents: solved.currents,
+            pivot_ratio: solved.pivot_ratio,
+        })
     })
 }
 
@@ -2059,8 +2058,9 @@ pub struct HallenRouted {
     /// The smallest pivot of the elimination over its largest, for
     /// [`crate::validate::pivot_ratio_caveat`], which every frontend prints beside the
     /// residual's caveat. The linear basis has one on every route, driven or receiving
-    /// (PR 10a), the doubled structure's for wires on the ground. `None` in the pulse basis,
-    /// which solves normal equations.
+    /// (PR 10a), the doubled structure's for wires on the ground, and so has the pulse basis
+    /// (FND-518): every system the session builds is square. `None` where one was not
+    /// ([`crate::HallenSolution::pivot_ratio`]).
     pub pivot_ratio: Option<f64>,
     /// `(segment, current)` into a `TL`/`NT` network at each driven segment that
     /// is also a network port. Empty without networks.
@@ -2339,7 +2339,7 @@ fn solve_hallen_routed_inner(
                 system.add_load(p, *z_l);
             }
         }
-        let currents = system.solve(&feeds).map_err(HallenSessionError::Solve)?;
+        let (currents, pivot_ratio) = system.solve(&feeds).map_err(HallenSessionError::Solve)?;
         if networks.is_empty() {
             return Ok(HallenRouted {
                 currents,
@@ -2347,7 +2347,7 @@ fn solve_hallen_routed_inner(
                 route,
                 residual_inputs: None,
                 residual: None,
-                pivot_ratio: None,
+                pivot_ratio,
                 network_branch: Vec::new(),
                 basis: z_mat.basis(),
             });
@@ -2362,6 +2362,7 @@ fn solve_hallen_routed_inner(
                     seg: q,
                     volts: Complex64::new(1.0, 0.0),
                 }])
+                .map(|(currents, _)| currents)
                 .map_err(HallenSessionError::Solve)
         })
         .map_err(|e| match e {
@@ -2377,7 +2378,7 @@ fn solve_hallen_routed_inner(
             route,
             residual_inputs: None,
             residual: None,
-            pivot_ratio: None,
+            pivot_ratio,
             network_branch: net.driven_branch,
             basis: z_mat.basis(),
         });
@@ -2418,8 +2419,9 @@ fn solve_hallen_routed_inner(
         let src = crate::find_deck_segment(segs, tag, seg).ok_or(
             HallenSessionError::CurrentSource(CurrentSourceError::NoCurrentSource),
         )?;
-        let unit = solve_graph_unit_gap(deck, segs, z_mat, freq_hz, graph, src, loads)
-            .map_err(HallenSessionError::Solve)?;
+        let (unit, pivot_ratio) =
+            solve_graph_unit_gap(deck, segs, z_mat, freq_hz, graph, src, loads)
+                .map_err(HallenSessionError::Solve)?;
         let (currents, port_voltage) =
             crate::current_source::scale_to_impressed_current(unit, src, i0, tag, seg)
                 .map_err(HallenSessionError::CurrentSource)?;
@@ -2429,7 +2431,7 @@ fn solve_hallen_routed_inner(
             route,
             residual_inputs: None,
             residual: None,
-            pivot_ratio: None,
+            pivot_ratio,
             network_branch: Vec::new(),
             basis: z_mat.basis(),
         });
@@ -2618,7 +2620,7 @@ fn solve_delta_gap(
             currents: s.currents,
             rhs: r.rhs,
             extra_rows: Vec::new(),
-            pivot_ratio: None,
+            pivot_ratio: s.pivot_ratio,
         })
     };
     let base = respond(Drive::Deck)?;
@@ -2823,7 +2825,7 @@ fn solve_current_source(
             route,
             residual_inputs: None,
             residual: None,
-            pivot_ratio: None,
+            pivot_ratio: fp.pivot_ratio,
             network_branch: Vec::new(),
             basis: z_mat.basis(),
         });
@@ -2856,7 +2858,7 @@ fn solve_current_source(
         route,
         residual_inputs: None,
         residual: None,
-        pivot_ratio: None,
+        pivot_ratio: sol.pivot_ratio,
         network_branch: Vec::new(),
         basis: z_mat.basis(),
     })
@@ -3067,11 +3069,9 @@ mod load_stamp_tests {
     /// impedance by exactly itself, in any correct method of moments. It is the
     /// one load check that needs no oracle.
     ///
-    /// Tolerance, not equality. The identity is exact for an exact square solve;
-    /// fnec solves an overdetermined system by regularized normal equations, and
-    /// the controlled-source superposition argument does not survive least
-    /// squares untouched. The measured residual is ~7e-3 Ω here. Asserting
-    /// equality would be asserting something false.
+    /// Exact to rounding since FND-518, which solves the square system as one: 1.4e-12 Ω
+    /// at 1000 Ω, at most. The Tikhonov term of the normal equations before it cost 2.3e-5 Ω
+    /// there, so this holds the term out too.
     ///
     /// Before the fix this shift was +699.86 + j134.76 for a 100 Ω load: ohms
     /// added to a dimensionless matrix, over-applied by a clean linear factor of
@@ -3082,7 +3082,7 @@ mod load_stamp_tests {
         for r in [1.0_f64, 10.0, 100.0, 1000.0] {
             let loaded = z_in(&format!("LD 4 1 26 26 {r} 0.0 0.0\n"));
             let shift = loaded - unloaded;
-            let tol = (1e-3 * r).max(0.05);
+            let tol = 1e-9 * r.max(1.0);
             assert!(
                 (shift.re - r).abs() < tol && shift.im.abs() < tol,
                 "{r} Ω at the feed should shift Z by {r}+j0, got {shift} (tol {tol})"

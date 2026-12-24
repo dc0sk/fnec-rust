@@ -529,6 +529,11 @@ If the projected sinusoidal solve exceeds the residual budget on a single
 collinear chain, the CLI falls back to `hallen` and reports
 `SOLVER_MODE sinusoidal->hallen(residual)`.
 
+The residual budget does not vouch for the answer: it cannot see an error along the
+direction the system sees least, and an impedance 130 % off once passed it (FND-520). A
+system so nearly singular that this matters is announced: `the linear system is nearly
+singular`, below a pivot ratio of 1e-10. A load of about 1e13 Ω or more does that; 1e9 Ω does not.
+
 Residual budget precedence:
 
 - `--sin-fallback-rel-max <value>` (if provided)
@@ -705,7 +710,7 @@ diag: mode=hallen pulse_rhs=Nec2 exec=cpu freq_mhz=14.200000 abs_res=3.456789e-1
 | `exec` | The device that solved the point: `cpu`, `gpu`, or `gpu(cpu-fallback)` (asked for the device, solved on the CPU). Never `hybrid`: under `--exec hybrid` each point names its lane (FND-475); the bench record's `run_exec` says the run was hybrid (FND-478) |
 | `freq_mhz` | Frequency point solved for this report block |
 | `abs_res` | Absolute L2 residual ‖Ax − b‖ of the system the route solved; `n/a` when the route computes none (FND-306) |
-| `rel_res` | Relative L2 residual ‖Ax − b‖ / ‖b‖. What it is the residual of, and what judges it, depends on the route: **(1) an f64 Hallén solve** (`mode=hallen` with `solve_exec=cpu`, and `mode=sinusoidal->hallen(residual)`): ‖(Z + corner)·I − h − rhs‖ / ‖rhs‖ of the system the route solved — on a bent conductor path the corner term the solve adds is included (before FND-302 it was not, and a valid bent deck read up to 0.96). Above 1e-5 (`--hallen-residual-caveat`) it prints a `warning:` naming FND-302 — a caveat, not a refusal; a run or a probe prints it once, at its worst point. **(2) `solve_exec=gpu`**: the device's currents (its f32 fill and solve) against the f64 problem, the CPU's f64 fill (FND-307; until then against the device's own f32 fill, which a wrong fill passes). Above 1e-4 (`FNEC_DEVICE_REL_RESIDUAL_MAX`) the point declines to the f64 CPU solve with a `warning:` naming FND-307, then is judged as (1); never by the FND-302 caveat: healthy device solves grow from 3e-6 at 205 segments to 3.1e-5 at 6405 (the corpus yagi at 3×: 1.46e-5). The device also judges itself against its own fill at 1e-4. **(3) `mode=sinusoidal`**: the projection residual of a Galerkin solve tested at collocation rows it does not satisfy (~1e-3; 6.6e-4 on the corpus dipole), judged by `sin_fallback_rel_max`, never by FND-302. **(4) `mode=pulse` / `continuity`**: ‖Z·I − V‖ / ‖V‖, printed, not judged. `n/a` — never `0` — for the routes that compute no residual: the section graph, a PEC-contact image problem, a plane wave, a current source (`EX 4`) and `--solver mpie` |
+| `rel_res` | Relative L2 residual ‖Ax − b‖ / ‖b‖. What it is the residual of, and what judges it, depends on the route: **(1) an f64 Hallén solve** (`mode=hallen` with `solve_exec=cpu`, and `mode=sinusoidal->hallen(residual)`): ‖(Z + corner)·I − h − rhs‖ / ‖rhs‖ of the system the route solved — on a bent conductor path the corner term the solve adds is included (before FND-302 it was not, and a valid bent deck read up to 0.96). Above 1e-5 (`--hallen-residual-caveat`) it prints a `warning:` naming FND-302 — a caveat, not a refusal; a run or a probe prints it once, at its worst point. Since FND-518 the system is solved by elimination, which leaves about 1e-15 whatever the answer is worth: the caveat no longer fires at its default, and the one that tells a doubtful solve is `the linear system is nearly singular` (smallest over largest pivot below 1e-6), in either basis; no deck is known to trigger it in `pulse`. **(2) `solve_exec=gpu`**: the device's currents (its f32 fill and solve) against the f64 problem, the CPU's f64 fill (FND-307; until then against the device's own f32 fill, which a wrong fill passes). Above 1e-4 (`FNEC_DEVICE_REL_RESIDUAL_MAX`) the point declines to the f64 CPU solve with a `warning:` naming FND-307, then is judged as (1); never by the FND-302 caveat: healthy device solves grow from 3e-6 at 205 segments to 3.1e-5 at 6405 (the corpus yagi at 3×: 1.46e-5). The device also judges itself against its own fill at 1e-4. **(3) `mode=sinusoidal`**: the projection residual of a Galerkin solve tested at collocation rows it does not satisfy (~1e-3; 6.6e-4 on the corpus dipole), judged by `sin_fallback_rel_max`, never by FND-302. **(4) `mode=pulse` / `continuity`**: ‖Z·I − V‖ / ‖V‖, printed, not judged. `n/a` — never `0` — for the routes that compute no residual: the section graph, a PEC-contact image problem, a plane wave, a current source (`EX 4`) and `--solver mpie` |
 | `diag_spread` | Conditioning proxy: max/min diagonal magnitude ratio of solved matrix |
 | `sin_rel_res` | Sinusoidal pre-fallback relative residual; `n/a` when the sinusoidal basis did not run. It was `0` there, which read as a perfect sinusoidal solve that never happened — the FND-306 class, so it follows the same rule (D8) |
 | `sin_fallback_rel_max` | Active sinusoidal residual fallback threshold after CLI/env/default precedence |
@@ -831,7 +836,8 @@ is refused — the run stays on the CPU and says `run fnec calibrate again` — 
 than sending decks to whichever backend used to be faster. Epoch 2 (FND-404): the
 CPU route became about 12× faster on a 32-thread host (a 1201-segment point 2.86 s
 → 0.235 s, where the device takes 0.41 to 0.51 s), so a crossover measured before
-it is wrong.
+it is wrong. Epoch 3 (FND-518): the CPU route no longer forms the normal matrix, 0.169 s →
+0.098 s at 1001 segments and 0.848 s → 0.393 s at 2001, one run each.
 
 **fnec offers to calibrate.** An interactive run (stdin and stderr both a
 terminal) without `--exec`, of a deck the GPU solves and of at least 100 segments,

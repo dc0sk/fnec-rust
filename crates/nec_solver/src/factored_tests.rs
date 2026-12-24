@@ -269,3 +269,25 @@ fn the_thread_count_changes_no_bit() {
         assert!(on(threads) == one, "{threads} threads");
     }
 }
+
+/// A column of entries too small to square is a column, not a zero: at 1e-200 MHz a Hallén
+/// system has one, and it was called singular. A matrix that is not finite is not singular
+/// either: its solution is not finite, which every reader of currents refuses by name.
+#[test]
+fn a_column_is_not_zero_for_being_tiny_and_not_singular_for_being_infinite() {
+    let c = |re: f64| Complex64::new(re, 0.0);
+    for size in [1e-206, 1e-160, 1e206] {
+        let m = vec![vec![c(1.0), c(size)], vec![c(1.0), c(-size)]];
+        let f = FactoredSquare::new(m).expect("two independent columns");
+        let x = f.solve(&[c(3.0), c(1.0)]).expect("solves");
+        let off = (x[0] - 2.0).norm().max((x[1] * size - 1.0).norm());
+        assert!(off < 1e-14, "{size:e}: {x:?}");
+        assert!(f.pivot_ratio() > 0.1, "{size:e}");
+    }
+    for bad in [f64::INFINITY, f64::NAN] {
+        let m = vec![vec![c(bad), c(1.0)], vec![c(1.0), c(1.0)]];
+        let f = FactoredSquare::new(m).expect("no verdict on it");
+        let x = f.solve(&[c(1.0), c(1.0)]).expect("a solution");
+        assert!(x.iter().any(|v| !v.is_finite()), "{bad}: {x:?}");
+    }
+}

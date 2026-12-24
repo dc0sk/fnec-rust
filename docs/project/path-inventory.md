@@ -380,7 +380,7 @@ one segment keeps the graph from taking the deck, `tapered-wire` inside a `GC` t
 `has_tapered_section` asks of a graph's sections too. The receive plan has no
 graph in the linear basis: it refuses one by name. Three frontends print the new
 near-singular caveat, the CLI, the worker and the Python bindings, from one list,
-`validate::solved_system_caveats`; the GUI solves in pulse, which has no such figure.
+`validate::solved_system_caveats`; the GUI has it since #825.
 
 FND-504/505, PR 9i (#823): no new path. `LinearRoute` is now the route of a receiving
 antenna and of a ground too, on a graph as on the paths: the receive plan holds one
@@ -400,8 +400,17 @@ function, `LinearRoute::factor`, after the loads are stamped, and the factors
 (`FactoredRoute`, over `factored.rs` `FactoredSquare`) answer every drive: the deck's gaps, a
 network port's unit gap, an `EX 4` unit source, each direction of a receive sweep. No solve
 takes the matrix again. The path route no longer passes through `solve_normal_equations`,
-which pulse and the sinusoidal solver keep, so the near-singular caveat, already printed by
+which pulse and the sinusoidal solver kept until #825, so the near-singular caveat, already printed by
 the CLI, the worker and the bindings, now covers separate conductors too.
+
+FND-518 (#825): no new path, and one solve for the five there are. `solve_hallen`,
+`solve_hallen_paths`, the plane wave's `planewave_solution`, `solve_hallen_sinusoidal_basis`
+and `GraphSystem::solve` all end in `linear::solve_augmented`, which factors a square system
+(`FactoredSquare`) and passes a rectangular one, which no session builds, to
+`solve_normal_equations`. Its pivot ratio is `Some` exactly when the factorisation ran and
+reaches every frontend, the GUI now included (`SolveQuality`); the CLI marks it with the
+solver it is of (`validate::PivotRatio`), because the sinusoidal solver has its own limit and
+a sweep can hold points of both. The device route is as it was and has none.
 
 ## C9 — Which basis a Hallén solve is asked for, and which it answered in
 
