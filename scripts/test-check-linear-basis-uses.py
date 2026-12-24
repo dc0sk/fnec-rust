@@ -7,7 +7,8 @@ Each case builds a scratch git repository and runs the checker on it. Every spel
 an unlisted file must fail; the same file listed must pass; a stale entry, an entry whose
 file is gone, a duplicate, an entry without a kind or a reason, and each kind whose own
 condition does not hold must fail; an ignored file and a file without a spelling must
-pass; no list, no repository and nothing found at all must exit 2, not 0. The message is
+pass; a registration of the gate without a result must fail, whichever it is; no list, no
+registrations, no repository and nothing found at all must exit 2, not 0. The message is
 checked too, so a case cannot pass on another case's reason.
 
 Run: python3 scripts/test-check-linear-basis-uses.py
@@ -27,12 +28,18 @@ failures: list[str] = []
 ran = 0
 
 
+DONE = "[result]\ncommit = 'a'\n[[registered]]\nid = 'P1'\n[registered.result]\ncommit = 'b'\n"
+HOLDOUT = "apps/nec-cli/tests/data/hallen-gate/holdout.toml"
+
+
 def case(name: str, files: dict[str, str], allow: str | None, want: int, says: str = "",
-         repo: bool = True, add: bool = True) -> None:
+         repo: bool = True, add: bool = True, holdout: str | None = DONE) -> None:
     global ran
     ran += 1
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
+        if holdout is not None:
+            files = {HOLDOUT: holdout, **files}
         for rel, body in files.items():
             p = root / rel
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -79,6 +86,13 @@ case("pass: a file that names only the pulse basis",
 case("pass: imports that leave no name for the linear basis",
      {**OK, "x/p.rs": "use nec_solver::{HallenBasis, Linear};\nuse nec_solver::HallenBasis::{self, Pulse};\n"
                       "let b = HallenBasis::Pulse;\nfn f(b: HallenBasis) { b as u8; }\n"}, LIST, 0)
+case("pass: the flag with pulse, as text and as the next argument",
+     {**OK, "x/p.rs": 'run --hallen-basis pulse\n&["--hallen-basis", "pulse"]\n["--hallen-basis",\n    "pulse"]\n'},
+     LIST, 0)
+for i, spelled in enumerate(['["--hallen-basis", basis]\n', "`--hallen-basis` picks one\n",
+                             '--hallen-basis pulse, then --hallen-basis linear\n',
+                             '["--hallen-basis", "pulses"]\n']):
+    case(f"fail: the flag without pulse after it {i}", {**OK, "x/p.rs": spelled}, LIST, 1, NEW)
 case("fail: a stale entry", {**OK, "src/b.rs": "fn f() {}\n"},
      LIST + "src/b.rs  # product: r\n", 1, "no longer names the linear basis")
 case("fail: an entry whose file is gone", OK, LIST + "src/b.rs  # product: r\n", 1, "or is gone")
@@ -102,6 +116,18 @@ case("fail: a named deck is gone", {T: "A_DECK\n" + USE}, f"{T}  # decks A_DECK,
      "['B_DECK']")
 case("fail: docs that is code", OK, f"{A}  # docs: r\n", 1, "no .md file")
 case("pass: docs", {"d.md": USE}, "d.md  # docs: r\n", 0)
+
+case("fail: a registration without a result", OK, LIST, 1, "P2 has no result yet",
+     holdout=DONE + "[[registered]]\nid = 'P2'\n[registered.forecast]\nx = 1\n")
+case("fail: the first registration without a result", OK, LIST, 1, "H1 has no result yet",
+     holdout="[[registered]]\nid = 'P1'\n[registered.result]\ncommit = 'b'\n")
+WAITING = DONE + "[[registered]]\nid = 'P2'\n"
+case("pass: unguarded, every registration has its result", {T: USE}, f"{T}  # unguarded: r\n", 0)
+case("fail: unguarded beside a registration without one", {T: USE}, f"{T}  # unguarded: r\n", 1,
+     "is listed as `unguarded` while P2 has no result", holdout=WAITING)
+case("pass: every registration has its result, and says so", OK, LIST, 0, "all 2 registrations")
+case("exit 2: no registrations file", OK, LIST, 2, "cannot be read", holdout=None)
+case("exit 2: an unreadable registrations file", OK, LIST, 2, "cannot be read", holdout="[")
 
 case("exit 2: no list", OK, None, 2, "is missing")
 case("exit 2: nothing names it", {"src/b.rs": "x\n"}, "# empty\n", 2, "nothing was checked")

@@ -14,7 +14,9 @@ families, and a file that is not listed fails.
 The spellings: `HallenBasis::Linear` and the imports that hide it (`HallenBasis::{self,
 Linear}`, `HallenBasis::*`, `HallenBasis as B`, `type B = HallenBasis`), `hallen-linear` (the
 worker's string),
-`hallen_basis="linear"` (Python, either quote, any spacing) and `--hallen-basis`.
+`hallen_basis="linear"` (Python, either quote, any spacing) and `--hallen-basis`, unless
+`pulse` follows it directly (as text or as the next argument): most tests about the pulse
+basis name it so since it stopped being the default.
 Comments count: a file that only mentions one is listed as such.
 
 An entry is `<path>  # <kind>: <reason>`. The kinds, and what is checked of each:
@@ -30,8 +32,20 @@ An entry is `<path>  # <kind>: <reason>`. The kinds, and what is checked of each
                compared by hand with the families and named here. Each name must still
                occur in the file.
 
+  * `unguarded`  the file solves in the linear basis and calls no guard: as with the
+               default-basis decks above, right only while every registration has its
+               result, and refused beside one that has not.
+
 An entry whose file no longer contains a spelling, or no longer exists, fails: the
 list is the census and must stay exact.
+
+It does NOT list the files that solve in linear by naming no basis. That is the default
+since FND-504's PR 11, so nearly every test does, and no list of them could be kept. They
+need no guard while no antenna is reserved, that is while every registration of the gate
+(`apps/nec-cli/tests/data/hallen-gate/holdout.toml`) has its result. The checker therefore
+reads that file too and fails on a registration without one: until its one run is spent,
+any test, worker or shell line may solve its antennas by default, and the guard has to be
+asked again of the default-basis decks first.
 
 It is NOT complete, on purpose. It reads no deck: whether a listed file's decks are
 like a reserved family is the reason's claim, and the guard's where it is called. It
@@ -39,8 +53,8 @@ does not see a flag typed in a shell, nor a spelling not listed above (a string 
 
 Usage:
     check-linear-basis-uses.py [--root DIR]
-Exit 0 clean, 1 on any violation (each printed), 2 if the list or the file listing is
-missing or no file matches at all (a scan that finds nothing must not pass).
+Exit 0 clean, 1 on any violation (each printed), 2 if the list, the registrations or the
+file listing is missing or no file matches at all (a scan that finds nothing must not pass).
 """
 
 from __future__ import annotations
@@ -50,19 +64,22 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 ALLOWLIST = Path("scripts/linear-basis-allowlist.txt")
+REGISTRATIONS = Path("apps/nec-cli/tests/data/hallen-gate/holdout.toml")
 # An import can leave a bare `Linear` or another name for the type in the file, so the import
 # itself is a spelling: `HallenBasis::{self, Linear}`, `HallenBasis::*`, and any renaming.
 SPELLING = re.compile(
     r"""HallenBasis\s*::\s*(?:Linear\b|\*|\{[^}]*\b(?:Linear\b|self\s+as\b))"""
     r"""|\bHallenBasis\s+as\s|\btype\s+\w+\s*=\s*[\w:\s]*\bHallenBasis\b"""
-    r"""|hallen-linear|hallen_basis\s*=\s*["']linear["']|--hallen-basis""")
+    r"""|hallen-linear|hallen_basis\s*=\s*["']linear["']"""
+    r"""|--hallen-basis(?!["'\s,=\\]*pulse\b)""")
 # The checker, its self-test and its list name the spellings to look for them.
 SELF = {"scripts/check-linear-basis-uses.py", "scripts/test-check-linear-basis-uses.py",
         ALLOWLIST.as_posix()}
-KINDS = {"product", "docs", "data", "no-solve", "guarded", "one-run"}
+KINDS = {"product", "docs", "data", "no-solve", "guarded", "one-run", "unguarded"}
 
 
 def files(root: Path) -> list[str]:
@@ -99,6 +116,14 @@ def kind_error(rel: str, text: str, kind: str) -> str | None:
     return None
 
 
+def open_registrations(text: str) -> tuple[list[str], int]:
+    """The registrations of the gate without a result, and how many there are in all.
+    The file's top level is the first one (H1), the rest are `[[registered]]`."""
+    top = tomllib.loads(text)
+    every = [(top.get("id", "H1"), top)] + [(r.get("id", "?"), r) for r in top.get("registered", [])]
+    return [i for i, r in every if "result" not in r], len(every)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=".", type=Path)
@@ -113,7 +138,16 @@ def main() -> int:
         print(f"check-linear-basis-uses: no file listing: {e}", file=sys.stderr)
         return 2
 
-    problems: list[str] = []
+    try:
+        waiting, registered = open_registrations((root / REGISTRATIONS).read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        print(f"check-linear-basis-uses: the gate's registrations cannot be read: {e}", file=sys.stderr)
+        return 2
+
+    problems: list[str] = [
+        f"{REGISTRATIONS}: {i} has no result yet, and the default basis is linear: any test that names no "
+        "basis may solve its antennas before their one run. Hold the default-basis decks to "
+        "assert_not_family_like (or run the registration first)" for i in waiting]
     entries: dict[str, tuple[int, str]] = {}
     for n, raw in enumerate(allow.read_text(encoding="utf-8").splitlines(), 1):
         line = raw.strip()
@@ -146,6 +180,8 @@ def main() -> int:
             continue
         n, kind = entries[rel]
         err = kind_error(rel, text, kind)
+        if kind == "unguarded" and waiting:
+            err = f"is listed as `unguarded` while {', '.join(waiting)} has no result"
         if err:
             problems.append(f"{ALLOWLIST}:{n}: {rel} {err}")
     for path, (n, _) in entries.items():
@@ -161,7 +197,9 @@ def main() -> int:
         print("check-linear-basis-uses: no file names the linear basis; nothing was checked",
               file=sys.stderr)
         return 2
-    print(f"linear-basis uses OK: {len(seen)} listed files, none new and none stale")
+    print(f"linear-basis uses OK: {len(seen)} listed files, none new and none stale; "
+          f"all {registered} registrations have their result, so decks solved in linear by default "
+          "need no guard (they are not listed)")
     return 0
 
 
