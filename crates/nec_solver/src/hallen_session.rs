@@ -2998,19 +2998,17 @@ mod gpu_route_tests {
     /// The run turns into a bend at its far end: a one-segment arm with a free end
     /// is refined into thirds (FND-227) and the graph takes it.
     ///
-    /// `build_geometry` refuses that T now (FND-251), so no frontend routes it:
-    /// the veto is the device's own defence, and the route is asked of the deck's
-    /// own segments, which is what a caller holding them would ask.
+    /// `build_geometry` splits that arm (FND-504; FND-251 refused the T), so no frontend
+    /// routes it: the veto is the device's own defence, and the route is asked of the
+    /// deck's own segments, which is what a caller holding them would ask.
     #[test]
     fn a_t_junction_is_not_offered_to_the_device() {
         let tee_text = "CE\nGW 1 20 0 0 0 0 0 5 0.001\nGW 2 10 0 0 5 2.5 0 5 0.001\n\
              GW 3 1 0 0 5 -0.5 0 5 0.001\nGW 4 5 -0.5 0 5 -0.5 0 6 0.001\nGE 0\n\
              EX 0 1 10 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
         let tee_deck = nec_parser::parse(tee_text).expect("parses").deck;
-        assert!(matches!(
-            build_geometry(&tee_deck),
-            Err(crate::GeometryError::OneSegmentRunTopology { junction: true, .. })
-        ));
+        let split = build_geometry(&tee_deck).expect("the arm is split");
+        assert!(super::hallen_route(&tee_deck, &split).graph);
         let tee_segs = crate::geometry::build_deck_geometry(&tee_deck).expect("geometry");
         let tee = super::hallen_route(&tee_deck, &tee_segs);
         assert!(!tee.paths, "the T falls to the plain basis — the hole");
@@ -3227,7 +3225,8 @@ mod radius_step_route_tests {
     /// one predicate — the voltage source, the current source, a plane wave — and
     /// so does a stepped monopole on perfect ground, through its image problem.
     /// Below the builder's own tolerance (1 µm) the radii are one and the wire
-    /// keeps the plain route; a `GC` taper is one wire, with no node inside it.
+    /// keeps the plain route. A `GC` taper is a step at every piece since each piece is a
+    /// wire of its own to the solve (FND-504).
     #[test]
     fn a_radius_step_takes_the_section_graph_on_every_drive() {
         let free = crate::GroundModel::FreeSpace;
@@ -3259,7 +3258,12 @@ mod radius_step_route_tests {
             "GW 1 21 0 0 -2.5 0 0 2.5 0\nGC 0 0 1 0.0005 0.002\nGE 0\nEX 0 1 11 0 1 0\n\
              FR 0 1 0 0 29.9 0\nEN\n",
         );
-        assert!(!takes_graph(&deck, &segs), "a taper has no node to take");
+        assert!(
+            takes_graph(&deck, &segs),
+            "a taper has a node at every step"
+        );
+        let own = crate::build_deck_geometry(&deck).expect("its own segments");
+        assert!(!takes_graph(&deck, &own), "one wire has no node to take");
     }
 
     /// FND-335: the step is on the graph whatever the cards are tagged. Three `GW`
@@ -3571,6 +3575,19 @@ mod basis_tests {
         linear_unimplemented(&deck, &segs)
     }
 
+    /// The deck's own segments, one wire a card: what `build_geometry` splits a run one
+    /// segment long out of (FND-504), and what a caller may still hold.
+    fn own_segments(text: &str) -> (nec_model::deck::NecDeck, Vec<Segment>) {
+        let deck = nec_parser::parse(text).expect("parses").deck;
+        let segs = crate::geometry::build_deck_geometry(&deck).expect("geometry");
+        (deck, segs)
+    }
+
+    fn own_slug(text: &str) -> Option<&'static str> {
+        let (deck, segs) = own_segments(text);
+        linear_unimplemented(&deck, &segs)
+    }
+
     #[test]
     fn each_route_is_refused_by_its_own_slug() {
         let monopole = "CE\nGW 1 11 0 0 0 0 0 5.3534368 0.001\nGE 1\nGN 1\n\
@@ -3628,8 +3645,7 @@ mod basis_tests {
         let step_riser = "CE\nGW 1 1 0 0 0 0 0 0.5 0.002\nGW 2 9 0 0 0.5 0 0 5 0.001\n\
                           GE 1\nGN 1\nEX 0 2 2 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
         for text in [junction_riser, step_riser] {
-            let deck = nec_parser::parse(text).expect("parses").deck;
-            let segs = build_geometry(&deck).expect("geometry");
+            let (_, segs) = own_segments(text);
             assert!(!crate::hallen_linear::has_single_piece_section(&segs));
         }
         let grounded_loop = DC_L.replace(
@@ -3689,9 +3705,18 @@ mod basis_tests {
         ];
         // `unsupported-topology` (row 0) is `an_unsupported_topology_is_refused_by_name`:
         // its deck needs `build_deck_geometry`.
+        // The slugs are the refusals of segments built by hand: `build_geometry` splits
+        // every run one segment long, a taper's pieces included, and refuses none (FND-504).
         for (want, text) in &cases {
-            assert_eq!(slug(text), Some(*want), "{text}");
+            assert_eq!(own_slug(text), Some(*want), "{text}");
+            assert_eq!(slug(text), None, "{text}");
         }
+        // Except a run too short to split.
+        let unsplit = r1_with(None, "").replace(
+            "GE 0\n",
+            &format!("{}GE 0\n", crate::unsplit_runs::STUB_JOG),
+        );
+        assert_eq!(slug(&unsplit), Some("one-segment-section"));
         // Since PR 9i on the section graph over ground, on it (a junction, and a loop with its
         // image) and under a wave; each is on the graph in the pulse basis too.
         for text in [
@@ -3804,7 +3829,8 @@ mod basis_tests {
     /// A change of radius the section graph does not carry is refused on every path route,
     /// free, over a ground, on one and under a wave, by the seam, by the solve and by the
     /// receive plan: beside a straight run of one segment, and along one wire, a `GC` taper.
-    /// The path route would take the stepped wire for a uniform one. A step under the
+    /// The path route would take the stepped wire for a uniform one. Asked of the deck's own
+    /// segments: `build_geometry` splits both and the graph carries them (FND-504). A step under the
     /// junction tolerance is none and solves as before. Nothing is solved here.
     #[test]
     fn a_change_of_radius_the_graph_does_not_carry_is_refused() {
@@ -3817,9 +3843,9 @@ mod basis_tests {
         ];
         for (want, text) in &tapers_and_steps {
             for text in everywhere(text) {
-                assert_eq!(slug(&text), Some(*want), "{text}");
-                let deck = nec_parser::parse(&text).expect("parses").deck;
-                let segs = build_geometry(&deck).expect("geometry");
+                assert_eq!(slug(&text), None, "{text}");
+                assert_eq!(own_slug(&text), Some(*want), "{text}");
+                let (deck, segs) = own_segments(&text);
                 let ground = ground_model_from_deck(&deck);
                 // Neither older rule sees it, and the pulse basis takes no graph for it.
                 assert!(!crate::hallen_linear::has_single_piece_section(&segs));
@@ -3863,9 +3889,9 @@ mod basis_tests {
         // Free, over a ground, standing on one with the tapered wire, and under a wave: the
         // doubled structure's graph is asked too (PR 9i).
         for text in everywhere(&both) {
-            assert_eq!(slug(&text), Some("tapered-wire"), "{text}");
-            let deck = nec_parser::parse(&text).expect("parses").deck;
-            let segs = build_geometry(&deck).expect("geometry");
+            assert_eq!(slug(&text), None, "{text}");
+            assert_eq!(own_slug(&text), Some("tapered-wire"), "{text}");
+            let (deck, segs) = own_segments(&text);
             assert!(hallen_route(&deck, &segs).graph, "{text}");
             let ground = ground_model_from_deck(&deck);
             let plan = plan_hallen_planewave(&segs, F, &ground, &[], HallenBasis::Linear);
@@ -3874,8 +3900,7 @@ mod basis_tests {
                 "{text}"
             );
         }
-        let deck = nec_parser::parse(&both).expect("parses").deck;
-        let segs = build_geometry(&deck).expect("geometry");
+        let (deck, segs) = own_segments(&both);
         assert!(hallen_route(&deck, &segs).graph);
         let route = LinearRoute::new(&segs, &crate::GroundModel::FreeSpace, F, &[]);
         assert_eq!(route.err(), Some("tapered-wire"));
@@ -4704,12 +4729,9 @@ pub(crate) mod linear_port_tests {
             );
         }
         // A route the basis does not solve is refused by its slug under a current source
-        // too: a single segment between two bends.
+        // too: a single segment between two bends, too short to be split.
         let one = Wire {
-            gws: "GW 1 14 0 0 -5.3534368 0 0 1.7844789 0.001\n\
-                  GW 2 1 0 0 1.7844789 0.1533 0 2.2707 0.001\n\
-                  GW 3 7 0.1533 0 2.2707 2.2 0 5.1942 0.001\n"
-                .into(),
+            gws: format!("{}{}", r1().gws, crate::unsplit_runs::STUB_JOG),
             ..r1()
         };
         let e = try_solve(&one.deck("", "EX 4 1 11 0 1 0"), HallenBasis::Linear)

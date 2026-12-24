@@ -591,3 +591,9 @@ pub fn text_current(stdout: &str, tag: u64, seg: u64) -> Option<num_complex::Com
     }
     None
 }
+
+// The decks the solve cannot split, one copy for every crate's tests.
+#[path = "../../../../crates/nec_solver/tests/support/unsplit_runs.rs"]
+mod unsplit_runs;
+#[allow(unused_imports)]
+pub use unsplit_runs::{STUB_JOG, STUB_LOOP, STUB_STEP, STUB_TEE};

@@ -125,6 +125,10 @@ pub use tl::line_admittance;
 #[path = "../tests/support/f15_like.rs"]
 mod f15_like;
 
+#[cfg(test)]
+#[path = "../tests/support/unsplit_runs.rs"]
+mod unsplit_runs;
+
 /// The Hallén gate's reserved row classes, for the in-process check that each still
 /// refuses the linear basis (PR 9 spec §8.2).
 #[cfg(test)]

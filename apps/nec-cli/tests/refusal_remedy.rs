@@ -105,8 +105,10 @@ fn a_resonance_search_is_told_to_solve_separately() {
 /// junctions (no interior node), and the arc standing on perfect ground.
 #[test]
 fn a_deck_the_mpie_refuses_by_its_geometry_names_no_remedy() {
-    let h_bar = "CE\nGW 1 10 0 0 0 0 0 1 .001\nGW 2 10 1 0 0 1 0 1 .001\n\
-                 GW 3 1 0 0 .5 1 0 .5 .001\nGE 0\nEX 0 3 1 0 1 0\nFR 0 1 0 0 30 0\nEN\n";
+    // An H of 5 mm legs whose bar is 2.5 µm: too short to split (FND-504), so Hallén
+    // refuses the deck, and the MPIE has no node on the bar to feed.
+    let h_bar = "CE\nGW 1 10 0 0 0 0 0 .005 1e-7\nGW 2 10 2.5e-6 0 0 2.5e-6 0 .005 1e-7\n\
+                 GW 3 1 0 0 .0025 2.5e-6 0 .0025 1e-7\nGE 0\nEX 0 3 1 0 1 0\nFR 0 1 0 0 6000 0\nEN\n";
     let grounded = ARC
         .replace("GE 0", "GE 1\nGN 1")
         .replace("EX 0 1 2", "EX 0 1 5");

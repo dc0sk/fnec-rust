@@ -14,6 +14,9 @@
 //! second run, and the peak |I| they are normalised to. Each deck is gated at two
 //! meshes and the error must shrink, since one mesh can agree by cancellation.
 
+#[path = "support/unsplit_runs.rs"]
+mod unsplit_runs;
+
 use nec_solver::{
     assemble_z_matrix_with_ground, build_geometry, ground_model_from_deck,
     hallen_leaves_a_bend_unmodelled, plan_hallen_planewave, solve_hallen_planewave_planned,
@@ -198,17 +201,25 @@ fn unmodelled(segs: &[nec_solver::Segment]) -> bool {
     hallen_leaves_a_bend_unmodelled(segs, &nec_solver::GroundModel::FreeSpace)
 }
 
-/// A straight run one segment long cannot carry its own two constants, so the
-/// deck falls back and the bend goes unmodelled; the caveat keys on this.
+/// A straight run one segment long cannot carry its own two constants. The geometry
+/// splits it (FND-504); one too short to split makes the deck fall back and its bend go
+/// unmodelled, and the caveat keys on this.
 #[test]
 fn only_a_one_segment_run_leaves_a_bend_unmodelled() {
     let segs_of = |g: &str| build_geometry(&deck(g, "EX 1 1 1 0 45 0 0\n")).unwrap();
     assert!(!unmodelled(&segs_of(&l(21))), "an L is modelled");
     assert!(
-        unmodelled(&segs_of(
+        !unmodelled(&segs_of(
             "GW 1 21 0 0 0 0 0 5 .001\nGW 2 1 0 0 5 .3 0 5 .001\nGW 3 21 .3 0 5 .3 0 0 .001\n"
         )),
-        "a U whose middle run is one segment falls back"
+        "a U whose middle run is one segment is split"
+    );
+    assert!(
+        unmodelled(&segs_of(&format!(
+            "GW 1 21 0 0 0 0 0 5 .001\n{}",
+            unsplit_runs::STUB_JOG
+        ))),
+        "a run too short to split falls back"
     );
     assert!(
         !unmodelled(&segs_of("GW 1 21 0 0 -5 0 0 5 .001\n")),

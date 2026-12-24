@@ -288,11 +288,11 @@ mod tests {
         // position were pinned; content and wiring were not, and replacing both
         // aggregate sends with the *geometry* producer passed the entire suite.
         //
-        // A U whose middle run is one segment sweeps negative at every point: Hallén
-        // models neither bend (FND-162). It was a Y with a one-segment arm until
-        // FND-251 refused that.
-        const BENT_NEGATIVE_R: &str = "CM U whose middle run is one segment: Hallén leaves its bends unmodelled (FND-162)\nCE\nGW 1 10 0 0 3.52 0 0 0 .00704\nGW 2 1 0 0 0 0.704 0 0 .00704\nGW 3 10 0.704 0 0 0.704 0 3.52 .00704\nGE 0\nEX 0 1 5 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
-        let msgs = run(BENT_NEGATIVE_R, 13.8, 14.6, 0.2);
+        // An L cut far too coarsely (its header says wrong on purpose) sweeps negative at
+        // every point.
+        const NEGATIVE_R: &str =
+            include_str!("../../nec-cli/tests/fixtures/fnd504/coarse-l-negative-r.nec");
+        let msgs = run(NEGATIVE_R, 13.8, 14.6, 0.2);
         assert!(
             matches!(msgs.last(), Some(Message::SweepStreamDone(_))),
             "{msgs:?}"

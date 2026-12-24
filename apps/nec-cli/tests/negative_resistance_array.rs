@@ -145,8 +145,8 @@ fn a_swept_phased_pair_reports_no_aggregate() {
 }
 
 /// The control that separates net power from "suppress on two sources": a 1 µV
-/// source 500 m away leaves the U's wrong solve intact (net power −5.35e-6 W,
-/// nec2c +5.52e-6 W), and the caveat must still fire — once, as one line.
+/// source 500 m away leaves the coarse L's wrong solve intact (net power −8.54e-5 W;
+/// nec2c reads feed 1 at +297.4 Ω), and the caveat must still fire — once, as one line.
 #[test]
 fn a_second_source_does_not_silence_a_wrong_solve() {
     let o = run("loophole", LOOPHOLE, &["--solver", "hallen"]);
@@ -166,7 +166,7 @@ fn a_second_source_does_not_silence_a_wrong_solve() {
         .collect();
     assert_eq!(lines.len(), 1, "one line for the point:\n{err}");
     assert!(
-        lines[0].contains("tag 1 segment 5 has negative resistance"),
+        lines[0].contains("tag 1 segment 2 has negative resistance"),
         "{}",
         lines[0]
     );

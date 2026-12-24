@@ -599,12 +599,13 @@ fn m7c_deck_refused_by_the_main_command_is_refused_here() {
 /// A deck that solves to a negative feedpoint resistance has no passive match.
 #[test]
 fn m7d_negative_resistance_deck_is_refused_naming_the_resistance() {
-    let deck = corpus("u-one-segment-negative-r-freesp.nec");
+    let deck = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/fnd504/coarse-l-negative-r.nec");
     let out = run(&["match", deck.to_str().unwrap()]);
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
     let err = stderr(&out);
     assert!(
-        err.contains("-2.117 Ω") && err.contains("cannot match"),
+        err.contains("-276.628 Ω") && err.contains("cannot match"),
         "{err}"
     );
     assert!(!stdout(&out).contains("SOLUTION "), "{}", stdout(&out));

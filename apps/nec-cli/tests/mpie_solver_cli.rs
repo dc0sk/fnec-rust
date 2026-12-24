@@ -207,29 +207,22 @@ EN
 /// user to `--solver mpie` as the fix, which solves it.
 #[test]
 fn guarded_topology_is_refused_and_recommends_mpie() {
+    // A dipole with a T beside it whose one-segment run is too short to split (FND-504):
+    // the section graph refuses it (FND-162), so the default solve does (FND-251).
+    let stub = common::STUB_TEE;
     let deck = write_deck(
         "yguard",
-        "\
-CM Y-junction on the default solver, one arm a single segment: the section
-CM graph refuses it (FND-162), so the default solve refuses it (FND-251)
-CM the one-segment arm sits between the junction and a bend: a free-end one-segment arm is refined into thirds (FND-227)
-CE
-GW 1 20 0.0 0.0 0.0 5.0 0.0 0.0 0.001
-GW 2 20 0.0 0.0 0.0 -2.5 4.330127 0.0 0.001
-GW 3 1 0.0 0.0 0.0 -0.5 -0.866025 0.0 0.001
-GW 4 5 -0.5 -0.866025 0.0 -0.5 -0.866025 0.5 0.001
-GE 0
-FR 0 1 0 0 14.2 0
-EX 0 1 10 0 1.0 0.0
-EN
-",
+        &format!(
+            "CE\nGW 1 21 0 0 -5.282 0 0 5.282 .001\n{stub}GE 0\nFR 0 1 0 0 14.2 0\n\
+             EX 0 1 11 0 1.0 0.0\nEN\n"
+        ),
     );
     let out = run_fnec(&[deck.to_str().unwrap()]); // no --solver flag
     let stderr = String::from_utf8_lossy(&out.stderr);
     // The status decides: the warning this replaced also named `--solver mpie`.
     assert!(
         !out.status.success(),
-        "the default solver must refuse the Y:\n{stderr}"
+        "the default solver must refuse the T:\n{stderr}"
     );
     assert!(
         stderr.contains("three or more wires meet") && stderr.contains("--solver mpie"),

@@ -340,13 +340,12 @@ fn a_deck_with_no_frequency_at_all_is_refused_in_both_output_formats() {
 /// A single frequency keeps the per-point sentence, which names the segment.
 #[test]
 fn a_sweep_reports_negative_resistance_once() {
-    // A U whose middle run is one segment long: Hallén models neither bend
-    // (FND-162) and answers Re Z < 0 at 70, 90 and 110 MHz (−4.53, −3.03, −1.08 Ω)
-    // and > 0 at 130 and 150 (+1.23, +2.65). (It was a T with a one-segment arm
-    // until FND-251 refused that, a T with two 10-segment arms until the section
-    // graph solved it, and a bent end-to-start chain until FND-167 fixed it.)
-    let bent = "CE\nGW 1 10 0 0 0.5 0 0 0 .001\nGW 2 1 0 0 0 0.1 0 0 .001\n\
-                GW 3 10 0.1 0 0 0.1 0 0.5 .001\nGE 0\nEX 0 1 5 0 1 0\n";
+    // An L cut far too coarsely (fixtures/fnd504/coarse-l-negative-r.nec, wrong on
+    // purpose), which the pulse basis answers with Re Z < 0 at 14, 15 and 16 MHz (−388,
+    // −175, −191 Ω) and > 0 at 13 and 17 (+388, +258). (It was a U whose middle run is one
+    // segment long until the solve split that, FND-504.)
+    let bent = "CE\nGW 1 4 44.4 0 0 0 0 0 .01\nGW 2 6 0 0 0 0 0 21.9 .01\nGE 0\n\
+                EX 0 1 2 0 1 0\n";
     let run = |name: &str, fr: &str| {
         let deck = write_temp(name, &format!("{bent}{fr}EN\n"));
         let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
@@ -356,7 +355,7 @@ fn a_sweep_reports_negative_resistance_once() {
         String::from_utf8_lossy(&out.stderr).into_owned()
     };
 
-    let sweep = run("negr-sweep", "FR 0 5 0 0 70 20\n");
+    let sweep = run("negr-sweep", "FR 0 5 0 0 13 1\n");
     let lines: Vec<&str> = sweep.lines().filter(|l| l.contains("negative")).collect();
     assert_eq!(
         lines.len(),
@@ -366,11 +365,11 @@ fn a_sweep_reports_negative_resistance_once() {
     );
     assert!(lines[0].contains("3 of 5 sweep points"), "{}", lines[0]);
 
-    let single = run("negr-single", "FR 0 1 0 0 100 0\n");
+    let single = run("negr-single", "FR 0 1 0 0 14.2 0\n");
     let lines: Vec<&str> = single.lines().filter(|l| l.contains("negative")).collect();
     assert_eq!(lines.len(), 1, "{}", lines.join("\n"));
     assert!(
-        lines[0].contains("segment 5"),
+        lines[0].contains("segment 2"),
         "per-point sentence: {}",
         lines[0]
     );

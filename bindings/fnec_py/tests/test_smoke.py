@@ -133,19 +133,31 @@ EN
 """
 
 # Three wires meeting at the origin, one of them a single segment long.
-# The stem is ONE segment: the section graph (FND-162 stages 2+3) solves an
-# ordinary T, and refuses a section too short for its two constants, so Hallén
-# refuses this one (FND-251), as the CLI does.
-TEE_JUNCTION = """\
-GW 1 11 -5 0 0 0 0 0 0.001
-GW 2 11 0 0 0 5 0 0 0.001
-GW 3 1 0 0 0 0 0 0.5 0.001
-GW 4 5 0 0 0.5 0.5 0 0.5 0.001
-GE
-EX 0 1 6 0 1.0 0.0
-FR 0 1 0 0 14.2 0.0
-EN
+# The same wires as crates/nec_solver/tests/support/unsplit_runs.rs, 20 m off: a straight
+# run one segment long and too short to split (FND-504) between a junction and a bend, and
+# between two bends. The section graph cannot take the first, so Hallén refuses it
+# (FND-251), as the CLI does; of the second it solves the deck and models no bend.
+STUB_TEE = """\
+GW 91 3 20 0 5 20 0 5.0015 1e-7
+GW 92 3 20 0 5 20 0.0015 5 1e-7
+GW 93 1 20 0 5 20.0000025 0 5 1e-7
+GW 94 3 20.0000025 0 5 20.0000025 0 4.9985 1e-7
 """
+STUB_JOG = """\
+GW 91 3 20 0 5 20 0 5.0015 1e-7
+GW 92 1 20 0 5.0015 20.0000025 0 5.0015 1e-7
+GW 93 3 20.0000025 0 5.0015 20.0000025 0 5.003 1e-7
+"""
+
+
+def beside_a_dipole(stub):
+    return (
+        f"GW 1 21 0 0 -5 0 0 5 0.001\n{stub}GE 0\nEX 0 1 11 0 1.0 0.0\n"
+        "FR 0 1 0 0 14.2 0.0\nEN\n"
+    )
+
+
+TEE_JUNCTION = beside_a_dipole(STUB_TEE)
 
 
 # A wire fed on its end segment (FND-294).
@@ -168,17 +180,8 @@ FR 0 1 0 0 14.2 0.0
 EN
 """
 
-# A U whose middle run is one segment: it solves, with no bend modelled, and the
-# bent-conductor caveat names the MPIE (FND-251).
-U_ONE_SEGMENT_MIDDLE = """\
-GW 1 10 0 0 0.5 0 0 0 0.001
-GW 2 1 0 0 0 0.1 0 0 0.001
-GW 3 10 0.1 0 0 0.1 0 0.5 0.001
-GE 0
-EX 0 1 5 0 1.0 0.0
-FR 0 1 0 0 100.0 0.0
-EN
-"""
+# It solves, with no bend modelled, and the bent-conductor caveat names the MPIE (FND-251).
+UNSPLIT_RUN = beside_a_dipole(STUB_JOG)
 
 CROSSING_WIRES_BAD_FEED = CROSSING_WIRES.replace("EX 0 1 6 0", "EX 0 1 999 0")
 
@@ -248,7 +251,7 @@ def test_a_clean_deck_solves_with_no_warnings():
         # The remedy names the bindings' own argument now, not the CLI's flag:
         # `fnec_py` gained `solver="mpie"` in FND-055, so pointing a Python caller
         # at a different program stopped being the right advice.
-        (U_ONE_SEGMENT_MIDDLE, 'pass solver="mpie"'),
+        (UNSPLIT_RUN, 'pass solver="mpie"'),
         # FND-294: a feed on a free-end segment.
         (END_FED, "at a free wire end"),
         # FND-311: a network port at a free end that the network drives.
@@ -366,7 +369,9 @@ def test_a_negative_resistance_deck_raises_a_warning():
     import warnings as pywarnings
 
     root = os.path.join(os.path.dirname(__file__), "..", "..", "..")
-    with open(os.path.join(root, "corpus", "u-one-segment-negative-r-freesp.nec")) as f:
+    # An L cut far too coarsely, wrong on purpose: its header says why.
+    fixture = "apps/nec-cli/tests/fixtures/fnd504/coarse-l-negative-r.nec"
+    with open(os.path.join(root, fixture)) as f:
         deck = f.read()
 
     with pywarnings.catch_warnings(record=True) as caught:
@@ -531,19 +536,16 @@ def test_a_sweep_reports_negative_resistance_once_not_per_point():
     text differs and dedup on message identity fails. A junctioned sweep raised one
     UserWarning per frequency; the GUI had aggregated and the bindings had not.
     """
-    # A U whose middle run is one segment long, negative at every point (Re Z
-    # -5.59 to -2.11 ohm from 50 to 100 MHz): the Hallen solve models neither bend
-    # (FND-162). It was a Y with a one-segment arm until FND-251 refused that; the
-    # stem-fed Y with three 11-segment arms is solved correctly now, and before
-    # that this was a bent end-to-start chain (FND-167). The test once passed with
-    # NO negative point at all, because it allowed "<= 1" and checked the text
+    # An L cut far too coarsely (apps/nec-cli/tests/fixtures/fnd504, wrong on purpose),
+    # negative at every point from 14 to 16 MHz (Re Z -388 to -175 ohm). It was a U whose
+    # middle run is one segment long until the solve split that (FND-504). The test once
+    # passed with NO negative point at all, because it allowed "<= 1" and checked the text
     # only "if" there was one. It now requires exactly one.
     junction = (
-        "CM U with a one-segment middle\nCE\n"
-        "GW 1 10 0 0 0.5 0 0 0 .001\n"
-        "GW 2 1 0 0 0 0.1 0 0 .001\n"
-        "GW 3 10 0.1 0 0 0.1 0 0.5 .001\n"
-        "GE 0\nEX 0 1 5 0 1 0\nFR 0 11 0 0 50 5\nEN\n"
+        "CM L cut far too coarsely\nCE\n"
+        "GW 1 4 44.4 0 0 0 0 0 .01\n"
+        "GW 2 6 0 0 0 0 0 21.9 .01\n"
+        "GE 0\nEX 0 1 2 0 1 0\nFR 0 11 0 0 14 0.2\nEN\n"
     )
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -799,21 +801,16 @@ EN
 """
 
 
-#: A bent wire whose middle piece is one segment long. (No T here: a T-shaped antenna in
+#: A run one segment long, too short to split. (No T here: a T-shaped antenna in
 #: the linear basis is the Hallen gate's to solve first.)
-ONE_SEGMENT_PIECE = TWO_PARALLEL_WIRES.replace(
-    "Two parallel wires, the first fed", "One segment between two bends"
-).replace(
-    "GW 2 51 2.0 0.0 -5.0 2.0 0.0 5.0 0.001",
-    "GW 2 1 0.0 0.0 5.0 0.5 0.0 5.0 0.001\nGW 3 9 0.5 0.0 5.0 0.5 0.0 3.0 0.001",
-)
+ONE_SEGMENT_PIECE = UNSPLIT_RUN
 
 
 def test_the_linear_hallen_basis_solves_separate_wires_and_refuses_others_by_route():
     """FND-504 (PR 6): ``hallen_basis="linear"`` reaches the Hallén session, which
     solves separate conductors in free space (PR 9c; these are straight) and says so, with a
     number that is not the pulse basis's, their loads included (PR 7); a one-segment
-    piece between two bends is refused naming its route."""
+    piece between two bends that is too short to split is refused naming its route."""
     lin = fnec_py.solve_deck_str(DIPOLE_14MHZ, hallen_basis="linear")
     pulse = fnec_py.solve_deck_str(DIPOLE_14MHZ)
     assert lin["hallen_basis"] == "linear"

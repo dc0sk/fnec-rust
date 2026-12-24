@@ -274,14 +274,13 @@ fn a_resonance_search_refuses_what_every_frontend_refuses() {
 /// tell the user to "re-run with `--solver mpie`" — a rerun with that flag is
 /// refused as an unknown sweep option (FND-218, the sibling of FND-217). The
 /// search runs Hallén only, so the remedy is to check the value it finds on the
-/// main command. A hook — the dipole's top end turned through a one-segment run
-/// into a five-segment one — earns the bent-conductor caveat, which names the MPIE.
+/// main command. A hook beside the dipole, whose one-segment run is too short to split
+/// (FND-504), earns the bent-conductor caveat, which names the MPIE.
 /// (A T with a one-segment arm served, for its topology caveat, until FND-251
 /// made Hallén refuse it.)
 #[test]
 fn a_resonance_search_names_only_remedies_it_can_take() {
-    let hook = "GW 3 1 0 0 $HALF_LEN -0.5 0 $HALF_LEN 0.001\n\
-             GW 4 5 -0.5 0 $HALF_LEN -0.5 0.5 $HALF_LEN 0.001\n";
+    let hook = common::STUB_JOG;
     let out = search("hook", hook, "FR 0 1 0 0 14.2 0");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "the search must run: {stderr}");
@@ -332,8 +331,7 @@ fn a_resonance_search_refuses_a_governing_fr_card_of_several_points() {
     ];
     // A hook (as in `a_resonance_search_names_only_remedies_it_can_take`) earns the
     // bent-conductor caveat on a run that is solved; refused, it earns none.
-    let hook = "GW 3 1 0 0 $HALF_LEN -0.5 0 $HALF_LEN 0.001\n\
-                GW 4 5 -0.5 0 $HALF_LEN -0.5 0.5 $HALF_LEN 0.001\n";
+    let hook = common::STUB_JOG;
     let refused = refused.iter().map(|&(n, f, d)| (n, "", f, d)).chain([(
         "hook-many",
         hook,
@@ -390,8 +388,7 @@ fn a_resonance_search_refuses_a_governing_fr_card_of_several_points() {
 fn a_resonance_search_refuses_a_template_of_several_feedpoints() {
     let fr = "FR 0 1 0 0 14.2 0";
     // The hook earns the bent-conductor caveat on a solved run (see FND-417's test).
-    let hook = "GW 3 1 0 0 $HALF_LEN -0.5 0 $HALF_LEN 0.001\n\
-                GW 4 5 -0.5 0 $HALF_LEN -0.5 0.5 $HALF_LEN 0.001\n";
+    let hook = common::STUB_JOG;
     let refused = [
         (
             "two-gap",

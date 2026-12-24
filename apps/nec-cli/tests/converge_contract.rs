@@ -799,25 +799,33 @@ fn json_is_valid_and_stable() {
 
 #[test]
 fn caveats_are_each_meshs_own() {
-    // The bent conductor with a one-segment run at 1×: three segments at 3×, so
-    // the caveat is the 1× mesh's alone.
-    let deck = root().join("corpus/u-one-segment-negative-r-freesp.nec");
-    let out = converge(&deck, &["--factors", "1,3"]);
-    let (stdout, stderr) = text(&out);
+    // Seven segments on λ/2 at 1×, longer than λ/20; 21 at 3×: the coarse-mesh caveat is
+    // the 1× mesh's alone. (A one-segment run served here until the solve split it.)
+    let coarse = temp_deck(
+        "c10-coarse",
+        "CE\nGW 1 7 0 0 -5.282 0 0 5.282 0.001\nGE 0\nEX 0 1 4 0 1.0 0.0\n\
+         FR 0 1 0 0 14.2 0.0\nEN\n",
+    );
+    let out = converge(&coarse, &["--factors", "1,3"]);
+    let (_, stderr) = text(&out);
     assert!(out.status.success(), "{stderr}");
     let caveat = |mesh: &str| {
         let prefix = format!("mesh {mesh}: warning:");
         stderr
             .lines()
-            .filter(|l| l.starts_with(&prefix) && l.contains("one segment long"))
+            .filter(|l| l.starts_with(&prefix) && l.contains("coarse mesh"))
             .count()
     };
     assert_eq!(caveat("1x"), 1, "{stderr}");
     assert_eq!(caveat("3x"), 0, "{stderr}");
     // The route each mesh solved is printed with it. Measured: both meshes of
-    // this deck take the junction-paths route.
+    // a U with a one-segment middle take the conductor-path route.
+    let deck = root().join("corpus/u-one-segment-negative-r-freesp.nec");
+    let (stdout, stderr) = text(&converge(&deck, &["--factors", "1,3"]));
     let routes: Vec<String> = mesh_lines(&stdout).into_iter().map(|m| m.2).collect();
     assert_eq!(routes, ["paths", "paths"], "{stdout}");
+    // Its run is solved at both, so neither is captioned.
+    assert!(!stderr.contains("one segment long"), "{stderr}");
 
     // A caveat true at every mesh — the antenna 0.05 λ over finite ground — is
     // printed under every mesh, not once per study.
@@ -974,19 +982,25 @@ fn moving_the_neutral_warnings_out_prints_nothing_else() {
         assert!(!err.contains("warning:"), "clean dipole, {solver}: {err}");
     }
     // 2. The Hallén geometry caveats are not printed for the MPIE, which solves
-    // what they warn of: the one-segment run is named on Hallén, never on MPIE.
-    let bent = root().join("corpus/u-one-segment-negative-r-freesp.nec");
-    let hallen = converge(&bent, &["--factors", "1,3"]);
+    // what they warn of: a load and the feed either side of a bend (FND-278) are named on
+    // Hallén, never on the MPIE.
+    let joined = temp_deck(
+        "fnd341-joined",
+        "CE\nGW 1 10 0 0 -2.64 0 0 0 .001\nGW 2 10 0 0 0 2.64 0 0 .001\nGE 0\n\
+         LD 4 2 1 1 0 1000\nEX 0 1 10 0 1 0\nFR 0 1 0 0 28.4 0\nEN\n",
+    );
+    let bent = joined.path();
+    let hallen = converge(bent, &["--factors", "1,3"]);
     let (_, hallen_err) = text(&hallen);
     assert!(
-        hallen_err.contains("one segment long"),
+        hallen_err.contains("FND-278"),
         "the control deck must earn its Hallén caveat: {hallen_err}"
     );
-    let mpie = converge(&bent, &["--factors", "1,3", "--solver", "mpie"]);
+    let mpie = converge(bent, &["--factors", "1,3", "--solver", "mpie"]);
     let (_, mpie_err) = text(&mpie);
     assert!(mpie.status.success(), "{mpie_err}");
     assert!(
-        !mpie_err.contains("one segment long") && !mpie_err.contains("Hallén solve"),
+        !mpie_err.contains("FND-278") && !mpie_err.contains("Hallén solve"),
         "converge --solver mpie must not print the Hallén caveats: {mpie_err}"
     );
     // 3. `sweep --resonance` (Hallén only, no --solver): each warning once, on the

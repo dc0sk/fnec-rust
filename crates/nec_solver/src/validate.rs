@@ -3581,15 +3581,13 @@ mod tests {
         // proves only that the check stopped firing. The stem is one segment long,
         // between the node and a bend, because a T the section graph takes models a
         // junction feed and rightly stays silent (FND-162); a one-segment stem with
-        // a free end is refined into thirds (FND-227). `build_geometry` refuses that
-        // deck now (FND-251), so no frontend reaches the check with it; the control
+        // a free end is refined into thirds (FND-227). `build_geometry` splits that
+        // stem (FND-504), so no frontend reaches the check with it; the control
         // takes the deck's own segments to keep the check's logic under test.
         let driven_text = "GW 1 13 0 0 0 5.282 0 0 0.001\nGW 2 13 0 0 0 -5.282 0 0 0.001\nGW 3 1 0 0 0 0 0 0.5 0.001\nGW 4 5 0 0 0.5 0.5 0 0.5 0.001\nGE 0\nEX 0 1 1 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";
         let driven = parse(driven_text).expect("deck parses").deck;
-        assert!(matches!(
-            crate::build_geometry(&driven),
-            Err(crate::GeometryError::OneSegmentRunTopology { .. })
-        ));
+        let split = crate::build_geometry(&driven).expect("the stem is split");
+        assert!(feedpoint_at_junction_warnings(&driven, &split).is_empty());
         let driven_segs = crate::build_deck_geometry(&driven).expect("its own segments build");
         assert!(crate::hallen_session::graph_route(&driven, &driven_segs).is_none());
         assert!(
@@ -3934,11 +3932,9 @@ mod tests {
         let ex = "EX 0 1 21 0 1 0\n";
         let dipole45 = "GW 1 41 -3.7477 0 6.2523 3.7477 0 13.7477 .001\n";
         let vee = "GW 1 21 0 0 10 -3.7477 0 6.2523 .001\nGW 2 21 0 0 10 3.7477 0 6.2523 .001\n";
-        // A one-segment run elsewhere in the deck sends the whole layout back: the
-        // middle of a U, between two bends (a one-segment wire with free ends is
-        // refined into thirds, FND-227, and is no such run).
-        let stub = "GW 9 3 20 0 5 20 0 5.5 .001\nGW 10 1 20 0 5.5 20.5 0 5.5 .001\n\
-                    GW 11 3 20.5 0 5.5 20.5 0 5 .001\n";
+        // A one-segment run elsewhere in the deck sends the whole layout back, where it
+        // is too short to be split (FND-504).
+        let stub = crate::unsplit_runs::STUB_JOG;
         assert!(
             slant(dipole45, gn1, ex).is_none(),
             "a 45° dipole over PEC is modelled"
@@ -3988,8 +3984,7 @@ mod tests {
                 .map(|d| d.message)
                 .find(|m| m.contains("slanted"))
         };
-        let stub = "GW 9 3 20 0 5 20 0 5.5 .001\nGW 10 1 20 0 5.5 20.5 0 5.5 .001\n\
-                    GW 11 3 20.5 0 5.5 20.5 0 5 .001\n";
+        let stub = crate::unsplit_runs::STUB_JOG;
         // A grounded vertical and a 45° wire clear of the ground: cautioned on
         // either tag (it was silent on the vertical's own).
         for b in [1, 2] {
@@ -4121,10 +4116,17 @@ mod tests {
             let w = warns(&format!("{l}{ex}{fr}"));
             assert!(!bent(&w), "a modelled L must not warn ({ex:?}): {w:?}");
         }
-        // A U whose middle run is one segment: the layout falls back, on both drives.
+        // A U whose middle run is one segment is split and modelled (FND-504). Where the
+        // run is too short to split the layout falls back, on both drives.
         let u = "GW 1 21 0 0 0 0 0 5 .001\nGW 2 1 0 0 5 .3 0 5 .001\nGW 3 21 .3 0 5 .3 0 0 .001\nGE 0\n";
+        let kept = format!(
+            "GW 1 21 0 0 0 0 0 5 .001\n{}GE 0\n",
+            crate::unsplit_runs::STUB_JOG
+        );
         for ex in ["EX 1 1 1 0 45 0 0\n", "EX 0 1 11 0 1 0\n"] {
             let w = warns(&format!("{u}{ex}{fr}"));
+            assert!(!bent(&w), "a split run must not warn ({ex:?}): {w:?}");
+            let w = warns(&format!("{kept}{ex}{fr}"));
             assert!(
                 w.iter()
                     .any(|m| m.contains("bends up to 90°") && m.contains("one segment long")),
@@ -4132,11 +4134,15 @@ mod tests {
             );
         }
         // On PEC ground a one-segment base is doubled by its image and the bend is
-        // modelled: the caveat must judge the solved segments (FND-179).
-        let grounded = warns(&format!(
+        // modelled: the caveat must judge the solved segments (FND-179). Asked of the
+        // deck's own segments too, where the base is still one.
+        let grounded = format!(
             "GW 1 1 0 0 0 0 0 0.5 .001\nGW 2 21 0 0 0.5 5 0 0.5 .001\nGE 1\nGN 1\nEX 0 1 1 0 1 0\n{fr}"
-        ));
-        assert!(!bent(&grounded), "an image-doubled base: {grounded:?}");
+        );
+        assert!(!bent(&warns(&grounded)), "an image-doubled base");
+        let deck = parse(&grounded).expect("parses").deck;
+        let own = crate::build_deck_geometry(&deck).expect("its own segments");
+        assert_eq!(bent_conductor_warning(&deck, &own, None), None);
         let straight = warns(&format!(
             "GW 1 21 0 0 -5 0 0 5 .001\nGE 0\nEX 1 1 1 0 60 30 0\n{fr}"
         ));
@@ -4148,6 +4154,10 @@ mod tests {
     /// against nec2c's 204.2 + j224.6, 48 % off, and a 10° gate on the largest
     /// bend kept it silent. No angle predicts the cost (a zig-zag of the same 171°
     /// reads 1.9 % off), so the caveat speaks wherever the fallback drops a bend.
+    ///
+    /// Each of those wires is split now (FND-504) and nothing is dropped; the caveat is
+    /// asked of the deck's own segments, and through the solve's of a 9° bend beside a run
+    /// too short to split.
     #[test]
     fn a_half_circle_of_gentle_one_segment_bends_is_warned_about() {
         let n = 20;
@@ -4168,12 +4178,27 @@ mod tests {
         }
         deck += "GE 0\nEX 0 5 1 0 1 0\nFR 0 1 0 0 100 0\nEN\n";
         let (deck, segs) = deck_and_segs(&deck);
-        let w = bent_conductor_warning(&deck, &segs, Some("re-run with `--solver mpie`"))
-            .expect("a half circle the fallback flattens must warn");
-        assert!(
-            w.contains("bends up to 9°") && w.contains("48 %") && w.contains("--solver mpie"),
-            "{w}"
-        );
+        let remedy = Some("re-run with `--solver mpie`");
+        assert_eq!(bent_conductor_warning(&deck, &segs, remedy), None);
+        let own = crate::build_deck_geometry(&deck).expect("its own segments");
+        let (s, c) = 9f64.to_radians().sin_cos();
+        let (s2, c2) = 18f64.to_radians().sin_cos();
+        let (x, z) = (2.5e-6 * s, 1.5e-3 + 2.5e-6 * c);
+        let (deck2, kept) = deck_and_segs(&format!(
+            "GW 1 3 0 0 0 0 0 .0015 1e-7\nGW 2 1 0 0 .0015 {x:.12} 0 {z:.12} 1e-7\n\
+             GW 3 3 {x:.12} 0 {z:.12} {:.12} 0 {:.12} 1e-7\nGE 0\nEX 0 1 2 0 1 0\n\
+             FR 0 1 0 0 14.2 0\nEN\n",
+            x + 1.5e-3 * s2,
+            z + 1.5e-3 * c2
+        ));
+        for (deck, segs) in [(&deck, &own), (&deck2, &kept)] {
+            let w = bent_conductor_warning(deck, segs, remedy)
+                .expect("a bend the fallback flattens must warn");
+            assert!(
+                w.contains("bends up to 9°") && w.contains("48 %") && w.contains("--solver mpie"),
+                "{w}"
+            );
+        }
     }
 
     #[test]
@@ -4421,12 +4446,13 @@ mod tests {
         (e, msg)
     }
 
-    /// A T whose stem is one segment long and runs into a bend; `{drive}` is
-    /// spliced in before the `FR` card. (Between two junctions: a one-segment run
-    /// with a free end is refined into thirds, FND-227, and the graph takes it.)
+    /// Two wires, and a T beside them whose stem is one segment long and runs into a bend,
+    /// too short to be split (FND-504: every other such run is); `{drive}` is spliced in
+    /// before the `FR` card.
     fn one_segment_stem_tee(drive: &str) -> String {
         format!(
-            "GW 1 11 -5 0 0 0 0 0 0.001\nGW 2 11 0 0 0 5 0 0 0.001\nGW 3 1 0 0 0 0 0 0.5 0.001\nGW 4 5 0 0 0.5 0.5 0 0.5 0.001\nGE\n{drive}FR 0 1 0 0 14.2 0.0\nEN\n"
+            "GW 1 11 -5 0 0 0 0 0 0.001\nGW 2 11 -5 3 0 0 3 0 0.001\n{}GE\n{drive}FR 0 1 0 0 14.2 0.0\nEN\n",
+            crate::unsplit_runs::STUB_TEE
         )
     }
 
@@ -4441,7 +4467,7 @@ mod tests {
             e,
             crate::GeometryError::OneSegmentRunTopology {
                 junction: true,
-                tag: 3,
+                tag: 93,
                 seg: 1,
                 mpie: true
             }
@@ -4449,7 +4475,7 @@ mod tests {
         assert!(e.is_hallen_only(), "the MPIE and the view take the deck");
         for want in [
             "three or more wires",
-            "(tag 3 segment 1)",
+            "(tag 93 segment 1)",
             "at least two segments",
         ] {
             assert!(msg.contains(want), "{want:?}: {msg}");
@@ -4465,7 +4491,8 @@ mod tests {
     /// The refusal names the place and the edit: a folded dipole with one-segment
     /// end jumpers is a closed loop the graph refuses for its one-segment run
     /// (FND-162 stage 5: carrying the current unchanged across it stayed 10.5 % off
-    /// nec2c at 81 segments), so the Hallén geometry refuses it (FND-251).
+    /// nec2c at 81 segments), so the Hallén geometry refused it (FND-251) until the run
+    /// was split (FND-504); a loop whose run is too short to split is refused still.
     #[test]
     fn a_one_segment_run_is_named_with_its_fix() {
         let folded = |jumper_segs: u32| {
@@ -4473,19 +4500,23 @@ mod tests {
                 "GW 1 21 -5.25 0 0 5.25 0 0 .001\nGW 2 {jumper_segs} 5.25 0 0 5.25 0 .1 .001\nGW 3 21 5.25 0 .1 -5.25 0 .1 .001\nGW 4 {jumper_segs} -5.25 0 .1 -5.25 0 0 .001\nGE\nEX 0 1 11 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n"
             )
         };
-        let (e, msg) = hallen_refusal(&folded(1));
+        let (deck, segs) = deck_and_segs(&folded(1));
+        assert!(crate::hallen_session::graph_route(&deck, &segs).is_some());
+        let feed = "EX 0 1 11 0 1.0 0.0";
+        let stub = format!("{}GE\n{feed}", crate::unsplit_runs::STUB_LOOP);
+        let (e, msg) = hallen_refusal(&folded(2).replace(&format!("GE\n{feed}"), &stub));
         assert_eq!(
             e,
             crate::GeometryError::OneSegmentRunTopology {
                 junction: false,
-                tag: 2,
+                tag: 94,
                 seg: 1,
                 mpie: true
             }
         );
         for want in [
             "a closed loop",
-            "(tag 2 segment 1)",
+            "(tag 94 segment 1)",
             "at least two segments",
         ] {
             assert!(msg.contains(want), "{want:?}: {msg}");
@@ -4519,7 +4550,7 @@ mod tests {
                 e,
                 crate::GeometryError::OneSegmentRunTopology {
                     junction: true,
-                    tag: 3,
+                    tag: 93,
                     seg: 1,
                     mpie: false
                 },
@@ -4825,14 +4856,20 @@ mod tests {
     /// A radius change the Hallén solve leaves unmodelled is a caveat on Hallén,
     /// which every frontend shows through `diagnose`, and nothing on the MPIE,
     /// which models it (FND-252, PH10-CHK-003): a `GC` taper, and a step beside a
-    /// run one segment long, which the section graph refuses. A step the graph
+    /// run one segment long, which the section graph refuses. `build_geometry` splits
+    /// both (FND-504), so that is the deck's own segments; a step the graph
     /// takes is no caveat. Separate wires of different radius are no step, and the
     /// cluster rule is the section graph's: ends 2 µm apart do not join.
     #[test]
     fn a_radius_change_hallen_cannot_model_is_a_hallen_caveat_only() {
         let feed = "GE 0\nEX 0 1 10 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nEN\n";
-        let caveat = |text: &str, kind| {
-            let (deck, segs) = deck_and_segs(&format!("{text}{feed}"));
+        let count = |text: &str, own: bool, kind| {
+            let deck = parse(&format!("{text}{feed}")).expect("parses").deck;
+            let segs = match own {
+                true => crate::build_deck_geometry(&deck),
+                false => crate::build_geometry(&deck),
+            }
+            .expect("geometry");
             let ctx = SolverContext {
                 kind,
                 ..SolverContext::cli_hallen()
@@ -4847,12 +4884,13 @@ mod tests {
                                GW 2 20 0 0 0.1 0 0 2.5 0.0005\n";
         let joined = "GW 1 20 0 0 -2.5 0 0 0 0.002\nGW 2 21 0 0 0 0 0 2.5 0.0005\n";
         let apart = "GW 1 20 0 0 -2.5 0 0 0 0.002\nGW 2 21 0 0 2e-6 0 0 2.5 0.0005\n";
-        for text in [taper, one_segment_run] {
-            assert_eq!(caveat(text, SolverKind::Hallen), 1, "{text}");
-            assert_eq!(caveat(text, SolverKind::Mpie), 0, "{text}");
+        let unsplit = format!("{joined}{}", crate::unsplit_runs::STUB_STEP);
+        for (text, own) in [(taper, true), (one_segment_run, true), (&unsplit, false)] {
+            assert_eq!(count(text, own, SolverKind::Hallen), 1, "{text}");
+            assert_eq!(count(text, own, SolverKind::Mpie), 0, "{text}");
         }
-        for text in [joined, apart] {
-            assert_eq!(caveat(text, SolverKind::Hallen), 0, "{text}");
+        for text in [taper, one_segment_run, joined, apart] {
+            assert_eq!(count(text, false, SolverKind::Hallen), 0, "{text}");
             let (deck, segs) = deck_and_segs(&format!("{text}{feed}"));
             assert_eq!(radius_step_warning(&deck, &segs, None), None, "{text}");
         }

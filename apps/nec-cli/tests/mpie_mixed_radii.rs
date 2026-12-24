@@ -208,22 +208,29 @@ fn a_stepped_yagi_element_is_its_leeson_equivalent() {
 /// uniform wire. The MPIE warns on none of them.
 #[test]
 fn hallen_warns_on_a_radius_step_only_where_it_cannot_model_it() {
-    let one_segment_run =
-        "CE\nGW 1 72 0 0 -5.2 0 0 -1.36 0.005\nGW 4 1 0 0 -1.36 0 0 -1.26 0.004\n\
-                           GW 2 45 0 0 -1.26 0 0 1.26 0.005\nGW 3 72 0 0 1.26 0 0 5.2 0.005\nGE 0\n\
-                           EX 0 2 23 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
+    // The step at a run too short to split (FND-504), beside the element.
+    let stub = common::STUB_STEP;
+    let one_segment_run = &format!(
+        "CE\nGW 1 72 0 0 -5.2 0 0 5.2 0.005\n{stub}GE 0\nEX 0 1 36 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n"
+    );
     let (_, stderr) = solve(one_segment_run, HALLEN);
     assert!(
         stderr.contains(STEP_CAVEAT)
-            && stderr.contains("4 mm to 5 mm")
-            && stderr.contains("tag 4 segment 1 is one segment long")
+            && stderr.contains("0.0001 mm to 0.0002 mm")
+            && stderr.contains("tag 92 segment 1 is one segment long")
             && stderr.contains("--solver mpie")
             && stderr.contains("FND-252"),
         "{stderr}"
     );
     let (_, stderr) = solve(one_segment_run, MPIE);
     assert!(!stderr.contains("radius"), "{stderr}");
+    // A step at a run the solve does split is modelled like any other.
+    let split_run = "CE\nGW 1 72 0 0 -5.2 0 0 -1.36 0.005\nGW 4 1 0 0 -1.36 0 0 -1.26 0.004\n\
+         GW 2 45 0 0 -1.26 0 0 1.26 0.005\nGW 3 72 0 0 1.26 0 0 5.2 0.005\nGE 0\n\
+         EX 0 2 23 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n"
+        .to_string();
     for deck in [
+        split_run,
         stepped_element(7),
         feed_step(0.00495),
         feed_step(0.005),

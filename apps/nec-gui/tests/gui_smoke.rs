@@ -6,6 +6,9 @@
 // These tests exercise the AppState state machine and the solve pipeline
 // without opening an iced window.  They are the CI gate for this feature.
 
+#[path = "../../../crates/nec_solver/tests/support/unsplit_runs.rs"]
+mod unsplit_runs;
+
 use nec_gui::app_state::{
     ActiveTab, AppState, CurrentsPhase, Message, PatternPhase, RunId, SolvePhase, SweepPhase,
     SweepSortCol,
@@ -358,25 +361,29 @@ fn an_arc_deck_draws_its_own_segments() {
     assert_eq!(geo.wires.len(), 10, "the arc's ten segments");
 }
 
-/// A loop with one-segment runs, which the Hallén geometry refuses (FND-251) and
-/// the MPIE solves, still draws its own segments: the viewport takes every
-/// Hallén-only refusal, not just the arc's.
+/// A loop with a run one segment long and too short to split (FND-504), which the Hallén
+/// geometry refuses (FND-251) and the MPIE solves, still draws its own segments: the
+/// viewport takes every Hallén-only refusal, not just the arc's.
 #[test]
 fn a_loop_the_hallen_geometry_refuses_still_draws() {
-    let deck = "CE
-GW 1 1 0 0 0 1 0 0 .001
-GW 2 1 1 0 0 1 1 0 .001
-GW 3 1 1 1 0 0 1 0 .001
-\
-                GW 4 1 0 1 0 0 0 0 .001
-GE 0
-EX 0 1 1 0 1 0
-FR 0 1 0 0 100 0
-EN
-";
+    let deck = &format!(
+        "CE\nGW 1 21 0 0 -5 0 0 5 .001\n{}GE 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n",
+        unsplit_runs::STUB_LOOP
+    );
     assert!(nec_solver::build_geometry(&nec_parser::parse(deck).unwrap().deck).is_err());
     let geo = nec_gui::solve::load_geometry_str(deck).expect("a refused loop still draws");
-    assert_eq!(geo.wires.len(), 4, "the loop's four segments");
+    assert_eq!(geo.wires.len(), 31, "21 segments and the loop's ten");
+}
+
+/// A loop of four one-segment wires draws the mesh that is solved, each as its three
+/// thirds (FND-504); it was refused, and drew four.
+#[test]
+fn a_loop_of_one_segment_runs_draws_its_thirds() {
+    let deck = "CE\nGW 1 1 0 0 0 1 0 0 .001\nGW 2 1 1 0 0 1 1 0 .001\n\
+                GW 3 1 1 1 0 0 1 0 .001\nGW 4 1 0 1 0 0 0 0 .001\nGE 0\n\
+                EX 0 1 1 0 1 0\nFR 0 1 0 0 100 0\nEN\n";
+    let geo = nec_gui::solve::load_geometry_str(deck).expect("draws");
+    assert_eq!(geo.wires.len(), 12);
 }
 
 /// GUI-CHK-002: loading a deck's geometry builds a scene mesh, bumps the scene
@@ -1794,36 +1801,27 @@ fn browse_messages_do_not_change_the_paths() {
 
 // ── GUI solver caveats (pre-release fix 1a) ──────────────────────────────────
 
-/// A degree-3 Y junction with a one-segment arm, which the section graph refuses,
-/// is refused on the GUI's Hallén path (FND-251) — it used to solve, 2 to 18 times
-/// off nec2c, under a caveat — naming the junction, the run and the edit; and the
-/// MPIE, which the refusal names and the picker offers, solves it.
+/// A degree-3 junction with a one-segment arm too short to split (FND-504), which the
+/// section graph refuses, is refused on the GUI's Hallén path (FND-251) — it used to
+/// solve, 2 to 18 times off nec2c, under a caveat — naming the junction, the run and the
+/// edit; and the MPIE, which the refusal names and the picker offers, solves it.
 #[test]
 fn solve_refuses_a_high_degree_junction_the_graph_refuses() {
-    const Y: &str = "\
-CM Y-junction, one arm a single segment: the section graph refuses it (FND-162)
-CM the one-segment arm sits between the junction and a bend: a free-end one-segment arm is refined into thirds (FND-227)
-CE
-GW 1 20 0.0 0.0 0.0 5.0 0.0 0.0 0.001
-GW 2 20 0.0 0.0 0.0 -2.5 4.330127 0.0 0.001
-GW 3 1 0.0 0.0 0.0 -0.5 -0.866025 0.0 0.001
-GW 4 5 -0.5 -0.866025 0.0 -0.5 -0.866025 0.5 0.001
-GE 0
-FR 0 1 0 0 14.2 0
-EX 0 1 10 0 1.0 0.0
-EN
-";
-    let e = solve_deck_str(Y, nec_gui::solve::SolverKind::Hallen)
-        .expect_err("a Y the section graph refuses must not solve on Hallén");
+    let tee = &format!(
+        "CE\nGW 1 21 0 0 -5 0 0 5 .001\n{}GE 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n",
+        unsplit_runs::STUB_TEE
+    );
+    let e = solve_deck_str(tee, nec_gui::solve::SolverKind::Hallen)
+        .expect_err("a T the section graph refuses must not solve on Hallén");
     for want in [
         "three or more wires meet",
-        "(tag 3 segment 1)",
+        "(tag 93 segment 1)",
         "at least two segments",
         "MPIE",
     ] {
         assert!(e.contains(want), "the refusal must say {want:?}: {e}");
     }
-    let r = solve_deck_str(Y, nec_gui::solve::SolverKind::Mpie).expect("the MPIE solves the Y");
+    let r = solve_deck_str(tee, nec_gui::solve::SolverKind::Mpie).expect("the MPIE solves the T");
     assert!(r.z_re > 0.0, "{:?}", r.z_re);
 }
 

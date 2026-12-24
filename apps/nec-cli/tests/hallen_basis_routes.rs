@@ -46,7 +46,8 @@
 //! beyond R3's straight wire: cards out of order, a 35° bend and its re-spelling, the
 //! bend on a current source, two perpendicular wires, and a one-segment piece
 //! between two bends. The linear basis solves the first three since PR 8b, R3x since
-//! PR 9c, and refuses R3s by name.
+//! PR 9c, and R3s since its single piece is split in three (FND-504): its twin is written
+//! so. R3u, R1 with a run beside it that is too short to split, is refused by name.
 //!
 //! PR 9c opened the rows with several conductors: R2p (a parallel pair), R3t (a bent wire
 //! beside a skew one), R5p (two grounded wires), R5g (a grounded wire beside a free one),
@@ -67,7 +68,7 @@
 //! nec2c's limit, and so does R5v, a grounded wire 45° off vertical, which its image
 //! makes a bent one. R4, a radius step, solves on the section graph since PR 9h, and
 //! R5j, a junction above the ground, since PR 9i, held to its hand-doubled twin. R5s (a riser
-//! of one segment) is refused by what the deck's own riser is.
+//! of one segment) solves since the riser is split, held to its twin in three pieces.
 //!
 //! R12 and R13 ask for the device; where none is present the CLI's own fallback
 //! answers, and the pulse run asserts only exit 0 and `current_basis=pulse`.
@@ -291,19 +292,19 @@ fn spellings(id: &str) -> (String, Option<String>) {
                 [d * s, 0.0, -H + (10.0 + c) * d],
                 [d * s, 0.0, -H + (20.0 + c) * d],
             ];
-            (
+            let turned = |n: usize| {
                 deck(
                     &[
                         gw12(1, 10, p[0], p[1]),
-                        gw12(2, 1, p[1], p[2]),
+                        gw12(2, n, p[1], p[2]),
                         gw12(3, 10, p[2], p[3]),
                     ],
                     "GE 0",
                     "",
                     "EX 0 1 5 0 1 0",
-                ),
-                None,
-            )
+                )
+            };
+            (turned(1), Some(turned(3)))
         }
         "R4" => (three_wires(true, "0.001002"), None),
         "R4c" => (three_wires(true, "0.0010005"), None),
@@ -334,16 +335,23 @@ fn spellings(id: &str) -> (String, Option<String>) {
         }
         // R5s, R5p, R5j, R5v (PR 9b): not one is within the guard's reach of F12, by
         // their lengths (R5p, R5j: 0.15 λ), their bend (R5s) or their slope (R5v).
-        "R5s" => (
-            deck(
-                &[
-                    gw(1, 1, z(0.0), z(0.5), "0.001"),
-                    gw(2, 10, z(0.5), [4.8, 0.0, 0.5], "0.001"),
-                ],
-                "GE 1\nGN 1",
-                "",
-                "EX 0 1 1 0 1 0",
-            ),
+        "R5s" => {
+            let riser = |n: usize| {
+                deck(
+                    &[
+                        gw(1, n, z(0.0), z(0.5), "0.001"),
+                        gw(2, 10, z(0.5), [4.8, 0.0, 0.5], "0.001"),
+                    ],
+                    "GE 1\nGN 1",
+                    "",
+                    &format!("EX 0 1 {} 0 1 0", n.div_ceil(2)),
+                )
+            };
+            (riser(1), Some(riser(3)))
+        }
+        // R1 and the stub whose run is too short to split.
+        "R3u" => (
+            r1().replace("GE 0\n", &format!("{}GE 0\n", common::STUB_JOG)),
             None,
         ),
         "R5p" => (
@@ -1369,8 +1377,8 @@ fn every_route_agrees_within_the_table_and_answers_the_basis_flag() {
     }
     let want: Vec<&str> = vec![
         "R1", "R10", "R11", "R12", "R13", "R14", "R17", "R18", "R2", "R21", "R22", "R2p", "R3",
-        "R3b", "R3c", "R3e", "R3o", "R3s", "R3t", "R3x", "R4", "R4c", "R5", "R5g", "R5j", "R5p",
-        "R5s", "R5v", "R6", "R7", "R8", "R9", "R9u", "R9w",
+        "R3b", "R3c", "R3e", "R3o", "R3s", "R3t", "R3u", "R3x", "R4", "R4c", "R5", "R5g", "R5j",
+        "R5p", "R5s", "R5v", "R6", "R7", "R8", "R9", "R9u", "R9w",
     ];
     let mut got: Vec<&str> = routes
         .iter()

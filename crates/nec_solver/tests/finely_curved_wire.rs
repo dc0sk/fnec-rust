@@ -237,7 +237,7 @@ fn t3_t4_a_finely_curved_dipole_is_the_straight_one_from_either_end() {
 /// T5: one-segment cards whose last piece before a bend would be a section of its own.
 /// It joins the section before it: the linear basis solves the deck, and the pulse basis
 /// keeps its bend rows and prints no bent-conductor caveat. A real one-segment run prints
-/// it, so the caveat can.
+/// it on the deck's own segments, so the caveat can; the solve splits that run (FND-504).
 #[test]
 fn t5_a_last_piece_before_a_bend_is_not_a_section_of_its_own() {
     let caveat = |d: &Deck| {
@@ -254,7 +254,11 @@ fn t5_a_last_piece_before_a_bend_is_not_a_section_of_its_own() {
         assert!((p - z).norm() < 2.0, "pulse {p}, linear {z}");
     }
     let one = u_shape(1, 1, 0.001, |_| 0.0, (1, 1));
-    let text = caveat(&one).expect("a one-segment middle arm is caveated");
+    assert_eq!(caveat(&one), None);
+    let (deck, _, _) = parsed(&one);
+    let own = nec_solver::build_deck_geometry(&deck).expect("its own segments");
+    let text = nec_solver::validate::bent_conductor_warning(&deck, &own, None)
+        .expect("a one-segment middle arm is caveated");
     assert!(text.contains("only one segment"), "{text}");
 }
 

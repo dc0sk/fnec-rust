@@ -112,7 +112,17 @@ linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, recorded_ohm = 1.8e-
 
 [[route]]
 id = "R3s"
-spelling = "R1's 21 segments as 10 + 1 + 10, the single one turned 35 degrees: a one-segment piece between two bends, feed (1, 5)"
+spelling = "R1's 21 segments as 10 + 1 + 10, the single one turned 35 degrees: a one-segment piece between two bends, feed (1, 5); twin: that piece written in three"
+ref = "twin"
+diag = { route = "paths" }
+twin_diag = { route = "paths" }
+pulse = { outcome = "agree", max_ohm = 1e-5 }
+linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, diag = { route = "paths" } }
+
+# What is left of `one-segment-section`: a run under three junction tolerances is not split.
+[[route]]
+id = "R3u"
+spelling = "R1 and 20 m away three wires of 1.5 mm joined by a straight run of one segment, 2.5e-6 m"
 args = ["--exec", "cpu"]
 diag = { route = "paths" }
 pulse_flag = { outcome = "solves" }
@@ -166,16 +176,16 @@ linear = { outcome = "solve", ref = "twin", max_ohm = 2.6e-8, limit_ohm = 0.777,
 twin_linear = { outcome = "solve", diag = { route = "paths", contact = "no" } }
 
 # R5s, R5p, R5j, R5v (PR 9b): what else can stand on perfect ground. The linear basis asks
-# the doubled structure what it is; R5s it asks of the deck's own riser, whose image would
-# hide that it has one segment. recorded_* printed 2026-12-23 by PR 9b's binary, R5p's and
+# the doubled structure what it is; R5s's riser is split before it is doubled. recorded_* printed 2026-12-23 by PR 9b's binary, R5p's and
 # R5g's by PR 9c's.
 [[route]]
 id = "R5s"
-spelling = "a riser of one 0.5 m segment on GE 1 / GN 1 under a 4.8 m top wire of 10, fed (1, 1)"
-args = ["--exec", "cpu"]
+spelling = "a riser of one 0.5 m segment on GE 1 / GN 1 under a 4.8 m top wire of 10, fed (1, 1); twin: the riser written in three, fed (1, 2)"
+ref = "twin"
 diag = { route = "paths", contact = "yes" }
-pulse_flag = { outcome = "solves" }
-linear = { outcome = "refuse", route = "one-segment-section" }
+twin_diag = { route = "paths", contact = "yes" }
+pulse = { outcome = "agree", max_ohm = 1e-5 }
+linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, rel_res = "n/a", diag = { route = "paths", contact = "yes" } }
 
 [[route]]
 id = "R5p"

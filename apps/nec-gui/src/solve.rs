@@ -1429,13 +1429,16 @@ mod tests {
         );
     }
 
-    // A U whose middle run is one segment long: the Hallén solve models neither of
-    // its bends (FND-162) and answers a negative feedpoint resistance, −2.12 −
-    // j444.9 Ω at 14.2 MHz and below zero across 13.8–14.6 (nec2c is positive),
-    // which is physically impossible for a passive antenna. Before FND-014 the GUI
-    // reported that number with no caveat at all. It was a Y with a one-segment arm
-    // until FND-251 refused that; it is `corpus/u-one-segment-negative-r-freesp.nec`.
-    const BENT_NEGATIVE_R: &str = "CM U whose middle run is one segment: Hallén leaves its bends unmodelled (FND-162)\nCE\nGW 1 10 0 0 3.52 0 0 0 .00704\nGW 2 1 0 0 0 0.704 0 0 .00704\nGW 3 10 0.704 0 0 0.704 0 3.52 .00704\nGE 0\nEX 0 1 5 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
+    use crate::unsplit_runs::{STUB_JOG, STUB_TEE};
+
+    // An L cut far too coarsely, wrong on purpose (its header says so): the pulse basis
+    // answers a negative feedpoint resistance, −276.6 − j1242.5 Ω at 14.2 MHz and below
+    // zero across 13.8–14.6 (nec2c reads +297.4), which is physically impossible for a
+    // passive antenna. Before FND-014 the GUI reported such a number with no caveat at
+    // all. It was a U whose middle run is one segment long until the solve split that
+    // (FND-504).
+    const NEGATIVE_R: &str =
+        include_str!("../../nec-cli/tests/fixtures/fnd504/coarse-l-negative-r.nec");
     const CLEAN_DIPOLE: &str = "CM plain dipole\nCE\nGW 1 21 0 0 -5.282 0 0 5.282 0.001\nGE 0\nEX 0 1 11 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nEN\n";
 
     /// FND-302 positive control through the GUI's single solve: the caveat is
@@ -1550,10 +1553,10 @@ mod tests {
     const PP: &str = "CE\nGW 1 21 0 0 -5 0 0 5 0.001\nGW 2 21 2.5 0 -5 2.5 0 5 0.001\nGE 0\nEX 0 1 11 0 1 0\nEX 0 2 11 0 0 1\nFR 0 1 0 0 14.2 0\nXQ\nEN\n";
     /// [`PP`] with the two `EX` cards the other way round.
     const PP_SWAPPED: &str = "CE\nGW 1 21 0 0 -5 0 0 5 0.001\nGW 2 21 2.5 0 -5 2.5 0 5 0.001\nGE 0\nEX 0 2 11 0 0 1\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nXQ\nEN\n";
-    /// The corpus U that solves to a wrong negative R plus a 1 µV dipole 500 m away
-    /// (`fixtures/fnd330/loophole.nec`). nec2c: feed 1 +2.354 − j461.67 Ω, INPUT
-    /// POWER +5.52e-6 W; fnec's Hallén −2.117 − j444.861 Ω, −5.35e-6 W.
-    const LOOPHOLE: &str = "CE\nGW 1 10 0 0 3.52 0 0 0 .00704\nGW 2 1 0 0 0 0.704 0 0 .00704\nGW 3 10 0.704 0 0 0.704 0 3.52 .00704\nGW 4 21 500 0 -5 500 0 5 .001\nGE 0\nEX 0 1 5 0 1 0\nEX 0 4 11 0 1e-6 0\nFR 0 1 0 0 14.2 0\nEN\n";
+    /// The coarse L that solves to a wrong negative R plus a 1 µV dipole 500 m away.
+    /// nec2c: feed 1 +297.38 + j403.34 Ω; fnec's Hallén −276.63 − j1242.53 Ω, net power
+    /// −8.54e-5 W.
+    const LOOPHOLE: &str = include_str!("../../nec-cli/tests/fixtures/fnd330/loophole.nec");
 
     fn near(z: (f64, f64), want: (f64, f64), tol: (f64, f64)) -> bool {
         (z.0 - want.0).abs() <= tol.0 && (z.1 - want.1).abs() <= tol.1
@@ -1691,7 +1694,7 @@ mod tests {
     }
 
     /// FND-330's loophole, closed: a second source of any size no longer silences
-    /// the tripwire. The U solves to a wrong negative R (nec2c +2.354 − j461.67 Ω)
+    /// the tripwire. The L solves to a wrong negative R (nec2c +297.38 + j403.34 Ω)
     /// and the pair delivers negative net power; the sweep earns the aggregate, as
     /// the single solve and the CLI's `--sweep-config` do.
     #[test]
@@ -1706,7 +1709,7 @@ mod tests {
         // Every port is handed to the warning, so it names the negative one even
         // though two are listed (the CLI's wording for the same deck).
         assert!(
-            r.warnings.iter().any(|w| w.contains("tag 1 segment 5")),
+            r.warnings.iter().any(|w| w.contains("tag 1 segment 2")),
             "{:?}",
             r.warnings
         );
@@ -1752,7 +1755,7 @@ mod tests {
 
     #[test]
     fn a_negative_resistance_solve_carries_a_caveat() {
-        let r = solve_deck_str(BENT_NEGATIVE_R, SolverKind::Hallen).expect("solve");
+        let r = solve_deck_str(NEGATIVE_R, SolverKind::Hallen).expect("solve");
         assert!(
             r.z_re < 0.0,
             "fixture must produce Re Z < 0, got {}",
@@ -1881,8 +1884,8 @@ mod tests {
 
     #[test]
     fn the_sweep_caveat_is_one_line_for_the_whole_sweep() {
-        let job = SweepJob::prepare(BENT_NEGATIVE_R, 13.8, 14.6, 0.2, SolverKind::Hallen)
-            .expect("prepare");
+        let job =
+            SweepJob::prepare(NEGATIVE_R, 13.8, 14.6, 0.2, SolverKind::Hallen).expect("prepare");
         let pts: Vec<SweepPoint> = job
             .freqs_mhz()
             .iter()
@@ -1945,16 +1948,17 @@ mod tests {
         // The geometry caveats that do not vary with frequency — here the bent
         // conductor's — the strip above the tab already shows. Emitting them again
         // in the sweep panel printed the same sentence twice on one screen.
-        // Low over GN 2, with two arms slanted 45° meeting a one-segment top run, so
-        // a frequency-independent caveat (the bent conductor's: Hallén models none
-        // of its bends) sits beside the low-ground one. A bend with no one-segment
-        // run is modelled and earns no caveat (FND-162), so it would leave the strip
-        // without one and prove nothing. (A T with a one-segment stem served here,
-        // for its topology caveat, until FND-251 made Hallén refuse it.)
-        const LOW_BENT: &str = "CM slanted arms meeting a one-segment top run, low over ground\nCE\nGW 1 13 -1.5 0 0.634 0 0 2.134 0.001\nGW 2 1 0 0 2.134 0.3 0 2.134 0.001\nGW 3 13 0.3 0 2.134 1.8 0 0.634 0.001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 5 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nEN\n";
+        // A dipole low over GN 2 and, beside it, wires with a run one segment long and too
+        // short to be split (FND-504), so a frequency-independent caveat (the bent
+        // conductor's: Hallén models none of their bends) sits beside the low-ground one.
+        // A bend with no such run is modelled and earns no caveat (FND-162), so it would
+        // leave the strip without one and prove nothing.
+        let low_bent = &format!(
+            "CE\nGW 1 13 -5.2 0 0.634 5.2 0 0.634 0.001\n{STUB_JOG}GE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 7 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nEN\n"
+        );
         let range = [13.8e6, 14.0e6, 14.2e6, 14.4e6, 14.6e6];
         let strip = deck_warnings_at(
-            LOW_BENT,
+            low_bent,
             SolverKind::Hallen,
             validate::RunFrequencies::Given {
                 hz: &range,
@@ -1964,7 +1968,7 @@ mod tests {
         // The run's strip is the job's, byte for byte: the strip and the panel are
         // one list now (FND-344), so no line can be said twice, in either place.
         let job =
-            SweepJob::prepare(LOW_BENT, 13.8, 14.6, 0.2, SolverKind::Hallen).expect("prepare");
+            SweepJob::prepare(low_bent, 13.8, 14.6, 0.2, SolverKind::Hallen).expect("prepare");
         assert_eq!(job.deck_warnings(), strip.as_slice());
         assert!(
             strip.iter().any(|w| w.contains("bent conductor")),
@@ -2122,8 +2126,8 @@ mod tests {
     fn the_sweep_caveat_counts_only_the_negative_points() {
         // An all-negative fixture cannot tell a real count from `points.len()`:
         // both read "N of N". This mixes signs so the numerator has to be earned.
-        let job = SweepJob::prepare(BENT_NEGATIVE_R, 13.8, 14.6, 0.2, SolverKind::Hallen)
-            .expect("prepare");
+        let job =
+            SweepJob::prepare(NEGATIVE_R, 13.8, 14.6, 0.2, SolverKind::Hallen).expect("prepare");
         let mut pts: Vec<SweepPoint> = job
             .freqs_mhz()
             .iter()
@@ -2321,7 +2325,8 @@ mod tests {
         // until FND-251 made Hallén refuse it;
         // `a_junction_the_hallen_graph_refuses_is_refused_on_every_gui_path` pins
         // the refusal.)
-        let bent = solve_deck_str(BENT_NEGATIVE_R, SolverKind::Hallen)
+        let bent = CLEAN_DIPOLE.replace("GE 0\n", &format!("{STUB_JOG}GE 0\n"));
+        let bent = solve_deck_str(&bent, SolverKind::Hallen)
             .expect("a bend the Hallén solve leaves unmodelled solves, unreliably");
         assert!(
             bent.warnings
@@ -2381,13 +2386,12 @@ mod tests {
     /// stays empty, since the refused action reports the failure itself.
     #[test]
     fn a_junction_the_hallen_graph_refuses_is_refused_on_every_gui_path() {
-        // The one-segment stem sits between the junction and a bend: a free-end
-        // one-segment arm is refined into thirds (FND-227) and the graph takes it.
-        let tee = "GW 1 11 -5 0 0 0 0 0 0.001\nGW 2 11 0 0 0 5 0 0 0.001\nGW 3 1 0 0 0 0 0 0.5 0.001\nGW 4 5 0 0 0.5 0.5 0 0.5 0.001\nGE\nEX 0 1 6 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";
+        // A T beside a dipole whose one-segment run is too short to split (FND-504).
+        let tee = &CLEAN_DIPOLE.replace("GE 0\n", &format!("{STUB_TEE}GE 0\n"));
         let refused = |what: &str, e: String| {
             for want in [
                 "three or more wires meet",
-                "(tag 3 segment 1)",
+                "(tag 93 segment 1)",
                 "at least two segments",
                 "MPIE",
             ] {
