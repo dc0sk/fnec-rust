@@ -151,7 +151,10 @@ Recover segment currents by I_seg = T*a after solve.
   is the same number). The quadrature near a source's end is still graded on the
   source's radius (`corner::graded_breaks`), since it resolves that end's peak. The
   Pocklington element's mutual branch takes the bare distance and has no radius to choose.
-- Direct normal equations amplify conditioning issues; QR/SVD is typically more robust for overdetermined augmented systems.
+- The augmented Hallén system is square on every route, and is factored directly with partial pivoting
+  (FND-518). Its normal equations squared the condition number, and the Tikhonov term that kept them
+  solvable moved a thick wire's impedance by ohms. An elimination's residual says nothing about the
+  worth of its answer; the ratio of its smallest pivot to its largest does, and is caveated.
 - Constraint enforcement (tip current, symmetry, feed normalization) should be explicit and unit-tested.
 
 ## Experimental solver residual budgets
@@ -159,7 +162,7 @@ Recover segment currents by I_seg = T*a after solve.
 The fallback-capable experimental modes use explicit residual budgets as safety rails, not as parity claims.
 
 - `continuity`: relative L2 residual budget is `1e-3` (`CONTINUITY_REL_RESIDUAL_MAX` in `apps/nec-cli/src/solve_session.rs`). If the continuity-basis solve exceeds this threshold, the CLI emits a warning and falls back to the pulse solution path.
-- `sinusoidal`: relative L2 residual budget defaults to `1e-2` (`SINUSOIDAL_REL_RESIDUAL_MAX_DEFAULT` in `apps/nec-cli/src/solve_session.rs`). It is user-tunable via `--sin-fallback-rel-max` or `FNEC_SIN_FALLBACK_REL_MAX` (CLI flag takes precedence). If the projected sinusoidal-basis solve exceeds the active threshold on a topology that otherwise passes the A4 topology gate, the CLI emits a warning and falls back to Hallen.
+- `sinusoidal`: relative L2 residual budget defaults to `1e-2` (`SINUSOIDAL_REL_RESIDUAL_MAX_DEFAULT` in `apps/nec-cli/src/solve_session.rs`). It is user-tunable via `--sin-fallback-rel-max` or `FNEC_SIN_FALLBACK_REL_MAX` (CLI flag takes precedence). If the projected sinusoidal-basis solve exceeds the active threshold on a topology that otherwise passes the A4 topology gate, the CLI emits a warning and falls back to Hallen. The residual cannot see an error along the direction the system sees least (FND-520); a system near enough to singular for that is announced from its pivot ratio, below 1e-10.
 - `sin_rel_res` in CLI diagnostics records the pre-fallback sinusoidal residual so automation can distinguish a successful sinusoidal solve from a guarded fallback.
 
 These thresholds are intentionally stricter than "solver did not crash" but looser than the compatibility tolerance matrix. They exist to prevent experimental modes from silently returning numerically poor results while a more stable fallback exists.

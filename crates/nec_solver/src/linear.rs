@@ -726,8 +726,8 @@ impl HomogeneousSpan {
     /// Whether `y` lies wholly in the span.
     ///
     /// Then the homogeneous constants absorb the whole excitation and, the system
-    /// having full column rank, the currents solve to zero: regularisation leaks
-    /// about 1e-11 A, which reads as 10¹⁰ Ω (FND-227). A zero `y` is not in question.
+    /// having full column rank, the currents solve to zero: what rounding (once,
+    /// regularisation) leaves of them, 1e-11 A or less, reads as 10¹⁰ Ω or more (FND-227). A zero `y` is not in question.
     pub(crate) fn absorbs(&self, y: &[Complex64]) -> bool {
         let total = Self::norm(y);
         if total == 0.0 {
