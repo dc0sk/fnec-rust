@@ -301,7 +301,7 @@ fn closed_loop_the_graph_refuses_is_refused() {
 // ---------------------------------------------------------------------------
 
 /// A single straight wire, badly under-segmented (2 segments over 3.3 λ), which
-/// the Hallén solve returns a negative resistance for (Re Z = −333.6 Ω). There is
+/// the Hallén pulse basis returns a negative resistance for (Re Z = −333.6 Ω). There is
 /// no junction anywhere in it. It was 3 segments over ~1.9 λ until FND-227 refined
 /// the free ends, which that wire then solved to a positive resistance.
 const STRAIGHT_NEGATIVE_R: &str = "\
@@ -324,7 +324,7 @@ const JUNCTION_NEGATIVE_R: &str = include_str!("fixtures/fnd504/coarse-l-negativ
 fn stderr_for(deck: &str, name: &str) -> String {
     let path = common::TempDeck::new(&format!("negr-{name}.nec"), deck);
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_fnec"))
-        .args(["--solver", "hallen"])
+        .args(["--solver", "hallen", "--hallen-basis", "pulse"])
         .arg(&path)
         .output()
         .expect("run fnec");

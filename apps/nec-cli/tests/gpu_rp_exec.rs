@@ -58,6 +58,9 @@ fn run_fnec(args: &[&str]) -> (String, String) {
     );
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_fnec"));
+    // The device solves the pulse basis only: this file names it, so a point here is
+    // solved there where there is one.
+    cmd.args(["--hallen-basis", "pulse"]);
     for arg in args {
         cmd.arg(arg);
     }
@@ -182,7 +185,7 @@ fn exec_gpu_pattern_over_ground_is_the_cpu_pattern() {
         );
         let run = |exec: &str| {
             let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
-                .args(["--exec", exec])
+                .args(["--exec", exec, "--hallen-basis", "pulse"])
                 .arg(&deck)
                 .output()
                 .expect("run fnec");
@@ -246,7 +249,7 @@ fn exec_gpu_axial_ratio_is_the_cpus() {
         );
         let rows = |exec: &str| -> Vec<Vec<f64>> {
             let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
-                .args(["--exec", exec])
+                .args(["--exec", exec, "--hallen-basis", "pulse"])
                 .arg(&deck)
                 .output()
                 .expect("run fnec");
@@ -310,7 +313,7 @@ fn end_fire_pair(x: f64) -> String {
 fn run_deck(name: &str, deck: &str, exec: &str, env: &[(&str, &str)]) -> (String, String) {
     let path = common::TempDeck::new(name, deck);
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_fnec"));
-    cmd.args(["--exec", exec])
+    cmd.args(["--exec", exec, "--hallen-basis", "pulse"])
         .envs(env.iter().copied())
         .arg(&path);
     let out = cmd.output().expect("run fnec");
@@ -428,7 +431,7 @@ fn a_pattern_bound_that_is_not_unicode_is_refused() {
         "/../../corpus/dipole-freesp-rp-51seg.nec"
     );
     let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
-        .args(["--exec", "gpu", deck])
+        .args(["--exec", "gpu", "--hallen-basis", "pulse", deck])
         .env(
             "FNEC_DEVICE_PATTERN_MAX_DB",
             std::ffi::OsStr::from_bytes(b"1e\xff-9"),

@@ -807,7 +807,12 @@ fn solve_all(g: &Gate) -> BTreeMap<String, Obs> {
     let dir = data_dir();
     let mut out = BTreeMap::new();
     for row in &g.rows {
-        let run = run_fnec(&row.id, &row_args(g, row, &[]), &dir.join(&row.deck), &[]);
+        let run = run_fnec(
+            &row.id,
+            &row_args(g, row, &["--hallen-basis", "pulse"]),
+            &dir.join(&row.deck),
+            &[],
+        );
         assert!(run.ok, "{}: fnec exited non-zero:\n{}", row.id, run.stderr);
         assert!(
             !run.stderr.lines().any(|l| l.starts_with("error:")),

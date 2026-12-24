@@ -601,7 +601,7 @@ fn m7c_deck_refused_by_the_main_command_is_refused_here() {
 fn m7d_negative_resistance_deck_is_refused_naming_the_resistance() {
     let deck = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/fnd504/coarse-l-negative-r.nec");
-    let out = run(&["match", deck.to_str().unwrap()]);
+    let out = run(&["match", "--hallen-basis", "pulse", deck.to_str().unwrap()]);
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
     let err = stderr(&out);
     assert!(

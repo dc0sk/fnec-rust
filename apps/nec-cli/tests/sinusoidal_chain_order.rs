@@ -20,9 +20,16 @@ fn run(solver: &str, deck_text: &str) -> (bool, String, String) {
     let dir = common::TempDir::new("sin-chain-order");
     let path = dir.join("deck.nec");
     std::fs::write(&path, deck_text).expect("write deck");
+    // The sinusoidal solver projects, and falls back to, the Hallén pulse basis: that is
+    // the one it is compared with.
+    let basis: &[&str] = match solver {
+        "hallen" => &["--hallen-basis", "pulse"],
+        _ => &[],
+    };
     let run = |more: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_fnec"))
             .args(["--exec", "cpu", "--solver", solver])
+            .args(basis)
             .args(more)
             .arg(&path)
             .output()

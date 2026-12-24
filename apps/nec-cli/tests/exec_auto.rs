@@ -35,6 +35,9 @@ fn run_with(
     let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
         .env("FNEC_EXEC_CALIBRATION", calibration)
         .env("RAYON_NUM_THREADS", "4")
+        // The device solves the pulse basis only, so this file, which is about picking
+        // it, names that basis.
+        .args(["--hallen-basis", "pulse"])
         .args(args)
         .arg(&path)
         .output()

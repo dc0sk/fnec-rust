@@ -64,6 +64,9 @@ fn text(out: &Output) -> (String, String) {
     )
 }
 
+/// For the tests of a behaviour that is the pulse basis's.
+const PULSE: &[&str] = &["--hallen-basis", "pulse"];
+
 /// The study as JSON; the run must succeed.
 fn study(deck: &Path, extra: &[&str]) -> Value {
     let mut args = extra.to_vec();
@@ -368,7 +371,7 @@ fn a_series_that_does_not_settle_is_a_result() {
         "CE\nGW 1 10 0 0 -2.64 0 0 0 .001\nGW 2 10 0 0 0 1.5 0 2.2 .001\nGE 0\nEX 0 1 10 0 1 0\n\
          FR 0 1 0 0 28.4 0\nEN\n",
     );
-    let out = converge(&deck, &[]);
+    let out = converge(&deck, PULSE);
     let (stdout, stderr) = text(&out);
     assert!(
         out.status.success(),
@@ -379,9 +382,9 @@ fn a_series_that_does_not_settle_is_a_result() {
         Some("EX 1 10 -> 1x 10, 3x 30, 9x 90"),
         "{stdout}"
     );
-    // The premise, measured 2026-12-05 (Hallén R 75.152, 75.232, 75.423): the
+    // The premise, measured 2026-12-05 (the pulse basis, R 75.152, 75.232, 75.423): the
     // steps grow.
-    let v = study(&deck, &[]);
+    let v = study(&deck, PULSE);
     let r: Vec<f64> = [1, 3, 9].iter().map(|&f| z_at(&v, 0, f).0).collect();
     assert!(
         (r[1] - r[0]).abs() < (r[2] - r[1]).abs(),
@@ -984,14 +987,14 @@ fn moving_the_neutral_warnings_out_prints_nothing_else() {
     }
     // 2. The Hallén geometry caveats are not printed for the MPIE, which solves
     // what they warn of: a load and the feed either side of a bend (FND-278) are named on
-    // Hallén, never on the MPIE.
+    // the Hallén pulse basis, never on the MPIE.
     let joined = temp_deck(
         "fnd341-joined",
         "CE\nGW 1 10 0 0 -2.64 0 0 0 .001\nGW 2 10 0 0 0 2.64 0 0 .001\nGE 0\n\
          LD 4 2 1 1 0 1000\nEX 0 1 10 0 1 0\nFR 0 1 0 0 28.4 0\nEN\n",
     );
     let bent = joined.path();
-    let hallen = converge(bent, &["--factors", "1,3"]);
+    let hallen = converge(bent, &["--factors", "1,3", "--hallen-basis", "pulse"]);
     let (_, hallen_err) = text(&hallen);
     assert!(
         hallen_err.contains("FND-278"),

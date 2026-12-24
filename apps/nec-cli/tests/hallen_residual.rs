@@ -185,9 +185,9 @@ fn a_device_solve_is_not_judged_by_the_f64_threshold() {
     }
     text.push_str("GE 0\nEX 0 2 77 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n");
     let deck = TempDeck::new("fnec-fnd302-yagi3x.nec", &text);
-    let cpu = stderr(&fnec(&["--exec", "cpu"], &deck));
+    let cpu = stderr(&fnec(&["--exec", "cpu", "--hallen-basis", "pulse"], &deck));
     assert_tiny_residual(&cpu, "yagi 3x, cpu", 1e-7);
-    let gpu = stderr(&fnec(&["--exec", "gpu"], &deck));
+    let gpu = stderr(&fnec(&["--exec", "gpu", "--hallen-basis", "pulse"], &deck));
     if common::diag_field(&gpu, "solve_exec") != Some("gpu") {
         eprintln!("no GPU-resident solve on this host; the device half is dormant");
         return;
@@ -220,18 +220,20 @@ fn a_loaded_bent_path_reports_a_tiny_residual() {
 /// source, a plane wave, and the MPIE.
 #[test]
 fn routes_without_a_residual_print_not_computed() {
+    // The routes on which the pulse basis computes none; linear always has one.
+    const PULSE: &[&str] = &["--hallen-basis", "pulse"];
     for (what, deck, args) in [
         (
             "PEC-contact monopole",
             "corpus/monopole-pec-26seg.nec",
-            &[][..],
+            PULSE,
         ),
         (
             "current source",
             "corpus/dipole-ex4-freesp-51seg.nec",
-            &[][..],
+            PULSE,
         ),
-        ("plane wave", "corpus/dipole-ex1-freesp-51seg.nec", &[][..]),
+        ("plane wave", "corpus/dipole-ex1-freesp-51seg.nec", PULSE),
         (
             "mpie",
             "corpus/dipole-freesp-51seg.nec",
@@ -251,7 +253,7 @@ fn routes_without_a_residual_print_not_computed() {
          GW 3 9 1.8 1.8 0 0 1.8 0 .001\nGW 4 9 0 1.8 0 0 0 0 .001\nGE 0\n\
          EX 0 1 5 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n",
     );
-    let err = stderr(&fnec(&[], &deck));
+    let err = stderr(&fnec(PULSE, &deck));
     common::assert_diag_field_not_computed(&err, "rel_res");
     assert!(!err.contains(FND302), "loop: no FND-302 caveat:\n{err}");
 }
@@ -451,7 +453,15 @@ fn a_device_point_is_not_judged_and_its_cpu_fallback_is() {
     let path = deck.path().display().to_string();
     let attempt = nec_accel::gpu_test::gpu_attempt("FND-302 device exclusion", || {
         let out = run_raw(
-            &["--exec", "gpu", "--hallen-residual-caveat", "1e-30", &path],
+            &[
+                "--exec",
+                "gpu",
+                "--hallen-basis",
+                "pulse",
+                "--hallen-residual-caveat",
+                "1e-30",
+                &path,
+            ],
             None,
         );
         if common::diag_field(&stderr(&out), "solve_exec") == Some("gpu") {

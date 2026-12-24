@@ -298,7 +298,7 @@ def test_a_split_run_is_warned_of_in_the_pulse_basis_only():
             fnec_py.solve_deck_str(SHORT_FEED_VEE, **kw)
         return [str(w.message) for w in caught if "three pieces" in str(w.message)]
 
-    pulse = said()
+    pulse = said(hallen_basis="pulse")
     assert len(pulse) == 1, pulse
     assert "tag 1 segment 1, 20 mm long" in pulse[0], pulse
     assert pulse[0].endswith('pass hallen_basis="linear"'), pulse
@@ -306,7 +306,7 @@ def test_a_split_run_is_warned_of_in_the_pulse_basis_only():
     # The current table is the deck's 43 segments, the run's thirds not among them.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        rows = fnec_py.solve_currents_deck_str(SHORT_FEED_VEE)["currents"]
+        rows = fnec_py.solve_currents_deck_str(SHORT_FEED_VEE, hallen_basis="pulse")["currents"]
     names = [(r["tag"], r["seg"]) for r in rows]
     assert names == [(t, s) for t, n in ((2, 21), (1, 1), (3, 21)) for s in range(1, n + 1)]
 
@@ -413,7 +413,7 @@ def test_a_negative_resistance_deck_raises_a_warning():
 
     with pywarnings.catch_warnings(record=True) as caught:
         pywarnings.simplefilter("always")
-        got = fnec_py.solve_deck_str(deck)
+        got = fnec_py.solve_deck_str(deck, hallen_basis="pulse")
 
     assert got["z_re"] < 0.0, f"fixture must produce Re Z < 0, got {got['z_re']}"
     texts = [str(w.message) for w in caught]
@@ -586,7 +586,7 @@ def test_a_sweep_reports_negative_resistance_once_not_per_point():
     )
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        fnec_py.sweep_deck_str(junction)
+        fnec_py.sweep_deck_str(junction, hallen_basis="pulse")
     # Both sentences: the per-point one says "negative resistance", the sweep
     # aggregate "negative feedpoint resistance". Filtering on the first alone
     # counted zero aggregates, which "<= 1" then accepted — the test could not
@@ -849,7 +849,7 @@ def test_the_linear_hallen_basis_solves_separate_wires_and_refuses_others_by_rou
     number that is not the pulse basis's, their loads included (PR 7); a one-segment
     piece between two bends that is too short to split is refused naming its route."""
     lin = fnec_py.solve_deck_str(DIPOLE_14MHZ, hallen_basis="linear")
-    pulse = fnec_py.solve_deck_str(DIPOLE_14MHZ)
+    pulse = fnec_py.solve_deck_str(DIPOLE_14MHZ, hallen_basis="pulse")
     assert lin["hallen_basis"] == "linear"
     gap = abs(complex(lin["z_re"], lin["z_im"]) - complex(pulse["z_re"], pulse["z_im"]))
     assert gap > 0.1, f"linear {lin} against pulse {pulse}"
@@ -888,7 +888,7 @@ def test_the_linear_hallen_basis_solves_a_receive_deck():
     basis, near nec2c's currents and nearer than the pulse basis at the peak. The wave is
     60 degrees off broadside, so the wire is not the Hallen gate's receiving antenna."""
     lin = fnec_py.solve_currents_deck_str(RECEIVE, hallen_basis="linear")
-    pulse = fnec_py.solve_currents_deck_str(RECEIVE)
+    pulse = fnec_py.solve_currents_deck_str(RECEIVE, hallen_basis="pulse")
     assert (lin["hallen_basis"], pulse["hallen_basis"]) == ("linear", "pulse")
     i = {
         name: {c["seg"]: complex(c["re"], c["im"]) for c in r["currents"]}

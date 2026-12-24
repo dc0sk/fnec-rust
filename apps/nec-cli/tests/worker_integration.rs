@@ -749,7 +749,8 @@ fn a_worker_task_is_not_refused_for_the_fr_its_frequency_replaces() {
     std::fs::write(&deck_path, NEG_FR).expect("write deck");
     std::fs::write(&sweep_path, "[frequency]\npoints_mhz = [14.2]\n").expect("write sweep");
     let out = std::process::Command::new(fnec)
-        .args(["--solver", "hallen", "--exec", "cpu", "--sweep-config"])
+        // The worker's `hallen` is the pulse basis.
+        .args(["--hallen-basis", "pulse", "--exec", "cpu", "--sweep-config"])
         .arg(&sweep_path)
         .arg(&deck_path)
         .output()

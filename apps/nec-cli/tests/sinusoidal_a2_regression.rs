@@ -9,9 +9,16 @@ fn run_solver(deck_rel: &str, solver: &str) -> std::process::Output {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let deck_path = workspace_root.join(deck_rel);
 
+    // The sinusoidal solver is a projection of the pulse basis, so that is what it is
+    // compared with, whatever the Hallén default is.
+    let basis: &[&str] = match solver {
+        "hallen" => &["--hallen-basis", "pulse"],
+        _ => &[],
+    };
     Command::new(env!("CARGO_BIN_EXE_fnec"))
         .arg("--solver")
         .arg(solver)
+        .args(basis)
         .arg(&deck_path)
         .output()
         .unwrap_or_else(|e| panic!("Failed to run fnec ({solver}) on {deck_rel}: {e}"))

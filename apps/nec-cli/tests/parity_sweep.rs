@@ -691,12 +691,17 @@ fn cells() -> Vec<Cell> {
             v.push((
                 id,
                 Box::new(move || {
-                    let cpu = run(&format!("{cid}/cpu"), &text, &["--exec", "cpu"], &[]);
-                    let args: Vec<&str> = if exec == "auto" {
-                        vec![]
-                    } else {
-                        vec!["--exec", exec]
-                    };
+                    let cpu = run(
+                        &format!("{cid}/cpu"),
+                        &text,
+                        &["--exec", "cpu", "--hallen-basis", "pulse"],
+                        &[],
+                    );
+                    // The device solves the pulse basis only.
+                    let mut args = vec!["--hallen-basis", "pulse"];
+                    if exec != "auto" {
+                        args.extend(["--exec", exec]);
+                    }
                     let dev = run(&format!("{cid}/dev"), &text, &args, &[]);
                     let on_device = dev.decisions.get("solve_exec").map(String::as_str)
                         == Some("gpu")
@@ -836,7 +841,9 @@ fn cells() -> Vec<Cell> {
                 v.push((
                     id,
                     Box::new(move || {
-                        let local = run(&format!("{cid}/local"), &text, &["--exec", exec], &[]);
+                        // The worker's `hallen` is the pulse basis.
+                        let args = ["--exec", exec, "--hallen-basis", "pulse"];
+                        let local = run(&format!("{cid}/local"), &text, &args, &[]);
                         let remote = worker(&text, exec);
                         match (local.ok, remote) {
                             (true, Ok((re, im, used))) => {

@@ -624,6 +624,9 @@ fn time_run(exe: &Path, deck: &Path, exec: &str) -> Result<(f64, bool), String> 
     let start = Instant::now();
     let out = Command::new(exe)
         .args(["--exec", exec])
+        // By name: the device solves the pulse basis only, so that is what both are
+        // timed on, whatever the default basis is.
+        .args(["--hallen-basis", "pulse"])
         .arg(deck)
         .output()
         .map_err(|e| format!("running {}: {e}", exe.display()))?;
@@ -639,7 +642,7 @@ fn time_run(exe: &Path, deck: &Path, exec: &str) -> Result<(f64, bool), String> 
     Ok((ms, on_device))
 }
 
-/// The segments [`dipole`]`(n, …)` solves on the default solver, which every run
+/// The segments [`dipole`]`(n, …)` solves on the Hallén solver, which every run
 /// of the calibration uses: the deck's `n` plus the refined free ends
 /// (`SolverMode::geometry`, FND-227). Asked of the mesher, not written as `n + 4`.
 pub(crate) fn solved_segments(n: usize) -> Result<usize, String> {

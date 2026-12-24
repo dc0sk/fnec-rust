@@ -45,6 +45,9 @@ fn fnec(deck: &str, args: &[&str]) -> Result<((f64, f64), String), String> {
 
 const HALLEN: &[&str] = &["--solver", "hallen"];
 const MPIE: &[&str] = &["--solver", "mpie"];
+/// The basis that leaves a radius step out where the run beside it is too short to split;
+/// the linear basis refuses such a deck.
+const PULSE: &[&str] = &["--solver", "hallen", "--hallen-basis", "pulse"];
 
 fn solve(deck: &str, args: &[&str]) -> ((f64, f64), String) {
     fnec(deck, args).unwrap_or_else(|e| panic!("{deck}\nwas refused: {e}"))
@@ -229,7 +232,7 @@ fn hallen_says_which_radius_steps_it_solves_and_which_it_leaves_out() {
     let one_segment_run = &format!(
         "CE\nGW 1 72 0 0 -5.2 0 0 5.2 0.005\n{stub}GE 0\nEX 0 1 36 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n"
     );
-    let (_, stderr) = solve(one_segment_run, HALLEN);
+    let (_, stderr) = solve(one_segment_run, PULSE);
     assert!(
         stderr.contains(STEP_CAVEAT)
             && stderr.contains("0.0001 mm to 0.0002 mm")

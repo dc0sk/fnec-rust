@@ -7,7 +7,9 @@
 //! redesigned, such a deck carries a caveat. The rule is empirical (λ/2 dipoles,
 //! 14 MHz, 0.1–10 mm): walking in from the tip along the straight conductor, some
 //! segment is r = h/d ≥ 7 times longer than its distance d from the tip, and
-//! ln(r/3)·(d + h)/λ ≥ 0.01 at the highest frequency solved. Hallén only.
+//! ln(r/3)·(d + h)/λ ≥ 0.01 at the highest frequency solved. The Hallén pulse basis
+//! only, which every deck here names; the solvers that always solve in it carry the
+//! caveat whatever the default basis is.
 //!
 //! The decks are FND-505's "T" decks (`conf505-out/gen.py`): a λ/2 dipole at
 //! 14 MHz, one `GW` per segment, each end segment cut into a tip piece Δ0/q and
@@ -73,8 +75,12 @@ fn caveats(stderr: &str) -> Vec<&str> {
     stderr.lines().filter(|l| l.contains(TAG)).collect()
 }
 
-/// Solves, and returns the FND-505 lines of its stderr.
+const PULSE: &[&str] = &["--hallen-basis", "pulse"];
+
+/// Solves, in the pulse basis unless `args` says otherwise, and returns the FND-505
+/// lines of its stderr.
 fn solve(args: &[&str], deck: &str) -> Vec<String> {
+    let args = if args.is_empty() { PULSE } else { args };
     let (ok, stderr) = fnec(args, deck);
     assert!(ok, "fnec failed:\n{stderr}");
     caveats(&stderr).into_iter().map(str::to_owned).collect()
@@ -186,6 +192,31 @@ fn the_mpie_is_not_caveated() {
     assert_eq!(solve(&[], &deck).len(), 2);
 }
 
+/// The sinusoidal solver and the experimental ones solve in the pulse basis whatever
+/// the default is, so they carry its caveat with no basis named; the linear basis, which
+/// does not share the defect, does not.
+#[test]
+fn every_solver_in_the_pulse_basis_is_caveated_and_the_linear_basis_is_not() {
+    let deck = t_deck(0.001, 11, 9.0, None, FR14);
+    for args in [
+        &["--solver", "sinusoidal"][..],
+        &["--experimental-solver", "--solver", "pulse"],
+        &["--experimental-solver", "--solver", "continuity"],
+        &[
+            "converge",
+            "--factors",
+            "1,3",
+            "--ends",
+            "centre",
+            "--solver",
+            "sinusoidal",
+        ],
+    ] {
+        assert_eq!(solve(args, &deck).len(), 2, "{args:?}");
+    }
+    assert_eq!(solve(&["--hallen-basis", "linear"], &deck).len(), 0);
+}
+
 /// 51 segments, r = 8: the floor is 0.0096 at 14 MHz and 0.0103 at 15. A sweep
 /// whose highest point is 15 MHz is caveated; one that stops at 14 is not.
 #[test]
@@ -205,7 +236,7 @@ fn a_sweep_is_judged_at_its_highest_frequency() {
 fn converge_judges_a_sweep_at_its_highest_frequency() {
     let run = |fr: &str| {
         let (ok, stderr) = fnec(
-            &["converge", "--factors", "1,3"],
+            &["converge", "--factors", "1,3", "--hallen-basis", "pulse"],
             &t_deck(0.001, 51, 9.0, None, fr),
         );
         assert!(ok, "converge failed:\n{stderr}");
@@ -239,7 +270,7 @@ fn the_walk_stops_at_a_bend() {
         2.0 * t,
         2.0 * t,
     );
-    let (ok, stderr) = fnec(&[], &deck);
+    let (ok, stderr) = fnec(PULSE, &deck);
     assert!(ok, "{stderr}");
     assert_eq!(caveats(&stderr), Vec::<&str>::new(), "{stderr}");
     // Control: the same wire straight is caveated, by the segment past the joint.
@@ -277,7 +308,7 @@ fn the_walk_stops_at_a_junction() {
         z + 0.5,
         z + 5.0,
     );
-    let (ok, stderr) = fnec(&[], &deck);
+    let (ok, stderr) = fnec(PULSE, &deck);
     assert!(ok, "{stderr}");
     assert_eq!(caveats(&stderr), Vec::<&str>::new(), "{stderr}");
 }

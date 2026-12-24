@@ -26,6 +26,8 @@ fn hybrid_exec_mode_runs_frequency_sweep_with_ordered_reports() {
         Command::new(env!("CARGO_BIN_EXE_fnec"))
             .arg("--solver")
             .arg("hallen")
+            // The basis the device solves: the lane is this test's subject.
+            .args(["--hallen-basis", "pulse"])
             .arg("--exec")
             .arg("hybrid")
             .arg(&deck_path)
@@ -94,6 +96,8 @@ fn hybrid_exec_mode_runs_a_real_gpu_lane_or_says_it_is_cpu_only() {
         Command::new(env!("CARGO_BIN_EXE_fnec"))
             .arg("--solver")
             .arg("hallen")
+            // The basis the device solves: the lane is this test's subject.
+            .args(["--hallen-basis", "pulse"])
             .arg("--exec")
             .arg("hybrid")
             .arg(&deck_path)
@@ -141,6 +145,8 @@ fn gpu_exec_mode_emits_no_stub_emulation_warning() {
         Command::new(env!("CARGO_BIN_EXE_fnec"))
             .arg("--solver")
             .arg("hallen")
+            // The basis the device solves.
+            .args(["--hallen-basis", "pulse"])
             .arg("--exec")
             .arg("gpu")
             .arg(&deck_path)

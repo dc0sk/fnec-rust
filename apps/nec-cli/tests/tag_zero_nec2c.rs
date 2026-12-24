@@ -371,7 +371,7 @@ fn tag_zero_references_cross_the_pec_image() {
         let r = run(
             &format!("{slant}{ld}FR 0 1 0 0 29.9 0\nEN\n"),
             "pec-slant",
-            CPU,
+            &["--exec", "cpu", "--hallen-basis", "pulse"],
         );
         assert!(r.status.success(), "{}", r.stderr);
         r.stderr
@@ -453,8 +453,7 @@ fn pt_ranges_resolve_like_ld() {
 #[test]
 fn the_worker_reads_tag_zero_as_the_cli_does() {
     let ld = |tag: u32| two(&format!("EX 0 1 11 0 1 0\nLD 4 {tag} 11 11 0 1000\n"));
-    {
-        let solver = "hallen";
+    for (solver, basis) in [("hallen", "pulse"), ("hallen-linear", "linear")] {
         let w = |deck: &str| {
             let r =
                 nec_worker::solve::solve_deck_at_frequency_with_exec(deck, 29.9e6, solver, "cpu")
@@ -466,7 +465,11 @@ fn the_worker_reads_tag_zero_as_the_cli_does() {
             (abs.0 - tagged.0).abs() < 1e-9 && (abs.1 - tagged.1).abs() < 1e-9,
             "{solver}: worker LD 4 0 11 11 {abs:?} vs LD 4 1 11 11 {tagged:?}"
         );
-        let cli = feed(&ld(0), "worker-cli", &["--solver", solver, "--exec", "cpu"]);
+        let cli = feed(
+            &ld(0),
+            "worker-cli",
+            &["--hallen-basis", basis, "--exec", "cpu"],
+        );
         assert!(
             (abs.0 - cli.2).abs() < 1e-6 && (abs.1 - cli.3).abs() < 1e-6,
             "{solver}: worker {abs:?} vs CLI {cli:?}"

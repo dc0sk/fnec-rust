@@ -167,7 +167,15 @@ fn a_failed_point_s_exec_is_the_lane_it_was_given_not_the_run_s_mode() {
     let (_, stderr) = run(
         "bench-fail-hybrid",
         MIXED,
-        &["--exec", "hybrid", "--bench", "--bench-format", "csv"],
+        &[
+            "--exec",
+            "hybrid",
+            "--hallen-basis",
+            "pulse",
+            "--bench",
+            "--bench-format",
+            "csv",
+        ],
     );
     let recs = csv_records(&stderr);
     assert_eq!(recs.len(), 4, "{stderr}");

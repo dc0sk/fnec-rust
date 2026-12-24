@@ -84,6 +84,12 @@ fn run_solver_on_reference_dipole_with_exec(solver: &str, exec_mode: &str) -> st
         .arg(solver)
         // Harmless for validated solvers; the opt-in for pulse/continuity (FND-080).
         .arg("--experimental-solver")
+        // The basis the device solves; the other solvers take no such option.
+        .args(if solver == "hallen" {
+            &["--hallen-basis", "pulse"][..]
+        } else {
+            &[]
+        })
         .arg("--exec")
         .arg(exec_mode)
         .arg(&deck_path)

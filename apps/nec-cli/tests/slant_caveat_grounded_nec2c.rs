@@ -31,7 +31,8 @@ use std::process::Command;
 mod common;
 
 const MPIE: &[&str] = &["--solver", "mpie"];
-const HALLEN: &[&str] = &["--solver", "hallen"];
+/// The pulse basis by name: the fallback to one term per path is its own.
+const HALLEN: &[&str] = &["--solver", "hallen", "--hallen-basis", "pulse"];
 
 /// The one-segment run that sends the whole layout back to one term per path, 20 m from
 /// the antenna: too short to be split (FND-504).
