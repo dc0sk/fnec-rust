@@ -5485,6 +5485,26 @@ mod short_tip_basis_tests {
         );
     }
 
+    /// A run's one near-singular line is its worst point's: the smallest ratio, a `NaN`
+    /// kept once seen, a point without one passed over; each caveat on its own.
+    #[test]
+    fn the_worst_pivot_ratio_of_a_run_is_kept() {
+        use super::{solved_system_caveats, worst_pivot_ratio};
+        let worst = |all: &[Option<f64>]| all.iter().fold(None, |a, &r| worst_pivot_ratio(a, r));
+        assert_eq!(
+            worst(&[None, Some(1e-2), Some(1e-7), None, Some(1e-3)]),
+            Some(1e-7)
+        );
+        assert_eq!(worst(&[None, None]), None);
+        for all in [[Some(f64::NAN), Some(1e-2)], [Some(1e-2), Some(f64::NAN)]] {
+            assert!(worst(&all).expect("a ratio").is_nan());
+        }
+        let said = |rel, pivot| solved_system_caveats(rel, 1e-6, pivot).len();
+        assert_eq!(said(Some(1e-9), Some(1e-2)), 0);
+        assert_eq!((said(Some(1e-3), None), said(None, Some(1e-7))), (1, 1));
+        assert_eq!(said(Some(f64::NAN), Some(f64::NAN)), 2);
+    }
+
     /// The short-tip caveat on a bent path (#796) is the pulse basis's too (D6): a tip
     /// piece of Δ/27 on R3b's lower arm.
     #[test]
