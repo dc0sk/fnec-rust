@@ -1,0 +1,10 @@
+CM FND-504 development DJ-n: three unequal skew arms, fed mid-arm
+CE
+GW 1 6 0.8552454 0 -4.8503375 0 0 0 0.001
+GW 2 6 0 0 0 4.1208140 1.4998536 3.0706052 0.001
+GW 3 6 0 0 0 -4.9239990 1.7921891 2.4434569 0.001
+GE 0
+EX 0 1 4 0 1 0
+FR 0 1 0 0 14 0
+XQ
+EN

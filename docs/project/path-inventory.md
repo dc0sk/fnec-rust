@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/project/path-inventory.md
 status: living
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 ---
 
 # Path inventory for cross-cutting concerns
@@ -359,6 +359,11 @@ sums it at a midpoint (`at`), linear integrates it along each piece (`path_entry
 `plan_hallen_planewave` has no deck, so it asks the geometry's share of the refusal rows,
 `linear_geometry_unimplemented`, which `linear_unimplemented` calls too: one copy. Its plan
 holds the linear matrix and route; the caller's matrix is read under a pulse plan only.
+
+FND-504/505, PR 9g (#821): no path is new and none is gone. Junctions, loops and radius
+steps still refuse the linear basis under `section-graph` on every frontend; sixteen
+practice decks of theirs (`data/hallen-dev`: DJ, DQ, DS) assert the refusal, and pulse
+solves all of them on `route=graph`.
 
 ## C9 — Which basis a Hallén solve is asked for, and which it answered in
 

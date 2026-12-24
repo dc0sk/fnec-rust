@@ -11,7 +11,8 @@
 Data under `apps/nec-cli/tests/data/hallen-gate/`, or the directory `--data` names:
 `../hallen-dev/` holds the development families DR (PR 8b's acceptance), DL (printed
 only; PR 8 spec sec. 8.4, 17) and PR 9's (DC-L, DG-a, DG-s, DG-f, DG-v, DW-a, DW-v, DB-2, DB-n;
-PR 9 spec sec. 7, 15.10), which are no gate rows. A family's deck path is relative to the gate's directory in either. `rows.json` is the
+PR 9 spec sec. 7, 15.10) and the junction work's (DJ-a, DJ-b, DJ-p, DJ-q, DJ-n, DQ-r, DQ, DS;
+PR 9g), which are no gate rows. A family's deck path is relative to the gate's directory in either. `rows.json` is the
 pre-registered row set; `families.json` and `families/` give each family's base
 deck; `limits.json` (from `nec2c-limit.py`) its limit. `gen` writes one deck per
 row: the uniform deck (U) first, every other variant a split of it, so a feed,
@@ -28,7 +29,7 @@ short names; nec2c aborts on a long path) on the committed bytes and reads Z (or
 F11's centre current, or the current on the segment a family's `observe` names) with
 `nec2c-limit.py`'s own readers. A deck with any wire
 at segment/radius not above 8 is NO-REFERENCE and is not run: a number there
-would be read as a reference. F17 has no limit. F10 (EX 4) takes its twin's
+would be read as a reference. F17 and DS have no limit. F10 (EX 4) takes its twin's
 reading, because nec2c reads EX 4 as a Hertzian source at a point.
 
 `run --new-only` leaves every stored row as it is and records its own provenance, with
@@ -86,7 +87,7 @@ THIN_LIMIT = lim.THIN_LIMIT
 VARIANTS = {"U": ("uniform", None), "T3": ("T", 3), "T9": ("T", 9), "T27": ("T", 27), "T100": ("T", 100),
             "O9": ("O", 9), "O27": ("O", 27), "E9": ("E", 9), "E27": ("E", 27), "G": ("G", None)}
 MULTI_WIRE = {"F15L", "F15U", "F15Z", "F15V", "F16", "F17", "DL-a", "DL-b", "DR-a", "DR-b", "DC-L", "DG-v",
-              "DW-v"}
+              "DW-v", "DJ-a", "DJ-b", "DJ-p", "DJ-q", "DJ-n", "DQ-r", "DQ", "DS"}
 # Multi-wire T27: which GW end is split, (tag or "last", "A" or "B").
 MULTI_SPLITS = {"F15L": [("last", "B")], "F15U": [("last", "B")], "F15Z": [("last", "B")],
                 "F15V": [("last", "B")], "F17": [(1, "A"), (3, "B")]}

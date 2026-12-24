@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "about": "Development rows of FND-504/505 (PR 8 spec sec. 8.4 row 6 and sec. 17): two feeds at two meshes of each family. DR (14 + 7 and 42 + 21 segments) carries the acceptance A9a and A9b; DL (21 + 14 and 63 + 42) is printed only (A9c). Read by scripts/hallen-gate-refs.py --data; not gate rows. PR 9's (PR 9 spec sec. 7, 15.10): DC-L (contact), DG-a, DG-s, DG-f, DG-v (ground; DG-v, an inverted V, since PR 9d), DW-a (plane wave), DW-v (plane wave on a bent wire, the current on segment 4 of arm 2, since PR 9e) and DB-2 (array), at two meshes each; DC-L solves under the linear basis since PR 9b, DB-2 and DB-n (DB-2 with its director turned 45 degrees) since PR 9c (hallen_dev.rs holds them to C1); the other routes still refuse.",
+ "about": "Development rows of FND-504/505 (PR 8 spec sec. 8.4 row 6 and sec. 17): two feeds at two meshes of each family. DR (14 + 7 and 42 + 21 segments) carries the acceptance A9a and A9b; DL (21 + 14 and 63 + 42) is printed only (A9c). Read by scripts/hallen-gate-refs.py --data; not gate rows. PR 9's (PR 9 spec sec. 7, 15.10): DC-L (contact), DG-a, DG-s, DG-f, DG-v (ground; DG-v, an inverted V, since PR 9d), DW-a (plane wave), DW-v (plane wave on a bent wire, the current on segment 4 of arm 2, since PR 9e) and DB-2 (array), at two meshes each; DC-L solves under the linear basis since PR 9b, DB-2 and DB-n (DB-2 with its director turned 45 degrees) since PR 9c (hallen_dev.rs holds them to C1) and the grounds and waves since PR 9d and 9e. The junction work's (PR 9g), at s1 and s3 each: DJ-a, DJ-b, DJ-p, DJ-q, DJ-n (judged once their route solves), DQ-r, DQ (printed) and DS (no limit); the linear basis refuses them all as section-graph.",
  "rows": [
   {
    "id": "DL-a.U.s1",
@@ -240,6 +240,150 @@
    "mesh": "s3",
    "class": "development",
    "deck": "decks/DW-v.U.s3.nec",
+   "args": []
+  },
+  {
+   "id": "DJ-a.U.s1",
+   "family": "DJ-a",
+   "variant": "U",
+   "mesh": "s1",
+   "class": "development",
+   "deck": "decks/DJ-a.U.s1.nec",
+   "args": []
+  },
+  {
+   "id": "DJ-a.U.s3",
+   "family": "DJ-a",
+   "variant": "U",
+   "mesh": "s3",
+   "class": "development",
+   "deck": "decks/DJ-a.U.s3.nec",
+   "args": []
+  },
+  {
+   "id": "DJ-b.U.s1",
+   "family": "DJ-b",
+   "variant": "U",
+   "mesh": "s1",
+   "class": "development",
+   "deck": "decks/DJ-b.U.s1.nec",
+   "args": []
+  },
+  {
+   "id": "DJ-b.U.s3",
+   "family": "DJ-b",
+   "variant": "U",
+   "mesh": "s3",
+   "class": "development",
+   "deck": "decks/DJ-b.U.s3.nec",
+   "args": []
+  },
+  {
+   "id": "DJ-p.U.s1",
+   "family": "DJ-p",
+   "variant": "U",
+   "mesh": "s1",
+   "class": "development",
+   "deck": "decks/DJ-p.U.s1.nec",
+   "args": []
+  },
+  {
+   "id": "DJ-p.U.s3",
+   "family": "DJ-p",
+   "variant": "U",
+   "mesh": "s3",
+   "class": "development",
+   "deck": "decks/DJ-p.U.s3.nec",
+   "args": []
+  },
+  {
+   "id": "DJ-q.U.s1",
+   "family": "DJ-q",
+   "variant": "U",
+   "mesh": "s1",
+   "class": "development",
+   "deck": "decks/DJ-q.U.s1.nec",
+   "args": []
+  },
+  {
+   "id": "DJ-q.U.s3",
+   "family": "DJ-q",
+   "variant": "U",
+   "mesh": "s3",
+   "class": "development",
+   "deck": "decks/DJ-q.U.s3.nec",
+   "args": []
+  },
+  {
+   "id": "DJ-n.U.s1",
+   "family": "DJ-n",
+   "variant": "U",
+   "mesh": "s1",
+   "class": "development",
+   "deck": "decks/DJ-n.U.s1.nec",
+   "args": []
+  },
+  {
+   "id": "DJ-n.U.s3",
+   "family": "DJ-n",
+   "variant": "U",
+   "mesh": "s3",
+   "class": "development",
+   "deck": "decks/DJ-n.U.s3.nec",
+   "args": []
+  },
+  {
+   "id": "DQ-r.U.s1",
+   "family": "DQ-r",
+   "variant": "U",
+   "mesh": "s1",
+   "class": "development",
+   "deck": "decks/DQ-r.U.s1.nec",
+   "args": []
+  },
+  {
+   "id": "DQ-r.U.s3",
+   "family": "DQ-r",
+   "variant": "U",
+   "mesh": "s3",
+   "class": "development",
+   "deck": "decks/DQ-r.U.s3.nec",
+   "args": []
+  },
+  {
+   "id": "DQ.U.s1",
+   "family": "DQ",
+   "variant": "U",
+   "mesh": "s1",
+   "class": "development",
+   "deck": "decks/DQ.U.s1.nec",
+   "args": []
+  },
+  {
+   "id": "DQ.U.s3",
+   "family": "DQ",
+   "variant": "U",
+   "mesh": "s3",
+   "class": "development",
+   "deck": "decks/DQ.U.s3.nec",
+   "args": []
+  },
+  {
+   "id": "DS.U.s1",
+   "family": "DS",
+   "variant": "U",
+   "mesh": "s1",
+   "class": "development",
+   "deck": "decks/DS.U.s1.nec",
+   "args": []
+  },
+  {
+   "id": "DS.U.s3",
+   "family": "DS",
+   "variant": "U",
+   "mesh": "s3",
+   "class": "development",
+   "deck": "decks/DS.U.s3.nec",
    "args": []
   }
  ]
