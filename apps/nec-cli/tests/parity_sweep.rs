@@ -624,11 +624,12 @@ const SOLVERS: [&str; 3] = ["hallen", "sinusoidal", "mpie"];
 
 /// One cell: its id (relation/geometry/ground/…), and the closure that produces its
 /// outcome — `Ok(label)` or `Err(why it failed)`.
-/// A deck chosen to draw caveats: its name, its text, any config files it runs with, and
+/// A deck chosen to draw caveats: its name, the basis its run names, its text, any config files it runs with, and
 /// the remedies its caveats must name — from the fixture, never from the output, or a
 /// caveat that drops its remedy reads as nothing to check.
 type CaveatDeck = (
     &'static str,
+    &'static [&'static str],
     String,
     Vec<(&'static str, String)>,
     &'static [&'static str],
@@ -821,12 +822,19 @@ fn cells() -> Vec<Cell> {
     // `--hosts` controller sends) against the local CLI, bare and with an LD load, on
     // the CPU and on the device. FND-199 was the worker's device fallback alone. Where
     // the worker's protocol cannot carry what the local run solves, the refusal is
-    // pinned as `WorkerRefused(...)` — a reviewed limit, never a silent skip.
+    // pinned as `WorkerRefused(...)` — a reviewed limit, never a silent skip. The CPU
+    // cells run both bases: `hallen-linear` is a controller's default task, against a
+    // local run that names no basis.
+    const PULSE: &[&str] = &["--hallen-basis", "pulse"];
     for (g, gr) in placements() {
-        for exec in ["cpu", "gpu"] {
+        for (exec, task_basis, named, col) in [
+            ("cpu", "hallen", PULSE, "cpu"),
+            ("cpu", "hallen-linear", &[], "cpu-default"),
+            ("gpu", "hallen", PULSE, "gpu"),
+        ] {
             for loaded in [false, true] {
                 let id = format!(
-                    "S-worker/{}/{}/{exec}/{}",
+                    "S-worker/{}/{}/{col}/{}",
                     g.name,
                     gr.name(),
                     if loaded { "loaded" } else { "bare" }
@@ -841,10 +849,9 @@ fn cells() -> Vec<Cell> {
                 v.push((
                     id,
                     Box::new(move || {
-                        // The worker's `hallen` is the pulse basis.
-                        let args = ["--exec", exec, "--hallen-basis", "pulse"];
+                        let args = [&["--exec", exec], named].concat();
                         let local = run(&format!("{cid}/local"), &text, &args, &[]);
-                        let remote = worker(&text, exec);
+                        let remote = worker(&text, exec, task_basis);
                         match (local.ok, remote) {
                             (true, Ok((re, im, used))) => {
                                 let z = feed_z(&local);
@@ -984,18 +991,21 @@ fn cells() -> Vec<Cell> {
     let caveat_decks: Vec<CaveatDeck> = vec![
         (
             "hook-one-segment-run",
+            PULSE,
             "CE\nGW 1 21 0 0 0 0 0 5 .001\nGW 2 1 0 0 5 0.5 0 5 .001\nGW 3 5 0.5 0 5 0.5 0 5.5 .001\nGE 0\nEX 0 1 5 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n".into(),
             vec![],
             &["--hallen-basis linear"],
         ),
         (
             "unsplit-one-segment-run",
+            PULSE,
             format!("CE\nGW 1 21 0 0 0 0 0 5 .001\n{}GE 0\nEX 0 1 5 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n", common::STUB_JOG),
             vec![],
             &["--solver mpie"],
         ),
         (
             "low-dipole-gn2",
+            &[],
             "CE\nGW 1 21 -5.28 0 0.6 5.28 0 0.6 .001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n".into(),
             vec![],
             // The MPIE first: it puts the surface wave into the solve (~0.5 % from
@@ -1008,6 +1018,7 @@ fn cells() -> Vec<Cell> {
         // so the only one that could appear is the one a broken half would add.
         (
             "low-inverted-v-gn2",
+            &[],
             "CE\nGW 1 11 0 0 1.6 -3.7 0 0.6 .001\nGW 2 11 0 0 1.6 3.7 0 0.6 .001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 1 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n".into(),
             vec![],
             // Bent: the correction declines; the MPIE is measured on it.
@@ -1015,12 +1026,14 @@ fn cells() -> Vec<Cell> {
         ),
         (
             "low-two-fed-gn2",
+            &[],
             "CE\nGW 1 41 -10 0 0.6 10 0 0.6 .001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1 0\nEX 0 1 31 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n".into(),
             vec![],
             &[],
         ),
         (
             "negative-load-config",
+            &[],
             "CE\nGW 1 21 0 0 -5.28 0 0 5.28 .001\nGE 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n".into(),
             vec![("--loads-config", "[[laplace_load]]\ntag = 1\nseg_first = 11\nnumerator = [-200.0]\ndenominator = [1.0]\n".into())],
             // The negative-resistance caveat says to check the loads: no flag cures it.
@@ -1032,30 +1045,49 @@ fn cells() -> Vec<Cell> {
         // the load, until FND-251.
         (
             "unsplit-loads-config",
+            PULSE,
             format!("CE\nGW 1 21 0 0 0 0 0 5 .001\n{}GE 0\nEX 0 1 5 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n", common::STUB_JOG),
             vec![("--loads-config", "[[laplace_load]]\ntag = 1\nseg_first = 15\nnumerator = [50.0]\ndenominator = [1.0]\n".into())],
             &["--solver mpie"],
         ),
         (
             "negative-load-card",
+            &[],
             "CE\nGW 1 21 0 0 -5.28 0 0 5.28 .001\nGE 0\nLD 4 1 11 11 -200 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n".into(),
             vec![],
             &[],
         ),
+        // The two one-segment runs in the default basis: the hook is solved with nothing to
+        // say, and the stub is refused by a sentence whose remedy must work.
+        (
+            "hook-one-segment-run-default",
+            &[],
+            "CE\nGW 1 21 0 0 0 0 0 5 .001\nGW 2 1 0 0 5 0.5 0 5 .001\nGW 3 5 0.5 0 5 0.5 0 5.5 .001\nGE 0\nEX 0 1 5 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n".into(),
+            vec![],
+            &[],
+        ),
+        (
+            "unsplit-one-segment-run-default",
+            &[],
+            format!("CE\nGW 1 21 0 0 0 0 0 5 .001\n{}GE 0\nEX 0 1 5 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n", common::STUB_JOG),
+            vec![],
+            &["--hallen-basis pulse"],
+        ),
     ];
     let path_decks = caveat_decks.clone();
-    for (name, text, files, expected) in caveat_decks {
+    for (name, basis, text, files, expected) in caveat_decks {
         let id = format!("R-remedy/{name}");
         let cid = id.clone();
         v.push((
             id,
             Box::new(move || {
                 let f: Vec<(&str, &str)> = files.iter().map(|(a, b)| (*a, b.as_str())).collect();
-                let first = run(&format!("{cid}/first"), &text, &["--exec", "cpu"], &f);
-                if !first.ok {
+                let base = [&["--exec", "cpu"], basis].concat();
+                let first = run(&format!("{cid}/first"), &text, &base, &f);
+                let named = remedies(&first.stderr);
+                if !first.ok && named.is_empty() {
                     return Err(format!("the caveat deck itself failed:\n{}", first.stderr));
                 }
-                let named = remedies(&first.stderr);
                 let said: Vec<String> = named.iter().map(|r| r.join(" ")).collect();
                 if said != expected {
                     return Err(format!(
@@ -1063,10 +1095,9 @@ fn cells() -> Vec<Cell> {
                     ));
                 }
                 for r in &named {
-                    let mut args: Vec<&str> = r.iter().map(String::as_str).collect();
-                    if !args.contains(&"--exec") {
-                        args.extend(["--exec", "cpu"]);
-                    }
+                    // No caveat names an executor; if one does, it takes the CPU's place.
+                    let kept: &[&str] = if r[0] == "--exec" { basis } else { &base };
+                    let args = with_remedy(kept, r);
                     let again = run(&format!("{cid}/{}", r.join("-")), &text, &args, &f);
                     if !again.ok {
                         return Err(format!(
@@ -1087,7 +1118,8 @@ fn cells() -> Vec<Cell> {
                     }
                 }
                 Ok(format!(
-                    "Holds[{}]",
+                    "{}[{}]",
+                    if first.ok { "Holds" } else { "RefusedNaming" },
                     named
                         .iter()
                         .map(|r| r.join(" "))
@@ -1107,7 +1139,7 @@ fn cells() -> Vec<Cell> {
     // each path names is pinned per cell in the manifest.
     const UNREACHABLE: &str = "[[worker]]\nhostname = \"203.0.113.1\"\n";
     let sweep_cfg = format!("[frequency]\npoints_mhz = [{FREQ_MHZ}]\n");
-    for (name, text, files, _) in path_decks {
+    for (name, basis, text, files, _) in path_decks {
         for path in ["sweep-config", "hosts"] {
             let id = format!("R-remedy/{path}/{name}");
             let (cid, text, sweep_cfg) = (id.clone(), text.clone(), sweep_cfg.clone());
@@ -1117,13 +1149,14 @@ fn cells() -> Vec<Cell> {
                 Box::new(move || {
                     let mut f: Vec<(&str, &str)> =
                         files.iter().map(|(a, b)| (*a, b.as_str())).collect();
-                    let base: Vec<&str> = if path == "hosts" {
+                    let mut base: Vec<&str> = if path == "hosts" {
                         f.push(("--hosts", UNREACHABLE));
                         vec![]
                     } else {
                         f.push(("--sweep-config", &sweep_cfg));
                         vec!["--exec", "cpu"]
                     };
+                    base.extend(basis);
                     let first = run(&format!("{cid}/first"), &text, &base, &f);
                     if let Err(why) = reached(&first, path) {
                         return Ok(format!("Refused({})", verbatim(&why)));
@@ -1147,8 +1180,7 @@ fn cells() -> Vec<Cell> {
                                 Err(o.refusal.unwrap_or_default())
                             }
                         } else {
-                            let mut args = base.clone();
-                            args.extend(r.iter().map(String::as_str));
+                            let args = with_remedy(&base, r);
                             let o = run(&format!("{cid}/{}", r.join("-")), &text, &args, &f);
                             reached(&o, path)
                         };
@@ -1224,7 +1256,11 @@ fn cells() -> Vec<Cell> {
                         ));
                     }
                 }
-                Ok(format!("Holds[{}]", describe_remedies(&named)))
+                Ok(format!(
+                    "{}[{}]",
+                    if first.ok { "Holds" } else { "RefusedNaming" },
+                    describe_remedies(&named)
+                ))
             }),
         ));
     }
@@ -1267,12 +1303,15 @@ fn cells() -> Vec<Cell> {
     // difference — to nec2c (R-reference, Hallén) or to Hallén (R-solver, the MPIE and
     // sinusoidal) — rounded to 1 %, so any change in a solver's answer is a reviewed
     // manifest diff; and fails outright past REF_CAP (FND-202 was 70 %, FND-203 two- to
-    // threefold).
+    // threefold). R-reference reads nec2c at PLACEMENT_REF_MESH times the deck's mesh. It
+    // read the deck's own mesh until the default became the linear basis (FND-504): near
+    // anti-resonance nec2c itself is still 10 % (the loop) and 5 % (the T) from that value
+    // on the deck's mesh, so a same-mesh gap measured nec2c's error, not fnec's.
     const REF_CAP: f64 = 0.25;
     let goldens = nec2c_goldens();
     for (g, gr) in placements() {
         let key = format!("{}/{}", g.name, gr.name());
-        let Some(&golden) = goldens.get(&key) else {
+        let Some(&golden) = goldens.get(&format!("{key}@{PLACEMENT_REF_MESH}x")) else {
             let id = format!("R-reference/{key}");
             v.push((
                 id,
@@ -1661,14 +1700,14 @@ fn run_raw(cell: &str, deck: &str, args: &[&str], files: &[(&str, &str)]) -> Raw
 
 /// One task through `fnec worker --stdio`, the distributed path's own solve, as the
 /// controller would send it. `Ok((re, im, exec_used))` or `Err(the worker's message)`.
-fn worker(deck: &str, exec: &str) -> Result<(f64, f64, String), String> {
+fn worker(deck: &str, exec: &str, basis: &str) -> Result<(f64, f64, String), String> {
     use base64::Engine;
     use std::io::Write;
     let task = serde_json::json!({
         "task_id": "parity",
         "deck_hash": "-",
         "deck_b64": base64::engine::general_purpose::STANDARD.encode(deck),
-        "solver_config": {"basis": "hallen", "ground_model": "none", "exec": exec},
+        "solver_config": {"basis": basis, "ground_model": "none", "exec": exec},
         "frequency_hz": FREQ_MHZ * 1e6,
     });
     let mut child = Command::new(env!("CARGO_BIN_EXE_fnec"))
@@ -1698,10 +1737,29 @@ fn worker(deck: &str, exec: &str) -> Result<(f64, f64, String), String> {
     }
 }
 
-/// The `--solver`/`--ground-solver`/`--exec` remedies a run's warnings name.
+/// Whether a line may name a remedy: a caveat, or a refusal (the linear basis's names the
+/// pulse basis).
+fn names_remedies(line: &str) -> bool {
+    line.starts_with("warning:") || line.starts_with("error:")
+}
+
+/// The run's own arguments with a remedy put in: a method the remedy names (`--solver`,
+/// `--hallen-basis`) takes the place of the basis the run named.
+fn with_remedy<'a>(base: &[&'a str], remedy: &'a [String]) -> Vec<&'a str> {
+    let mut out = base.to_vec();
+    if remedy[0] == "--solver" || remedy[0] == "--hallen-basis" {
+        if let Some(i) = out.iter().position(|a| *a == "--hallen-basis") {
+            out.drain(i..i + 2);
+        }
+    }
+    out.extend(remedy.iter().map(String::as_str));
+    out
+}
+
+/// The `--solver`/`--ground-solver`/`--exec` remedies a run's warnings, or its refusal, name.
 fn remedies(stderr: &str) -> Vec<Vec<String>> {
     let mut out: Vec<Vec<String>> = Vec::new();
-    for line in stderr.lines().filter(|l| l.starts_with("warning:")) {
+    for line in stderr.lines().filter(|l| names_remedies(l)) {
         let toks: Vec<&str> = line
             .split(|c: char| c.is_whitespace() || c == '`')
             .filter(|t| !t.is_empty())
@@ -1719,11 +1777,11 @@ fn remedies(stderr: &str) -> Vec<Vec<String>> {
     out
 }
 
-/// Every remedy the warnings name, and whether it names the main command (`fnec --flag v`)
+/// Every remedy the warnings or the refusal name, and whether it names the main command (`fnec --flag v`)
 /// rather than this path ("re-run with `--flag v`").
 fn scoped_remedies(stderr: &str) -> Vec<(bool, Vec<String>)> {
     let mut out: Vec<(bool, Vec<String>)> = Vec::new();
-    for line in stderr.lines().filter(|l| l.starts_with("warning:")) {
+    for line in stderr.lines().filter(|l| names_remedies(l)) {
         let toks: Vec<&str> = line
             .split(|c: char| c.is_whitespace() || c == '`')
             .filter(|t| !t.is_empty())
@@ -1919,6 +1977,10 @@ fn parity_sweep() {
 /// (FND-232): their limits nearly coincide with nec2c's.
 const CONVERGED_LOW_REFS: &[(&str, u32)] = &[("low/inverted-v/21", 27), ("low/inverted-v/41", 9)];
 
+/// The multiple of a placement's mesh its R-reference golden is taken at (rows
+/// `id@9x` in `parity_nec2c.txt`).
+const PLACEMENT_REF_MESH: u32 = 9;
+
 /// The golden a `low/*` cell reads for deck `id`: its converged row where it has one.
 fn low_golden_key(id: &str) -> String {
     match CONVERGED_LOW_REFS.iter().find(|(c, _)| *c == id) {
@@ -1998,7 +2060,8 @@ fn capture_nec2c_goldens() {
          # Captured by `capture_nec2c_goldens` with nec2c {version}, from the same deck text\n\
          # the sweep runs (voltage drive, unloaded, FR {FREQ_MHZ} MHz). id R X\n\
          # An id@Sx row is nec2c at S times that deck's mesh (scripts/nec2c-converged-series.py,\n\
-         # thin kernel): the converged series of a cell that gates against it (CONVERGED_LOW_REFS).\n"
+         # thin kernel): the refined series of a cell that gates against it (R-reference,\n\
+         # PLACEMENT_REF_MESH; R-lowground, CONVERGED_LOW_REFS).\n"
     );
     let dir = common::TempDir::new("n2c");
     let mut decks: Vec<(String, String)> = placements()
@@ -2037,11 +2100,24 @@ fn capture_nec2c_goldens() {
         let f: Vec<&str> = row.split_whitespace().collect();
         out.push_str(&format!("{id} {} {}\n", f[6], f[7]));
     }
-    // The converged series of the cells that gate against one (CONVERGED_LOW_REFS):
-    // its 1× point must be the same-mesh row just captured, and it must contract.
+    // The refined series of the cells that gate against one: its 1× point must be the
+    // same-mesh row just captured.
+    let mut refined: Vec<(String, String, u32)> = placements()
+        .into_iter()
+        .map(|(g, gr)| {
+            (
+                format!("{}/{}", g.name, gr.name()),
+                deck(&g, gr, "", Drive::Voltage),
+                PLACEMENT_REF_MESH,
+            )
+        })
+        .collect();
     let lows = low_ground_decks();
     for &(id, s) in CONVERGED_LOW_REFS {
         let text = &lows.iter().find(|(d, _, _)| d == id).expect("a low deck").1;
+        refined.push((id.to_string(), text.clone(), s));
+    }
+    for (id, text, s) in refined {
         let inp = dir.join("c.nec");
         std::fs::write(&inp, text).unwrap();
         let run = Command::new("python3")

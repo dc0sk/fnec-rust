@@ -245,30 +245,32 @@ def test_a_clean_deck_solves_with_no_warnings():
 
 
 @pytest.mark.parametrize(
-    "deck,fragment",
+    "deck,basis,fragment",
     [
-        (LOW_OVER_GROUND, "above finite ground"),
+        (LOW_OVER_GROUND, None, "above finite ground"),
         # The remedy names the bindings' own argument now, not the CLI's flag:
         # `fnec_py` gained `solver="mpie"` in FND-055, so pointing a Python caller
         # at a different program stopped being the right advice.
-        (UNSPLIT_RUN, 'pass solver="mpie"'),
+        # The pulse basis solves such a run; the default refuses it (below).
+        (UNSPLIT_RUN, "pulse", 'pass solver="mpie"'),
         # FND-294: a feed on a free-end segment.
-        (END_FED, "at a free wire end"),
+        (END_FED, None, "at a free wire end"),
         # FND-311: a network port at a free end that the network drives.
-        (END_FED_THROUGH_A_LINE, "carries the drive from feedpoint"),
+        (END_FED_THROUGH_A_LINE, None, "carries the drive from feedpoint"),
         # FND-339: an EX 5 is solved as an EX 0, and says so.
         (
             "CE\nGW 1 51 0 0 -5.282 0 0 5.282 0.001\nGE 0\nEX 5 1 26 0 1.0 0.0\n"
             "FR 0 1 0 0 14.2 0\nEN\n",
+            None,
             "EX 5 is solved as an EX 0",
         ),
     ],
 )
-def test_solvable_but_caveated_decks_emit_a_user_warning(deck, fragment):
+def test_solvable_but_caveated_decks_emit_a_user_warning(deck, basis, fragment):
     """A deck that solves unreliably must say so, as a filterable UserWarning."""
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        fnec_py.solve_deck_str(deck)
+        fnec_py.solve_deck_str(deck, hallen_basis=basis)
     messages = [str(w.message) for w in caught]
     assert any(w.category is UserWarning for w in caught), f"not UserWarnings: {caught}"
     assert any(fragment in m for m in messages), f"missing {fragment!r} in {messages}"
@@ -302,7 +304,7 @@ def test_a_split_run_is_warned_of_in_the_pulse_basis_only():
     assert len(pulse) == 1, pulse
     assert "tag 1 segment 1, 20 mm long" in pulse[0], pulse
     assert pulse[0].endswith('pass hallen_basis="linear"'), pulse
-    assert (said(hallen_basis="linear"), said(solver="mpie")) == ([], [])
+    assert (said(), said(hallen_basis="linear"), said(solver="mpie")) == ([], [], [])
     # The current table is the deck's 43 segments, the run's thirds not among them.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -983,20 +985,30 @@ def test_the_linear_caveats_reach_grounded_and_receiving_decks():
             assert said(solve, deck, text, basis) == want, (text, basis)
 
 
-def test_an_explicit_pulse_basis_is_the_default_exactly():
-    """FND-504: ``hallen_basis="pulse"`` equals the default result exactly, and the
-    result says which basis it answered in; the MPIE's says none."""
+def test_an_explicit_linear_basis_is_the_default_exactly():
+    """FND-504 (PR 11): with no ``hallen_basis`` the answer is the linear basis's exactly,
+    and says so; ``hallen_basis="pulse"`` answers another number and names itself; the
+    MPIE's result names no basis."""
     default = fnec_py.solve_deck_str(DIPOLE_14MHZ)
-    pulse = fnec_py.solve_deck_str(DIPOLE_14MHZ, hallen_basis="pulse")
-    assert pulse == default
-    assert pulse["hallen_basis"] == "pulse"
-    assert fnec_py.sweep_deck_str(SWEEP_3FREQ, hallen_basis="pulse") == fnec_py.sweep_deck_str(
-        SWEEP_3FREQ
+    assert default == fnec_py.solve_deck_str(DIPOLE_14MHZ, hallen_basis="linear")
+    assert default["hallen_basis"] == "linear"
+    assert fnec_py.sweep_deck_str(SWEEP_3FREQ) == fnec_py.sweep_deck_str(
+        SWEEP_3FREQ, hallen_basis="linear"
     )
+    currents = fnec_py.solve_currents_deck_str(DIPOLE_14MHZ)
+    assert currents == fnec_py.solve_currents_deck_str(DIPOLE_14MHZ, hallen_basis="linear")
+    assert currents["hallen_basis"] == "linear"
+    pulse = fnec_py.solve_deck_str(DIPOLE_14MHZ, hallen_basis="pulse")
+    assert pulse["hallen_basis"] == "pulse"
+    assert pulse["z_re"] != default["z_re"]
+    sweep = fnec_py.sweep_deck_str(SWEEP_3FREQ, hallen_basis="pulse")
+    assert all(p["hallen_basis"] == "pulse" for p in sweep)
     currents = fnec_py.solve_currents_deck_str(DIPOLE_14MHZ, hallen_basis="pulse")
-    assert currents == fnec_py.solve_currents_deck_str(DIPOLE_14MHZ)
     assert currents["hallen_basis"] == "pulse"
     assert "hallen_basis" not in fnec_py.solve_deck_str(DIPOLE_14MHZ, solver="mpie")
+    # No fallback: a run the linear basis has no rows for is refused, naming the way out.
+    with pytest.raises(RuntimeError, match='hallen_basis="pulse"'):
+        fnec_py.solve_deck_str(UNSPLIT_RUN)
 
 
 def test_the_hallen_basis_keyword_is_refused_where_it_does_not_apply():

@@ -1823,3 +1823,71 @@ fn the_linear_basis_caveats_are_printed_once_and_change_no_record() {
         assert_eq!(keys("linear"), keys("pulse"), "{name}");
     }
 }
+
+/// The two bases are two discretisations of one integral equation, so on one antenna
+/// they must close on each other as the mesh is refined (FND-504, PR 11): two bent
+/// antennas, neither a gate antenna, at 1, 3 and 9 times the mesh. Measured
+/// 2026-12-24: the inverted V 1.37 / 0.60 / 0.31 % of |Z|, the inverted L 1.20 / 0.56 /
+/// 0.28 %. A basis that moves away from the other's limit fails here whichever of the two
+/// moved; which one is nearer at the coarse mesh is the gate's question.
+#[test]
+fn the_two_bases_close_on_each_other_as_a_bent_wire_is_refined() {
+    let v = |k: usize| {
+        format!(
+            "CE\nGW 1 {0} -4 0 -2 0 0 2 .001\nGW 2 {0} 0 0 2 4 0 -2 .001\nGE 0\nEX 0 1 {1} 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n",
+            21 * k,
+            20 * k + k.div_ceil(2)
+        )
+    };
+    let l = |k: usize| {
+        format!(
+            "CE\nGW 1 {} 0 0 0 0 0 5 .001\nGW 2 {} 0 0 5 4 0 5 .001\nGE 0\nEX 0 1 {} 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n",
+            15 * k,
+            11 * k,
+            7 * k + k.div_ceil(2)
+        )
+    };
+    let tmp = common::TempDir::new("bases-close");
+    for (name, deck) in [
+        ("inverted V", &v as &dyn Fn(usize) -> String),
+        ("inverted L", &l),
+    ] {
+        let gaps: Vec<f64> = [1, 3, 9]
+            .into_iter()
+            .map(|k| {
+                let text = deck(k);
+                guarded(&text, 14.2);
+                let z = |basis: &str| {
+                    let o = fnec(
+                        &tmp,
+                        &[
+                            "--exec",
+                            "cpu",
+                            "--hallen-basis",
+                            basis,
+                            "--output-format",
+                            "json",
+                        ],
+                        "d.nec",
+                        &text,
+                        None,
+                    );
+                    basis_label(name, basis, &o, basis).unwrap_or_else(|e| panic!("{e}"));
+                    feeds(&o)[0]
+                };
+                let (lin, pulse) = (z("linear"), z("pulse"));
+                (lin - pulse).norm() / lin.norm()
+            })
+            .collect();
+        eprintln!("{name}: gap {gaps:.5?} at 1x, 3x, 9x");
+        assert!(
+            gaps[1] < 0.6 * gaps[0] && gaps[2] < 0.6 * gaps[1],
+            "{name}: the gap between the bases does not close: {gaps:?}"
+        );
+        assert!(
+            gaps[2] < 0.004,
+            "{name}: the bases are {:.2} % apart at nine times the mesh",
+            100.0 * gaps[2]
+        );
+    }
+}
