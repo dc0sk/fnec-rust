@@ -21,7 +21,12 @@
 //! exact answer (`SAME_TOL`).
 use std::process::Command;
 
+use nec_solver::{ground_model_from_deck, GroundModel, Segment};
+
 mod common;
+#[path = "../../../crates/nec_solver/tests/support/f15_like.rs"]
+#[allow(dead_code)]
+mod f15_like;
 
 /// The near-miss moves one end by under 1e-3 of a segment's length, so its
 /// answer differs from the exact deck's by about 1e-5 (measured 0.9e-5 at 50 µm).
@@ -148,6 +153,14 @@ fn a_dipole_drawn_in_two_halves_joins_by_nec2cs_measure() {
         ] {
             let z = solves(solver, &split_dipole(dx, dy, dz));
             assert!(
+                rel(z, DIPOLE_JOINED) < JOINED_TOL,
+                "{solver} ({dx}, {dy}, {dz}): {z:?}"
+            );
+            if solver == "hallen" && dx > 0.0 {
+                // The next test's: the joined end bends the wire there.
+                continue;
+            }
+            assert!(
                 rel(z, exact) < SAME_TOL,
                 "{solver} ({dx}, {dy}, {dz}): {z:?} vs exact {exact:?}"
             );
@@ -159,6 +172,74 @@ fn a_dipole_drawn_in_two_halves_joins_by_nec2cs_measure() {
                 "{solver} ({dx}, {dy}, {dz}): {z:?} should be open"
             );
         }
+    }
+}
+
+/// A sideways near-miss is closed by moving the upper half's first end, which turns its
+/// first segment by 3.8e-4 rad: more than the 4.5e-5 the solve calls straight, so that
+/// segment is a straight run of its own between two bends, and is split (FND-504). In the
+/// linear basis the deck is the exactly drawn one with that segment written in three, to
+/// [`SAME_TOL`] (measured 3e-8 and 1.3e-7). Pulse is held to the same gap deck written so:
+/// it makes a step of 0.37 Ω wherever it cuts a wire at a bend, however slight (FND-521;
+/// 3.8e-3 against the exact deck, and the same before the split on a run of three).
+#[test]
+fn a_dipole_joined_sideways_is_its_own_deck_with_the_turned_piece_in_three() {
+    let run = |basis: &str, deck: &str| -> (f64, f64) {
+        let d = nec_parser::parse(deck).expect("parses").deck;
+        let segs: Vec<Segment> = nec_solver::build_geometry(&d).expect("geometry");
+        let ground: GroundModel = ground_model_from_deck(&d);
+        f15_like::assert_not_family_like(&d, &segs, &ground, 28.4e6);
+        let dir = common::TempDir::new("junction-band-basis");
+        let path = dir.join("deck.nec");
+        std::fs::write(&path, deck).expect("write deck");
+        let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+            .args(["--solver", "hallen", "--hallen-basis", basis])
+            .args(["--output-format", "json"])
+            .arg(&path)
+            .output()
+            .expect("run fnec");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{basis}: {deck}\n{err}");
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+        let part = |k: &str| v[0][k].as_f64().expect("a number");
+        (part("z_re"), part("z_im"))
+    };
+    // The upper half as its first segment in `n` and the other nine, first end at x = y = d.
+    let upper = |d: (f64, f64, f64), n: u32| {
+        format!(
+            "CE\nGW 1 10 0 0 -2.64 0 0 0 .001\nGW 2 {n} {} {} {} {} {} {} .001\n\
+             GW 3 9 {} {} {} 0 0 2.64 .001\nGE 0\nEX 0 1 9 0 1 0\nFR 0 1 0 0 28.4 0\nEN\n",
+            d.0,
+            d.1,
+            d.2,
+            0.9 * d.0,
+            0.9 * d.1,
+            0.264 + 0.9 * d.2,
+            0.9 * d.0,
+            0.9 * d.1,
+            0.264 + 0.9 * d.2,
+        )
+    };
+    for d in [(0.1e-3, 0.0, 0.0), (80e-6, 80e-6, 80e-6)] {
+        let gap = split_dipole(d.0, d.1, d.2);
+        let (l, exact) = (
+            run("linear", &gap),
+            run("linear", &upper((0.0, 0.0, 0.0), 3)),
+        );
+        assert!(rel(l, exact) < SAME_TOL, "linear {d:?}: {l:?} vs {exact:?}");
+        // Straight at its first end when written in three: the bend is where the snap put it.
+        let snapped = format!(
+            "CE\nGW 1 10 0 0 -2.64 0 0 0 .001\nGW 2 3 0 0 0 {} {} {} .001\n\
+             GW 3 9 {} {} {} 0 0 2.64 .001\nGE 0\nEX 0 1 9 0 1 0\nFR 0 1 0 0 28.4 0\nEN\n",
+            0.9 * d.0,
+            0.9 * d.1,
+            0.264 + 0.9 * d.2,
+            0.9 * d.0,
+            0.9 * d.1,
+            0.264 + 0.9 * d.2,
+        );
+        let (p, three) = (run("pulse", &gap), run("pulse", &snapped));
+        assert!(rel(p, three) < SAME_TOL, "pulse {d:?}: {p:?} vs {three:?}");
     }
 }
 

@@ -105,7 +105,9 @@ or on a ground and under a plane wave they rest on identity tests too; a loop or
 radius warns that no trusted reference value exists for it). The result's
 `hallen_basis` reads `"linear"`; its numbers differ from the default. Any other deck
 raises `RuntimeError` naming the deck's route, e.g. `the linear Hallén basis
-is not implemented for this deck's route (tapered-wire) yet …` for a `GC` radius taper. Any other
+is not implemented for this deck's route (one-segment-section) yet …` for a straight run of
+one segment under 3 µm (a longer one is solved in three pieces, and in `"pulse"` raises a
+warning that names `hallen_basis="linear"`). Any other
 string raises `ValueError("unknown hallen_basis '<s>' (expected: pulse|linear)")`, and
 a string given with `solver="mpie"` raises `ValueError("hallen_basis applies to
 solver='hallen' only")`. The same keyword, with the same rules, is on `sweep_deck_str`

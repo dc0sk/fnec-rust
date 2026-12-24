@@ -33,10 +33,9 @@ mod common;
 const MPIE: &[&str] = &["--solver", "mpie"];
 const HALLEN: &[&str] = &["--solver", "hallen"];
 
-/// A U whose middle is one segment long, 20 m from the antenna: the one-segment run
-/// that sends the whole layout back to one term per path.
-const STUB: &str = "GW 9 3 20 0 5 20 0 5.5 .001\nGW 10 1 20 0 5.5 20.5 0 5.5 .001\n\
-                    GW 11 3 20.5 0 5.5 20.5 0 5 .001\n";
+/// The one-segment run that sends the whole layout back to one term per path, 20 m from
+/// the antenna: too short to be split (FND-504).
+const STUB: &str = common::STUB_JOG;
 
 #[derive(Debug)]
 struct Run {

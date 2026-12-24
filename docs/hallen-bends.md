@@ -140,7 +140,7 @@ current source (EX 4, solved as its unit gap and scaled — stage 5), or a plane
 wave (EX 1–3, a gap on every segment; stage 5, without `LD` loads); lumped `LD` loads are columns of the graph system and `TL`/`NT` networks are
 superposed over its unit-gap solves (both stage 5); contact with perfect ground is solved as the doubled
 image problem (a top-hat or folded monopole) — the H-shaped image of a top-hat
-converges with the MPIE, while nec2c has not settled on it (FND-191, FND-264); every straight section at least two segments. Anything else keeps the per-path fallback and its warning, which
+converges with the MPIE, while nec2c has not settled on it (FND-191, FND-264); every straight section at least two segments, which the split below gives it. Anything else keeps the per-path fallback and its warning, which
 names the one-segment run or the wire to split. (A one-segment run with its current
 carried unchanged across it was measured: 10.5 % off nec2c at 81 segments on a
 folded dipole's jumpers, against 0.9 % with two-segment jumpers — so it stays
@@ -162,12 +162,13 @@ Gate: `crates/nec_solver/tests/graph_nec2c.rs`.
 
 ## Still open (FND-162)
 
-- **A straight run only one segment long.** Its single row cannot fix two
-  constants, so the whole deck falls back to one term per path and its bends go
-  unmodelled: about 26 % off in the currents on a U whose middle wire is one
-  segment. Hallén warns on exactly these decks, driven or receive, through the same
-  predicate the layout uses (`hallen_leaves_a_bend_unmodelled`).
-- **Junction and loop decks outside the graph scope** — a one-segment section
+- **A straight run only one segment long** is closed by FND-504: its single row cannot
+  fix two constants, so `build_geometry` splits it in three, in both bases. What is left is
+  a run under 3 µm, whose thirds would be joined by the 1 µm tolerance: it stays whole, the
+  deck falls back to one term per path, its bends go unmodelled and Hallén warns
+  (`hallen_leaves_a_bend_unmodelled`). In the pulse basis a short run still reads far off,
+  now because of the step at each node (FND-512, FND-521), and warns.
+- **Junction and loop decks outside the graph scope** — a one-segment section under 3 µm
   (measured and
   kept refused; the warning names it). These keep the per-path fallback, are
   warned about, and are pointed to `--solver mpie` where it takes the deck.

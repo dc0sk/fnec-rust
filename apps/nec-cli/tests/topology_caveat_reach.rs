@@ -69,18 +69,19 @@ fn a_receiving_junction_on_pec_ground_is_not_captioned_unsupported() {
     }
 }
 
-/// A folded dipole with one-segment end jumpers, fed on a jumper: a closed loop
-/// FND-251 refuses on Hallén. The experimental pulse basis takes it, on the
+/// A folded dipole with one-segment end jumpers, fed on a jumper, and [`common::STUB_LOOP`]
+/// beside it, whose run is too short to split (FND-504): FND-251 refuses it on Hallén. The experimental pulse basis takes it, on the
 /// deck's own segments, and must carry both caveats, which say what it lacks.
 const FOLDED_ONE_SEGMENT_JUMPERS: &str = "GW 1 21 -5.25 0 0 5.25 0 0 .001\n\
     GW 2 1 5.25 0 0 5.25 0 .1 .001\nGW 3 21 5.25 0 .1 -5.25 0 .1 .001\n\
-    GW 4 1 -5.25 0 .1 -5.25 0 0 .001\nGE\nEX 0 2 1 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";
+    GW 4 1 -5.25 0 .1 -5.25 0 0 .001\n{STUB}GE\nEX 0 2 1 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";
 
 #[test]
 fn a_loop_hallen_refuses_carries_its_caveats_on_the_pulse_basis() {
+    let deck = &FOLDED_ONE_SEGMENT_JUMPERS.replace("{STUB}", common::STUB_LOOP);
     let (code, _, err) = run(
         &["--solver", "pulse", "--experimental-solver"],
-        FOLDED_ONE_SEGMENT_JUMPERS,
+        deck,
         "fnec-272-fold-pulse.nec",
     );
     assert_eq!(code, Some(0), "{err}");
@@ -90,11 +91,7 @@ fn a_loop_hallen_refuses_carries_its_caveats_on_the_pulse_basis() {
         "{err}"
     );
     // The control: the Hallén geometry refuses the same deck (FND-251).
-    let (code, _, err) = run(
-        &["--solver", "hallen"],
-        FOLDED_ONE_SEGMENT_JUMPERS,
-        "fnec-272-fold-hallen.nec",
-    );
+    let (code, _, err) = run(&["--solver", "hallen"], deck, "fnec-272-fold-hallen.nec");
     assert_eq!(code, Some(1), "{err}");
     assert!(err.contains("straight run one segment long"), "{err}");
 }

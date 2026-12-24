@@ -33,14 +33,13 @@ fn sinusoidal(deck: &std::path::Path) -> std::process::Output {
 }
 
 const T_JUNCTION: &str = "CE\nGW 1 21 0 0 0 0 0 5 .001\nGW 2 21 -5 0 5 0 0 5 .001\nGW 3 21 0 0 5 5 0 5 .001\nGE 0\nEX 0 1 5 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
-/// A T whose third arm is one segment long and then bends: the section graph
-/// declines it. Its Hallén route was the plain basis with an unsupported topology
-/// (warned there), not a path route, and the refusal had to cover that half too.
-/// The geometry now refuses it before any route is chosen (FND-251), so it is
-/// refused on every solver, by that refusal. (With a free tip the arm is refined
-/// into thirds, FND-227, and the graph takes it: the half this was written for
-/// needs the bend.)
+/// A T whose third arm is one segment long and then bends. The shared geometry splits the
+/// run (FND-504), which leaves the deck a junction: refused here by the solver's own
+/// sentence, as the L with a one-segment jog below is. A grounded riser one segment long is refused
+/// for its contact (FND-082). This solver never answers a deck with such a run.
 const T_ONE_SEGMENT_ARM: &str = "CE\nGW 1 21 0 0 0 0 0 5 .001\nGW 2 21 -5 0 5 0 0 5 .001\nGW 3 1 0 0 5 0.5 0 5 .001\nGW 4 5 0.5 0 5 0.5 0 5.5 .001\nGE 0\nEX 0 1 5 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
+const ONE_SEGMENT_JOG: &str = "CE\nGW 1 21 0 0 0 0 0 5 .001\nGW 2 1 0 0 5 .4 0 5 .001\nGW 3 21 .4 0 5 .4 0 10 .001\nGE 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
+const ONE_SEGMENT_RISER: &str = "CE\nGW 1 1 0 0 0 0 0 .5 .001\nGW 2 10 0 0 .5 4.8 0 .5 .001\nGE 1\nGN 1\nEX 0 1 1 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
 const SQUARE_LOOP: &str = "CE\nGW 1 11 0 0 0 5 0 0 .001\nGW 2 11 5 0 0 5 5 0 .001\nGW 3 11 5 5 0 0 5 0 .001\nGW 4 11 0 5 0 0 0 0 .001\nGE 0\nEX 0 1 6 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
 
 #[test]
@@ -51,11 +50,31 @@ fn bent_split_junction_and_loop_decks_are_refused_by_name() {
     ));
     let t = tmp("t.nec", T_JUNCTION);
     let ring = tmp("loop.nec", SQUARE_LOOP);
-    let stub = tmp("t1.nec", T_ONE_SEGMENT_ARM);
+    let arm = tmp("t1.nec", T_ONE_SEGMENT_ARM);
+    let jog = tmp("jog.nec", ONE_SEGMENT_JOG);
+    let riser = tmp("riser.nec", ONE_SEGMENT_RISER);
+    let r = sinusoidal(riser.path());
+    assert!(!r.status.success(), "one-segment riser: answered");
+    let e = String::from_utf8_lossy(&r.stderr);
+    assert!(
+        e.contains("wires touching the ground"),
+        "one-segment riser: {e}"
+    );
+    // One the geometry itself refuses, on every Hallén-family solver (FND-251): a T whose
+    // run is too short to split, beside a dipole this solver would take.
+    let stub = tmp(
+        "stub.nec",
+        &format!(
+            "CE\nGW 1 21 0 0 -5 0 0 5 .001\n{}GE 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n",
+            common::STUB_TEE
+        ),
+    );
     for (label, path) in [
         ("split-V", split_v.as_path()),
         ("T junction", t.path()),
         ("square loop", ring.path()),
+        ("T with a one-segment arm", arm.path()),
+        ("one-segment jog", jog.path()),
     ] {
         let out = sinusoidal(path);
         let stderr = String::from_utf8_lossy(&out.stderr);
@@ -73,11 +92,11 @@ fn bent_split_junction_and_loop_decks_are_refused_by_name() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         !out.status.success() && !String::from_utf8_lossy(&out.stdout).contains("FEEDPOINTS"),
-        "T with a one-segment arm: --solver sinusoidal answered it:\n{stderr}"
+        "T with an unsplit run: --solver sinusoidal answered it:\n{stderr}"
     );
     assert!(
-        stderr.contains("three or more wires meet") && stderr.contains("(tag 3 segment 1)"),
-        "T with a one-segment arm: refused without naming why:\n{stderr}"
+        stderr.contains("three or more wires meet") && stderr.contains("(tag 93 segment 1)"),
+        "T with an unsplit run: refused without naming why:\n{stderr}"
     );
 }
 

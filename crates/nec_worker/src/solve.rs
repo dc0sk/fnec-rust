@@ -315,7 +315,7 @@ mod tests {
     /// FND-504: `"hallen"` is the pulse basis and says so; `"hallen-linear"`
     /// reaches the session, which solves separate conductors in the linear basis (PR 6,
     /// bent ones PR 8, several PR 9c), their loads included (PR 7), and refuses a one-segment
-    /// piece by route, its sentence verbatim; any other string
+    /// piece too short to split by route, its sentence verbatim; any other string
     /// is refused before the deck is read.
     #[test]
     fn the_basis_string_is_parsed_and_linear_is_decided_by_route() {
@@ -344,10 +344,11 @@ mod tests {
         let p = solve_deck_at_frequency(pair, 14.0e6, "hallen-linear").expect("an array solves");
         assert_eq!(p.hallen_basis, "linear");
         assert!((p.impedance_re - lin.impedance_re).abs() > 10.0, "{p:?}");
-        // A straight piece of one segment between two bends is refused by its route.
+        // A straight piece of one segment between two bends, too short to be solved in
+        // three, is refused by its route.
         let single = pair.replace(
-            "GW 2 21 2 0 -5.282 2 0 5.282 0.001",
-            "GW 2 1 0 0 5.282 0.5 0 5.282 0.001\nGW 3 5 0.5 0 5.282 0.5 0 3.0 0.001",
+            "GW 2 21 2 0 -5.282 2 0 5.282 0.001\n",
+            crate::unsplit_runs::STUB_JOG,
         );
         match solve_deck_at_frequency(&single, 14.0e6, "hallen-linear") {
             Err(SolveError::UnsupportedConfig(m)) => assert_eq!(
@@ -391,7 +392,7 @@ mod tests {
 
     /// So it does over a perfect ground, 6 m up (PR 9i). The missing reference of a loop or a
     /// radius step is the controller's to say, as every caveat read from the deck is
-    /// (`the_controller_labels_what_linear_has_no_reference_for` in the CLI).
+    /// (`the_controller_labels_what_has_no_reference` in the CLI).
     #[test]
     fn a_nearly_singular_linear_solve_over_the_ground_is_among_the_warnings() {
         let bar = "CE\nGW 1 90 4.63621222 0 3.32328162 0 0 6 0.001\n\
@@ -577,7 +578,8 @@ fn solve_inner(
     let segs = build_geometry(&deck).map_err(|e| match e {
         // Well-formed deck, supported geometry, simply too big — a different
         // remedy from "this config is not supported", so a different code.
-        nec_solver::GeometryError::SegmentBudgetExceeded { .. } => {
+        nec_solver::GeometryError::SegmentBudgetExceeded { .. }
+        | nec_solver::GeometryError::RunSplitExceedsBudget { .. } => {
             SolveError::ResourceExhausted(e.to_string())
         }
         other => SolveError::GeometryError(other.to_string()),

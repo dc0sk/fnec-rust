@@ -585,9 +585,9 @@ pub enum ErrorCode {
 }
 
 /// The mesh this build solves on, as a worker reports it in [`TaskResult::Ok`]:
-/// free wire ends split into thirds (FND-227). Change it whenever the mesh a deck
+/// free wire ends (FND-227) and straight runs one segment long split into thirds. Change it whenever the mesh a deck
 /// builds changes, so a mixed-version pool refuses rather than blends.
-pub const MESH: &str = "free-end-thirds";
+pub const MESH: &str = "end-and-run-thirds";
 
 /// A result emitted by the worker for a completed (or failed) task.
 #[derive(Debug, Serialize, Deserialize)]

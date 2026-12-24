@@ -1487,6 +1487,7 @@
         "diag",
         "short-tip",
         "short-tip",
+        "warning: the pulse basis solves these radius ste",
         "xq"
       ],
       "value": [
@@ -1499,6 +1500,7 @@
       "scope": "in",
       "stderr": [
         "diag",
+        "warning: the pulse basis solves these radius ste",
         "xq"
       ],
       "value": [

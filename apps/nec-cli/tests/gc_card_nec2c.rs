@@ -15,9 +15,13 @@
 //! radii). Every centre-fed fixture is blind to the direction of the taper (the
 //! reversed taper is the mirror antenna), so `a_reversed_taper_is_not_the_taper`
 //! feeds off centre, where nec2c's two directions are 11 % and 760 % apart.
+use nec_solver::{ground_model_from_deck, GroundModel, Segment};
 use std::process::Command;
 
 mod common;
+#[path = "../../../crates/nec_solver/tests/support/f15_like.rs"]
+#[allow(dead_code)]
+mod f15_like;
 
 /// `fnec` on `deck` with `args`: Ok((feedpoint Z, stderr)) or Err(stderr).
 fn fnec(deck: &str, args: &[&str]) -> Result<((f64, f64), String), String> {
@@ -47,8 +51,15 @@ fn fnec(deck: &str, args: &[&str]) -> Result<((f64, f64), String), String> {
 
 const HALLEN: &[&str] = &["--solver", "hallen"];
 const MPIE: &[&str] = &["--solver", "mpie"];
+const LINEAR: &[&str] = &["--solver", "hallen", "--hallen-basis", "linear"];
 
 fn solve(deck: &str, args: &[&str]) -> (f64, f64) {
+    if args.contains(&"linear") {
+        let d = nec_parser::parse(deck).expect("parses").deck;
+        let segs: Vec<Segment> = nec_solver::build_geometry(&d).expect("geometry");
+        let ground: GroundModel = ground_model_from_deck(&d);
+        f15_like::assert_not_family_like(&d, &segs, &ground, 29.9e6);
+    }
     fnec(deck, args)
         .unwrap_or_else(|e| panic!("{deck}\nwas refused: {e}"))
         .0
@@ -76,6 +87,13 @@ fn gc(ns: u32, rdel: f64, r1: f64, r2: f64) -> String {
 
 /// The same wire written out as nec2c's `wire` makes it: one GW per segment.
 fn twin(ns: u32, rdel: f64, r1: f64, r2: f64) -> String {
+    sections(ns, rdel, r1, r2, 1)
+}
+
+/// [`twin`] with `k` segments in each of its `ns` sections, on tag 1 throughout: the
+/// same stepped wire, finer. Fed at the middle of section `f` by segment
+/// `(f - 1) * k + (k + 1) / 2`.
+fn sections(ns: u32, rdel: f64, r1: f64, r2: f64, k: u32) -> String {
     let (p1, p2) = ([0.0, 0.0, -2.5], [0.0, 0.0, 2.5]);
     let mut d: [f64; 3] = std::array::from_fn(|k| p2[k] - p1[k]);
     let (mut delz, rd) = if (rdel - 1.0f64).abs() >= 1e-6 {
@@ -95,7 +113,7 @@ fn twin(ns: u32, rdel: f64, r1: f64, r2: f64) -> String {
             e = p2;
         }
         lines.push(format!(
-            "GW 1 1 {} {} {} {} {} {} {rad}",
+            "GW 1 {k} {} {} {} {} {} {} {rad}",
             s[0], s[1], s[2], e[0], e[1], e[2]
         ));
         delz *= rd;
@@ -139,9 +157,19 @@ fn approaches(
 const NEC2C_RADIUS: [(f64, f64); 3] = [(79.247, 41.920), (79.655, 42.156), (79.859, 42.174)];
 const NEC2C_LENGTH: [(f64, f64); 3] = [(146.99, 63.828), (149.15, 64.761), (150.10, 65.227)];
 /// The caps, percent of |Z|: the distance measured on 2026-12-05 (main d7be18b)
-/// times about 1.3, rounded up, floor 0.3 %. Hallen radius 3.01 / 1.08 / 0.06;
-/// Hallen length 4.09 / 1.94 / 0.98; MPIE length 2.22 / 0.83 / 0.61.
+/// times about 1.3, rounded up, floor 0.3 %. Hallen radius 3.01 / 1.08 / 0.06, before
+/// each step was a node (FND-504); Hallen length 4.09 / 1.94 / 0.98; MPIE length
+/// 2.22 / 0.83 / 0.61.
 const CAPS_RADIUS_HALLEN: [f64; 3] = [4.0, 1.5, 0.3];
+/// The radius taper in the linear basis against [`REFINED_RADIUS`]: the caps above, but
+/// at 189 pieces the 63's 1.5 % in place of 0.3 %. The refined value itself still moves by
+/// 0.2 % from 3 to 9 pieces a section, and the MPIE's is 0.4 % from linear's, so 0.3 % is
+/// tighter than the reference is known. Measured 1.11 / 0.73 / 0.45 %.
+const CAPS_RADIUS_LINEAR: [f64; 3] = [4.0, 1.5, 1.5];
+/// The radius taper's 189 sections with 9 pieces each in fnec's OWN linear basis: no
+/// outside reference exists. nec2c has not settled on a radius step (FND-252). At 27 a
+/// section fnec refuses the deck (0.98 radii a piece).
+const REFINED_RADIUS: (f64, f64) = (80.243202, 43.881413);
 const CAPS_LENGTH_HALLEN: [f64; 3] = [5.5, 2.6, 1.3];
 const CAPS_LENGTH_MPIE: [f64; 3] = [3.0, 1.2, 0.9];
 
@@ -184,38 +212,86 @@ const MESHES: [(u32, f64, u32); 3] = [(21, 1.0, 11), (63, 3.0, 32), (189, 9.0, 9
 
 /// A radius taper, 0.5 → 2 mm, centre-fed: nec2c 79.247 + j41.920 at 21
 /// segments for the GC deck and its twin alike, 79.655 + j42.156 at 63,
-/// 79.859 + j42.174 at 189. Hallén 79.118 + j39.223, 79.635 + j41.186, 79.881 +
-/// j42.123.
-/// (A uniform 1 mm wire converges the same way: nec2c 79.647 + j42.268 at 189,
-/// Hallén 79.609 + j41.630.) The MPIE, each segment its own radius, 78.842 +
-/// j41.719, 79.485 + j42.738, 79.803 + j43.121. That the three agree says little
-/// about tapers: this one is thin below the feed and thick above, and the two
-/// arms' errors cancel — a taper symmetric about the feed separates them, and
-/// there nec2c is no reference (`mpie_mixed_radii.rs`, FND-252). Hallén warns.
-/// Hallén is banded against nec2c at each mesh (3.01, 1.08, 0.06 % measured); the
-/// MPIE is NOT: its distance to nec2c is 0.50, 0.67, 1.05 % and grows with the
-/// mesh, which is FND-252's radius-change territory, not a defect here.
+/// 79.859 + j42.174 at 189. The MPIE, each segment its own radius, 78.842 +
+/// j41.719, 79.485 + j42.738, 79.803 + j43.121.
+///
+/// Every piece is a straight run between two radius steps, and each step is a node of
+/// the Hallén solve since FND-504. Pulse then reads 79.208 + j39.638, 79.723 + j41.800,
+/// 79.956 + j42.771 (before, with one homogeneous solution over the whole wire, 79.118 +
+/// j39.223, 79.635 + j41.186, 79.881 + j42.123: 0.06 % from nec2c at 189, by chance).
+/// The first two are banded against nec2c at the same mesh (2.55, 0.40 %). The third is
+/// 0.67 % from a value nec2c has not settled on, and is a regression pin.
+///
+/// Accuracy is judged in the linear basis, against fnec's own refined value
+/// ([`REFINED_RADIUS`]): 79.905 + j42.922, 80.023 + j43.250, 80.109 + j43.490, each
+/// nearer than the last.
 #[test]
-fn a_radius_taper_is_its_twin_and_approaches_nec2c() {
-    for args in [HALLEN, MPIE] {
+fn a_radius_taper_is_its_twin_and_approaches_its_refined_value() {
+    for args in [HALLEN, LINEAR, MPIE] {
         same(
             solve(&deck(&gc(21, 1.0, 0.0005, 0.002), 11), args),
             solve(&deck(&twin(21, 1.0, 0.0005, 0.002), 11), args),
             &format!("radius taper vs its twin, {args:?}"),
         );
     }
-    let zs: Vec<(f64, f64)> = MESHES
-        .iter()
-        .map(|&(ns, _, feed)| solve(&deck(&gc(ns, 1.0, 0.0005, 0.002), feed), HALLEN))
-        .collect();
-    approaches(&zs, &NEC2C_RADIUS, CAPS_RADIUS_HALLEN, "radius taper").unwrap();
-    let (_, stderr) = fnec(&deck(&gc(21, 1.0, 0.0005, 0.002), 11), MPIE).expect("solves");
-    assert!(!stderr.contains("radius"), "{stderr}");
-    let (_, stderr) = fnec(&deck(&gc(21, 1.0, 0.0005, 0.002), 11), HALLEN).expect("solves");
-    assert!(
-        stderr.contains("tapers in radius along its length") && stderr.contains("--solver mpie"),
-        "{stderr}"
-    );
+    let series = |args: &[&str]| -> Vec<(f64, f64)> {
+        MESHES
+            .iter()
+            .map(|&(ns, _, feed)| solve(&deck(&gc(ns, 1.0, 0.0005, 0.002), feed), args))
+            .collect()
+    };
+    let pulse = series(HALLEN);
+    for i in [0, 1] {
+        let (n, cap) = (NEC2C_RADIUS[i], CAPS_RADIUS_HALLEN[i]);
+        let pct = 100.0 * dist(pulse[i], n) / n.0.hypot(n.1);
+        assert!(pct <= cap, "{:?} is {pct:.2} % from nec2c {n:?}", pulse[i]);
+    }
+    // No accuracy claim: what each basis prints at 189 segments.
+    assert!(dist(pulse[2], (79.955969, 42.771117)) < 1e-4, "{pulse:?}");
+    let linear = series(LINEAR);
+    assert!(dist(linear[2], (80.108688, 43.490348)) < 1e-4, "{linear:?}");
+    approaches(
+        &linear,
+        &[REFINED_RADIUS; 3],
+        CAPS_RADIUS_LINEAR,
+        "radius taper, linear",
+    )
+    .unwrap();
+    // 21 sections of 27 pieces: the two bases settle on one value, 0.36 Ω apart, and the
+    // MPIE's on the same sections is 79.993 + j43.457, 0.4 % from linear's.
+    let fine = deck(&sections(21, 1.0, 0.0005, 0.002, 27), 10 * 27 + 14);
+    let (p, l) = (solve(&fine, HALLEN), solve(&fine, LINEAR));
+    assert!(dist(p, l) < 0.5, "refined: pulse {p:?}, linear {l:?}");
+    assert!(dist(l, (80.169, 43.785)) < 2e-3, "{l:?}");
+    // The two spellings carry the same caveats, and none says the step is not modelled.
+    for args in [HALLEN, LINEAR, MPIE] {
+        let lines = |g: String| -> Vec<String> {
+            let (_, stderr) = fnec(&deck(&g, 11), args).expect("solves");
+            assert!(!stderr.contains("tapers in radius along"), "{stderr}");
+            let warnings = stderr.lines().filter(|l| l.starts_with("warning"));
+            warnings.map(String::from).collect()
+        };
+        assert_eq!(
+            lines(gc(21, 1.0, 0.0005, 0.002)),
+            lines(twin(21, 1.0, 0.0005, 0.002))
+        );
+    }
+}
+
+/// The MPIE solves the deck's own segments: its `GC` answers are what they were before
+/// the Hallén geometry took the pieces apart (main cfdae707, every printed digit).
+#[test]
+fn the_mpie_reads_a_taper_as_it_did() {
+    for (ns, rdel, r1, r2, feed, want) in [
+        (21, 1.0, 0.0005, 0.002, 11, (78.842413, 41.718814)),
+        (21, 1.1, 0.002, 0.002, 11, (144.538184, 61.250187)),
+        (21, 1.05, 0.0005, 0.002, 11, (94.500953, 38.858789)),
+        (21, 1.0, 0.0005, 0.002, 6, (159.909563, 70.432000)),
+        (63, 1.0, 0.0005, 0.002, 32, (79.484871, 42.738343)),
+    ] {
+        let z = solve(&deck(&gc(ns, rdel, r1, r2), feed), MPIE);
+        assert!(dist(z, want) < 2e-6, "{ns} {rdel}: {z:?} vs {want:?}");
+    }
 }
 
 /// A length taper, RDEL 1.1 at 21 segments, 2 mm: nec2c 146.99 + j63.828 at 21
@@ -257,9 +333,14 @@ fn a_length_taper_is_its_twin_and_approaches_nec2c() {
 
 /// Both at once (RDEL 1.05, 0.5 → 2 mm; nec2c 95.595 + j44.110 for the GC deck
 /// and its twin alike), and the cards compose as nec2c composes them: GS scales a
-/// taper, its radii included. Hallén at 21 segments is 0.11 % from nec2c's figure
-/// (cap 1.5 %; the radii reversed would be 4.5 % away, so this is a second
-/// direction check). The MPIE is held to its twin only: with RDEL 1.05 the centre
+/// taper, its radii included. nec2c has not settled here: its 21 sections cut in 27 read
+/// 97.09 + j48.02 and still move. So the linear basis is judged against its OWN refined
+/// value, 96.360 + j41.354 (the MPIE's on the same sections: 96.123 + j40.989, 0.4 % off):
+/// 95.966 + j40.331, 1.0 % (cap 1.5 %, as before; the radii reversed are 14 % away, so
+/// this is a second direction check). Pulse reads 94.786 + j36.167, 5.2 % from that value,
+/// and is a regression pin, no accuracy claim; refined it reads 96.211 + j40.919, 0.46 Ω
+/// from linear. (Before FND-504 its 21 pieces read 95.624 + j44.225, 0.11 % from
+/// nec2c's 21 and 2.9 % from the refined value.) The MPIE is held to its twin only: with RDEL 1.05 the centre
 /// index is 37 % along the wire, the radius profile is not symmetric about the
 /// feed, and the MPIE sits 5.1 % from nec2c (94.498 + j38.817 against 95.595 +
 /// j44.110) with the sign following the radius direction — nec2c is no
@@ -276,11 +357,16 @@ fn both_tapers_at_once_and_a_scaled_taper() {
         solve(&deck(&twin(21, 1.05, 0.0005, 0.002), 11), MPIE),
         "length and radius taper vs its twin, MPIE",
     );
-    let z = solve(&deck(&gc(21, 1.05, 0.0005, 0.002), 11), HALLEN);
+    let fine = deck(&sections(21, 1.05, 0.0005, 0.002, 27), 10 * 27 + 14);
+    let (p, l) = (solve(&fine, HALLEN), solve(&fine, LINEAR));
+    assert!(dist(p, l) < 0.5, "refined: pulse {p:?}, linear {l:?}");
+    let z = solve(&deck(&gc(21, 1.05, 0.0005, 0.002), 11), LINEAR);
     assert!(
-        100.0 * dist(z, (95.595, 44.110)) / 95.595f64.hypot(44.110) <= 1.5,
-        "both tapers, Hallén {z:?} vs nec2c 95.595 + j44.110"
+        100.0 * dist(z, l) / l.0.hypot(l.1) <= 1.5,
+        "both tapers, linear {z:?} vs refined {l:?}"
     );
+    let z = solve(&deck(&gc(21, 1.05, 0.0005, 0.002), 11), HALLEN);
+    assert!(dist(z, (94.786406, 36.167155)) < 1e-4, "pulse {z:?}");
     same(
         solve(
             &deck(

@@ -250,7 +250,7 @@ fn delta_on_ground(tags: [u32; 3]) -> String {
 
 /// The ledger's stepped element on one tag is the element the graph route solves:
 /// within 3.5 Ω in R and 6 Ω in X of nec2c's Leeson-equivalent value, within 1.5 Ω
-/// of the MPIE, and silent. Before: 78.697 + j36.840 and the taper caveat.
+/// of the MPIE, with no caveat that a step is left out. Before: 78.697 + j36.840 and the taper caveat.
 #[test]
 fn a_stepped_element_on_one_tag_is_its_leeson_equivalent() {
     let deck = stepped([1, 1, 1], "1 31");
@@ -263,9 +263,10 @@ fn a_stepped_element_on_one_tag_is_its_leeson_equivalent() {
     );
     let m = solve(&deck, MPIE);
     assert!(dist(h.z, m.z) < 1.5, "Hallén {:?} vs MPIE {:?}", h.z, m.z);
+    let label = "but no trusted reference value exists for radius steps";
     assert!(
-        !h.stderr.contains("radius"),
-        "a step solved on the graph needs no radius caveat: {}",
+        h.stderr.matches(label).count() == 1 && !h.stderr.contains("FND-252"),
+        "a step solved on the graph needs no caveat that it is left out: {}",
         h.stderr
     );
 }
@@ -372,9 +373,10 @@ fn a_folded_dipole_on_one_tag_is_solved_and_cautioned_as_on_four() {
 }
 
 /// An octagon of two segments a side: one tag is the loop (before: 0.351 + j150.2,
-/// a tenth of nec2c's R and silent), and one segment a side is REFUSED on every
-/// numbering, as the distinct-tag deck always was (before: one tag answered
-/// 0.1845 + j147.3 with no warning — some decks that returned a number are refused).
+/// a tenth of nec2c's R and silent), and so is one segment a side, on every numbering
+/// (before FND-335 one tag answered 0.1845 + j147.3 with no warning; from then until each
+/// side was split, FND-504, all were refused): nec2c 0.0177 + j193.67. A loop the geometry
+/// still refuses, its one-segment run too short to split, is refused on every numbering.
 #[test]
 fn an_octagon_on_one_tag_is_the_loop_or_is_refused() {
     let nec2c = (0.017828, 192.68);
@@ -391,15 +393,33 @@ fn an_octagon_on_one_tag_is_the_loop_or_is_refused() {
             r.z
         );
     }
+    let one_a_side = (0.0177, 193.67);
     for deck in [
         octagon(0.16, 1, 0, 1),
         octagon(0.16, 1, 1, 1),
         octagon(0.16, 1, 0, 0),
     ] {
-        let e = fnec(&deck, HALLEN).expect_err("a loop with a one-segment side is refused");
+        let r = solve(&deck, HALLEN);
+        assert!(r.z.0 < 0.1 && r.z.0 > 0.0, "R {:?}", r.z);
+        assert!(
+            (r.z.1 - one_a_side.1).abs() < 5.0,
+            "{:?} vs nec2c {one_a_side:?}",
+            r.z
+        );
+    }
+    for tag in ["GW 91 ", "GW 1 ", "GW 0 "] {
+        let mut stub = common::STUB_LOOP.to_string();
+        for own in ["GW 91 ", "GW 92 ", "GW 93 ", "GW 94 "] {
+            stub = stub.replace(own, tag);
+        }
+        let deck = format!(
+            "CE\nGW 5 21 0 0 -2.5 0 0 2.5 .001\n{stub}GE 0\nEX 0 5 11 0 1 0\n\
+             FR 0 1 0 0 29.9 0\nEN\n"
+        );
+        let e = fnec(&deck, HALLEN).expect_err("a loop with an unsplit run is refused");
         assert!(
             e.contains("closed loop with a straight run one segment long"),
-            "{e}"
+            "{tag}: {e}"
         );
     }
 }

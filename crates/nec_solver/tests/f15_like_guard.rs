@@ -302,7 +302,7 @@ fn every_deck_the_spec_clears_passes() {
     pass("the identity deck", identity, hz);
     // DL, both feeds: the rule does not count the feed.
     pass("DL", chain(&planar(&[0.42, 0.28], &[35.0]), 21), hz);
-    // The corpus deck with a one-segment section, which the linear basis refuses.
+    // The corpus deck with a run one segment long, which the solve splits.
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../corpus/u-one-segment-negative-r-freesp.nec"

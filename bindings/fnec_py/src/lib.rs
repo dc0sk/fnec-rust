@@ -58,6 +58,7 @@ fn py_solver_context(
         mpie_remedy: PY_MPIE_REMEDY,
         // The bindings have no Sommerfeld option, so their caveats name none (FND-217).
         sommerfeld_remedy: None,
+        linear_remedy: Some("pass hallen_basis=\"linear\""),
         // The bindings' loads are the deck's own; the negative-resistance sites
         // describe them with `with_loads` (FND-209).
         loads: nec_solver::validate::RunLoads::NONE,

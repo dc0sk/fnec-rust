@@ -264,12 +264,23 @@ pub(crate) fn has_tapered_section(segs: &[Segment], graph: &SectionGraph) -> boo
 /// a grounded deck's own segments, where [`linear_paths`] sees the doubled structure's: a
 /// one-piece riser and its image are one section of two pieces there (PR 9 spec §15.9).
 pub(crate) fn has_single_piece_section(segs: &[Segment]) -> bool {
+    !single_piece_sections(segs).is_empty()
+}
+
+/// The pieces of `segs` that are a straight section of a conductor path by themselves,
+/// as segment indices; none where the wires do not decompose into paths.
+pub(crate) fn single_piece_sections(segs: &[Segment]) -> Vec<usize> {
     crate::geometry::build_conductor_paths(segs)
         .unwrap_or_default()
         .iter()
-        .any(|p| {
-            !crate::hallen_session::sections_fit(&crate::hallen_session::section_starts(segs, p))
+        .flat_map(|p| {
+            crate::hallen_session::section_starts(segs, p)
+                .windows(2)
+                .filter(|w| w[1] - w[0] < 2)
+                .map(|w| p.segs[w[0]])
+                .collect::<Vec<_>>()
         })
+        .collect()
 }
 
 /// The site at position `i`'s midpoint (`side` 0), entry (−1) or exit (+1) on conductor

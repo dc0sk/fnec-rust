@@ -92,10 +92,8 @@ const BENT_DIPOLE_FED_AWAY: &str =
 const TEE_JUNCTION_FED: &str =
     "GW 1 13 0 0 0 5.282 0 0 0.001\nGW 2 13 0 0 0 -5.282 0 0 0.001\nGW 3 13 0 0 0 0 0 5.282 0.001\nGE 0\nEX 0 1 1 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";
 
-// The same T with a stem one segment long, which the section graph refuses, so the
-// Hallén solve refuses the deck (FND-251). The one-segment stem sits between the
-// junction and a bend: a free-end one-segment arm is refined into thirds (FND-227)
-// and the graph takes it.
+// The same T with a stem one segment long between the junction and a bend: refused from
+// FND-251 on, solved since the run is split (FND-504).
 const TEE_ONE_SEGMENT_STEM_FED: &str =
     "GW 1 13 0 0 0 5.282 0 0 0.001\nGW 2 13 0 0 0 -5.282 0 0 0.001\nGW 3 1 0 0 0 0 0 0.5 0.001\nGW 4 5 0 0 0.5 0.5 0 0.5 0.001\nGE 0\nEX 0 1 1 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";
 
@@ -172,14 +170,41 @@ fn degree3_tee_junction_fed_now_solves() {
     );
 }
 
+/// A dipole with `stub` beside it, a small T or loop the section graph refuses.
+fn beside(stub: &str) -> String {
+    format!(
+        "GW 1 21 0 0 -5.282 0 0 5.282 0.001\n{stub}GE 0\nEX 0 1 11 0 1.0 0.0\n\
+         FR 0 1 0 0 14.2 0.0\nEN\n"
+    )
+}
+
+/// The T and the loop with a run one segment long, refused until the run was split
+/// (FND-504), solve near nec2c 1.3.1 at nine times their mesh: 81.304 + j45.818 and
+/// 109.42 − j146.03 Ω (at their own: 80.764 + j45.253, 112.99 − j140.90). The bounds are
+/// the T's and the loop's own above, 2 and 3 Ω on R.
+#[test]
+fn a_junction_and_a_loop_with_a_one_segment_run_solve() {
+    for (name, deck, nec2c, bound) in [
+        ("tee-one-seg", TEE_ONE_SEGMENT_STEM_FED, 81.304, 2.0),
+        ("loop-one-seg", SQUARE_LOOP_ONE_SEGMENT_SIDE, 109.42, 3.0),
+    ] {
+        let (stdout, stderr, status) = run(deck, name);
+        assert!(status.success(), "{name}: {stderr}");
+        assert!(!stderr.contains("one segment long"), "{name}: {stderr}");
+        let r = feedpoint_r(&stdout);
+        assert!((r - nec2c).abs() < bound, "{name}: {r} against {nec2c}");
+    }
+}
+
 #[test]
 fn degree3_tee_junction_the_graph_refuses_is_refused() {
-    // The one-segment stem would send it back to the per-wire basis, which has no
+    // A T whose one-segment run is too short to split (FND-504). It would send the deck back to the per-wire basis, which has no
     // reliable answer for a junction (FND-251), so the deck is refused, naming the
     // junction, the run and the edit, and the MPIE, which takes this deck. The
     // negative control is `degree3_tee_junction_fed_now_solves`: the same T with a
     // 13-segment stem solves.
-    let (stdout, stderr, status) = run(TEE_ONE_SEGMENT_STEM_FED, "tee-one-seg");
+    let deck = &beside(common::STUB_TEE);
+    let (stdout, stderr, status) = run(deck, "tee-one-seg");
     assert!(
         !status.success(),
         "a T the section graph refuses must not solve; stderr:\n{stderr}"
@@ -190,7 +215,7 @@ fn degree3_tee_junction_the_graph_refuses_is_refused() {
     );
     for want in [
         "a junction where three or more wires meet",
-        "(tag 3 segment 1)",
+        "(tag 93 segment 1)",
         "at least two segments",
         "--solver mpie",
     ] {
@@ -200,7 +225,7 @@ fn degree3_tee_junction_the_graph_refuses_is_refused() {
         );
     }
     // The remedy it names is one the run can take.
-    let (mpie_out, mpie_err, mpie_status) = run_on(TEE_ONE_SEGMENT_STEM_FED, "tee-one-seg", "mpie");
+    let (mpie_out, mpie_err, mpie_status) = run_on(deck, "tee-one-seg", "mpie");
     assert!(
         mpie_status.success() && feedpoint_r(&mpie_out) > 0.0,
         "the MPIE the refusal names must solve the deck; stderr:\n{mpie_err}"
@@ -217,8 +242,8 @@ fn degree3_tee_junction_the_graph_refuses_is_refused() {
 const SQUARE_LOOP_FED_MIDWIRE: &str =
     "GW 1 11 -2.639 0 0 2.639 0 0 0.001\nGW 2 11 2.639 0 0 2.639 0 5.278 0.001\nGW 3 11 2.639 0 5.278 -2.639 0 5.278 0.001\nGW 4 11 -2.639 0 5.278 -2.639 0 0 0.001\nGE 0\nEX 0 1 6 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";
 
-// The same loop with one side one segment long, which the section graph refuses,
-// so the Hallén solve refuses the deck (FND-251).
+// The same loop with one side one segment long: refused from FND-251 on, solved since
+// the run is split (FND-504).
 const SQUARE_LOOP_ONE_SEGMENT_SIDE: &str =
     "GW 1 11 -2.639 0 0 2.639 0 0 0.001\nGW 2 1 2.639 0 0 2.639 0 5.278 0.001\nGW 3 11 2.639 0 5.278 -2.639 0 5.278 0.001\nGW 4 11 -2.639 0 5.278 -2.639 0 0 0.001\nGE 0\nEX 0 1 6 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";
 
@@ -242,7 +267,8 @@ fn closed_loop_the_graph_refuses_is_refused() {
     // and on no junction (FND-251). Its stderr alone cannot tell a refusal from the
     // warning it replaced — both name the loop and `--solver mpie` — so the exit
     // status and the missing report decide. Negative control: `closed_loop_now_solves`.
-    let (stdout, stderr, status) = run(SQUARE_LOOP_ONE_SEGMENT_SIDE, "square-loop-one-seg");
+    let deck = &beside(common::STUB_LOOP);
+    let (stdout, stderr, status) = run(deck, "square-loop-one-seg");
     assert!(
         !status.success(),
         "a loop the section graph refuses must not solve; stderr:\n{stderr}"
@@ -253,7 +279,7 @@ fn closed_loop_the_graph_refuses_is_refused() {
     );
     for want in [
         "a closed loop",
-        "(tag 2 segment 1)",
+        "(tag 94 segment 1)",
         "at least two segments",
         "--solver mpie",
     ] {
@@ -263,8 +289,7 @@ fn closed_loop_the_graph_refuses_is_refused() {
         );
     }
     // The remedy it names is one the run can take.
-    let (mpie_out, mpie_err, mpie_status) =
-        run_on(SQUARE_LOOP_ONE_SEGMENT_SIDE, "square-loop-one-seg", "mpie");
+    let (mpie_out, mpie_err, mpie_status) = run_on(deck, "square-loop-one-seg", "mpie");
     assert!(
         mpie_status.success() && feedpoint_r(&mpie_out) > 0.0,
         "the MPIE the refusal names must solve the deck; stderr:\n{mpie_err}"
@@ -289,24 +314,12 @@ FR 0 1 0 0 100 0
 EN
 ";
 
-/// A U whose middle run is one segment long: two 90° bends, which are wire
-/// junctions to the negative-resistance cause (`has_wire_junction`), and which the
-/// Hallén solve leaves unmodelled, solving to a negative resistance (Re Z = −2.113 Ω;
-/// nec2c +2.36). It was a Y with a one-segment arm until FND-251 refused every loop
-/// or junction the section graph cannot take — no deck it takes was found with a
-/// negative resistance — and a stem-fed Y with three 11-segment arms before the
-/// section graph solved that.
-const JUNCTION_NEGATIVE_R: &str = "\
-CM U with a one-segment middle
-CE
-GW 1 10 0 0 0.5 0 0 0 .001
-GW 2 1 0 0 0 0.1 0 0 .001
-GW 3 10 0.1 0 0 0.1 0 0.5 .001
-GE 0
-EX 0 1 5 0 1 0
-FR 0 1 0 0 100 0
-EN
-";
+/// An L cut far too coarsely, wrong on purpose (its header says so): the 90° bend is a
+/// wire junction to the negative-resistance cause (`has_wire_junction`), and the pulse
+/// basis answers Re Z = −276.6 Ω where nec2c reads +297.4. It was a U whose middle run is
+/// one segment long until the solve split such a run (FND-504), and a Y with a one-segment
+/// arm until FND-251 refused every loop or junction the section graph cannot take.
+const JUNCTION_NEGATIVE_R: &str = include_str!("fixtures/fnd504/coarse-l-negative-r.nec");
 
 fn stderr_for(deck: &str, name: &str) -> String {
     let path = common::TempDeck::new(&format!("negr-{name}.nec"), deck);
@@ -357,11 +370,17 @@ fn negative_resistance_still_blames_junctions_where_there_is_one() {
     );
 }
 
-/// The refusal judges the segments the solve runs on (FND-251): a T whose
-/// one-segment base stands on perfect ground is solved as its doubled image
-/// problem, where the base is two segments and the section graph takes it. It
-/// solves, and agrees with nec2c 1.3.1 (0.89985 − j165.33 Ω; fnec 0.9038 −
-/// j165.29, and 0.5 % at twice the mesh).
+/// A T whose one-segment base stands on perfect ground. It always solved, as its doubled
+/// image problem, where the base was two segments; since FND-504 the base is split first,
+/// and the pulse value moved from 0.9038 − j165.29 to 0.8823 − j159.46 Ω.
+///
+/// The reference is nec2c 1.3.1 at nine times the mesh, 0.8822 − j160.42, no longer its
+/// value on this mesh, 0.8999 − j165.33, which its own refinement leaves by 5 Ω. nec2c
+/// drifts beyond that mesh, X −160.65, −160.42, −160.74, −161.25, −162.10 at 3, 9, 27, 45
+/// and 81 times, as the arms' pieces get short against the wire: 28 radii long at 9 times,
+/// 9, 6 and 3 after. On a wire of 0.3 mm the same drift starts at 45 times, where the arms'
+/// pieces are down to 19 radii. The linear basis at 9 times reads 0.8822 − j159.57, 0.5 %
+/// from the reference.
 #[test]
 fn a_tee_whose_one_segment_base_stands_on_perfect_ground_solves() {
     let deck = "CE\nGW 1 1 0 0 0 0 0 0.5 .001\nGW 2 10 0 0 0.5 2.5 0 0.5 .001\n\
@@ -379,7 +398,7 @@ fn a_tee_whose_one_segment_base_stands_on_perfect_ground_solves() {
         .split_whitespace()
         .filter_map(|t| t.parse().ok())
         .collect();
-    let (nec2c_re, nec2c_im) = (0.89985, -165.33);
+    let (nec2c_re, nec2c_im) = (0.88222, -160.42);
     let rel = (row[6] - nec2c_re).hypot(row[7] - nec2c_im) / nec2c_re.hypot(nec2c_im);
     assert!(rel < 0.01, "{row:?} against nec2c {nec2c_re} {nec2c_im}");
 }

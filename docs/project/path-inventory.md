@@ -412,6 +412,17 @@ reaches every frontend, the GUI now included (`SolveQuality`); the CLI marks it 
 solver it is of (`validate::PivotRatio`), because the sinusoidal solver has its own limit and
 a sweep can hold points of both. The device route is as it was and has none.
 
+FND-504 (#826): no new path. `geometry::build_geometry`, which every Hallén and sinusoidal
+solve goes through, splits a straight run of one segment in three beside the free ends it
+always split; `geometry::one_segment_runs` lists the runs by the two walks that refuse one
+(`section_graph::one_segment_runs`, `hallen_linear::single_piece_sections`). A `GC` taper is
+one wire a segment there. `build_deck_geometry` (the MPIE, `pulse` and `continuity`
+solvers) is untouched. `one-segment-section` is left to runs under 3 µm, and no parsed deck
+reaches `tapered-wire`. The pulse basis's warning on a split run comes from both
+geometry-caveat producers, `hallen_geometry_caveats` and `hallen_geometry_caveats_swept`, so the
+CLI, the GUI, the bindings and the `--hosts` controller print it; each names the linear
+basis its own way (`Remedies::linear`).
+
 ## C9 — Which basis a Hallén solve is asked for, and which it answered in
 
 The Hallén current basis (FND-504, FND-505): `--hallen-basis pulse|linear`, default

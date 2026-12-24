@@ -1405,7 +1405,10 @@ fn distributed_pre_solve_caveats(
         // Hallén, so this path may name neither as a rerun of itself (FND-217,
         // FND-221) — fixed here, like the `false` above, so no caller can get it
         // wrong. The MPIE is reached without `--hosts`.
-        nec_solver::validate::Remedies::mpie_only(HOSTS_MPIE_REMEDY),
+        nec_solver::validate::Remedies::without_sommerfeld(
+            HOSTS_MPIE_REMEDY,
+            solve_session::CLI_LINEAR_REMEDY,
+        ),
         basis,
     )
 }
@@ -2130,7 +2133,10 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
     /// subcommand, which takes none (FND-218).
     const RESONANCE_MPIE_REMEDY: &str = "this search runs the Hallén solver only — \
         check the value it finds by solving the deck at that value with `fnec --solver mpie`";
-    /// The same, for a deck the search's Hallén geometry refuses: there is no value
+    /// The linear basis, which this subcommand cannot ask for either (FND-504).
+    const RESONANCE_LINEAR_REMEDY: &str = "this search runs the pulse basis only — \
+        check the value it finds by solving the deck at that value with `fnec --hallen-basis linear`";
+    /// The same as the first, for a deck the search's Hallén geometry refuses: there is no value
     /// to check, so the MPIE is the user's own search (FND-271).
     const RESONANCE_REFUSAL_MPIE_REMEDY: &str = "this search runs the Hallén solver \
         only, so solve the deck at the values you want with `fnec --solver mpie`";
@@ -2230,6 +2236,7 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
                 mpie: Some(RESONANCE_MPIE_REMEDY),
                 mpie_low_ground: None,
                 sommerfeld: None,
+                linear: Some(RESONANCE_LINEAR_REMEDY),
             },
             // Same sentence as every other frontend (FND-070). The remedy is
             // narrower here: a resonance search substitutes into a template
@@ -2317,6 +2324,10 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../crates/nec_solver/tests/support/unsplit_runs.rs"]
+mod unsplit_runs;
 
 #[cfg(test)]
 mod tests {
@@ -2443,6 +2454,7 @@ mod tests {
                 mpie: None,
                 mpie_low_ground: None,
                 sommerfeld: None,
+                linear: None,
             },
             no_frequency_remedy: "",
             stderr_prefix: "",
@@ -2934,6 +2946,7 @@ mod tests {
                 mpie: Some(crate::solve_session::CLI_MPIE_REMEDY),
                 mpie_low_ground: Some(crate::solve_session::CLI_MPIE_REMEDY),
                 sommerfeld: Some(crate::solve_session::CLI_SOMMERFELD_REMEDY),
+                linear: Some(crate::solve_session::CLI_LINEAR_REMEDY),
             },
             nec_solver::HallenBasis::Pulse,
         );
@@ -2968,7 +2981,15 @@ mod tests {
     /// separate pre-solve caveats, which is what makes it useful: a deck earning one
     /// cannot tell a complete set from a lucky one. (A T with a one-segment stem
     /// served here until FND-251 made Hallén refuse it.)
-    const LOW_BENT: &str = "GW 1 13 -1.5 0 0.634 0 0 2.134 0.001\nGW 2 1 0 0 2.134 0.3 0 2.134 0.001\nGW 3 13 0.3 0 2.134 1.8 0 0.634 0.001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 5 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";
+    ///
+    /// The top run is solved in three pieces since FND-504, which models the bends, so the
+    /// other two are earned by a small stub whose run is too short to split.
+    fn low_bent() -> String {
+        format!(
+            "GW 1 13 -1.5 0 0.634 0 0 2.134 0.001\nGW 2 1 0 0 2.134 0.3 0 2.134 0.001\nGW 3 13 0.3 0 2.134 1.8 0 0.634 0.001\n{}GE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 5 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
+            crate::unsplit_runs::STUB_JOG
+        )
+    }
 
     #[test]
     fn the_distributed_caveats_come_from_the_shared_producer() {
@@ -2978,7 +2999,7 @@ mod tests {
         // `hallen_geometry_caveats` would have left both sides unchanged and the
         // test green while parity broke. Comparing against the producer makes the
         // fourth caveat arrive on both sides by construction.
-        let (deck, segs) = deck_and_segs(LOW_BENT);
+        let (deck, segs) = deck_and_segs(&low_bent());
         let ground = nec_solver::ground_model_from_deck(&deck);
 
         let produced = nec_solver::validate::hallen_geometry_caveats(
@@ -2988,7 +3009,10 @@ mod tests {
             &ground,
             14.2e6,
             false,
-            nec_solver::validate::Remedies::mpie_only(super::HOSTS_MPIE_REMEDY),
+            nec_solver::validate::Remedies::without_sommerfeld(
+                super::HOSTS_MPIE_REMEDY,
+                crate::solve_session::CLI_LINEAR_REMEDY,
+            ),
             nec_solver::HallenBasis::Pulse,
         );
         assert!(
@@ -3017,7 +3041,7 @@ mod tests {
         // (FND-018), and the topology caveat says "re-run with `--solver mpie`" —
         // nonsense to someone already running it. Parity with the local path means
         // gating the same way, not emitting unconditionally.
-        let (deck, segs) = deck_and_segs(LOW_BENT);
+        let (deck, segs) = deck_and_segs(&low_bent());
         let ground = nec_solver::ground_model_from_deck(&deck);
         assert!(
             !distributed_pre_solve_caveats(
@@ -3086,10 +3110,10 @@ mod tests {
     }
 
     /// FND-504 (PR 9h, 9i): under `--hosts` the controller says that a loop or a radius step
-    /// has no reference in the linear basis, in free space, over the ground and on it: the
+    /// has no reference in the linear basis, and a radius step none in pulse, in free space, over the ground and on it: the
     /// worker's reply carries only what its own solve earned.
     #[test]
-    fn the_controller_labels_what_linear_has_no_reference_for() {
+    fn the_controller_labels_what_has_no_reference() {
         let ring = "GW 1 6 0 0 3 2.5 0 3 0.001\nGW 2 6 2.5 0 3 2.5 0 5.5 0.001\n\
                     GW 3 6 2.5 0 5.5 0 0 5.5 0.001\nGW 4 6 0 0 5.5 0 0 3 0.001\nGE 0\n\
                     EX 0 1 3 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
@@ -3099,17 +3123,17 @@ mod tests {
         let step = "GW 1 6 0 0 3 0 0 6 0.001\nGW 2 6 0 0 6 0 0 9 0.002\nGE 0\nGN 1\n\
                     EX 0 1 3 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
         let over = ring.replace("GE 0\n", "GE 0\nGN 0 0 0 0 13 0.005\n");
-        for (text, what) in [
-            (ring, "this closed loop"),
-            (&over, "this closed loop"),
-            (arch, "this loop closed through the ground"),
-            (step, "this radius step"),
+        for (text, what, in_pulse) in [
+            (ring, "this closed loop", 0),
+            (&over, "this closed loop", 0),
+            (arch, "this loop closed through the ground", 0),
+            (step, "this radius step", 1),
         ] {
             let (deck, segs) = deck_and_segs(text);
             let ground = nec_solver::ground_model_from_deck(&deck);
             for (basis, want) in [
                 (nec_solver::HallenBasis::Linear, 1),
-                (nec_solver::HallenBasis::Pulse, 0),
+                (nec_solver::HallenBasis::Pulse, in_pulse),
             ] {
                 let said = distributed_pre_solve_caveats(
                     &deck,
@@ -3122,6 +3146,34 @@ mod tests {
                 let n = said.iter().filter(|w| w.contains(what)).count();
                 assert_eq!(n, want, "{what}: {said:?}");
             }
+        }
+    }
+
+    /// FND-504: `--hosts` carries the pulse basis's warning on a straight run it solves in
+    /// three pieces, computed by the controller from the deck; the linear basis has none.
+    #[test]
+    fn the_distributed_caveats_name_a_split_run_in_pulse() {
+        let (deck, segs) = deck_and_segs(
+            "GW 2 21 -4.34 0 7.5 -0.01 0 10 .001\nGW 1 1 -0.01 0 10 0.01 0 10 .001\n\
+             GW 3 21 0.01 0 10 4.34 0 7.5 .001\nGE 0\nEX 0 1 1 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n",
+        );
+        let ground = nec_solver::ground_model_from_deck(&deck);
+        for (basis, want) in [
+            (nec_solver::HallenBasis::Pulse, 1),
+            (nec_solver::HallenBasis::Linear, 0),
+        ] {
+            let said = distributed_pre_solve_caveats(
+                &deck,
+                &segs,
+                &ground,
+                &[14.2e6],
+                SolverMode::Hallen,
+                basis,
+            );
+            let ours: Vec<_> = said.iter().filter(|w| w.contains("three pieces")).collect();
+            assert_eq!(ours.len(), want, "{said:?}");
+            assert!(ours.iter().all(|w| w.contains("tag 1 segment 1")
+                && w.ends_with("re-run with `--hallen-basis linear`")));
         }
     }
 
@@ -3332,7 +3384,7 @@ mod tests {
         // Raising the frequency shrinks lambda, so a fixed height stops being
         // "low". A sweep straddling the 0.1 lambda threshold must not imply the
         // caveat applies to every point.
-        let (deck, segs) = deck_and_segs(LOW_BENT);
+        let (deck, segs) = deck_and_segs(&low_bent());
         let ground = nec_solver::ground_model_from_deck(&deck);
         let freqs = [14.2e6, 30.0e6, 60.0e6];
         let tripping = freqs
@@ -3369,7 +3421,7 @@ mod tests {
         // entirely by anything that just looked at `freqs_hz[0]` — and an
         // ascending fixture cannot tell the two apart, which my first attempt at
         // this test did not.
-        let (deck, segs) = deck_and_segs(LOW_BENT);
+        let (deck, segs) = deck_and_segs(&low_bent());
         let ground = nec_solver::ground_model_from_deck(&deck);
 
         let descending = [60.0e6, 30.0e6, 14.2e6];

@@ -209,6 +209,9 @@ use num_complex::Complex64;
 /// frontend quotes the other's interface.
 pub(crate) const CLI_MPIE_REMEDY: &str = "re-run with `--solver mpie`";
 
+/// How a command-line user reaches the linear Hallén basis (FND-504).
+pub(crate) const CLI_LINEAR_REMEDY: &str = "re-run with `--hallen-basis linear`";
+
 /// Who prints a point's geometry caveats.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GeometryCaveats {
@@ -874,6 +877,7 @@ fn solver_ctx(solver_mode: SolverMode) -> Option<nec_solver::validate::SolverCon
             kind: nec_solver::validate::SolverKind::Mpie,
             mpie_remedy: CLI_MPIE_REMEDY,
             sommerfeld_remedy: None,
+            linear_remedy: None,
             loads: nec_solver::validate::RunLoads::NONE,
             hallen_basis: nec_solver::HallenBasis::Pulse,
         }),
@@ -2599,6 +2603,7 @@ pub(super) fn solve_frequency_point(
                     // would apply: it sent end-fed and `EX 4` decks, which the MPIE
                     // refuses, to a correction that printed negative R (FND-481).
                     sommerfeld: sommerfeld_would_apply.then_some(CLI_SOMMERFELD_REMEDY),
+                    linear: Some(CLI_LINEAR_REMEDY),
                 },
                 hallen_basis,
             ),

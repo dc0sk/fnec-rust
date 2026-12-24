@@ -504,6 +504,11 @@ pub enum GeometryError {
     /// answer, and the caller asked for something this solver will not build
     /// (FND-125).
     SegmentBudgetExceeded { card: &'static str, projected: u64 },
+    /// The deck is within [`MAX_SEGMENTS`], and past it once each of its `runs` straight
+    /// runs one segment long is split into thirds: `solved` segments. A wire grid of
+    /// one-segment sides becomes three times as large. Hallén's alone, since no other
+    /// solver splits them; `mpie` says whether the MPIE takes the deck.
+    RunSplitExceedsBudget { runs: u64, solved: u64, mpie: bool },
     /// A `GM` or `GR` card's tag arithmetic left the `u32` tag-number space.
     ///
     /// Unchecked, this was an `attempt to multiply with overflow` panic in debug
@@ -603,6 +608,12 @@ impl std::fmt::Display for GeometryError {
                  {MAX_SEGMENTS} this solver will build — the impedance matrix is \
                  16*N^2 bytes and its factorisation O(N^3), so the cap is already \
                  about 1.6 GB of matrix"
+            ),
+            GeometryError::RunSplitExceedsBudget { runs, solved, .. } => write!(
+                f,
+                "the deck has {runs} straight runs one segment long, and the Hallén solve \
+                 splits each into three: that makes {solved} segments, past the \
+                 {MAX_SEGMENTS} this solver will build (the impedance matrix is 16*N^2 bytes)"
             ),
             GeometryError::StartTagNotFound { tag, empty: false } => write!(
                 f,
@@ -740,7 +751,9 @@ impl GeometryError {
     pub fn is_hallen_only(&self) -> bool {
         matches!(
             self,
-            GeometryError::CurvedForHallen { .. } | GeometryError::OneSegmentRunTopology { .. }
+            GeometryError::CurvedForHallen { .. }
+                | GeometryError::OneSegmentRunTopology { .. }
+                | GeometryError::RunSplitExceedsBudget { .. }
         )
     }
 
@@ -751,6 +764,7 @@ impl GeometryError {
             self,
             GeometryError::CurvedForHallen { mpie: true, .. }
                 | GeometryError::OneSegmentRunTopology { mpie: true, .. }
+                | GeometryError::RunSplitExceedsBudget { mpie: true, .. }
         )
     }
 
@@ -1576,13 +1590,78 @@ pub fn build_geometry(deck: &NecDeck) -> Result<Vec<Segment>, GeometryError> {
             mpie: crate::validate::mpie_compatible_deck(deck),
         });
     }
-    let segments = build_unnumbered(deck)?;
-    let free = free_end_segments(&segments, ground_joins_wire_ends(deck));
-    let segs = number(refine(segments, &free));
+    let segments = build_unnumbered(deck, true)?;
+    let mut split = free_end_segments(&segments, ground_joins_wire_ends(deck));
+    let cut = runs_to_split(&segments, &split);
+    let runs = cut.len() as u64;
+    for i in cut {
+        split[i] = true;
+    }
+    // Asked again only of a deck the runs made longer: the ends add four to a wire.
+    let solved = segments.len() as u64 + 2 * split.iter().filter(|&&s| s).count() as u64;
+    if runs > 0 && solved > MAX_SEGMENTS as u64 {
+        return Err(GeometryError::RunSplitExceedsBudget {
+            runs,
+            solved,
+            mpie: crate::validate::mpie_compatible_deck(deck),
+        });
+    }
+    let segs = number(refine(segments, &split));
+    // What the split is for, asked as it was before there was one: no run of one segment
+    // is left that a loop or a junction cannot be solved with.
     match one_segment_run_topology(deck, &segs) {
         Some(e) => Err(e),
         None => Ok(segs),
     }
+}
+
+/// The straight runs one segment long that are split for no other reason: not at a free
+/// end (`at_free_end`, split since FND-227), and not under [`MIN_SPLIT_SEGMENT_M`].
+fn runs_to_split(segments: &[Segment], at_free_end: &[bool]) -> Vec<usize> {
+    let mut runs = one_segment_runs(segments);
+    // A third under the junction tolerance would join wires that do not touch, so a
+    // run that short stays whole, and is refused or caveated as one.
+    runs.retain(|&i| !at_free_end[i] && segments[i].length >= MIN_SPLIT_SEGMENT_M);
+    runs
+}
+
+/// The centre segments, in `segs`, of the deck segments [`build_geometry`] split because
+/// each is a straight run by itself; none for a deck's own segments, which are not split.
+pub(crate) fn split_run_centres(deck: &NecDeck, segs: &[Segment]) -> Vec<usize> {
+    let Ok(own) = build_unnumbered(deck, true) else {
+        return Vec::new();
+    };
+    let split = free_end_segments(&own, ground_joins_wire_ends(deck));
+    let runs = runs_to_split(&own, &split);
+    if runs.is_empty() {
+        return runs;
+    }
+    // The splits keep the deck's order, one deck segment a centre.
+    let deck_segments: Vec<usize> = (0..segs.len())
+        .filter(|&i| segs[i].is_deck_segment())
+        .collect();
+    runs.into_iter()
+        .filter_map(|i| deck_segments.get(i).copied())
+        .filter(|&i| segs[i].part == SegmentPart::Centre)
+        .collect()
+}
+
+/// Every straight run of the deck's own segments that is one segment long, between free
+/// ends, bends, junctions, radius steps and the ground, in deck order.
+///
+/// The runs the two solves would find, asked of their own walks and not of a rule beside
+/// them: a wire of many cards turning by less than the solver calls a bend is cut where its
+/// turns add up (FND-515), which no look at one segment and its neighbours tells. The
+/// section graph's walk sees junctions, loops and radius steps; the conductor paths' is the
+/// one the linear basis refuses by; on 20 000 random chains with branches it listed no run
+/// the graph's did not, and it is asked so that this stays the solves' answer and not ours. A riser standing on the ground is one segment long here;
+/// with its image it would be two.
+pub fn one_segment_runs(segs: &[Segment]) -> Vec<usize> {
+    let mut runs = crate::section_graph::one_segment_runs(segs);
+    runs.extend(crate::hallen_linear::single_piece_sections(segs));
+    runs.sort_unstable();
+    runs.dedup();
+    runs
 }
 
 /// A loop or junction the Hallén solve has no reliable answer for (FND-251): one
@@ -1619,7 +1698,7 @@ fn one_segment_run_topology(deck: &NecDeck, segs: &[Segment]) -> Option<Geometry
 /// applies — for the solvers that do not take it (the MPIE, the experimental
 /// pulse and continuity bases), so their answers do not change with it.
 pub fn build_deck_geometry(deck: &NecDeck) -> Result<Vec<Segment>, GeometryError> {
-    Ok(number(build_unnumbered(deck)?))
+    Ok(number(build_unnumbered(deck, false)?))
 }
 
 /// The geometry `solver` solves: refined at free ends ([`build_geometry`]) for
@@ -1639,7 +1718,14 @@ pub fn geometry_for(
     }
 }
 
-fn build_unnumbered(deck: &NecDeck) -> Result<Vec<Segment>, GeometryError> {
+/// The segments the deck's cards make, before they are numbered.
+///
+/// `tapers_apart` gives each segment of a `GC` taper a wire of its own, as the taper
+/// written as one `GW` a piece has: the Hallén geometry's, whose sections end where the
+/// radius steps and whose graph sees a step only at a wire's end. One antenna then has one
+/// answer however it is written. The deck's own segments, which the MPIE solves and the
+/// reports name, keep the one wire (`Segment::wire`).
+fn build_unnumbered(deck: &NecDeck, tapers_apart: bool) -> Result<Vec<Segment>, GeometryError> {
     nec_model::card::taper_pairing(&deck.cards).map_err(GeometryError::TaperPairing)?;
     let mut segments: Vec<Segment> = Vec::new();
     // The segments each GC made, by index: GM, GR and GX only append and GS keeps
@@ -1673,10 +1759,12 @@ fn build_unnumbered(deck: &NecDeck) -> Result<Vec<Segment>, GeometryError> {
         }
         // A wire-making card made exactly one wire; the copy cards stamped theirs.
         if matches!(card, Card::Gw(_) | Card::Ga(_) | Card::Gh(_)) {
+            let apart = tapers_apart && tapered.last().is_some_and(|r| r.start == first);
             for s in &mut segments[first..] {
                 s.wire = next_wire;
+                next_wire += u32::from(apart);
             }
-            next_wire += 1;
+            next_wire += u32::from(!apart);
         }
     }
 
@@ -2169,16 +2257,21 @@ pub fn ground_joins_wire_ends(deck: &NecDeck) -> bool {
 ///
 /// On the Hallén geometry ([`build_geometry`]) a deck segment at a free end has
 /// been split into thirds and the deck's reference resolves to the centre third,
-/// whose own ends are shared with its flanks, so it is the [`SegmentPart::Centre`]
-/// arm that answers. On the deck's own geometry ([`build_deck_geometry`]: the
+/// whose own ends are shared with its flanks, so a flank beside it that is free
+/// answers for it. That it is a centre does not: a straight run one segment long
+/// between two nodes is split too. On the deck's own geometry ([`build_deck_geometry`]: the
 /// MPIE, the pulse and continuity bases) every part is `Whole` and
 /// [`free_end_segments`] answers. One definition of "a feed at a free end" for
 /// the Hallén caveat and the MPIE refusal (FND-294).
 pub fn at_free_end(segs: &[Segment], grounded: bool) -> Vec<bool> {
-    free_end_segments(segs, grounded)
-        .into_iter()
-        .zip(segs)
-        .map(|(free, s)| free || s.part == SegmentPart::Centre)
+    let free = free_end_segments(segs, grounded);
+    let free_flank = |j: usize| free[j] && matches!(segs[j].part, SegmentPart::Flank { .. });
+    (0..segs.len())
+        .map(|i| {
+            free[i]
+                || segs[i].part == SegmentPart::Centre
+                    && (i > 0 && free_flank(i - 1) || i + 1 < segs.len() && free_flank(i + 1))
+        })
         .collect()
 }
 
@@ -2344,10 +2437,10 @@ pub fn coarse_segments(segs: &[Segment], wavelength_m: f64) -> Option<CoarseMesh
     })
 }
 
-/// Split each segment `free` marks into three equal thirds: flank, centre, flank.
-fn refine(segs: Vec<Segment>, free: &[bool]) -> Vec<Segment> {
-    let mut out = Vec::with_capacity(segs.len() + 2 * free.iter().filter(|&&f| f).count());
-    for (s, &f) in segs.into_iter().zip(free) {
+/// Split each segment `split` marks into three equal thirds: flank, centre, flank.
+fn refine(segs: Vec<Segment>, split: &[bool]) -> Vec<Segment> {
+    let mut out = Vec::with_capacity(segs.len() + 2 * split.iter().filter(|&&f| f).count());
+    for (s, &f) in segs.into_iter().zip(split) {
         if !f {
             out.push(s);
             continue;
@@ -2440,7 +2533,13 @@ thread_local! {
 /// The shortest segment a `GC` taper may make, absolute: three junction
 /// tolerances, since the Hallén refinement splits a free-end segment into thirds
 /// before the tolerance is applied to them (FND-227).
-const MIN_TAPER_SEGMENT_M: f64 = 3.0 * crate::hallen_session::JUNCTION_TOL_M;
+const MIN_TAPER_SEGMENT_M: f64 = MIN_SPLIT_SEGMENT_M;
+
+/// The shortest segment whose thirds keep their ends apart, by the junction tolerance:
+/// ends closer than that are one point to the solve, so the thirds of a shorter run would
+/// join wires that do not touch. No ordinary deck comes near it: a fed segment is refused
+/// under two radii, and an unfed one within 1e-3 of the longer segment beside it.
+const MIN_SPLIT_SEGMENT_M: f64 = 3.0 * crate::hallen_session::JUNCTION_TOL_M;
 
 /// A `GW` of radius 0 tapered by its `GC`: nec2c's `wire`, in its float order.
 /// Each segment `RDEL` times the one before (the first `L(1 − RDEL)/(1 − RDEL^NS)`;
@@ -3976,6 +4075,31 @@ mod tests {
         }
     }
 
+    /// The centre of a segment split away from every free end is at none: a source on
+    /// the one-piece feed wire of an inverted V is not an end feed. The V's tips are, on
+    /// both geometries.
+    #[test]
+    fn a_split_segment_between_two_bends_is_at_no_free_end() {
+        let own = build_deck_geometry(&parsed(
+            "CE\nGW 1 3 -4 0 7 -.1 0 10 .001\nGW 2 1 -.1 0 10 .1 0 10 .001\n\
+             GW 3 3 .1 0 10 4 0 7 .001\nGE 0\nEX 0 2 1 0 1 0\nFR 0 1 0 0 14 0\nEN\n",
+        ))
+        .unwrap();
+        let mut split = free_end_segments(&own, false);
+        assert_eq!(split, [true, false, false, false, false, false, true]);
+        split[3] = true;
+        let segs = number(refine(own, &split));
+        let at = at_free_end(&segs, false);
+        let of = |tag, n| at[crate::find_deck_segment(&segs, tag, n).unwrap()];
+        assert!(!of(2, 1), "the feed wire's centre");
+        assert!(of(1, 1) && of(3, 3), "the tips' centres");
+        assert_eq!(
+            at.iter().filter(|&&a| a).count(),
+            4,
+            "each tip's flank and centre"
+        );
+    }
+
     /// A touch in the middle of a segment is no junction, as in NEC: that end
     /// stays free.
     #[test]
@@ -4287,7 +4411,7 @@ mod tests {
                 s.wire = wire as u32;
             }
         }
-        assert_eq!(build_unnumbered(&deck).unwrap(), expanded);
+        assert_eq!(build_unnumbered(&deck, false).unwrap(), expanded);
     }
 
     /// The group moves onto its earliest end: the bar (tag 1) stays where its
@@ -4322,7 +4446,7 @@ mod tests {
                 "CE\nGW 1 1 {xa} 0 -1 {xa} 0 0 .001\nGW 2 1 {xb} 0 0 {xb} 0 1 .001\nGE 0\n\
                  EX 0 1 1 0 1 0\nFR 0 1 0 0 100 0\nEN\n"
             ));
-            let segs = build_unnumbered(&deck).unwrap();
+            let segs = build_unnumbered(&deck, false).unwrap();
             assert_eq!(segs[1].start, segs[0].end, "{xa} / {xb}");
         }
     }

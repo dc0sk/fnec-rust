@@ -125,13 +125,14 @@ fn mpie_impedance_is_independent_of_source_voltage() {
     );
 }
 
-/// A deck joining a fat and a thin wire solves without a radius caveat on both
-/// solvers: the MPIE models each segment's own radius (PH10-CHK-003), and Hallén
+/// A deck joining a fat and a thin wire solves without a caveat that its radii are not
+/// modelled on both solvers; Hallén says only that no reference value exists for a step
+/// (FND-504), the MPIE nothing. The MPIE models each segment's own radius (PH10-CHK-003), and Hallén
 /// takes the step on the section graph (FND-252). The MPIE used one radius for
 /// the whole geometry and warned; then Hallén warned, solving the step with one
 /// homogeneous solution across it.
 #[test]
-fn mixed_radii_solve_without_a_caveat_on_both_solvers() {
+fn mixed_radii_are_modelled_by_both_solvers() {
     let deck = write_deck(
         "mixed_radii",
         "\
@@ -153,7 +154,9 @@ EN
     let out = run_fnec(&["--solver", "hallen", deck.to_str().unwrap()]);
     assert!(out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(!stderr.contains("radius"), "{stderr}");
+    let label = "this radius step, but no trusted reference value exists for radius steps";
+    assert_eq!(stderr.matches(label).count(), 1, "{stderr}");
+    assert!(!stderr.contains("FND-252"), "{stderr}");
 }
 
 /// The MPIE stamps an `LD` load (PH10-CHK-004): a 100 Ω reactance on the fed
@@ -207,29 +210,22 @@ EN
 /// user to `--solver mpie` as the fix, which solves it.
 #[test]
 fn guarded_topology_is_refused_and_recommends_mpie() {
+    // A dipole with a T beside it whose one-segment run is too short to split (FND-504):
+    // the section graph refuses it (FND-162), so the default solve does (FND-251).
+    let stub = common::STUB_TEE;
     let deck = write_deck(
         "yguard",
-        "\
-CM Y-junction on the default solver, one arm a single segment: the section
-CM graph refuses it (FND-162), so the default solve refuses it (FND-251)
-CM the one-segment arm sits between the junction and a bend: a free-end one-segment arm is refined into thirds (FND-227)
-CE
-GW 1 20 0.0 0.0 0.0 5.0 0.0 0.0 0.001
-GW 2 20 0.0 0.0 0.0 -2.5 4.330127 0.0 0.001
-GW 3 1 0.0 0.0 0.0 -0.5 -0.866025 0.0 0.001
-GW 4 5 -0.5 -0.866025 0.0 -0.5 -0.866025 0.5 0.001
-GE 0
-FR 0 1 0 0 14.2 0
-EX 0 1 10 0 1.0 0.0
-EN
-",
+        &format!(
+            "CE\nGW 1 21 0 0 -5.282 0 0 5.282 .001\n{stub}GE 0\nFR 0 1 0 0 14.2 0\n\
+             EX 0 1 11 0 1.0 0.0\nEN\n"
+        ),
     );
     let out = run_fnec(&[deck.to_str().unwrap()]); // no --solver flag
     let stderr = String::from_utf8_lossy(&out.stderr);
     // The status decides: the warning this replaced also named `--solver mpie`.
     assert!(
         !out.status.success(),
-        "the default solver must refuse the Y:\n{stderr}"
+        "the default solver must refuse the T:\n{stderr}"
     );
     assert!(
         stderr.contains("three or more wires meet") && stderr.contains("--solver mpie"),
