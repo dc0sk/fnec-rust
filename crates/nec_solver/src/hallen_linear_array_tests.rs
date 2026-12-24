@@ -432,8 +432,7 @@ fn largest(s: &Solved, tag: u32) -> f64 {
 
 /// One system in every spelling: the conductors in either order, each wire written from
 /// either end, one at a time and both; and a bent conductor's three cards in other orders
-/// beside a straight one. 1e-9 of `|Z|`, the bound of every other pair of spellings (its
-/// noise is the product's normal equations, FND-509). The unfed wire's current is the
+/// beside a straight one. 1e-11 of `|Z|`, the bound of every other pair of spellings. The unfed wire's current is the
 /// same in size too.
 #[test]
 fn a_pair_answers_the_same_in_any_spelling() {
@@ -481,9 +480,9 @@ fn a_pair_answers_the_same_in_any_spelling() {
         let apart = |f: &dyn Fn(&(Complex64, f64)) -> f64| runs.iter().map(f).fold(0.0, f64::max);
         let dz = apart(&|r| (r.0 - z).norm()) / z.norm();
         let di = apart(&|r| (r.1 - i).abs()) / i;
-        println!("{name}: Z {z:.6}, spellings {dz:.2e} of |Z|, {di:.2e} of the unfed wire's current (tol 1e-9)");
-        assert!(dz <= 1e-9, "{name}: {dz:e} of |Z|");
-        assert!(di <= 1e-9, "{name}: {di:e} of the current");
+        println!("{name}: Z {z:.6}, spellings {dz:.2e} of |Z|, {di:.2e} of the unfed wire's current (tol 1e-11)");
+        assert!(dz <= 1e-11, "{name}: {dz:e} of |Z|");
+        assert!(di <= 1e-11, "{name}: {di:e} of the current");
         // The other conductor does something: the identity is not the isolated wire's.
         assert!(i * z.norm() > 1e-2, "{name}: {i:e} A on the unfed wire");
     }

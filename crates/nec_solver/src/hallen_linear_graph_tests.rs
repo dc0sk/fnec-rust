@@ -21,8 +21,9 @@
 
 use super::super::{Excitation, PathLinear, SectionFrame};
 use super::*;
+use crate::factored::FactoredSquare;
 use crate::hallen_session::linear_port_tests::{solve, Solved};
-use crate::linear::solve_scaled_square;
+use crate::linear::HomogeneousSpan;
 use crate::planewave::IncidentField;
 use crate::section_graph::{section_graph, Node};
 use crate::HallenBasis;
@@ -520,7 +521,7 @@ impl Graph {
         System {
             segs: self.segs,
             cols: self.route.cols.clone(),
-            m: self.route.system(&self.route.matrix()),
+            m: self.route.system(&self.route.matrix()).expect("a system"),
         }
     }
 
@@ -549,7 +550,7 @@ impl Graph {
                 .map(|(at, take, f)| added(at, *take) * *f)
                 .sum::<Complex64>()
         });
-        let y = r.right_side(drive);
+        let y = r.right_side(drive.into());
         y.iter()
             .zip(mids.chain(nodes))
             .map(|(a, b)| a + b)
@@ -567,9 +568,8 @@ struct System {
 impl System {
     /// The solution by the product's elimination.
     fn solve(&self, y: &[Complex64]) -> Vec<Complex64> {
-        solve_scaled_square(self.m.clone(), y.to_vec())
-            .expect("solves")
-            .0
+        let factors = FactoredSquare::new(self.m.clone()).expect("factors");
+        factors.solve(y).expect("solves")
     }
 
     /// The current at `u` ∈ [−1, 1] along piece `p`, in its own sense, by interpolation.
@@ -634,7 +634,7 @@ fn solved(d: &Deck) -> (System, Vec<Complex64>, Complex64) {
 
 fn solve_graph(g: &Graph, gaps: &[(usize, Complex64)]) -> (System, Vec<Complex64>, Complex64) {
     let sys = g.system();
-    let x = sys.solve(&g.route.right_side(gaps));
+    let x = sys.solve(&g.route.right_side(gaps.into()));
     let z = ONE / x[gaps[0].0];
     (sys, x, z)
 }
@@ -712,7 +712,7 @@ fn g1_a_bent_chain_on_the_graph_is_the_path_route() {
     }
 }
 
-/// R11: the path route as shipped, normal equations and all, against the graph route.
+/// R11: the path route as shipped against the graph route, 1.9e-10 Ω at most.
 #[test]
 fn the_shipped_path_solve_and_the_graph_route_agree() {
     for d in [dr_a(), dr_a().refined(3), dl_a(), dl_a().refined(3)] {
@@ -721,7 +721,7 @@ fn the_shipped_path_solve_and_the_graph_route_agree() {
         let i = p.solve(&p.matrix(), &unit(&[f])).expect("solves").currents;
         let off = (ONE / i[f] - impedance(&d)).norm();
         println!("{} x{}: {off:.2e} Ω", d.name, d.cards[0].n);
-        assert!(off < 1e-5, "{}: {off:e} Ω", d.name);
+        assert!(off < 1e-9, "{}: {off:e} Ω", d.name);
     }
 }
 
@@ -1090,7 +1090,7 @@ fn a_gap_beyond_either_end_of_a_section_drives_nothing() {
     {
         let mut g = Graph::new(&d);
         let (sys, n) = (g.system(), g.segs.len());
-        let y = g.route.right_side(&unit(&d.feeds(g.segs)));
+        let y = g.route.right_side((&unit(&d.feeds(g.segs))).into());
         let fed = largest(&sys.solve(&y)[..n]);
         for (x, path) in g.route.paths.clone().iter().enumerate() {
             let inside = g.route.midpoints[path.segs[0]];
@@ -1098,7 +1098,7 @@ fn a_gap_beyond_either_end_of_a_section_drives_nothing() {
             for (name, s) in [("before the start", -0.1), ("past the end", length + 0.1)] {
                 // A gap that is on no piece, at the index after the last.
                 g.route.midpoints.push(Site { s, ..inside });
-                let y = g.route.right_side(&[(n, ONE)]);
+                let y = g.route.right_side((&[(n, ONE)]).into());
                 g.route.midpoints.pop();
                 assert!(largest(&y) > 0.0, "the gap has a source term");
                 let got = largest(&sys.solve(&y)[..n]) / fed;
@@ -1264,9 +1264,7 @@ fn the_span_check_starts_after_the_end_currents() {
     let (m, n) = (g.system().m, g.segs.len());
     let currents = g.route.cols.len();
     assert_eq!(currents, n + 3);
-    let asked = |y: &[Complex64], from| {
-        crate::linear::augmented_excitation_in_homogeneous_span(&m, y, from)
-    };
+    let asked = |y: &[Complex64], from| HomogeneousSpan::of_augmented(&m, from).absorbs(y);
     let column = |c: usize| -> Vec<Complex64> { m.iter().map(|r| r[c]).collect() };
     assert!(asked(&column(currents), currents), "a constant is no drive");
     assert!(
@@ -1274,8 +1272,12 @@ fn the_span_check_starts_after_the_end_currents() {
         "the check from `n` would call this none too"
     );
     // Through the route: its own drive replaced by the end current's column.
-    let y = column(n);
-    assert!(!g.route.absorbed(&m, &y), "an end current is a drive");
+    let factors = g.route.factors(&g.route.matrix()).expect("factors");
+    assert!(
+        g.route.answer_to(&factors, &column(n)).is_ok(),
+        "an end current is a drive"
+    );
+    assert!(g.route.answer_to(&factors, &column(currents)).is_err());
 }
 
 /// R1: a section whose pieces are far shorter than the wire is thick makes the system
@@ -1287,7 +1289,7 @@ fn a_nearly_singular_system_is_announced() {
         let g = Graph::new(d);
         let feeds = unit(&d.feeds(g.segs));
         let r = g.route.solve(&g.route.matrix(), &feeds).expect("solves");
-        r.pivot_ratio.expect("an elimination")
+        r.pivot_ratio
     };
     for d in exact_decks()
         .iter()
@@ -1300,15 +1302,18 @@ fn a_nearly_singular_system_is_announced() {
             assert_eq!(crate::validate::pivot_ratio_caveat(r), None);
         }
     }
-    // A 4 mm bar on a wire of 1 mm radius, in pieces of 0.22 and 0.13 mm. The first is
-    // still sound: a homogeneous solution moves its currents by 2.5e-10, the second's by
-    // 1.1e-5 (measured in the design's review).
-    let [sound, bad] = [9, 15].map(|m| ratio(&double_y(0.004, 2).refined(m)));
-    println!("4 mm bar: pivot ratios {sound:.2e} and {bad:.2e}");
-    assert!(sound > 1e-5, "{sound:e}");
-    assert_eq!(crate::validate::pivot_ratio_caveat(sound), None);
-    let said = crate::validate::pivot_ratio_caveat(bad).expect("announced");
-    assert!(said.contains("nearly singular"), "{said}");
+    // A 4 mm bar on a wire of 1 mm radius, in pieces of 0.22, 0.13 and 0.12 mm, and how
+    // far a homogeneous solution moves its currents: 5.5e-10, 8.6e-6 and 1.5e-4. The limit
+    // lies between the last two.
+    for (m, announced, moved) in [(9, false, 1e-8), (15, false, 5e-5), (17, true, 1e-3)] {
+        let d = double_y(0.004, 2).refined(m);
+        let (r, by) = (ratio(&d), g2(&d));
+        println!("4 mm bar s{m}: pivot ratio {r:.2e}, a homogeneous solution moves {by:.1e}");
+        let said = crate::validate::pivot_ratio_caveat(r);
+        assert_eq!(said.is_some(), announced, "s{m}: {r:e}");
+        assert!(said.is_none_or(|s| s.contains("nearly singular")));
+        assert!(by < moved, "s{m}: {by:e}");
+    }
 }
 
 /// A T is assembled, square, and solved nowhere: that antenna is P9J's.
@@ -1317,7 +1322,7 @@ fn the_t_shaped_deck_is_assembled_only() {
     let segs = kept(dj_t().segments());
     let graph = section_graph(segs).expect("sections");
     let route = GraphLinear::new(segs, &graph, &GroundModel::FreeSpace, F, &[]);
-    let m = route.system(&route.matrix());
+    let m = route.system(&route.matrix()).expect("a system");
     assert_eq!(route.cols.len(), segs.len() + 3);
     assert!(m.iter().all(|r| r.len() == m.len()), "a square system");
 }
@@ -1330,7 +1335,7 @@ fn routed(d: &Deck, extra: &str, ex: Option<&str>) -> Solved {
     let graph = section_graph(&s.segs).expect("sections");
     let chain = ["DR-a", "DC-L"].contains(&d.name);
     assert_eq!(s.r.route.graph, !chain, "{}", d.name);
-    assert_eq!(s.r.pivot_ratio.is_some(), s.r.route.graph, "{}", d.name);
+    assert!(s.r.pivot_ratio.is_some(), "{}", d.name);
     assert!(!graph.sections.is_empty());
     s
 }
@@ -1340,8 +1345,8 @@ fn routed(d: &Deck, extra: &str, ex: Option<&str>) -> Solved {
 const PORT_BOUND: f64 = 2e-15;
 
 /// The same for a line on a wire on the ground, whose four ports are two and their images:
-/// 2.70e-12 on DC-L, which the path route solves by normal equations.
-const CONTACT_LINE_BOUND: f64 = 2.8e-11;
+/// 1.10e-15 on DC-L, on the path route (PR 10a; 2.70e-12 through its normal equations before).
+const CONTACT_LINE_BOUND: f64 = 1.1e-14;
 
 /// Bent wires on the path route, whose figures are the floors, and antennas on the graph,
 /// each in free space, over perfect and finite ground and on the ground.
@@ -1711,7 +1716,7 @@ fn doubled(d: &Deck) -> (Graph, usize) {
 
 /// The currents on `g` for `drive`, by elimination.
 fn answer<'e>(g: &Graph, drive: impl Into<Excitation<'e>>) -> Vec<Complex64> {
-    let y = g.route.right_side(drive);
+    let y = g.route.right_side(drive.into());
     let mut x = g.system().solve(&y);
     x.truncate(g.segs.len());
     x
@@ -2090,7 +2095,7 @@ fn a_received_current_on_the_graph_nears_the_transmit_currents_reaction() {
             let f = d.feeds(g.segs)[0];
             let (sys, field) = (g.system(), wave(&d.model()));
             let rx = sys.solve(&g.route.right_side(Excitation::Wave(&field)))[f];
-            let tx = sys.solve(&g.route.right_side(&[(f, ONE)]));
+            let tx = sys.solve(&g.route.right_side((&[(f, ONE)]).into()));
             let mut reaction = ZERO;
             for (p, s) in g.segs.iter().enumerate() {
                 let h = s.length / 2.0;

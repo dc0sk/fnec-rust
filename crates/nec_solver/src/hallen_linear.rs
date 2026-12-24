@@ -13,8 +13,9 @@
 //!
 //! Hallén's equation is matched at the `n` midpoints and at the two tips: the tip rows
 //! are full rows, the same sums as a midpoint row with the observer at the tip, and
-//! they take the place of the pulse basis's free-end rows. The system is solved by
-//! [`crate::linear::solve_hallen_linear`].
+//! they take the place of the pulse basis's free-end rows. The system
+//! ([`crate::linear::hallen_linear_system`]) is square and factored once for every excitation
+//! of it ([`LinearRoute::factor`]).
 //!
 //! # A bent path
 //!
@@ -94,9 +95,11 @@ use num_complex::Complex64;
 use crate::constants::C0;
 use crate::corner::SectionFrame;
 use crate::excitation::HallenRhs;
+use crate::factored::FactoredSquare;
 use crate::geometry::{ConductorPath, GroundModel, Segment};
 use crate::hallen_session::{CornerSource, HallenSessionError, ResidualRow};
 use crate::hat_elem::{hat_elem, Observer};
+use crate::linear::{HomogeneousSpan, SolveError};
 use crate::matrix::ZMatrix;
 use crate::planewave::IncidentField;
 use crate::section_graph::{GraphRefusal, SectionGraph};
@@ -472,12 +475,11 @@ impl<'e, T: AsRef<[(usize, Complex64)]> + ?Sized> From<&'e T> for Excitation<'e>
 
 /// The path route at one frequency: every solve of it — the deck's own response, each
 /// network port's unit-gap response, an `EX 4` deck's unit solve, each direction of a
-/// receiving antenna's — goes through [`PathLinear::solve`] with its own [`Excitation`]
+/// receiving antenna's — goes through [`LinearSystem::answer`] with its own [`Excitation`]
 /// (FND-504, PR 7, PR 9e).
 ///
 /// The rows beyond the matrix's are built once, with the loads in them; only their
-/// source terms belong to one excitation, and `solve` takes those from the list it is
-/// given.
+/// source terms belong to one excitation ([`LinearSystem::right_side`]).
 pub(crate) struct PathLinear<'a> {
     /// Borrowed for one solve, owned by a receive plan ([`LinearRoute::into_owned`]).
     segs: Cow<'a, [Segment]>,
@@ -782,59 +784,150 @@ impl<'a> PathLinear<'a> {
             .chain(self.nodes.iter().cloned())
             .collect()
     }
+}
 
-    /// The response to `drive`; `z` is the linear matrix with the same loads stamped.
-    ///
-    /// An empty list of gaps is an error, not a zero answer: a current-driven deck has no
-    /// delta gap, so a caller that read the deck's gaps there would solve nothing. A wave
-    /// with no field along any conductor (cross-polarised, or end-on) is an answer: no
-    /// current.
-    pub(crate) fn solve<'e>(
-        &self,
-        z: &ZMatrix,
-        drive: impl Into<Excitation<'e>>,
-    ) -> Result<LinearResponse, HallenSessionError> {
-        let drive = drive.into();
-        if matches!(drive, Excitation::Gaps([])) {
-            return Err(no_source());
-        }
-        let v = self.midpoint_vectors(drive);
-        let extra = self.extra_rows(drive);
-        let sol = crate::linear::solve_hallen_linear(z, &v, &self.section_of, &self.corner, &extra)
-            .map_err(HallenSessionError::Solve)?;
-        let c = &sol.c_hom_per_wire;
+impl LinearSystem for PathLinear<'_> {
+    fn first_constant(&self) -> usize {
+        self.segs.len()
+    }
+
+    fn system(&self, z: &ZMatrix) -> Result<Vec<Vec<Complex64>>, SolveError> {
+        // The entries belong to no drive, so none is named.
+        let none = Excitation::Gaps(&[]);
+        crate::linear::hallen_linear_system(
+            z,
+            &self.midpoint_vectors(none),
+            &self.section_of,
+            &self.corner,
+            &self.extra_rows(none),
+        )
+    }
+
+    /// A bend's rows take no source.
+    fn right_side(&self, drive: Excitation) -> Vec<Complex64> {
+        let tips = self.tips.iter().map(|(t, _)| t);
+        self.midpoints
+            .iter()
+            .chain(tips)
+            .map(|at| self.sample(at, drive).2)
+            .chain(self.nodes.iter().map(|r| r.rhs))
+            .collect()
+    }
+
+    fn response(&self, x: &[Complex64], y: &[Complex64], pivot_ratio: f64) -> LinearResponse {
+        let n = self.segs.len();
+        let none = Excitation::Gaps(&[]);
+        let v = self.midpoint_vectors(none);
+        let c = &x[n..];
         let sections = c.len() / 2;
-        Ok(LinearResponse {
+        LinearResponse {
             homogeneous: crate::linear::hallen_homogeneous_paths(
                 &v.cos_vec,
                 &v.sin_vec,
                 c,
                 &self.section_of,
             ),
-            rhs: v.rhs,
-            extra_rows: extra
+            rhs: y[..n].to_vec(),
+            extra_rows: self
+                .extra_rows(none)
                 .into_iter()
-                .map(|t| ResidualRow {
+                .zip(&y[n..])
+                .map(|(t, &rhs)| ResidualRow {
                     homogeneous: t
                         .terms
                         .iter()
                         .map(|&(g, cos, sin)| c[g] * cos + c[sections + g] * sin)
                         .sum(),
                     entries: t.row,
-                    rhs: t.rhs,
+                    rhs,
                 })
                 .collect(),
-            currents: sol.currents,
-            pivot_ratio: None,
-        })
+            currents: x[..n].to_vec(),
+            pivot_ratio,
+        }
     }
 }
 
-/// The refusal of an empty list of gaps, on either route ([`LinearRoute::solve`]).
-fn no_source() -> HallenSessionError {
-    HallenSessionError::Excitation(
-        "the linear Hallén route was asked for the response to no source".into(),
-    )
+/// The square system of a linear route, and what is read off its solution: the two routes
+/// differ in these four, and are factored and answered by one code.
+///
+/// The unknowns are the currents, the segments' first, and then the constants of the
+/// homogeneous solutions.
+pub(crate) trait LinearSystem {
+    /// The column of the first constant.
+    fn first_constant(&self) -> usize;
+
+    /// The system by rows, the midpoints' first; `z` is the route's matrix with the same
+    /// loads stamped. A matrix of another basis or size is refused.
+    fn system(&self, z: &ZMatrix) -> Result<Vec<Vec<Complex64>>, SolveError>;
+
+    /// The right-hand side for `drive`, row for row.
+    fn right_side(&self, drive: Excitation) -> Vec<Complex64>;
+
+    /// What a solve returns, from the solution `x` for the right side `y`.
+    fn response(&self, x: &[Complex64], y: &[Complex64], pivot_ratio: f64) -> LinearResponse;
+
+    /// The system over `z`, factored.
+    fn factors(&self, z: &ZMatrix) -> Result<Factors, HallenSessionError> {
+        let m = self.system(z).map_err(HallenSessionError::Solve)?;
+        let span = HomogeneousSpan::of_augmented(&m, self.first_constant());
+        let lu = FactoredSquare::new(m).map_err(HallenSessionError::Solve)?;
+        Ok(Factors { lu, span })
+    }
+
+    /// The response to `drive` of the system `factors` are of.
+    ///
+    /// An empty list of gaps is an error, not a zero answer: a current-driven deck has no
+    /// delta gap, so a caller that read the deck's gaps there would solve nothing. A wave
+    /// with no field along any conductor (cross-polarised, or end-on) is an answer: no
+    /// current. A drive the constants absorb whole is refused (FND-227), each drive by
+    /// itself.
+    fn answer(
+        &self,
+        factors: &Factors,
+        drive: Excitation,
+    ) -> Result<LinearResponse, HallenSessionError> {
+        if matches!(drive, Excitation::Gaps([])) {
+            return Err(HallenSessionError::Excitation(
+                "the linear Hallén route was asked for the response to no source".into(),
+            ));
+        }
+        self.answer_to(factors, &self.right_side(drive))
+    }
+
+    /// The response to the right side `y`.
+    fn answer_to(
+        &self,
+        factors: &Factors,
+        y: &[Complex64],
+    ) -> Result<LinearResponse, HallenSessionError> {
+        if factors.span.absorbs(y) {
+            return Err(HallenSessionError::Solve(
+                SolveError::ExcitationInHomogeneousSpan,
+            ));
+        }
+        let x = factors.lu.solve(y).map_err(HallenSessionError::Solve)?;
+        Ok(self.response(&x, y, factors.lu.pivot_ratio()))
+    }
+
+    /// One factorisation for one drive: the tests' short way.
+    #[cfg(test)]
+    fn solve<'e>(
+        &self,
+        z: &ZMatrix,
+        drive: impl Into<Excitation<'e>>,
+    ) -> Result<LinearResponse, HallenSessionError>
+    where
+        Self: Sized,
+    {
+        self.answer(&self.factors(z)?, drive.into())
+    }
+}
+
+/// A linear route's system, factored, with the span its constants absorb.
+pub(crate) struct Factors {
+    lu: FactoredSquare,
+    span: HomogeneousSpan,
 }
 
 /// The source term of a gap of `volts` across piece `f`'s midpoint, in its own sense,
@@ -935,10 +1028,8 @@ pub(crate) struct LinearResponse {
     pub(crate) rhs: Vec<Complex64>,
     /// The rows beyond the matrix's, as solved ([`PathLinear::extra_rows`]).
     pub(crate) extra_rows: Vec<ResidualRow>,
-    /// The smallest pivot of the solve over its largest, its rows scaled: how nearly
-    /// singular the system is ([`crate::validate::pivot_ratio_caveat`]). Only a graph is
-    /// solved by elimination.
-    pub(crate) pivot_ratio: Option<f64>,
+    /// How nearly singular the system is ([`FactoredSquare::pivot_ratio`]).
+    pub(crate) pivot_ratio: f64,
 }
 
 /// The linear route of a deck, driven or receiving: one of two over one set of row
@@ -999,25 +1090,46 @@ impl<'a> LinearRoute<'a> {
         }
     }
 
-    /// The transverse term of the midpoint rows ([`PathLinear::corner`]).
-    pub(crate) fn corner(&self) -> &[(usize, usize, Complex64)] {
-        match self {
-            Self::Path(p) => p.corner(),
-            Self::Graph(g) => g.corner(),
+    /// The route with its system factored over `z`, which is [`Self::matrix`] with the same
+    /// loads stamped: stamped before, for no load reaches the factors after.
+    pub(crate) fn factor(self, z: &ZMatrix) -> Result<FactoredRoute<'a>, HallenSessionError> {
+        let factors = match &self {
+            Self::Path(p) => p.factors(z)?,
+            Self::Graph(g) => g.factors(z)?,
+        };
+        Ok(FactoredRoute {
+            route: self,
+            factors,
+        })
+    }
+}
+
+/// A linear route and the factors of its one system, which answer every drive of it: the
+/// deck's own, each network port's unit gap, each direction of a receive sweep. It holds the
+/// factors, `16·S²` bytes for `S` unknowns ([`FactoredSquare`]).
+pub(crate) struct FactoredRoute<'a> {
+    route: LinearRoute<'a>,
+    factors: Factors,
+}
+
+impl FactoredRoute<'_> {
+    /// The response to delta gaps `(segment, volts)` or to a plane wave
+    /// ([`LinearSystem::answer`]).
+    pub(crate) fn solve<'e>(
+        &self,
+        drive: impl Into<Excitation<'e>>,
+    ) -> Result<LinearResponse, HallenSessionError> {
+        match &self.route {
+            LinearRoute::Path(p) => p.answer(&self.factors, drive.into()),
+            LinearRoute::Graph(g) => g.answer(&self.factors, drive.into()),
         }
     }
 
-    /// The response to delta gaps `(segment, volts)` or to a plane wave; `z` is
-    /// [`Self::matrix`] with the same loads stamped. No gap at all is an error, a wave that
-    /// drives nothing is not ([`PathLinear::solve`]).
-    pub(crate) fn solve<'e>(
-        &self,
-        z: &ZMatrix,
-        drive: impl Into<Excitation<'e>>,
-    ) -> Result<LinearResponse, HallenSessionError> {
-        match self {
-            Self::Path(p) => p.solve(z, drive),
-            Self::Graph(g) => g.solve(z, drive),
+    /// The transverse term of the midpoint rows ([`PathLinear::corner`]).
+    pub(crate) fn corner(&self) -> &[(usize, usize, Complex64)] {
+        match &self.route {
+            LinearRoute::Path(p) => p.corner(),
+            LinearRoute::Graph(g) => g.corner(),
         }
     }
 }
@@ -1036,6 +1148,10 @@ mod array_tests;
 #[cfg(test)]
 #[path = "hallen_linear_contact_tests.rs"]
 mod contact_tests;
+
+#[cfg(test)]
+#[path = "hallen_linear_direct_tests.rs"]
+mod direct_tests;
 
 #[cfg(test)]
 #[path = "hallen_linear_ground_tests.rs"]
@@ -1405,33 +1521,35 @@ mod tests {
     /// do not.
     #[test]
     fn the_linear_solve_refuses_an_excitation_in_the_homogeneous_span() {
-        use crate::linear::{solve_hallen_linear, SolveError};
         let segs = chain(-3.0, &[0.6; 10]);
         let p = route(&segs, &[]);
-        let z = p.matrix();
+        let factors = p.factors(&p.matrix()).expect("factors");
         // Every term, midpoints and tips, set to a combination of the two.
         let hom = |c: f64, s: f64| Complex64::new(c + 2.0 * s, 0.0);
-        let mut v = p.midpoint_vectors(&[]);
-        v.rhs = v
+        let v = p.midpoint_vectors(&[]);
+        let tips = p.extra_rows(&[]);
+        let absorbed: Vec<Complex64> = v
             .cos_vec
             .iter()
             .zip(&v.sin_vec)
             .map(|(&c, &s)| hom(c, s))
+            .chain(tips.iter().map(|t| hom(t.terms[0].1, t.terms[0].2)))
             .collect();
-        let mut tips = p.extra_rows(&[]);
-        for t in &mut tips {
-            let (_, c, s) = t.terms[0];
-            t.rhs = hom(c, s);
-        }
-        let err = solve_hallen_linear(&z, &v, &p.section_of, &p.corner, &tips);
+        // A gap at the centre is not in the span: it solves.
+        let gap = [(segs.len() / 2, Complex64::new(1.0, 0.0))];
+        assert!(p.answer(&factors, Excitation::from(&gap)).is_ok());
+        // Each drive is asked by itself: the first one's answer clears no other.
+        let err = p.answer_to(&factors, &absorbed);
         assert!(
-            matches!(err, Err(SolveError::ExcitationInHomogeneousSpan)),
+            matches!(
+                err,
+                Err(HallenSessionError::Solve(
+                    SolveError::ExcitationInHomogeneousSpan
+                ))
+            ),
             "{:?}",
             err.map(|s| s.currents)
         );
-        // A gap at the centre is not in the span: it solves.
-        let gap = [(segs.len() / 2, Complex64::new(1.0, 0.0))];
-        assert!(p.solve(&z, &gap).is_ok());
     }
 
     trait Bits {

@@ -34,7 +34,7 @@ use crate::geometry::{
     Segment,
 };
 use crate::hallen_basis::HallenBasis;
-use crate::hallen_linear::LinearRoute;
+use crate::hallen_linear::{FactoredRoute, LinearRoute};
 use crate::linear::{
     solve_hallen, solve_hallen_paths, solve_hallen_planewave, ConstraintRow, SolveError,
 };
@@ -1500,13 +1500,7 @@ pub struct PlaneWavePlan {
     /// plan solves (the doubled ones in an image plan's). Set exactly where `basis` is
     /// `Linear` and there is no `image`; the pulse fields above are then empty and no
     /// caller's matrix is read (PR 9e).
-    linear: Option<std::sync::Arc<LinearReceive>>,
-}
-
-/// The direction-independent part of a linear receive solve.
-struct LinearReceive {
-    route: LinearRoute<'static>,
-    z: ZMatrix,
+    linear: Option<std::sync::Arc<FactoredRoute<'static>>>,
 }
 
 impl PlaneWavePlan {
@@ -1729,10 +1723,7 @@ fn plan_on(
             loaded_z: None,
             load_error: None,
             basis: z.basis(),
-            linear: Some(std::sync::Arc::new(LinearReceive {
-                route: route.into_owned(),
-                z,
-            })),
+            linear: Some(std::sync::Arc::new(route.into_owned().factor(&z)?)),
         });
     }
     let graph = planewave_graph(segs, ground);
@@ -1864,11 +1855,11 @@ fn solve_planewave_on_plan(
             .map_err(|e| HallenSessionError::PlaneWave(e.to_string()))?;
         let field = crate::planewave::IncidentField::new(&wave, incident_ground, freq_hz);
         let drive = crate::hallen_linear::Excitation::Wave(&field);
-        let r = l.route.solve(&l.z, drive)?;
+        let r = l.solve(drive)?;
         crate::check_currents_finite(&r.currents).map_err(HallenSessionError::NonFiniteCurrents)?;
         return Ok(Received {
             currents: r.currents,
-            pivot_ratio: r.pivot_ratio,
+            pivot_ratio: Some(r.pivot_ratio),
         });
     }
     let z_mat: &ZMatrix = loaded_z.as_deref().unwrap_or(z_mat);
@@ -2067,9 +2058,9 @@ pub struct HallenRouted {
     pub residual: Option<(f64, f64)>,
     /// The smallest pivot of the elimination over its largest, for
     /// [`crate::validate::pivot_ratio_caveat`], which every frontend prints beside the
-    /// residual's caveat. `None` on every route but the linear basis on the section graph,
-    /// driven or receiving, the doubled structure's for wires on the ground (PR 9h, 9i): the
-    /// others solve normal equations, whose residual shows a near-singular system.
+    /// residual's caveat. The linear basis has one on every route, driven or receiving
+    /// (PR 10a), the doubled structure's for wires on the ground. `None` in the pulse basis,
+    /// which solves normal equations.
     pub pivot_ratio: Option<f64>,
     /// `(segment, current)` into a `TL`/`NT` network at each driven segment that
     /// is also a network port. Empty without networks.
@@ -2502,6 +2493,9 @@ fn solve_hallen_routed_inner(
         )));
     }
 
+    // Once, for every drive below, and after the loads are stamped: the factors are the
+    // loaded matrix's.
+    let linear = linear.map(|l| l.factor(z_mat)).transpose()?;
     match route.drive {
         HallenDrive::PlaneWave => {
             // The arm itself lives in `solve_hallen_planewave_routed`, because
@@ -2543,7 +2537,7 @@ impl From<crate::hallen_linear::LinearResponse> for Response {
             homogeneous: r.homogeneous,
             rhs: r.rhs,
             extra_rows: r.extra_rows,
-            pivot_ratio: r.pivot_ratio,
+            pivot_ratio: Some(r.pivot_ratio),
         }
     }
 }
@@ -2558,7 +2552,7 @@ fn solve_delta_gap(
     paths: &Option<Vec<ConductorPath>>,
     grouped: &Option<PathGrouping>,
     networks: &crate::network::Networks,
-    linear: &Option<LinearRoute>,
+    linear: &Option<FactoredRoute>,
 ) -> Result<HallenRouted, HallenSessionError> {
     let build_rhs = |d: &NecDeck| {
         match paths {
@@ -2612,7 +2606,7 @@ fn solve_delta_gap(
                     .map_err(|e| HallenSessionError::Excitation(e.to_string()))?,
                 Drive::UnitGap(q) => vec![(q, Complex64::new(1.0, 0.0))],
             };
-            return Ok(linear.solve(z_mat, &sources)?.into());
+            return Ok(linear.solve(&sources)?.into());
         }
         let r = match drive {
             Drive::Deck => build_rhs(deck)?,
@@ -2767,14 +2761,14 @@ fn solve_current_source_linear(
     segs: &[Segment],
     z_mat: &ZMatrix,
     route: HallenRoute,
-    linear: &LinearRoute,
+    linear: &FactoredRoute,
 ) -> Result<HallenRouted, HallenSessionError> {
     let (tag, seg, i0) = first_current_source(deck)
         .ok_or_else(|| HallenSessionError::Excitation("no current source in deck".into()))?;
     let src = crate::find_deck_segment(segs, tag, seg).ok_or(HallenSessionError::CurrentSource(
         CurrentSourceError::NoCurrentSource,
     ))?;
-    let unit = linear.solve(z_mat, &[(src, Complex64::new(1.0, 0.0))])?;
+    let unit = linear.solve(&[(src, Complex64::new(1.0, 0.0))])?;
     let (currents, v) =
         crate::current_source::scale_to_impressed_current(unit.currents, src, i0, tag, seg)
             .map_err(HallenSessionError::CurrentSource)?;
@@ -2800,7 +2794,7 @@ fn solve_current_source_linear(
         route,
         residual_inputs: Some(residual),
         residual: None,
-        pivot_ratio: unit.pivot_ratio,
+        pivot_ratio: Some(unit.pivot_ratio),
         network_branch: Vec::new(),
         basis: z_mat.basis(),
     })
@@ -2813,7 +2807,7 @@ fn solve_current_source(
     freq_hz: f64,
     route: HallenRoute,
     grouped: &Option<PathGrouping>,
-    linear: &Option<LinearRoute>,
+    linear: &Option<FactoredRoute>,
 ) -> Result<HallenRouted, HallenSessionError> {
     if let Some(linear) = linear {
         return solve_current_source_linear(deck, segs, z_mat, route, linear);
@@ -4233,7 +4227,7 @@ mod basis_tests {
 pub(crate) mod linear_port_tests {
     use super::*;
     use crate::geometry::{build_geometry, ground_model_from_deck};
-    use crate::hallen_linear::PathLinear;
+    use crate::hallen_linear::{LinearSystem, PathLinear};
     use crate::matrix::assemble_z_matrix_with_ground;
 
     const F: f64 = 14e6;
@@ -4525,7 +4519,7 @@ pub(crate) mod linear_port_tests {
     }
 
     /// The impedance at `feed` of the system the route assembles, solved by Gaussian
-    /// elimination with partial pivoting instead of the product's normal equations.
+    /// elimination with partial pivoting, unscaled and unblocked, instead of the product's.
     fn z_by_lu(s: &Solved, feed: (u32, u32)) -> Complex64 {
         let route = PathLinear::new(&s.segs, &ground_model_from_deck(&s.deck), F, &s.loads)
             .expect("one path");
@@ -4589,9 +4583,9 @@ pub(crate) mod linear_port_tests {
     ///
     /// - I5a: the assembled system answers alike by a pivoted LU, 1e-11 of `|Z|`: the
     ///   formulation does not depend on the spelling.
-    /// - I5b: so does the product, 1e-9 of `|Z|`. Its normal equations square the
-    ///   condition number; to be tightened with `SAME_REL` when FND-509 is fixed.
-    /// - I5c: the two are one system, 1e-6 of `|Z|`.
+    /// - I5b: so does the product, 1e-11 of `|Z|` (1e-9 while it solved normal equations,
+    ///   FND-509).
+    /// - I5c: the two are one system, 1e-11 of `|Z|`.
     ///
     /// The mirror image takes I5b's bound.
     #[test]
@@ -4635,11 +4629,11 @@ pub(crate) mod linear_port_tests {
                 .fold(0.0, f64::max);
             println!(
                 "I5 bent, load {load}, |Z| {size:.1}: I5a {a:.2e} (tol 1e-11), \
-                 I5b {b:.2e} (tol 1e-9), I5c {c:.2e} (tol 1e-6) of |Z|"
+                 I5b {b:.2e} (tol 1e-11), I5c {c:.2e} (tol 1e-11) of |Z|"
             );
             assert!(a <= 1e-11, "I5a, load {load}: {a:e}");
-            assert!(b <= 1e-9, "I5b, load {load}: {b:e}");
-            assert!(c <= 1e-6, "I5c, load {load}: {c:e}");
+            assert!(b <= 1e-11, "I5b, load {load}: {b:e}");
+            assert!(c <= 1e-11, "I5c, load {load}: {c:e}");
             fed.push(product[0]);
         }
         assert!((fed[0] - fed[1]).norm() > 1.0, "the load is there");
@@ -4976,9 +4970,14 @@ pub(crate) mod linear_port_tests {
                 }
                 let r = route.midpoint_vectors(&sources);
                 let one = vec![0; segs.len()];
-                let sol =
-                    crate::linear::solve_hallen_linear(&z, &r, &one, &[], &tips).expect("solves");
-                ONE / sol.currents[sources[0].0]
+                let m = crate::linear::hallen_linear_system(&z, &r, &one, &[], &tips);
+                let y: Vec<_> = r
+                    .rhs
+                    .into_iter()
+                    .chain(tips.iter().map(|t| t.rhs))
+                    .collect();
+                let lu = crate::factored::FactoredSquare::new(m.expect("a system"));
+                ONE / lu.expect("factors").solve(&y).expect("solves")[sources[0].0]
             };
             let za = a.z_in(feed);
             let control = (b_with(1) - za).norm();

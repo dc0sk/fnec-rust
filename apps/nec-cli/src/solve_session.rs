@@ -322,8 +322,8 @@ pub(super) struct FrequencySolveResult {
     /// (judged by `--sin-fallback-rel-max`) and the pulse and continuity bases
     /// (printed, not judged).
     pub(super) hallen_rel_res: Option<f64>,
-    /// The pivot ratio of this point's linear solve on the section graph, for
-    /// `validate::pivot_ratio_caveat`; `None` for every other route (PR 9h).
+    /// The pivot ratio of this point's linear-basis solve, for
+    /// `validate::pivot_ratio_caveat`; `None` for the pulse basis and the other solvers.
     pub(super) hallen_pivot_ratio: Option<f64>,
     /// The Hallén basis this point answered in, confirmed against the one asked
     /// for (FND-504); `None` for a solver with no Hallén basis.

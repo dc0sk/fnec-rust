@@ -678,43 +678,70 @@ pub fn hallen_homogeneous_paths(
 /// next to it measures 1e-2 or more at 21–81 segments (FND-227).
 const HOMOGENEOUS_SPAN_REL: f64 = 1e-9;
 
-/// Whether `y` lies wholly in the span of `columns` (complex Gram–Schmidt).
-///
-/// Then the homogeneous constants absorb the whole excitation and, the system
-/// having full column rank, the currents solve to zero: regularisation leaks
-/// about 1e-11 A, which reads as 10¹⁰ Ω (FND-227). A zero `y` is not in question.
-fn in_homogeneous_span(columns: Vec<Vec<Complex64>>, y: &[Complex64]) -> bool {
-    let dot = |q: &[Complex64], v: &[Complex64]| -> Complex64 {
+/// The span of a system's homogeneous columns, orthonormal (complex Gram–Schmidt): built
+/// once, asked of every excitation.
+pub(crate) struct HomogeneousSpan {
+    basis: Vec<Vec<Complex64>>,
+}
+
+impl HomogeneousSpan {
+    fn dot(q: &[Complex64], v: &[Complex64]) -> Complex64 {
         q.iter().zip(v).map(|(a, b)| a.conj() * b).sum()
-    };
-    let norm = |v: &[Complex64]| v.iter().map(Complex64::norm_sqr).sum::<f64>().sqrt();
-    let total = norm(y);
-    if total == 0.0 {
-        return false;
     }
-    let mut basis: Vec<Vec<Complex64>> = Vec::new();
-    for mut c in columns {
-        let before = norm(&c);
-        // Twice: the second pass removes what rounding left of the first.
-        for _ in 0..2 {
-            for q in &basis {
-                let d = dot(q, &c);
-                c.iter_mut().zip(q).for_each(|(a, b)| *a -= d * b);
+
+    fn norm(v: &[Complex64]) -> f64 {
+        v.iter().map(Complex64::norm_sqr).sum::<f64>().sqrt()
+    }
+
+    fn new(columns: Vec<Vec<Complex64>>) -> Self {
+        let mut basis: Vec<Vec<Complex64>> = Vec::new();
+        for mut c in columns {
+            let before = Self::norm(&c);
+            // Twice: the second pass removes what rounding left of the first.
+            for _ in 0..2 {
+                for q in &basis {
+                    let d = Self::dot(q, &c);
+                    c.iter_mut().zip(q).for_each(|(a, b)| *a -= d * b);
+                }
+            }
+            let after = Self::norm(&c);
+            if after > 1e-12 * before && after > 0.0 {
+                basis.push(c.iter().map(|a| a / after).collect());
             }
         }
-        let after = norm(&c);
-        if after > 1e-12 * before && after > 0.0 {
-            basis.push(c.iter().map(|a| a / after).collect());
-        }
+        Self { basis }
     }
-    let mut r = y.to_vec();
-    for _ in 0..2 {
-        for q in &basis {
-            let d = dot(q, &r);
-            r.iter_mut().zip(q).for_each(|(a, b)| *a -= d * b);
-        }
+
+    /// The span of the columns of the augmented system `m` from `n` on, over EVERY row:
+    /// bend, junction and equal-potential rows included.
+    pub(crate) fn of_augmented(m: &[Vec<Complex64>], n: usize) -> Self {
+        let cols = m.first().map_or(0, Vec::len);
+        Self::new(
+            (n..cols)
+                .map(|c| m.iter().map(|row| row[c]).collect())
+                .collect(),
+        )
     }
-    norm(&r) / total < HOMOGENEOUS_SPAN_REL
+
+    /// Whether `y` lies wholly in the span.
+    ///
+    /// Then the homogeneous constants absorb the whole excitation and, the system
+    /// having full column rank, the currents solve to zero: regularisation leaks
+    /// about 1e-11 A, which reads as 10¹⁰ Ω (FND-227). A zero `y` is not in question.
+    pub(crate) fn absorbs(&self, y: &[Complex64]) -> bool {
+        let total = Self::norm(y);
+        if total == 0.0 {
+            return false;
+        }
+        let mut r = y.to_vec();
+        for _ in 0..2 {
+            for q in &self.basis {
+                let d = Self::dot(q, &r);
+                r.iter_mut().zip(q).for_each(|(a, b)| *a -= d * b);
+            }
+        }
+        Self::norm(&r) / total < HOMOGENEOUS_SPAN_REL
+    }
 }
 
 /// Whether the augmented system `m·x = y` solves to zero currents: `y` lies in
@@ -733,11 +760,7 @@ pub(crate) fn augmented_excitation_in_homogeneous_span(
     y: &[Complex64],
     n: usize,
 ) -> bool {
-    let cols = m.first().map_or(0, Vec::len);
-    let columns = (n..cols)
-        .map(|c| m.iter().map(|row| row[c]).collect())
-        .collect();
-    in_homogeneous_span(columns, y)
+    HomogeneousSpan::of_augmented(m, n).absorbs(y)
 }
 
 /// The same question for the merged-conductor system [`solve_hallen`] builds
@@ -777,7 +800,7 @@ pub fn merged_excitation_in_homogeneous_span(
             columns.push(column(sin_vec, f, l));
         }
     }
-    in_homogeneous_span(columns, rhs)
+    HomogeneousSpan::new(columns).absorbs(rhs)
 }
 
 /// Column offsets (after the cos columns) for the conductors that take a sin column.
@@ -1024,6 +1047,16 @@ pub(crate) fn solve_normal_equations(
     y: &[Complex64],
     cols: usize,
 ) -> Result<Vec<Complex64>, SolveError> {
+    normal_equations_with(mat, y, cols, HALLEN_TIKHONOV_REL)
+}
+
+/// [`solve_normal_equations`] with the Tikhonov weight given: a test asks for zero.
+pub(crate) fn normal_equations_with(
+    mat: &[Vec<Complex64>],
+    y: &[Complex64],
+    cols: usize,
+    weight: f64,
+) -> Result<Vec<Complex64>, SolveError> {
     let (mut ata, mut aty) = normal_matrix(mat, y, cols);
     // An all-zero column keeps scale 1, so it is regularised exactly as before.
     let d: Vec<f64> = (0..cols)
@@ -1041,7 +1074,7 @@ pub(crate) fn solve_normal_equations(
             ata[i][j] *= d[i] * d[j];
         }
         aty[i] *= d[i];
-        ata[i][i] += Complex64::new(HALLEN_TIKHONOV_REL, 0.0);
+        ata[i][i] += Complex64::new(weight, 0.0);
     }
     let scaled = solve_square_in_place(&mut ata, &mut aty)?;
     Ok(scaled.iter().zip(&d).map(|(v, s)| v * s).collect())
@@ -1501,20 +1534,18 @@ pub fn solve_hallen(
 /// `corner` are the transverse term's entries of the midpoint rows, added to `z`'s here
 /// as [`solve_hallen_paths`] adds [`BendLayout`]'s; an extra row carries its own.
 ///
-/// The mirror of [`solve_hallen_paths`] for a matrix of [`HallenBasis::Linear`]: its
-/// first act is to refuse any other ([`SolveError::BasisMismatch`]). There are no
-/// free-end rows — the pinned hats carry `I = 0` at both tips. The system is square:
-/// `2·S` extra rows, the two tips of each conductor and two rows at each bend.
-/// The same span check as every Hallén solve (FND-227), over all rows, then
-/// [`solve_normal_equations`]. `c_hom_per_wire` is `[C…, D…]`, the layout
-/// [`hallen_homogeneous_paths`] reads.
-pub(crate) fn solve_hallen_linear(
+/// There are no free-end rows — the pinned hats carry `I = 0` at both tips. The system is
+/// square: `2·S` extra rows, the two tips of each conductor and two rows at each bend.
+/// Its first act is to refuse a matrix of another basis than [`HallenBasis::Linear`]
+/// ([`SolveError::BasisMismatch`]). No excitation is read: `v`'s and `extra`'s right sides
+/// are one drive's, and this is every drive's ([`crate::factored::FactoredSquare`]).
+pub(crate) fn hallen_linear_system(
     z: &ZMatrix,
     v: &crate::excitation::HallenRhs,
     section_of: &[usize],
     corner: &[(usize, usize, Complex64)],
     extra: &[crate::hallen_linear::ExtraRow],
-) -> Result<HallenSolution, SolveError> {
+) -> Result<Vec<Vec<Complex64>>, SolveError> {
     if z.basis() != HallenBasis::Linear {
         return Err(SolveError::BasisMismatch {
             matrix: z.basis(),
@@ -1523,8 +1554,7 @@ pub(crate) fn solve_hallen_linear(
     }
     let n = z.n;
     let sections = section_of.iter().max().map_or(0, |g| g + 1);
-    if v.rhs.len() != n
-        || v.cos_vec.len() != n
+    if v.cos_vec.len() != n
         || v.sin_vec.len() != n
         || section_of.len() != n
         || extra.len() != 2 * sections
@@ -1538,7 +1568,6 @@ pub(crate) fn solve_hallen_linear(
     }
     let cols = n + 2 * sections;
     let mut m = vec![vec![Complex64::new(0.0, 0.0); cols]; n + extra.len()];
-    let mut y = vec![Complex64::new(0.0, 0.0); n + extra.len()];
     for r in 0..n {
         for c in 0..n {
             m[r][c] = z.get(r, c);
@@ -1546,30 +1575,18 @@ pub(crate) fn solve_hallen_linear(
         let g = section_of[r];
         m[r][n + g] = Complex64::new(-v.cos_vec[r], 0.0);
         m[r][n + sections + g] = Complex64::new(-v.sin_vec[r], 0.0);
-        y[r] = v.rhs[r];
     }
     for &(r, c, value) in corner {
         m[r][c] += value;
     }
-    for (t, x) in extra.iter().enumerate() {
-        let row = &mut m[n + t];
+    for (row, x) in m[n..].iter_mut().zip(extra) {
         row[..n].copy_from_slice(&x.row);
         for &(g, cos, sin) in &x.terms {
             row[n + g] += Complex64::new(-cos, 0.0);
             row[n + sections + g] += Complex64::new(-sin, 0.0);
         }
-        y[n + t] = x.rhs;
     }
-    if augmented_excitation_in_homogeneous_span(&m, &y, n) {
-        return Err(SolveError::ExcitationInHomogeneousSpan);
-    }
-    let x = solve_normal_equations(&m, &y, cols)?;
-    let c_hom_per_wire = x[n..].to_vec();
-    Ok(HallenSolution {
-        currents: x[..n].to_vec(),
-        c_hom: c_hom_per_wire[0],
-        c_hom_per_wire,
-    })
+    Ok(m)
 }
 
 /// Hallén solve over **conductor paths** — the general-junction delta-gap solver
@@ -1794,41 +1811,11 @@ pub struct CurrentSourceSolution {
     pub port_voltage: Complex64,
 }
 
+/// Gaussian elimination with partial pivoting.
 pub(crate) fn solve_square_in_place(
     a: &mut [Vec<Complex64>],
     b: &mut [Complex64],
 ) -> Result<Vec<Complex64>, SolveError> {
-    eliminate_square(a, b).map(|(x, _)| x)
-}
-
-/// Solves the square system `m · x = y` by elimination, each row first divided by its
-/// largest entry: the linear basis on a graph, whose rows are of three kinds and sizes.
-/// Beside the solution, the smallest pivot over the largest: a healthy antenna's is above
-/// 7e-3, and it falls towards zero as the system nears a singular one, which the residual
-/// of an elimination does not show ([`crate::validate::pivot_ratio_caveat`]).
-pub(crate) fn solve_scaled_square(
-    mut m: Vec<Vec<Complex64>>,
-    mut y: Vec<Complex64>,
-) -> Result<(Vec<Complex64>, f64), SolveError> {
-    for (row, b) in m.iter_mut().zip(&mut y) {
-        let size = row.iter().fold(0.0, |t: f64, v| t.max(v.norm()));
-        if size == 0.0 {
-            return Err(SolveError::Singular);
-        }
-        row.iter_mut().for_each(|v| *v /= size);
-        *b /= size;
-    }
-    let (x, [smallest, largest]) = eliminate_square(&m, &y)?;
-    Ok((x, smallest / largest))
-}
-
-/// Gaussian elimination with partial pivoting: the solution, and the magnitudes of the
-/// smallest and the largest pivot.
-#[allow(clippy::type_complexity)]
-fn eliminate_square(
-    a: &[Vec<Complex64>],
-    b: &[Complex64],
-) -> Result<(Vec<Complex64>, [f64; 2]), SolveError> {
     let n = a.len();
     if b.len() != n {
         return Err(SolveError::DimensionMismatch {
@@ -1846,7 +1833,6 @@ fn eliminate_square(
         })
         .collect();
 
-    let mut pivots = [f64::INFINITY, 0.0_f64];
     for col in 0..n {
         // Find pivot row (max |a[row][col]|).
         let pivot = (col..n)
@@ -1865,7 +1851,6 @@ fn eliminate_square(
         aug.swap(col, pivot);
 
         let diag = aug[col][col];
-        pivots = [pivots[0].min(diag.norm()), pivots[1].max(diag.norm())];
         // Eliminate rows below. Each row's update reads only itself and the pivot
         // row, so the rows run concurrently with no operation or order changed
         // within a row (FND-404); pivot search, swap and back-substitution stay
@@ -1893,7 +1878,7 @@ fn eliminate_square(
         x[i] = sum / aug[i][i];
     }
 
-    Ok((x, pivots))
+    Ok(x)
 }
 
 /// One row's update for pivot column `col`: `row[k] -= (row[col] / diag) ·
@@ -2464,11 +2449,8 @@ mod tests {
                 .map(|&x| Complex64::new(x, 0.0))
                 .collect::<Vec<_>>()
         };
-        assert!(!in_homogeneous_span(vec![real(&cos_vec)], &gap(0)));
-        assert!(in_homogeneous_span(
-            vec![real(&cos_vec), real(&sin_vec)],
-            &gap(0)
-        ));
+        assert!(!HomogeneousSpan::new(vec![real(&cos_vec)]).absorbs(&gap(0)));
+        assert!(HomogeneousSpan::new(vec![real(&cos_vec), real(&sin_vec)]).absorbs(&gap(0)));
         // Nothing to see is not this refusal's business.
         assert!(!in_span(&vec![Complex64::new(0.0, 0.0); n]));
         // The solve refuses it rather than answering with regularisation noise.

@@ -372,13 +372,13 @@ mod tests {
     }
 
     /// A linear solve whose system is nearly singular says so among the warnings (PR 9h):
-    /// two Y-shaped nodes 4 mm apart on 1 mm wire, the bar between them in 0.13 mm pieces.
+    /// two Y-shaped nodes 4 mm apart on 1 mm wire, the bar between them in 0.11 mm pieces.
     /// The pulse basis has no such figure.
     #[test]
     fn a_nearly_singular_linear_solve_is_among_the_warnings() {
         let bar = "CE\nGW 1 90 4.63621222 0 -2.67671838 0 0 0 0.001\n\
                    GW 2 90 -4.63621222 0 -2.67671838 0 0 0 0.001\n\
-                   GW 3 30 0 0 0 0 0 0.004 0.001\n\
+                   GW 3 36 0 0 0 0 0 0.004 0.001\n\
                    GW 4 75 0 0 0.004 3.70896978 0 2.1453747 0.001\n\
                    GW 5 75 0 0 0.004 -3.70896978 0 2.1453747 0.001\n\
                    GE 0\nEX 0 1 54 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
@@ -396,7 +396,7 @@ mod tests {
     fn a_nearly_singular_linear_solve_over_the_ground_is_among_the_warnings() {
         let bar = "CE\nGW 1 90 4.63621222 0 3.32328162 0 0 6 0.001\n\
                    GW 2 90 -4.63621222 0 3.32328162 0 0 6 0.001\n\
-                   GW 3 30 0 0 6 0 0 6.004 0.001\n\
+                   GW 3 36 0 0 6 0 0 6.004 0.001\n\
                    GW 4 75 0 0 6.004 3.70896978 0 8.1453747 0.001\n\
                    GW 5 75 0 0 6.004 -3.70896978 0 8.1453747 0.001\n\
                    GE 0\nGN 1\nEX 0 1 54 0 1 0\nFR 0 1 0 0 14 0\nEN\n";

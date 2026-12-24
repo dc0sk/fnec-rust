@@ -865,12 +865,12 @@ def test_the_linear_hallen_basis_solves_a_receive_deck():
     assert off["linear"] < off["pulse"] < 0.05, off
 
 
-#: Two Y-shaped nodes 4 mm apart on 1 mm wire, the bar between them in 0.13 mm pieces.
+#: Two Y-shaped nodes 4 mm apart on 1 mm wire, the bar between them in 0.11 mm pieces.
 SHORT_BAR = """\
 CE
 GW 1 90 4.63621222 0 -2.67671838 0 0 0 0.001
 GW 2 90 -4.63621222 0 -2.67671838 0 0 0 0.001
-GW 3 30 0 0 0 0 0 0.004 0.001
+GW 3 36 0 0 0 0 0 0.004 0.001
 GW 4 75 0 0 0.004 3.70896978 0 2.1453747 0.001
 GW 5 75 0 0 0.004 -3.70896978 0 2.1453747 0.001
 GE 0

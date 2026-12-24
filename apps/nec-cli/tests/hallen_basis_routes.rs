@@ -1619,8 +1619,8 @@ fn raised(text: &str, up: f64, ground: &str) -> String {
     text.lines().map(|l| line(l) + "\n").collect()
 }
 
-/// Two Y-shaped nodes 4 mm apart on 1 mm wire, its bar cut into 0.13 mm pieces: the
-/// linear system loses six digits there. `n` divides the segment counts (3: 0.4 mm pieces).
+/// Two Y-shaped nodes 4 mm apart on 1 mm wire, its bar cut into 0.11 mm pieces, where
+/// the linear system is nearly singular. `n` divides the segment counts (3: 0.33 mm pieces).
 fn four_millimetre_bar(n: usize, fr: &str) -> String {
     let (x, y) = ([4.63621222, -2.67671838], [3.70896978, 2.1453747]);
     let t = [0.0, 0.0, 0.004];
@@ -1629,7 +1629,7 @@ fn four_millimetre_bar(n: usize, fr: &str) -> String {
     let gws = [
         arm(1, 1.0),
         arm(2, -1.0),
-        gw(3, 30 / n, [0.0; 3], t, "0.001"),
+        gw(3, 36 / n, [0.0; 3], t, "0.001"),
         top(4, 1.0),
         top(5, -1.0),
     ];
@@ -1645,7 +1645,7 @@ fn four_millimetre_bar(n: usize, fr: &str) -> String {
 /// coarser pieces or in pulse (`converge` refuses pieces this short itself); and the missing reference of a loop and of a
 /// radius step. All of it on stderr: the record has the fields it has in pulse.
 #[test]
-fn the_section_graphs_caveats_are_printed_once_and_change_no_record() {
+fn the_linear_basis_caveats_are_printed_once_and_change_no_record() {
     let dir = common::TempDir::new("hallen-graph-caveats");
     let said = |args: &[&str], body: &str, text: &str| {
         let o = fnec(&dir, args, "caveat.nec", body, None);
@@ -1689,6 +1689,38 @@ fn the_section_graphs_caveats_are_printed_once_and_change_no_record() {
         ("pulse", &lin[..2], four_millimetre_bar(1, one), 0),
     ] {
         assert_eq!(said(args, &body, SINGULAR), want, "{what}");
+    }
+
+    // On separate conductors too (PR 10a): a parasitic of 0.2 m radius beside a dipole, in
+    // pieces of a sixth of its radius and of four fifths of it. A load of 1e9 Ω, an open
+    // gap, makes no system singular (FND-519), here and on a radius step.
+    let checked = |gws: &[String], load: &str, ex: &str| {
+        let body = deck(gws, "GE 0", load, ex);
+        guarded(&body, 14.0);
+        body
+    };
+    let beside = |n: usize, load: &str| {
+        let gws = [
+            gw(1, 41, [0.0, 0.0, -5.0], [0.0, 0.0, 5.0], "0.001"),
+            gw(2, n, [1.0, 0.0, -5.0], [1.0, 0.0, 5.0], "0.2"),
+        ];
+        checked(&gws, load, "EX 0 1 21 0 1 0")
+    };
+    let step = [
+        gw(1, 21, [0.0, 0.0, -5.0], [0.0; 3], "0.001"),
+        gw(2, 21, [0.0; 3], [0.0, 0.0, 5.0], "0.002"),
+    ];
+    const OPEN: &str = "LD 4 2 10 10 1e9 0\n";
+    let step = checked(&step, OPEN, "EX 0 1 11 0 1 0");
+    for (what, basis, body, want) in [
+        ("short pieces", "linear", beside(301, ""), 1),
+        ("short pieces in pulse", "pulse", beside(301, ""), 0),
+        ("longer pieces", "linear", beside(61, ""), 0),
+        ("a large load", "linear", beside(61, OPEN), 0),
+        ("a large load on a graph", "linear", step, 0),
+    ] {
+        let args = ["--exec", "cpu", "--hallen-basis", basis];
+        assert_eq!(said(&args, &body, SINGULAR), want, "{what}");
     }
 
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/hallen-dev/decks");
