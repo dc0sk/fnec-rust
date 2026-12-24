@@ -44,8 +44,10 @@
 //! red pair, no failure. A row's class says what the pass must see (`linear_expect`):
 //! the classes of separate conductors (several since PR 9c), straight or bent, in free
 //! space, standing on perfect ground (PR 9b) or over a ground (PR 9d), under either
-//! ground solver, driven or receiving a plane wave (PR 9e), solve, labelled linear; every
-//! other is refused with its route's slug. The solved rows' values are pinned in
+//! ground solver, driven or receiving a plane wave (PR 9e), solve, labelled linear, and
+//! since PR 9h so do junctions and radius steps in free space. That is every class the
+//! gate has; a class that were refused would be held to its route's slug
+//! ([`REFUSED_CLASS`]). The solved rows' values are pinned in
 //! `baseline-linear.json` (bless `HALLEN_GATE_BLESS=baseline-linear`, from a clean
 //! build of the commit it names) to the pulse baseline's tolerance.
 //! `HALLEN_GATE_HOLDOUT=defer` skips the linear pass on the registered rows and fails
@@ -136,6 +138,9 @@ const CLAIMABLE_FAMILIES: [&str; 16] = [
 /// gate's rule (2u no more than half pulse's distance) it is not LOW-POWER, so no rule
 /// drops it.
 const NOT_CLAIMED: [&str; 1] = ["F16.U.s3"];
+/// A row class no committed row has, whose expectation is a refusal: every class the gate
+/// has solves since PR 9h, and the tests of a refusing row inject one of this class.
+const REFUSED_CLASS: &str = "refused-in-tests";
 /// The row class of the holdout family: judged like `straight`.
 const HOLDOUT: &str = "holdout";
 /// The row classes of registration P7 (`holdout.toml`): judged like `straight` from
@@ -178,6 +183,7 @@ fn registered(row: &Row) -> bool {
         || P7_CLASSES.contains(&row.class.as_str())
         || row.class == P8_CLASS
         || reserved_refusal(&row.class).is_some()
+        || row.class == REFUSED_CLASS
 }
 
 fn data_dir() -> PathBuf {
@@ -841,6 +847,9 @@ fn linear_expect(row: &Row) -> Expect {
         "ground-image" | "ground-finite" => Expect::Solve,
         // PR 9e: a receiving antenna (P9W).
         "plane-wave" => Expect::Solve,
+        // PR 9h: junctions and radius steps in free space (P9J).
+        "junction" | "radius-step" => Expect::Solve,
+        REFUSED_CLASS => Expect::Refuse("section-graph-wave"),
         other => match reserved_refusal(other).flatten() {
             Some(slug) => Expect::Refuse(slug),
             None => panic!("{}: class {other:?} has no linear expectation", row.id),
@@ -3479,7 +3488,7 @@ fn the_linear_outcome_table_and_its_checker() {
         };
         *count.entry(key).or_default() += 1;
     }
-    let want: BTreeMap<String, usize> = [("solve", 218), ("section-graph", 4)]
+    let want: BTreeMap<String, usize> = [("solve", 222)]
         .into_iter()
         .map(|(k, n)| (k.to_string(), n))
         .collect();
@@ -3524,10 +3533,10 @@ fn the_linear_outcome_table_and_its_checker() {
     )
     .is_err());
     let refusal = "error: the linear Hallén basis is not implemented for this deck's route \
-                   (section-graph) yet (FND-504, FND-505); solve it in the pulse basis\n";
+                   (section-graph-wave) yet (FND-504, FND-505); solve it in the pulse basis\n";
     assert!(linear_outcome(
         "r",
-        Expect::Refuse("section-graph"),
+        Expect::Refuse("section-graph-wave"),
         true,
         &run(false, 1, "", refusal)
     )
@@ -3545,7 +3554,7 @@ fn the_linear_outcome_table_and_its_checker() {
     assert!(
         linear_outcome(
             "r",
-            Expect::Refuse("section-graph"),
+            Expect::Refuse("section-graph-wave"),
             true,
             &run(true, 0, json, &diag("linear"))
         )
@@ -3783,14 +3792,17 @@ fn a_claimed_row_without_a_linear_value_fails() {
 #[test]
 fn an_unresulted_registration_is_not_run_without_its_name() {
     const ID: &str = "INJECTED";
-    // The outcome table refuses the one kind and solves the other. The injected
-    // registration is the only one that lists them.
-    let refuse = ["F16.U.s1", "F17.T27.s1"];
+    // The outcome table refuses the one kind, two rows given the class for it, and solves
+    // the other. The injected registration is the only one that lists them.
+    let refuse = ["F2.U.n11", "F2.T27.n11"];
     let solve = ["F1.U.n11", "F1.T27.n11"];
     let state = |rows: [&str; 2], resulted: bool, one_run: Option<&str>| {
         let mut g = load();
         for id in rows {
-            let r = g.rows.iter().find(|r| r.id == id).expect("row");
+            let r = g.rows.iter_mut().find(|r| r.id == id).expect("row");
+            if rows == refuse {
+                r.class = REFUSED_CLASS.into();
+            }
             assert_eq!(linear_expect(r) == Expect::Solve, rows == solve, "{id}");
         }
         g.registrations
@@ -3961,28 +3973,26 @@ fn no_reserved_row_is_started_without_a_result_or_its_one_run() {
             .map(|r| &r.id)
             .collect();
         assert_eq!(hit, own, "started under {name:?}");
-        // P9W's four rows until its one run (PR 9e), once their tolerances are written;
-        // P9C, P9A and P9G have their results.
-        let p9w = g.registrations.iter().find(|h| h.id == "P9W").expect("P9W");
-        let due = !p9w.resulted && p9w.incomplete().is_none();
-        let want = if name == Some("P9W") && due { 4 } else { 0 };
+        // P9J's four rows until its one run (PR 9h); the others have their results.
+        let p9j = g.registrations.iter().find(|h| h.id == "P9J").expect("P9J");
+        let due = name == Some("P9J") && !p9j.resulted;
+        let want = if due { 4 } else { 0 };
         assert_eq!(own.len(), want, "open and solving: {name:?} {own:?}");
     }
-    // P9J is open: F16 and F17 are in the pass under none of these names, its own included,
-    // while their route is refused (PR 9g). PR 9h opens the route, and its one run is the
-    // first linear solve of either.
+    // P9J is open and its route solves (PR 9h): F16 and F17 are in the pass under its name
+    // alone, and without it the gate is red. Its one run is the first linear solve of either.
     let p9j = g.registrations.iter().find(|h| h.id == "P9J").expect("P9J");
     let four = ["F16.U.s1", "F16.U.s3", "F17.U.s1", "F17.T27.s1"].map(String::from);
     assert_eq!(p9j.rows, four);
     assert!(!p9j.resulted && four.iter().all(|r| open.contains(r)));
     let (notes, errs) = one_run_state(&g, None);
-    assert_eq!(notes, ["DEFERRED (P9J: refusal not run)"]);
-    assert_eq!(errs, Vec::<String>::new());
-    let (_, errs) = one_run_state(&g, Some("P9J"));
+    assert_eq!(notes, Vec::<String>::new());
     assert_eq!(
         errs,
-        ["P9J's rows are expected to refuse; there is nothing to run"]
+        ["P9J awaits its one run (HALLEN_GATE_ONE_RUN=P9J); its rows were not run"]
     );
+    let (notes, errs) = one_run_state(&g, Some("P9J"));
+    assert_eq!((notes, errs), (Vec::<String>::new(), Vec::<String>::new()));
 
     // One injected row per class, listed by nobody, then by an open registration, then
     // by one with a result.
