@@ -92,13 +92,14 @@ their range on the Sweep tab, or run `fnec` on the deck, which solves every poin
 > solver. Changing it clears solved results, because the numbers showing were
 > produced by the other one.
 >
-> On Hallén, a near-ground deck shows a warning naming the MPIE. A junction or
-> loop with a straight run one segment long is refused on Hallén, naming the run
-> and the MPIE (FND-251); the view still draws it, and the MPIE solves it.
-> On MPIE, that warning is absent — the MPIE models those cases correctly. So
-> is the Hallén caveat on a **radius taper** (a `GC` wire), or a radius step
-> beside a one-segment run, which the MPIE models and Hallén does not; a step
-> where two wires join Hallén models on its section graph (FND-252).
+> On Hallén, a near-ground deck shows a warning naming the MPIE. A straight run
+> one segment long between bends, junctions or radius steps is solved in three
+> pieces, with a warning that the result can be far off there: this window solves
+> in the pulse basis, and `fnec --hallen-basis linear` does better (FND-504). A
+> radius step, a `GC` taper included, warns that no trusted reference exists for it.
+> A junction or loop with such a run under 3 µm is refused on Hallén, naming the
+> run and the MPIE (FND-251); the view still draws it, and the MPIE solves it.
+> On MPIE, those warnings are absent.
 >
 > The MPIE stamps `LD` loads. It has no solve for transmission lines or
 > networks: a deck with `TL` or `NT` is **refused** on that solver rather than

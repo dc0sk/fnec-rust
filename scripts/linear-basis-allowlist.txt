@@ -56,9 +56,11 @@ apps/nec-cli/tests/data/hallen-gate/routes.toml  # data: hallen_basis_routes.rs,
 docs/changelog.md  # docs: release history
 docs/cli-guide.md  # docs: the flag's description
 docs/distributed-execution-design.md  # docs: the worker's basis string
+docs/gui-guide.md  # docs: the CLI flag the pulse warning names
 docs/json-output-schema.md  # docs: the hallen_basis field
 docs/project/findings-ledger.md  # docs: FND-504 and FND-505
 apps/nec-cli/tests/parity_manifest.txt  # data: parity_sweep.rs, its pinned cells
 docs/project/path-inventory.md  # docs: what each file is
 docs/project/test-catalog.md  # docs: what each test covers
+docs/python-bindings.md  # docs: the keyword
 docs/worker-deployment.md  # docs: workers that predate the linear basis

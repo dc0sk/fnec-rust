@@ -190,6 +190,11 @@ serves both), `sinusoidal_routing.rs` `T_ONE_SEGMENT_ARM`, `sweep_contract.rs`,
 stays reachable only between two junctions; those fixtures are rewritten that way,
 each still showing what it was written to show.
 
+Since FND-504 a one-segment run between two nodes is split too (`one_segment_runs`), and
+those fixtures dissolved in turn. They use a run too short to split
+(`crates/nec_solver/tests/support/unsplit_runs.rs`), and the negative-resistance ones a
+coarse L that pulse gets wrong (`apps/nec-cli/tests/fixtures/fnd504/coarse-l-negative-r.nec`).
+
 ## Mixed-version workers
 
 `--hosts` pools may mix versions (`protocol.rs` calls it normal; no version field). A

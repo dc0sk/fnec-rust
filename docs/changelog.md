@@ -1430,6 +1430,44 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Changed
 
+- **A straight run one segment long is solved in three pieces** (FND-504, #826): **default
+  results change** on decks with a run between bends, junctions, changes of radius or the
+  ground that is written as one segment; every other deck reads as before to the bit. The
+  geometry is the one the deck written with three segments there has, and tables, loads,
+  feeds and networks keep the deck's numbers. The MPIE is unchanged.
+  - **Refused before, solved now**, in both bases of Hallén: a loop or junction with such a
+    run, a folded dipole with one-segment ends included. `--hallen-basis linear` also takes
+    bent wires, grounded risers and changes of radius with one, and `GC` radius tapers.
+    Nineteen such decks in `linear` are within 1 % of nec2c on nine times the segments.
+  - **Moved in the default basis:** a bent wire with one now has its bends modelled:
+    `corpus/u-one-segment-negative-r-freesp.nec` −2.117 − j444.86 → 2.296 − j454.42 Ω, nec2c
+    2.354 − j461.67; a jog of 0.4 m in a 10 m wire 75.59 + j23.08 → 68.30 − j1.15, nec2c
+    68.64 + j0.67; an inverted V fed on a 0.2 m wire 61.13 − j0.18 → 55.49 − j18.49, nec2c
+    55.77 − j16.78. A grounded riser of one segment moves by 0.1 to 0.2 Ω, and a T on
+    one 0.9038 − j165.29 → 0.8823 − j159.46, nec2c 0.8822 − j160.42.
+  - **Worse in the default basis: very short runs, most of all fed ones.** On an inverted V
+    of 1 mm wire at 14.2 MHz fed on a 5 mm wire `pulse` was 24 Ω from `linear` and is 29; on
+    one of 2.1 mm it was 36 and is 115. Above about 10 mm it is nearer than before. An unfed
+    jog of 20 mm goes from 0.4 to 5.6 Ω off. Shallow bends are worse at any length: a wire
+    with a run between two bends of 10° was up to 7.4 Ω off with a run of 0.1 m or more
+    and is up to 13.5.
+  - **`GC` radius tapers** are solved as one wire a segment, each step a joint. In the
+    default basis a taper of ratio 1.05 goes from 2.9 to 5.2 % off its refined value; a
+    telescoping element written with one segment a tube goes from 24 to 10 Ω off, and no
+    longer jumps by 34 Ω when one tube gets a second segment. The caveat that Hallén does
+    not model a taper (FND-252) is gone with its cause.
+  - **Two new warnings in the default basis.** Every run solved in three pieces is named,
+    with `--hallen-basis linear` as the remedy, because no rule by length told the runs
+    `pulse` gets wrong from the others. And a change of radius warns that no trusted
+    reference value exists for it, as `linear` already did; no number changes with it.
+  - A run under 3 µm stays whole and is refused or warned about as before, because the
+    ends of its thirds would count as one point. A deck that the split takes past the
+    segment limit is refused and told so. `fnec converge` solves such a run in three pieces at 1×
+    and at 3×; its refusal of a feed on a one-segment wire names `--ends centre` first.
+  - One committed test tolerance is wider: the 189-segment row of the radius taper in
+    `linear`, 0.3 to 1.5 %, the 63-segment row's, because its reference is itself uncertain by
+    0.4 %.
+
 - **The Hallén session's public signatures take the basis asked for** (FND-504):
   `solve_hallen_routed`, `solve_hallen_planewave_routed`, `plan_hallen_planewave`,
   `gpu_resident_decline` and `ResidualInputs::plain` gained a `HallenBasis`
