@@ -89,6 +89,37 @@
     "limits_sha256": "a3bed414f2d70695bd1518c2253502b5984ff9e65467bb7416a47942806d3b31",
     "generated_utc": "2026-12-23T21:38:29Z"
    }
+  },
+  {
+   "rows": [
+    "DJ-a.U.s1",
+    "DJ-a.U.s3",
+    "DJ-b.U.s1",
+    "DJ-b.U.s3",
+    "DJ-p.U.s1",
+    "DJ-p.U.s3",
+    "DJ-q.U.s1",
+    "DJ-q.U.s3",
+    "DJ-n.U.s1",
+    "DJ-n.U.s3",
+    "DQ-r.U.s1",
+    "DQ-r.U.s3",
+    "DQ.U.s1",
+    "DQ.U.s3",
+    "DS.U.s1",
+    "DS.U.s3"
+   ],
+   "provenance": {
+    "nec2c_v": "nec2c 1.3",
+    "nec2c_package": "nec2c-1.3.2-6.fc45.x86_64",
+    "script_commit": "875a88d89ccec57f1d259d732f7dcc99c309f976",
+    "script_dirty": false,
+    "script_sha256": "32cc309842ece26747205e132fe278360ee757f1bd08e1429035fe42cfe5897d",
+    "limit_script_sha256": "c3b41d2040f71e73d5311152dc2bf8ca5c2aa5e16b63aa2cbc5042baa2ddfc66",
+    "fine_mesh_sha256": "5eb5bb25050c00cdb109c5ec13029a7b83f13261a0bff7bf6b3d17f8c6d3f0db",
+    "limits_sha256": "3a8b39af64e06cf2c2df4347febd7bab7f9123dae05a982956e9a742396e7d55",
+    "generated_utc": "2026-12-24T00:08:52Z"
+   }
   }
  ],
  "rows": {
@@ -692,6 +723,360 @@
     "wall_s": 0.002
    },
    "no_reference": null,
+   "twin": null
+  },
+  "DJ-a.U.s1": {
+   "family": "DJ-a",
+   "limit_family": "DJ-a",
+   "observable": "z",
+   "deck_sha256": "be4324f57cd532260ab04dfae659a711df869be34e475064c97dbf114a57304f",
+   "segments": 18,
+   "min_ratio": 892.2395,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 1,
+    "seg": 6
+   },
+   "nec2c": {
+    "value": [
+     46.926,
+     24.006
+    ],
+    "out_sha256": "8b2f765b6848cc53020f7d0fe31b2bf4079efd52db06a3bf1ed18aadf76cfe8e",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DJ-a.U.s3": {
+   "family": "DJ-a",
+   "limit_family": "DJ-a",
+   "observable": "z",
+   "deck_sha256": "c2ba1df23939f00ed8c4fbcc56ff4a14585c8894548e765713239f9745e36b56",
+   "segments": 54,
+   "min_ratio": 297.4132,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 1,
+    "seg": 17
+   },
+   "nec2c": {
+    "value": [
+     46.748,
+     24.255
+    ],
+    "out_sha256": "122fc8e7bd8d6c9c11cac6708a1a62886b8c4d693b15b2d9e86a751c83e83c81",
+    "wall_s": 0.002
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DJ-b.U.s1": {
+   "family": "DJ-b",
+   "limit_family": "DJ-b",
+   "observable": "z",
+   "deck_sha256": "5bdb625c1d477b184590dff8280c0379b2e4d912be95b6d72c14c69e5fdb9de3",
+   "segments": 18,
+   "min_ratio": 892.2395,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 1,
+    "seg": 4
+   },
+   "nec2c": {
+    "value": [
+     71.364,
+     35.666
+    ],
+    "out_sha256": "a4aff09dbb42fa039ca2ee1b18a62042e65280027375893380a70ef97f0000e3",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DJ-b.U.s3": {
+   "family": "DJ-b",
+   "limit_family": "DJ-b",
+   "observable": "z",
+   "deck_sha256": "2f00e685b6bc1c724c9667a0690290191a4fb96d0e0bd9a831d055fcd37e789f",
+   "segments": 54,
+   "min_ratio": 297.4132,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 1,
+    "seg": 11
+   },
+   "nec2c": {
+    "value": [
+     71.762,
+     36.22
+    ],
+    "out_sha256": "851c69c0beeffd610c2de721f1a359499ae3597528a06f8cdbc2e0079e18ffd0",
+    "wall_s": 0.002
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DJ-p.U.s1": {
+   "family": "DJ-p",
+   "limit_family": "DJ-p",
+   "observable": "z",
+   "deck_sha256": "0ebfe47ca80e770e00c13c6addda3e36bf4b5786e2d4d8cdace1caf3f0f4e00e",
+   "segments": 24,
+   "min_ratio": 892.2395,
+   "min_ratio_tag": 3,
+   "feed": {
+    "tag": 1,
+    "seg": 6
+   },
+   "nec2c": {
+    "value": [
+     37.639,
+     17.588
+    ],
+    "out_sha256": "401fe47d57752de7d72e8ec5506c059c3c3a59ad0abd7bccab4c22ec6fc7f8e6",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DJ-p.U.s3": {
+   "family": "DJ-p",
+   "limit_family": "DJ-p",
+   "observable": "z",
+   "deck_sha256": "9d75c6227eae8190ffe0476add113807accb076108a179ca1133cc67c0f8730b",
+   "segments": 72,
+   "min_ratio": 297.4132,
+   "min_ratio_tag": 3,
+   "feed": {
+    "tag": 1,
+    "seg": 17
+   },
+   "nec2c": {
+    "value": [
+     37.355,
+     17.765
+    ],
+    "out_sha256": "716260c2a70a740b404bd815950f11e3518d10e27fe4873cded70f7939a10961",
+    "wall_s": 0.002
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DJ-q.U.s1": {
+   "family": "DJ-q",
+   "limit_family": "DJ-q",
+   "observable": "z",
+   "deck_sha256": "3beb8f2199a090b971f17389e387c57c472b9eaf707d0c9792ce4756fa4a3d69",
+   "segments": 24,
+   "min_ratio": 892.2395,
+   "min_ratio_tag": 3,
+   "feed": {
+    "tag": 1,
+    "seg": 4
+   },
+   "nec2c": {
+    "value": [
+     56.524,
+     26.298
+    ],
+    "out_sha256": "a0a3db70a23737b516423e7454130cfec6c6d8867d9806914ef22eeae4ae2ac4",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DJ-q.U.s3": {
+   "family": "DJ-q",
+   "limit_family": "DJ-q",
+   "observable": "z",
+   "deck_sha256": "01a0b1abc85998d4d3801be9d9d2b64aafaf557c2db91f8fa5b639192ca5a872",
+   "segments": 72,
+   "min_ratio": 297.4132,
+   "min_ratio_tag": 3,
+   "feed": {
+    "tag": 1,
+    "seg": 11
+   },
+   "nec2c": {
+    "value": [
+     56.781,
+     26.789
+    ],
+    "out_sha256": "3204e93d2e1d808107fbb06c3bacd44b8149b85e4d6d61fcc82b200481dab426",
+    "wall_s": 0.002
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DJ-n.U.s1": {
+   "family": "DJ-n",
+   "limit_family": "DJ-n",
+   "observable": "z",
+   "deck_sha256": "dc5dcf2e79dbe4fc12e7ebbf3c9b80ca824363a5f9187f76223c3019bafc52f3",
+   "segments": 18,
+   "min_ratio": 820.8603,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 1,
+    "seg": 4
+   },
+   "nec2c": {
+    "value": [
+     71.076,
+     -50.053
+    ],
+    "out_sha256": "2311c23b426c078c008f63e8151b9f7669f3160c2626c6bf61556b32f2ee65f3",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DJ-n.U.s3": {
+   "family": "DJ-n",
+   "limit_family": "DJ-n",
+   "observable": "z",
+   "deck_sha256": "0ce2b6a25a43c59661f222b30c6b888c542125b5cc9d220abab396a92c1442eb",
+   "segments": 54,
+   "min_ratio": 273.6201,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 1,
+    "seg": 11
+   },
+   "nec2c": {
+    "value": [
+     70.695,
+     -49.094
+    ],
+    "out_sha256": "f4e0a3156a425a6ba91337660c11d150ea0bf8f5346ab3a66c0df1d40baf4f1f",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DQ-r.U.s1": {
+   "family": "DQ-r",
+   "limit_family": "DQ-r",
+   "observable": "z",
+   "deck_sha256": "d8e6c3bc331a413697acfcbab2c6b2adf0fd723383f20861059dc36b9377589f",
+   "segments": 26,
+   "min_ratio": 856.5499,
+   "min_ratio_tag": 2,
+   "feed": {
+    "tag": 1,
+    "seg": 3
+   },
+   "nec2c": {
+    "value": [
+     67.995,
+     -34.811
+    ],
+    "out_sha256": "fbc7ab3296cfc375ba3eff48a486d1a359420d2e98f3a13a79da60d7cdc25bf2",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DQ-r.U.s3": {
+   "family": "DQ-r",
+   "limit_family": "DQ-r",
+   "observable": "z",
+   "deck_sha256": "998588ab2571c8899158757c43ce80c42797b894698ef282655738a649d8e688",
+   "segments": 78,
+   "min_ratio": 285.5166,
+   "min_ratio_tag": 2,
+   "feed": {
+    "tag": 1,
+    "seg": 8
+   },
+   "nec2c": {
+    "value": [
+     67.773,
+     -35.921
+    ],
+    "out_sha256": "57117d6e91180b219640d6be60694dd8159ba97d399f20de2d869e888b95b918",
+    "wall_s": 0.002
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DQ.U.s1": {
+   "family": "DQ",
+   "limit_family": "DQ",
+   "observable": "z",
+   "deck_sha256": "2a6e148d83ddc7b52016825df67b2e50ec37295bfa65821b0d0bc13c6bc22df6",
+   "segments": 28,
+   "min_ratio": 764.7767,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 1,
+    "seg": 4
+   },
+   "nec2c": {
+    "value": [
+     111.99,
+     -146.32
+    ],
+    "out_sha256": "08ca764ea153cadaec5292040eae60af6b8a2d4e6a50c7b125dbfea07862a333",
+    "wall_s": 0.001
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DQ.U.s3": {
+   "family": "DQ",
+   "limit_family": "DQ",
+   "observable": "z",
+   "deck_sha256": "933cd758d0a04601c9a1716521d6d2c024ea878c6f40268e142bc91d4f3f1a17",
+   "segments": 84,
+   "min_ratio": 254.9256,
+   "min_ratio_tag": 1,
+   "feed": {
+    "tag": 1,
+    "seg": 11
+   },
+   "nec2c": {
+    "value": [
+     110.21,
+     -146.22
+    ],
+    "out_sha256": "bc4e7bde7512706001fb31e68a56c6a9979d914fb3a15e3e8c1a4533853bdd84",
+    "wall_s": 0.003
+   },
+   "no_reference": null,
+   "twin": null
+  },
+  "DS.U.s1": {
+   "family": "DS",
+   "limit_family": "DS",
+   "observable": "z",
+   "deck_sha256": "d6be8cfb6d0a259ca3879c6825a27fb191242b0cf4606cfaf7e1f061388f5288",
+   "segments": 21,
+   "min_ratio": 254.9256,
+   "min_ratio_tag": 2,
+   "feed": {
+    "tag": 2,
+    "seg": 4
+   },
+   "nec2c": null,
+   "no_reference": "family DS has no limit",
+   "twin": null
+  },
+  "DS.U.s3": {
+   "family": "DS",
+   "limit_family": "DS",
+   "observable": "z",
+   "deck_sha256": "5f50917352564f3d1cf7480db8d11b41835030941392ce76a9be837fa3d4e896",
+   "segments": 63,
+   "min_ratio": 84.9752,
+   "min_ratio_tag": 2,
+   "feed": {
+    "tag": 2,
+    "seg": 11
+   },
+   "nec2c": null,
+   "no_reference": "family DS has no limit",
    "twin": null
   }
  }
