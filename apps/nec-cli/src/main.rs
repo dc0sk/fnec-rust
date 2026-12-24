@@ -25,7 +25,8 @@ mod warnings;
 use bench::{emit_bench_csv_header, emit_bench_record, run_exec_label, BenchFormat, BenchStatus};
 use cli_args::{parse_args, OutputFormat, ParsedArgs, USAGE};
 use exec_profile::{
-    auto_select_execution_mode, detect_compatibility_profile, CompatibilityProfile, ExecutionMode,
+    auto_off_the_device, auto_select_execution_mode, basis_off_the_device,
+    detect_compatibility_profile, CompatibilityProfile, ExecutionMode, DEVICE_BASIS_REMEDY,
 };
 use nec_model::card::Card;
 use nec_model::{run_validators, DeckValidator, DiagnosticLevel, ValidationDiagnostic};
@@ -526,10 +527,11 @@ fn main() -> ExitCode {
     // The basis this mode solves in, resolved once (FND-504): every solve below is
     // handed this value, each confirms what it answered in against it, and the
     // caveats describe it.
+    let basis_named = hallen_basis.is_some();
     let hallen_basis = solve_session::mode_basis(solver_mode, hallen_basis);
-    if hallen_basis == nec_solver::HallenBasis::Linear {
-        eprintln!("{}", cli_args::LINEAR_BASIS_INFO);
-    }
+    // The device solves one basis, so in the other every mode runs on the CPU, and
+    // each says so once in its own words.
+    let off_the_device = basis_off_the_device(hallen_basis, basis_named);
 
     // Optional fnec-specific Laplace-domain loads (--loads-config <file.toml>).
     let laplace_loads = match loads_config_path {
@@ -831,6 +833,11 @@ fn main() -> ExitCode {
         eprintln!("warning: {w}");
     }
 
+    if execution_mode == ExecutionMode::Gpu {
+        if let Some(why) = &off_the_device {
+            eprintln!("info: --exec gpu: {why}; {DEVICE_BASIS_REMEDY}");
+        }
+    }
     // ------------------------------------------------------------------
     // Distributed solve via --hosts
     // ------------------------------------------------------------------
@@ -965,19 +972,14 @@ fn main() -> ExitCode {
     // point only when nothing is stamped at that point, so a pick made on which
     // card types are present kept a deck whose `LD` stamps zero on the CPU while
     // `--exec gpu` solved it on the device (FND-297 a).
-    let gpu_deck_class = if !matches!(solver_mode, SolverMode::Hallen) {
-        Err("the device solves the Hallén basis only")
-    } else {
-        nec_solver::gpu_resident_decline(
-            deck,
-            &segs,
-            &ground,
-            &freqs_hz,
-            &laplace_loads,
-            hallen_basis,
-        )
-        .map_or(Ok(()), Err)
+    let device_class = |basis| {
+        if !matches!(solver_mode, SolverMode::Hallen) {
+            return Err("the device solves the Hallén basis only");
+        }
+        nec_solver::gpu_resident_decline(deck, &segs, &ground, &freqs_hz, &laplace_loads, basis)
+            .map_or(Ok(()), Err)
     };
+    let gpu_deck_class = device_class(hallen_basis);
     // Two homogeneous unknowns per straight wire with two free ends: the system
     // the device holds is S = N + 2W.
     let unknowns = segs.len() + 2 * nec_solver::merged_grouping(&segs).0.len();
@@ -996,33 +998,56 @@ fn main() -> ExitCode {
     // in `solve_frequency_point`). Until then it was kept off the device here
     // (FND-334).
     if !exec_flag_explicitly_set && profile == CompatibilityProfile::Native {
-        // On an interactive run of a deck the calibration could matter for, offer
-        // to measure this host if it has no calibration, or one from another GPU,
-        // driver or CPU. A fresh one is read from the offer, not from `loaded()`,
-        // which cached the file as it was before (its other reader, the
-        // --exec gpu warning, never reaches this path).
-        let fresh = gpu_deck_class
-            .is_ok()
-            .then(|| exec_calibration::maybe_offer(segs.len(), exec_calibration::loaded()))
-            .flatten();
-        let calibration = match (&fresh, exec_calibration::loaded()) {
-            (Some(c), _) => Ok(Some(c)),
-            (None, Ok(c)) => Ok(c.as_ref()),
-            (None, Err(e)) => Err(e.as_str()),
+        let pick = |class: Result<(), &str>, calibration: Result<Option<&_>, &str>| {
+            auto_select_execution_mode(
+                segs.len(),
+                unknowns,
+                freqs_hz.len(),
+                rayon::current_num_threads(),
+                class,
+                calibration,
+                exec_calibration::declined().is_some(),
+                || {
+                    let capacity = device_capacity()?;
+                    Some((capacity, exec_calibration::current_key()?))
+                },
+            )
         };
-        let choice = auto_select_execution_mode(
-            segs.len(),
-            unknowns,
-            freqs_hz.len(),
-            rayon::current_num_threads(),
-            gpu_deck_class,
-            calibration,
-            exec_calibration::declined().is_some(),
-            || {
-                let capacity = device_capacity()?;
-                Some((capacity, exec_calibration::current_key()?))
-            },
-        );
+        let choice = match &off_the_device {
+            // The user named a basis the device does not solve: the CPU, and why.
+            Some(why) if basis_named => auto_off_the_device(why, None),
+            // The default is one: where this host's calibration would have picked the
+            // device for this deck in the pulse basis, the line says how to get that.
+            // A missing, stale or unreadable calibration changes nothing here, so
+            // nothing is said of it and none is offered.
+            Some(why) => {
+                let in_pulse = match exec_calibration::loaded() {
+                    Ok(Some(c)) => Some(pick(
+                        device_class(nec_solver::PULSE_ROUTE_BASIS),
+                        Ok(Some(c)),
+                    )),
+                    _ => None,
+                };
+                auto_off_the_device(why, in_pulse)
+            }
+            None => {
+                // On an interactive run of a deck the calibration could matter for,
+                // offer to measure this host if it has no calibration, or one from
+                // another GPU, driver or CPU. A fresh one is read from the offer, not
+                // from `loaded()`, which cached the file as it was before (its other
+                // reader, the --exec gpu warning, never reaches this path).
+                let fresh = gpu_deck_class
+                    .is_ok()
+                    .then(|| exec_calibration::maybe_offer(segs.len(), exec_calibration::loaded()))
+                    .flatten();
+                let calibration = match (&fresh, exec_calibration::loaded()) {
+                    (Some(c), _) => Ok(Some(c)),
+                    (None, Ok(c)) => Ok(c.as_ref()),
+                    (None, Err(e)) => Err(e.as_str()),
+                };
+                pick(gpu_deck_class, calibration)
+            }
+        };
         eprintln!(
             "info: exec auto: selected_exec={} ({})",
             choice.mode.as_cli_str(),
@@ -1037,6 +1062,10 @@ fn main() -> ExitCode {
             _ if freqs_hz.len() <= 1 => {
                 Some("one frequency point (the lane needs a sweep)".to_string())
             }
+            _ if off_the_device.is_some() => Some(format!(
+                "{}; {DEVICE_BASIS_REMEDY}",
+                off_the_device.as_deref().unwrap_or_default()
+            )),
             Err(why) => Some(format!("not a deck the GPU solves: {why}")),
             Ok(()) => match device_capacity() {
                 None => Some("no hardware GPU".to_string()),
@@ -1108,7 +1137,26 @@ fn main() -> ExitCode {
         // The crossover a sweep is judged by is the sweep's (FND-402).
         sweep: sweeping,
     };
+    // `--exec gpu` in a basis the device does not solve is a CPU run, so its points
+    // take the whole pool, and each still says `gpu(cpu-fallback)`. Not where a
+    // device pattern follows the solve: the device is one, and its caller parks, so
+    // those points stay in turn.
+    let device_pattern = !pattern_points.is_empty()
+        && pattern_fields == solve_session::PatternFields::GainsOnly
+        && matches!(ground, nec_solver::GroundModel::FreeSpace);
+    let on_the_pool =
+        execution_mode == ExecutionMode::Gpu && off_the_device.is_some() && !device_pattern;
+    let schedule = if on_the_pool {
+        ExecutionMode::Cpu
+    } else {
+        execution_mode
+    };
     let solve_one = |freq_hz: f64, point_mode: ExecutionMode| {
+        let point_mode = if on_the_pool {
+            ExecutionMode::Gpu
+        } else {
+            point_mode
+        };
         solve_frequency_point(
             deck,
             &segs,
@@ -1153,14 +1201,14 @@ fn main() -> ExitCode {
             eprintln!("warning: {w}");
         }
         let budget = memory.bytes;
-        let pool = if execution_mode == ExecutionMode::Gpu {
+        let pool = if schedule == ExecutionMode::Gpu {
             1
         } else {
             rayon::current_num_threads()
         };
         let b = solve_session::sweep_parallelism(segs.len(), grid, budget, pool);
         chunk = b.chunk;
-        if execution_mode != ExecutionMode::Gpu {
+        if schedule != ExecutionMode::Gpu {
             if let Some(budget) = budget {
                 let mb = |bytes: u64| bytes / 1_000_000;
                 if b.per_point > budget {
@@ -1454,6 +1502,20 @@ fn exec_fallback_warning(
     Some(format!(
         "worker '{label}' ran this point on {exec_used}, not the gpu you asked for"
     ))
+}
+
+/// What to add to a worker's error when it does not know the basis it was asked for:
+/// a worker built before the linear basis, which this release asks for by default
+/// (FND-504). Empty for any other error.
+fn old_worker_advice(basis: &str, error_message: &str) -> &'static str {
+    if basis != nec_solver::PULSE_ROUTE_BASIS.worker_basis()
+        && error_message.contains(&format!("basis '{basis}' not supported in worker"))
+    {
+        "; the worker is older than this fnec: install the same version on it, or use \
+         --hallen-basis pulse to keep using it"
+    } else {
+        ""
+    }
 }
 
 /// What `exec` the controller asks each worker for (PH7-CHK-004).
@@ -1879,7 +1941,8 @@ fn run_distributed_solve(
                 // case is an upgraded-worker run reported as CPU.
                 if let Some(w) = exec_fallback_warning(
                     execution_mode,
-                    exec_requested_explicitly,
+                    // In a basis no device solves the run said so once already.
+                    exec_requested_explicitly && basis_off_the_device(hallen_basis, true).is_none(),
                     &exec_used,
                     &label,
                 ) {
@@ -1966,9 +2029,11 @@ fn run_distributed_solve(
                 for line in worker_warning_lines(&label, &warnings, &mut seen_worker_warnings) {
                     eprintln!("{line}");
                 }
+                let advice = old_worker_advice(&solver_config.basis, &error_message);
                 Err(remote_failure(
                     format!(
-                        "worker '{label}' failed at {frequency_hz} Hz: {error_code:?} — {error_message}"
+                        "worker '{label}' failed at {frequency_hz} Hz: {error_code:?} — \
+                         {error_message}{advice}"
                     ),
                     freq_hz,
                 ))
@@ -2138,9 +2203,6 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
     /// subcommand, which takes none (FND-218).
     const RESONANCE_MPIE_REMEDY: &str = "this search runs the Hallén solver only — \
         check the value it finds by solving the deck at that value with `fnec --solver mpie`";
-    /// The linear basis, which this subcommand cannot ask for either (FND-504).
-    const RESONANCE_LINEAR_REMEDY: &str = "this search runs the pulse basis only — \
-        check the value it finds by solving the deck at that value with `fnec --hallen-basis linear`";
     /// The same as the first, for a deck the search's Hallén geometry refuses: there is no value
     /// to check, so the MPIE is the user's own search (FND-271).
     const RESONANCE_REFUSAL_MPIE_REMEDY: &str = "this search runs the Hallén solver \
@@ -2216,6 +2278,7 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
             nec_parser::template::substitute(&template, &vars).map_err(|e| e.to_string())?;
         parse(&deck_str).map_err(|e| e.to_string())
     };
+    let solved_in = std::cell::Cell::new(None);
     let probe = |val: f64| -> Result<(f64, f64), String> {
         let result = deck_at(val)?;
         let deck = &result.deck;
@@ -2225,8 +2288,8 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
         // subcommand's remedies.
         let probe_cfg = solve_session::ProbeConfig {
             solver_mode: SolverMode::Hallen,
-            // `sweep --resonance` takes no solver options: the default basis,
-            // which it does not print (FND-504; the default flip decides it).
+            // `sweep --resonance` takes no solver options: the default basis, which
+            // its result names (FND-504).
             hallen_basis: nec_solver::DEFAULT_HALLEN_BASIS,
             ground_solver: GroundSolver::Rcm,
             execution_mode: ExecutionMode::Cpu,
@@ -2241,7 +2304,8 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
                 mpie: Some(RESONANCE_MPIE_REMEDY),
                 mpie_low_ground: None,
                 sommerfeld: None,
-                linear: Some(RESONANCE_LINEAR_REMEDY),
+                // The search already runs the linear basis.
+                linear: None,
             },
             // Same sentence as every other frontend (FND-070). The remedy is
             // narrower here: a resonance search substitutes into a template
@@ -2262,6 +2326,7 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
             solve_session::ProbeFrequencies::Single,
             first,
         )?;
+        solved_in.set(points.first().and_then(|p| p.hallen_basis));
         // Exactly one point and one row: the probe refuses a deck with more
         // (FND-417, FND-427), so a second here is a broken refusal, not a pick.
         let row = match points.as_slice() {
@@ -2310,7 +2375,7 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
                     _ => {}
                 }
             }
-            resonance_search::print_result(&cfg.var, &result);
+            resonance_search::print_result(&cfg.var, &result, solved_in.get());
             if result.converged {
                 ExitCode::SUCCESS
             } else {
@@ -2340,11 +2405,12 @@ mod tests {
         negative_resistance_warnings, run_negative_resistance_warnings, GroundSolver, SolverMode,
     };
     use super::{
-        auto_select_execution_mode, detect_compatibility_profile, distributed_feedpoint,
+        auto_off_the_device, auto_select_execution_mode, basis_off_the_device,
+        detect_compatibility_profile, distributed_feedpoint,
         distributed_negative_resistance_warnings, distributed_pre_solve_caveats,
-        distributed_sweep_summary, exec_fallback_warning, json_document,
+        distributed_sweep_summary, exec_fallback_warning, json_document, old_worker_advice,
         refuse_misattributed_result, utf8_args, worker_exec_preference, worker_warning_lines,
-        CompatibilityProfile, ExecutionMode,
+        CompatibilityProfile, ExecutionMode, DEVICE_BASIS_REMEDY,
     };
     use nec_report::FeedpointRow;
     use nec_solver::validate::RunLoads;
@@ -3420,6 +3486,75 @@ mod tests {
             exec_fallback_warning(ExecutionMode::Gpu, false, "cpu", "node-2"),
             None
         );
+    }
+
+    /// FND-504: a worker from before the linear basis refuses this release's default
+    /// task, and the controller says what to do about it. The message is v0.26.0's.
+    #[test]
+    fn a_worker_older_than_the_linear_basis_is_said_to_be_old() {
+        let old = "unsupported config: basis 'hallen-linear' not supported in worker; only \
+                   'hallen' is implemented";
+        assert_eq!(
+            old_worker_advice("hallen-linear", old),
+            "; the worker is older than this fnec: install the same version on it, or use \
+             --hallen-basis pulse to keep using it"
+        );
+        // Another refusal of the same task is not the worker's age.
+        let route = "unsupported config: the linear Hallén basis is not implemented for this \
+                     deck's route (one-segment-section) yet";
+        assert_eq!(old_worker_advice("hallen-linear", route), "");
+        assert_eq!(old_worker_advice("hallen", old), "");
+    }
+
+    /// The device solves the pulse basis only (FND-504), and a run in the other says so
+    /// in one sentence, which names what the user did or did not type.
+    #[test]
+    fn a_run_off_the_device_says_its_basis_and_whether_it_was_named() {
+        use nec_solver::HallenBasis::{Linear, Pulse};
+        assert_eq!(basis_off_the_device(Pulse, true), None);
+        assert_eq!(basis_off_the_device(Pulse, false), None);
+        assert_eq!(
+            basis_off_the_device(Linear, false).as_deref(),
+            Some("the default basis `linear` runs on the CPU")
+        );
+        assert_eq!(
+            basis_off_the_device(Linear, true).as_deref(),
+            Some("the basis `linear` runs on the CPU")
+        );
+        assert_eq!(
+            DEVICE_BASIS_REMEDY,
+            "the device solves `--hallen-basis pulse` only"
+        );
+    }
+
+    /// Without `--exec` and without a basis the pick is the CPU; the line names
+    /// `--hallen-basis pulse` only where the pick for the same deck in that basis is the
+    /// device (FND-504).
+    #[test]
+    fn the_default_basis_stays_on_the_cpu_and_names_pulse_where_the_device_would_win() {
+        let why = "the default basis `linear` runs on the CPU";
+        let c = cal(Some(550), Some(600));
+        let pick = |n: usize, adapter: &str| {
+            auto_select_execution_mode(n, n + 2, 1, 8, Ok(()), Ok(Some(&c)), false, || {
+                Some((16_384, key(adapter)))
+            })
+        };
+        let host = c.key.adapter.clone();
+        let wins = auto_off_the_device(why, Some(pick(550, &host)));
+        assert_eq!(wins.mode, ExecutionMode::Cpu);
+        assert_eq!(
+            wins.reason,
+            format!("{why}; `--hallen-basis pulse` solves this deck on the GPU")
+        );
+        // Below the crossover, calibrated on another GPU, or not calibrated: no word
+        // of any of it.
+        for in_pulse in [Some(pick(549, &host)), Some(pick(550, "Another GPU")), None] {
+            let quiet = auto_off_the_device(why, in_pulse);
+            assert_eq!(
+                (quiet.mode, quiet.reason.as_str()),
+                (ExecutionMode::Cpu, why)
+            );
+        }
     }
 
     #[test]

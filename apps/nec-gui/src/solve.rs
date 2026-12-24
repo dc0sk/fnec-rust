@@ -118,11 +118,6 @@ fn read_input(path: &Path) -> Result<String, String> {
 /// of them to "re-run with `--solver mpie`" describes a program they are not using.
 pub const GUI_MPIE_REMEDY: &str = "switch the solver to MPIE";
 
-/// How a GUI user reaches the linear Hallén basis (FND-504): this window has no control
-/// for it (PR 6 decision D6), so another program, named as one.
-pub const GUI_LINEAR_REMEDY: &str =
-    "this window solves in the pulse basis only: solve the deck with `fnec --hallen-basis linear`";
-
 /// The solver the GUI will run. Re-exported so the rest of the app names one type.
 pub use nec_solver::validate::SolverKind;
 
@@ -141,8 +136,8 @@ fn gui_ctx(solver: SolverKind) -> nec_solver::validate::SolverContext<'static> {
         mpie_remedy: GUI_MPIE_REMEDY,
         // The GUI has no Sommerfeld option, so its caveats name none (FND-217).
         sommerfeld_remedy: None,
-        // Nor a basis control: the caveat names the program that has one.
-        linear_remedy: Some(GUI_LINEAR_REMEDY),
+        // The window already solves in the linear basis.
+        linear_remedy: None,
         // The GUI's loads are the deck's own; the negative-resistance sites
         // describe them with `with_loads` (FND-209).
         loads: nec_solver::validate::RunLoads::NONE,
@@ -711,8 +706,8 @@ pub(crate) fn solve_deck_str_at(
     })
 }
 
-/// The Hallén basis every GUI solve asks for (FND-504). The GUI has no control
-/// for it yet (PR 6 decision D6): it solves in pulse.
+/// The Hallén basis every GUI solve asks for (FND-504): the default. The GUI has no
+/// control for it (PR 6 decision D6); `fnec --hallen-basis pulse` solves in the other.
 const GUI_HALLEN_BASIS: HallenBasis = nec_solver::DEFAULT_HALLEN_BASIS;
 
 /// The currents for a deck at one frequency, on whichever solver and drive it carries.
@@ -1422,9 +1417,12 @@ mod tests {
         let deck = "CE\nGW 1 21 0 0 -5.282 0 0 5.282 0.001\nGE 0\nEX 0 1 11 0 1 0\n\
                     FR 0 1 0 0 14.2 0\nEN\n";
         let hallen = solve_deck_str(deck, SolverKind::Hallen).expect("Hallén solves");
-        assert_eq!(hallen.hallen_basis, Some("pulse"));
+        assert_eq!(hallen.hallen_basis, Some("linear"));
         let lines = impedance_lines(&hallen);
-        assert_eq!(lines.last().map(String::as_str), Some("Basis      : pulse"));
+        assert_eq!(
+            lines.last().map(String::as_str),
+            Some("Basis      : linear")
+        );
         let mpie = solve_deck_str(deck, SolverKind::Mpie).expect("the MPIE solves");
         assert_eq!(mpie.hallen_basis, None);
         assert!(
@@ -1438,14 +1436,14 @@ mod tests {
 
     use crate::unsplit_runs::{STUB_JOG, STUB_TEE};
 
-    // An L cut far too coarsely, wrong on purpose (its header says so): the pulse basis
-    // answers a negative feedpoint resistance, −276.6 − j1242.5 Ω at 14.2 MHz and below
-    // zero across 13.8–14.6 (nec2c reads +297.4), which is physically impossible for a
-    // passive antenna. Before FND-014 the GUI reported such a number with no caveat at
-    // all. It was a U whose middle run is one segment long until the solve split that
-    // (FND-504).
+    // A wire cut far too coarsely, wrong on purpose (its header says so): the linear basis
+    // answers a negative feedpoint resistance, −123.8 − j912.1 Ω at 14.2 MHz and below
+    // zero across 13.8–14.6 (on a fine mesh it and nec2c read +233 and +251), which is
+    // physically impossible for a passive antenna. Before FND-014 the GUI reported such a
+    // number with no caveat at all. It was a coarse L that the pulse basis reads negative
+    // until the linear one became the default (FND-504).
     const NEGATIVE_R: &str =
-        include_str!("../../nec-cli/tests/fixtures/fnd504/coarse-l-negative-r.nec");
+        include_str!("../../nec-cli/tests/fixtures/fnd504/coarse-wire-negative-r-linear.nec");
     const CLEAN_DIPOLE: &str = "CM plain dipole\nCE\nGW 1 21 0 0 -5.282 0 0 5.282 0.001\nGE 0\nEX 0 1 11 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nEN\n";
 
     /// FND-302 positive control through the GUI's single solve: the caveat is
@@ -1560,10 +1558,9 @@ mod tests {
     const PP: &str = "CE\nGW 1 21 0 0 -5 0 0 5 0.001\nGW 2 21 2.5 0 -5 2.5 0 5 0.001\nGE 0\nEX 0 1 11 0 1 0\nEX 0 2 11 0 0 1\nFR 0 1 0 0 14.2 0\nXQ\nEN\n";
     /// [`PP`] with the two `EX` cards the other way round.
     const PP_SWAPPED: &str = "CE\nGW 1 21 0 0 -5 0 0 5 0.001\nGW 2 21 2.5 0 -5 2.5 0 5 0.001\nGE 0\nEX 0 2 11 0 0 1\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nXQ\nEN\n";
-    /// The coarse L that solves to a wrong negative R plus a 1 µV dipole 500 m away.
-    /// nec2c: feed 1 +297.38 + j403.34 Ω; fnec's Hallén −276.63 − j1242.53 Ω, net power
-    /// −8.54e-5 W.
-    const LOOPHOLE: &str = include_str!("../../nec-cli/tests/fixtures/fnd330/loophole.nec");
+    /// The coarse wire that solves to a wrong negative R ([`NEGATIVE_R`]) plus a 1 µV
+    /// dipole 500 m away: feed 1 −123.80 − j912.07 Ω, a negative net power.
+    const LOOPHOLE: &str = include_str!("../../nec-cli/tests/fixtures/fnd330/loophole-linear.nec");
 
     fn near(z: (f64, f64), want: (f64, f64), tol: (f64, f64)) -> bool {
         (z.0 - want.0).abs() <= tol.0 && (z.1 - want.1).abs() <= tol.1
@@ -1575,34 +1572,36 @@ mod tests {
         assert_eq!(r.feeds.len(), 2, "{:?}", r.feeds);
         let tags: Vec<_> = r.feeds.iter().map(|f| (f.tag, f.seg)).collect();
         assert_eq!(tags, [(1, 11), (2, 11)]);
-        // nec2c, in the inherited band.
+        // nec2c on nine times the pieces, in the inherited band (its values on the deck's
+        // own mesh, 30.707 - j24.471 and -24.104 - j56.066, until the linear basis became
+        // the default, FND-504).
         assert!(near(
             (r.feeds[0].z_re, r.feeds[0].z_im),
-            (30.707, -24.471),
+            (30.173, -23.710),
             (2.0, 8.0)
         ));
         assert!(near(
             (r.feeds[1].z_re, r.feeds[1].z_im),
-            (-24.104, -56.066),
+            (-23.144, -54.157),
             (2.0, 8.0)
         ));
         // And the CLI's own digits for the same deck, which the GUI must reproduce.
         assert!(near(
             (r.feeds[0].z_re, r.feeds[0].z_im),
-            (31.530048, -26.134489),
+            (30.292257, -23.978170),
             (5e-3, 5e-3)
         ));
         assert!(near(
             (r.feeds[1].z_re, r.feeds[1].z_im),
-            (-25.628318, -59.769311),
+            (-23.419848, -54.751338),
             (5e-3, 5e-3)
         ));
         // The shown feed is the first, named, and the net power closes against
-        // nec2c's 6.7226e-3 W to within the same inherited error.
+        // nec2c's 6.909e-3 W (from the same two impedances) to within the same inherited error.
         assert_eq!((r.feed_tag, r.feed_seg), (1, 11));
         assert_eq!((r.z_re, r.z_im), (r.feeds[0].z_re, r.feeds[0].z_im));
         assert!(
-            (r.net_power_w - 6.7226e-3).abs() < 0.1 * 6.7226e-3,
+            (r.net_power_w - 6.909e-3).abs() < 0.1 * 6.909e-3,
             "{}",
             r.net_power_w
         );
@@ -1625,7 +1624,7 @@ mod tests {
         assert!(r.z_re < 0.0);
         assert!(near(
             (r.feeds[0].z_re, r.feeds[0].z_im),
-            (-25.628318, -59.769311),
+            (-23.419848, -54.751338),
             (5e-3, 5e-3)
         ));
         assert!(
@@ -1656,7 +1655,7 @@ mod tests {
         // The four value lines, then the Hallén basis (FND-504).
         assert_eq!(lines.len(), 5, "{lines:?}");
         assert!(lines[1].starts_with("Z_re       : "), "{lines:?}");
-        assert_eq!(lines[4], "Basis      : pulse", "{lines:?}");
+        assert_eq!(lines[4], "Basis      : linear", "{lines:?}");
         assert!(lines.iter().all(|l| !l.contains("feedpoints")), "{lines:?}");
         // Two cards on one segment are one feed (FND-305), not two.
         let two_cards = CLEAN_DIPOLE.replace(
@@ -1700,20 +1699,25 @@ mod tests {
         assert_eq!(shown_feed_note(&pts1), None);
     }
 
-    /// FND-504: the pulse basis's warning on a straight run it solves in three pieces
-    /// reaches the Solve result and the strip above the tabs, with this window's own remedy.
+    /// FND-504: this window solves in the linear basis, so the pulse basis's warning on a
+    /// straight run it solves in three pieces is in neither the Solve result nor the strip
+    /// above the tabs; the answer is the linear basis's (the MPIE
+    /// reads 52.05 - j44.86, the pulse basis 53.08 - j46.57). A `gui_ctx` that says pulse brings it back.
     #[test]
-    fn a_split_run_is_warned_of_with_the_guis_remedy() {
+    fn a_split_run_carries_no_warning_of_the_pulse_basis() {
         let vee = "CE\nGW 2 21 -4.34 0 7.5 -0.01 0 10 .001\nGW 1 1 -0.01 0 10 0.01 0 10 .001\n\
                    GW 3 21 0.01 0 10 4.34 0 7.5 .001\nGE 0\nEX 0 1 1 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
-        let panel = solve_deck_str(vee, SolverKind::Hallen)
-            .expect("solves")
-            .warnings;
-        for list in [panel, deck_warnings(vee, SolverKind::Hallen)] {
-            let ours: Vec<_> = list.iter().filter(|w| w.contains("three pieces")).collect();
-            assert_eq!(ours.len(), 1, "{list:?}");
-            assert!(ours[0].contains("tag 1 segment 1, 20 mm long"), "{ours:?}");
-            assert!(ours[0].ends_with(GUI_LINEAR_REMEDY), "{ours:?}");
+        let r = solve_deck_str(vee, SolverKind::Hallen).expect("solves");
+        assert!(
+            near((r.z_re, r.z_im), (52.092, -44.164), (0.01, 0.01)),
+            "{r:?}"
+        );
+        for list in [r.warnings, deck_warnings(vee, SolverKind::Hallen)] {
+            assert!(
+                list.iter()
+                    .all(|w| !w.contains("three pieces") && !w.contains("pulse basis")),
+                "{list:?}"
+            );
         }
         let mpie = solve_deck_str(vee, SolverKind::Mpie)
             .expect("solves")
@@ -1725,8 +1729,7 @@ mod tests {
     }
 
     /// FND-330's loophole, closed: a second source of any size no longer silences
-    /// the tripwire. The L solves to a wrong negative R (nec2c +297.38 + j403.34 Ω)
-    /// and the pair delivers negative net power; the sweep earns the aggregate, as
+    /// the tripwire. The wire solves to a wrong negative R and the pair delivers negative net power; the sweep earns the aggregate, as
     /// the single solve and the CLI's `--sweep-config` do.
     #[test]
     fn a_several_source_sweep_that_delivers_negative_power_earns_the_aggregate() {
@@ -1740,7 +1743,7 @@ mod tests {
         // Every port is handed to the warning, so it names the negative one even
         // though two are listed (the CLI's wording for the same deck).
         assert!(
-            r.warnings.iter().any(|w| w.contains("tag 1 segment 2")),
+            r.warnings.iter().any(|w| w.contains("tag 1 segment 1")),
             "{:?}",
             r.warnings
         );
@@ -2352,24 +2355,26 @@ mod tests {
         );
         // A bent conductor Hallén leaves unmodelled must be flagged, and must point
         // at the MPIE in *this* frontend's terms — a GUI user has a picker, not a
-        // flag. (A T with a one-segment stem served here, for its topology caveat,
+        // flag. The linear basis has no rows for it (FND-504): the solve refuses it and
+        // names the program that takes the pulse basis, and the strip carries the caveat. (A T with a one-segment stem served here, for its topology caveat,
         // until FND-251 made Hallén refuse it;
         // `a_junction_the_hallen_graph_refuses_is_refused_on_every_gui_path` pins
         // the refusal.)
         let bent = CLEAN_DIPOLE.replace("GE 0\n", &format!("{STUB_JOG}GE 0\n"));
-        let bent = solve_deck_str(&bent, SolverKind::Hallen)
-            .expect("a bend the Hallén solve leaves unmodelled solves, unreliably");
+        let refused = solve_deck_str(&bent, SolverKind::Hallen).expect_err("refused");
         assert!(
-            bent.warnings
-                .iter()
+            refused.contains("solve it in the pulse basis: `fnec --hallen-basis pulse`"),
+            "{refused}"
+        );
+        let bent = deck_warnings(&bent, SolverKind::Hallen);
+        assert!(
+            bent.iter()
                 .any(|w| w.contains("bent conductor") && w.contains(GUI_MPIE_REMEDY)),
-            "missing the bent-conductor warning in GUI terms: {:?}",
-            bent.warnings
+            "missing the bent-conductor warning in GUI terms: {bent:?}"
         );
         assert!(
-            !bent.warnings.iter().any(|w| w.contains("--solver")),
-            "the GUI must not quote a CLI flag at a user who has a picker: {:?}",
-            bent.warnings
+            !bent.iter().any(|w| w.contains("--solver")),
+            "the GUI must not quote a CLI flag at a user who has a picker: {bent:?}"
         );
     }
 

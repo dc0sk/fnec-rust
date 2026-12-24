@@ -26,7 +26,7 @@ use nec_solver::convergence::{remaining_drift, trend, Trend};
 use nec_solver::refine::{refine_deck, EndRule, MappedRef};
 
 use crate::cli_args::{OutputFormat, UNVALIDATED_SOLVER_CAVEAT};
-use crate::exec_profile::ExecutionMode;
+use crate::exec_profile::{basis_off_the_device, ExecutionMode, DEVICE_BASIS_REMEDY};
 use crate::solve_session::{
     self, GroundSolver, ProbeConfig, ProbeFrequencies, SolverMode, CLI_LINEAR_REMEDY,
     CLI_MPIE_REMEDY, CLI_SOMMERFELD_REMEDY,
@@ -558,8 +558,11 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
         Ok(a) => a,
         Err(e) => return usage_error(&e),
     };
-    if args.hallen_basis == Some(nec_solver::HallenBasis::Linear) {
-        eprintln!("{}", crate::cli_args::LINEAR_BASIS_INFO);
+    if args.execution_mode == ExecutionMode::Gpu {
+        let basis = solve_session::mode_basis(args.solver_mode, args.hallen_basis);
+        if let Some(why) = basis_off_the_device(basis, args.hallen_basis.is_some()) {
+            eprintln!("info: --exec gpu: {why}; {DEVICE_BASIS_REMEDY}");
+        }
     }
 
     // FND-498: the main command's read, so a deck that is not UTF-8 is refused

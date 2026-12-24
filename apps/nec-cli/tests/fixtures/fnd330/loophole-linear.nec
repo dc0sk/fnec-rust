@@ -1,0 +1,11 @@
+CM FND-330 control in the linear basis: the coarse wire that solves to a negative R
+CM (fnd504/coarse-wire-negative-r-linear.nec, wrong on purpose), plus a 1 uV source 500 m
+CM away. loophole.nec is the same thing for the pulse basis.
+CE
+GW 1 2 0 0 0 0 0 90 .01
+GW 4 21 500 0 -5 500 0 5 .001
+GE 0
+EX 0 1 1 0 1 0
+EX 0 4 11 0 1e-6 0
+FR 0 1 0 0 14.2 0
+EN

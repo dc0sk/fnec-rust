@@ -1,0 +1,12 @@
+CM WRONG ON PURPOSE, not an antenna to copy: a straight wire of 90 m at 14.2 MHz cut into
+CM 2 segments, more than two wavelengths each. In the linear Hallen basis, the default
+CM since FND-504, the solve answers a negative resistance, -123.8 - j912.1 ohm, impossible
+CM for a passive antenna; so does nec2c 1.3.1 on this mesh (-4873.8 - j21454), and on 486
+CM segments the two give 232.8 - j567.6 and 250.6 - j585.3. Negative at every point from
+CM 13.8 to 14.6 MHz. coarse-l-negative-r.nec is the same thing for the pulse basis.
+CE
+GW 1 2 0 0 0 0 0 90 .01
+GE 0
+EX 0 1 1 0 1 0
+FR 0 1 0 0 14.2 0
+EN

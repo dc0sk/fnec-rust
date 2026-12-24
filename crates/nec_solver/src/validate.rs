@@ -2823,8 +2823,8 @@ pub fn ground_contact_topology_error(
         "tag {} seg {} ends on the ground plane but {why}: NEC-2 then solves the base as \
          an open end and its answer does not converge (a quarter-wave vertical on GN 1 reads \
          58 - j7611 ohm at 21 segments, 56 - j15556 at 63); fnec does not model that end. \
-         Set `GE 1` if the wire stands on the ground (nec2c 39.88 + j23.11 ohm, fnec 39.80 + \
-         j22.37 at 21 segments), or raise it strictly above z = 0",
+         Set `GE 1` if the wire stands on the ground (nec2c 39.88 + j23.11 ohm, fnec 39.96 + \
+         j23.23 at 21 segments), or raise it strictly above z = 0",
         s.tag, seg
     ))
 }

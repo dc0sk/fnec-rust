@@ -2131,7 +2131,8 @@ impl std::fmt::Display for HallenSessionError {
             Self::BasisUnimplemented { route } => write!(
                 f,
                 "the linear Hallén basis is not implemented for this deck's route ({route}) \
-                 yet (FND-504, FND-505); solve it in the pulse basis"
+                 yet (FND-504, FND-505); solve it in the pulse basis: \
+                 `fnec --hallen-basis pulse`, or in Python `hallen_basis=\"pulse\"`"
             ),
         }
     }

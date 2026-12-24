@@ -134,6 +134,16 @@ mod tests {
         );
     }
 
+    /// FND-504: this build asks for the default basis, `hallen-linear`, a string an older
+    /// worker refuses rather than answers in pulse; a task that names no basis comes
+    /// from a controller that knew only pulse, and keeps meaning it.
+    #[test]
+    fn the_default_task_is_linear_and_an_absent_basis_is_pulse() {
+        assert_eq!(WorkerSolverConfig::default().basis, "hallen-linear");
+        let old: WorkerSolverConfig = serde_json::from_str("{}").expect("every field defaults");
+        assert_eq!(old.basis, "hallen");
+    }
+
     /// Old controller ← new worker: an unknown field must be ignored rather than
     /// rejected. There is no `deny_unknown_fields` on this enum, and this test is
     /// what stops someone adding one — it protects the *next* field as much as
@@ -249,7 +259,7 @@ mod tests {
     #[test]
     fn worker_solver_config_defaults() {
         let cfg = WorkerSolverConfig::default();
-        assert_eq!(cfg.basis, "hallen");
+        assert_eq!(cfg.basis, "hallen-linear");
         assert_eq!(cfg.ground_model, "none");
     }
 
@@ -391,6 +401,7 @@ pub struct WorkerSolverConfig {
     pub exec: String,
 }
 
+/// An absent `basis` in a task: the pulse basis, which is all `"hallen"` ever meant.
 fn default_basis() -> String {
     "hallen".to_string()
 }
@@ -406,10 +417,13 @@ fn pulse_label() -> String {
     "pulse".to_string()
 }
 
+/// What this build asks for when nothing is named: the default Hallén basis. Not
+/// [`default_basis`], which reads a task that names none, from a controller that knew
+/// only the pulse basis.
 impl Default for WorkerSolverConfig {
     fn default() -> Self {
         Self {
-            basis: default_basis(),
+            basis: nec_solver::DEFAULT_HALLEN_BASIS.worker_basis().to_string(),
             ground_model: default_ground(),
             exec: default_exec(),
         }

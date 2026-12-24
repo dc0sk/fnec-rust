@@ -1,5 +1,7 @@
 use std::path::Path;
 
+use nec_solver::HallenBasis;
+
 const FOURNEC2_DROPIN_KERNEL_STEMS: &[&str] = &[
     "nec2dxs500",
     "nec2dxs1k5",
@@ -145,6 +147,35 @@ pub(super) fn auto_select_execution_mode(
                  for {what} ({quoted}); the device solve is f32, residual-checked, and within 2 Ω of \
                  the CPU — pass --exec cpu for the CPU's digits"
             ),
+        },
+    }
+}
+
+/// Why a Hallén solve in `basis` never runs on the device, as a sentence; `None` for
+/// the basis the device solves. `named` is whether `--hallen-basis` was given.
+pub(super) fn basis_off_the_device(basis: HallenBasis, named: bool) -> Option<String> {
+    (basis != nec_solver::PULSE_ROUTE_BASIS).then(|| {
+        format!(
+            "the {}basis `linear` runs on the CPU",
+            if named { "" } else { "default " }
+        )
+    })
+}
+
+/// How to get a device solve, said after [`basis_off_the_device`].
+pub(super) const DEVICE_BASIS_REMEDY: &str = "the device solves `--hallen-basis pulse` only";
+
+/// What the `exec auto` line says of a run in a basis the device does not solve:
+/// `why` ([`basis_off_the_device`]), and, where the pick for the same deck in the
+/// device's basis (`in_pulse`) would have been the device, how to get that.
+pub(super) fn auto_off_the_device(why: &str, in_pulse: Option<AutoExecChoice>) -> AutoExecChoice {
+    let on_device = in_pulse.is_some_and(|c| c.mode == ExecutionMode::Gpu);
+    AutoExecChoice {
+        mode: ExecutionMode::Cpu,
+        reason: if on_device {
+            format!("{why}; `--hallen-basis pulse` solves this deck on the GPU")
+        } else {
+            why.to_string()
         },
     }
 }

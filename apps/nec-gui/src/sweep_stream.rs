@@ -288,10 +288,10 @@ mod tests {
         // position were pinned; content and wiring were not, and replacing both
         // aggregate sends with the *geometry* producer passed the entire suite.
         //
-        // An L cut far too coarsely (its header says wrong on purpose) sweeps negative at
+        // A wire cut far too coarsely (its header says wrong on purpose) sweeps negative at
         // every point.
         const NEGATIVE_R: &str =
-            include_str!("../../nec-cli/tests/fixtures/fnd504/coarse-l-negative-r.nec");
+            include_str!("../../nec-cli/tests/fixtures/fnd504/coarse-wire-negative-r-linear.nec");
         let msgs = run(NEGATIVE_R, 13.8, 14.6, 0.2);
         assert!(
             matches!(msgs.last(), Some(Message::SweepStreamDone(_))),
