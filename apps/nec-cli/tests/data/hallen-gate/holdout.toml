@@ -219,8 +219,8 @@ text = "The prediction holds. 15 rows JUDGED, all green on C1, C2 and C4', the s
 # fnd504-505-pr9-graph-ground-planewave.md sec. 6.3, 8.1, 15.7, 15.10, 15.17, 16; user
 # decisions of 2026-12-23): ground contact (F12), arrays (DA-y, DA-n, DA-d), ground
 # images (F13, F14) and the plane wave (F11), for the routes PR 9b, 9c, 9d and 9e
-# implement, in that order. F16 (junction) and F17 (radius step) have no registration:
-# the user has not decided on junctions, and their rows are never started.
+# implement, in that order. F16 (junction) and F17 (radius step) had no registration then:
+# the user had not decided on junctions. They are P9J's, at the end (PR 9g).
 #
 # Committed in PR 9a, cut from `made_at`, before any linear or hat solve of a deck of
 # F11, F13, F14 or the arrays, in the product or a model; for F12 see P9C's `not_blind`.
@@ -534,3 +534,59 @@ result_commit = "629f293e5c17d12ef224d3fce0677055e774f7cd"
 report_sha256 = "fd1b7ee1e06ca6eeebf6145ed502a40ae3acff1ed7e0daaf8e3a303d308b7b3d"
 values_sha256 = "69259c2e36ee852b411b4f917b487256d611841a22fc112b2c5abed5a63a01b8"
 text = "Judged as Version B: all four rows are green on C1, C2 and C3, no waiver and no listing. d_fix 0.01036 / 0.00639 (F11.U n15, n31) and 0.00719 / 0.00327 (F11.T27) of the limit's size; margin to C1 5.7 / 4.3 and 3.0 / 2.7 u; smallest margin to C3 F11.U.n31, 0.00639 < 0.02377 (9.4 u). Each is nearer the limit than nec2c and pulse at the same mesh, and all are within 6 % of the reported-only forecast. Reported and not judged: the four are 4.141e-3, 9.881e-4, 3.706e-3 and 8.740e-4 of their size from the derived values, inside the tolerances 0.0082, 0.0020, 0.0074 and 0.0018 that were too blunt to bind. The other 218 rows did not move. What these rows cannot see is said at `derived` above: a pass here holds the forcing's size at broadside and no more. DW-a and DW-v were solved first and are inside C1 at both meshes (0.01052 / 0.00647 and 0.01841 / 0.01057)."
+
+# ---------------------------------------------------------------------------
+# Registration P9J (PR 9g; FND-504/505, fnd504-505-pr9g-graph-product.md sec. 7 and 11,
+# fnd504-505-pr9f-junctions.md sec. 5 and 11 to 13; user decisions of 2026-12-24: build
+# junctions with closure N, include loops, include radius steps clearly labelled).
+#
+# F16 is a T: two quarter-wave arms in line and an eighth-wave stub square to them. F17 is
+# a wire of three radius runs. PR 9h opens the route (section graphs in free space) and
+# makes the one run.
+#
+# Committed in PR 9g, cut from `made_at`, before any linear or hat solve of F16, F17 or
+# anything like them (a T, a wire of three radius runs), in the product, a prototype or a
+# test. The product refuses all four rows (`section-graph`). Pulse has been solved on all
+# four (baseline.json, expected-red.toml, claimed.toml).
+#
+# `bounds`, `claims` and the guards are P9A's. F17's two rows are listed because the one-run
+# rule starts no row of their class that no registration lists. They have no limit, so no
+# bound, no clause and no claim: the run prints them.
+[[registered]]
+id = "P9J"
+date = "2026-12-24"
+made_at = "c8900c68bc98426595b638a6151fd336d6554a47"
+decision = "user decisions of 2026-12-24: junctions with method N; loops and radius steps included. U6 (fnd504-505-pr9-graph-ground-planewave.md sec. 15.8, 16): no C3 claim on F16.U.s3"
+candidate = "closure N on the section graph (fnd504-505-pr9g-graph-product.md sec. 2, 3, 11): PR 8's hats and rows on every section; at a node of three or more ends, or of a radius step, one end current per section end as an unknown, a Hallén row for each end at its own radius, the current law, and equal potential between the ends; a node of two equal radii stays spanned, as at a bend"
+prediction = "Both F16 rows pass C1, C2 and C4' with no `waives_c1` and no `waives_c2`, and F16.U.s1 passes C3. Corner-definite listings are allowed. F17's two rows are printed and not judged. Anything else sends the design back to review. A distance above `forecast.surprise_above_ohm` is reported to the user before the merge, though the gate be green."
+acceptance = "before the run: DJ-a, DJ-b, DJ-p, DJ-q and DJ-n (../hallen-dev) inside C1 at both meshes (1.182 / 0.970, 2.081 / 1.402, 1.012 / 0.846, 1.787 / 1.234 and 2.698 / 1.673 ohm at s1 / s3), solved by the product, and the exact tests of fnd504-505-pr9g-graph-product.md sec. 8 with sec. 11's changes"
+not_blind = "The practice antennas chose closure N and confirmed it: nodes of three and four arms, DJ-p, DJ-q and DJ-n held back until the choice was made. No T-shaped antenna and no wire of three radius runs has been solved in linear anywhere. The limits, nec2c's readings and pulse's are known."
+cannot_see = "u is large (1.217 ohm), so C1 is 6.7 and 4.7 ohm: a closure as wrong as the rejected one, X, which adds 4 to 7 ohm where the feed is beside the node, could pass. The sharp evidence is the five DJ families, whose C1 is 0.85 to 2.7 ohm. F16 checks that the T's right angles and its two arms in line hold no surprise. F17 has no limit, so this run says nothing of the accuracy at a radius step."
+rows = [
+  "F16.U.s1",
+  "F16.U.s3",
+  "F17.U.s1",
+  "F17.T27.s1",
+]
+# F16.U.s3 is left out by name (U6): with u at 1.217 ohm, C3 there leaves a perfect reading
+# a margin of 2.6 u. By the gate's rule it is not LOW-POWER, so no rule drops it.
+claims = [
+  "F16.U.s1",
+]
+bounds = [
+  { row = "F16.U.s1", size = 187.51, u = 1.217, d_nec = 4.307, d_pulse = 12.803, c1 = 6.741, c2 = 15.238, c3 = 10.369 },
+  { row = "F16.U.s3", size = 187.51, u = 1.217, d_nec = 2.291, d_pulse = 5.628, c1 = 4.726, c2 = 8.062, c3 = 3.193 },
+]
+
+# REPORTED ONLY, tier estimate: the ratio of linear to pulse on the three practice antennas
+# fed inside an arm (DJ-b, DJ-q, DJ-n), 0.15 to 0.20 at s1 and 0.21 to 0.23 at s3.
+[registered.forecast]
+status = "reported-only"
+f16 = [
+  "F16.U.s1: d_fix 1.9-2.6 against C1 6.741, C3 10.369: pass, margin to C1 about 3.4 u",
+  "F16.U.s3: d_fix 1.2-1.3 against C1 4.726, C2 8.062: pass, margin to C1 about 2.8 u; not claimed",
+]
+c4 = "C4' can fail only on F16.U.s1, with a definite negative G error (below -1.41 %); at s3 nec2c's own error, 1.31 %, is not definite"
+# The surprise limits (design sec. 11, R9): above either the reading goes to the user before
+# the merge, though the gate be green.
+surprise_above_ohm = { "F16.U.s1" = 3.8, "F16.U.s3" = 2.5 }

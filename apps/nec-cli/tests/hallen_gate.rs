@@ -63,7 +63,9 @@
 //! and P9W carry a derived prediction, values written before the run: no run starts
 //! while one is incomplete, and the run is held to it, or, where one of its tolerances is
 //! above the registration's own bound (P9W's three, PR 9e), is judged on the clauses with
-//! the distances printed. Every registered row
+//! the distances printed. PR 9g adds P9J (`fnd504-505-pr9g-graph-product.md` §7, §11): F16's
+//! two rows, a T, judged from then on, and F17's two (three radius runs, no limit), listed so
+//! that the run may start them; their one run is PR 9h's. Every registered row
 //! has H1's guards: an exception approved before its registration's date is refused,
 //! `waives_c2` only on a LOW-POWER row, and `defer` skips it. A claimed row the linear
 //! pass must solve and has no value for is a failure, not a silent skip.
@@ -123,10 +125,17 @@ const CLAIMABLE: [&str; 6] = ["U", "T9", "T27", "T100", "O9", "O27"];
 /// of their rows; F14's default-solver rows are not judged, so never claimed. DA-d is
 /// judged and not claimed: the spec's claims are on the four rows it had measured, and
 /// DA-d had no limit then.
-const CLAIMABLE_FAMILIES: [&str; 15] = [
+/// F16 from PR 9g, before any linear solve of its rows, less [`NOT_CLAIMED`].
+const CLAIMABLE_FAMILIES: [&str; 16] = [
     "F1", "F2", "F9a", "F9b", "F10", "F15L", "F15U", "F15Z", "F15V", "F11", "F12", "F13", "F14",
-    "DA-y", "DA-n",
+    "F16", "DA-y", "DA-n",
 ];
+/// Rows the claimed rule would take and that are not claimed, by name. F16.U.s3: decision
+/// U6 on the PR 9 spec, before any junction was solved. Its limit is known to 1.217 ohm, so C3 there
+/// asks for 3.193 ohm of pulse's 5.628, a margin of 2.6 u for a perfect reading; by the
+/// gate's rule (2u no more than half pulse's distance) it is not LOW-POWER, so no rule
+/// drops it.
+const NOT_CLAIMED: [&str; 1] = ["F16.U.s3"];
 /// The row class of the holdout family: judged like `straight`.
 const HOLDOUT: &str = "holdout";
 /// The row classes of registration P7 (`holdout.toml`): judged like `straight` from
@@ -137,16 +146,17 @@ const P7_CLASSES: [&str; 3] = ["load-lumped", "load-distributed", "current-sourc
 /// `straight` from PR 8a on (PR 8 spec §5.2 item 1).
 const P8_CLASS: &str = "bend";
 
-/// The reserved classes judged like `straight` from PR 9a on (PR 9 spec §6, §15.10).
-/// `ground-finite` holds F14's rows under both ground solvers, of which only the
-/// Sommerfeld ones are judged ([`no_reference`]). `junction` and `radius-step` stay
-/// reported (spec §16).
-const P9_CLASSES: [&str; 5] = [
+/// The reserved classes judged like `straight` from PR 9a on (PR 9 spec §6, §15.10), and
+/// `junction` from PR 9g on (registration P9J). `ground-finite` holds F14's rows under both
+/// ground solvers, of which only the Sommerfeld ones are judged ([`no_reference`]).
+/// `radius-step` stays reported: F17 has no limit to be judged against.
+const P9_CLASSES: [&str; 6] = [
     "plane-wave",
     "ground-contact",
     "ground-image",
     "ground-finite",
     "array",
+    "junction",
 ];
 
 /// Why no limit of nec2c's is a reference for a row whose family has one (PR 9 spec
@@ -161,7 +171,7 @@ fn no_reference(row: &Row) -> Option<&'static str> {
 }
 
 /// Whether a row is under the one-run rule, by its class: a registered prediction's
-/// (H1, P7 or P8) or a reserved class (PR 9a), whose registration may still be to come.
+/// (H1, P7 or P8) or a reserved class (PR 9a), each listed by a registration since PR 9g.
 /// Test 13 pins `holdout.toml`'s registrations against it.
 fn registered(row: &Row) -> bool {
     row.class == HOLDOUT
@@ -169,9 +179,6 @@ fn registered(row: &Row) -> bool {
         || row.class == P8_CLASS
         || reserved_refusal(&row.class).is_some()
 }
-
-/// The reserved classes no registration in `holdout.toml` lists yet; test 13 pins it.
-const UNLISTED_CLASSES: [&str; 2] = ["junction", "radius-step"];
 
 fn data_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/hallen-gate")
@@ -1619,6 +1626,7 @@ fn claimed_by_rule(g: &Gate, j: &Judgement) -> BTreeMap<String, String> {
                 && CLAIMABLE.contains(&r.variant.as_str())
                 && v.class == Class::Judged
                 && !v.low_power
+                && !NOT_CLAIMED.contains(&v.id.as_str())
                 && !t27_not_above_its_u_twin(j, r)
         })
         .map(|v| {
@@ -1653,6 +1661,8 @@ fn claimed_errors(
                             v.class.label()
                         } else if v.low_power {
                             "LOW-POWER".into()
+                        } else if NOT_CLAIMED.contains(&id.as_str()) {
+                            "excluded by name".into()
                         } else if g
                             .rows
                             .iter()
@@ -2120,7 +2130,8 @@ fn write_claimed(claimed: &BTreeMap<String, String>, g: &Gate) {
         "# The pre-registered claimed-fix list (design v2.1 sec. 3; PR 3 spec sec. 7.2): variants\n\
          # U, T9, T27, T100, O9, O27 of F1, F2, F9a, F9b, F10 (from PR 7a, PR 7 spec sec. 4.3),\n\
          # F15L, F15U, F15Z, F15V (from PR 8a, PR 8 spec sec. 5.3), F11 to F14, DA-y, DA-n\n\
-         # (from PR 9a, PR 9 spec sec. 6.3 and 15.10) and the holdout (class holdout) that are JUDGED and not LOW-POWER on the pulse baseline, less a T27 row on\n\
+         # (from PR 9a, PR 9 spec sec. 6.3 and 15.10), F16 (from PR 9g; F16.U.s3 excluded by\n\
+         # name, decision U6) and the holdout (class holdout) that are JUDGED and not LOW-POWER on the pulse baseline, less a T27 row on\n\
          # which pulse is no farther from the limit than on its U twin at the same mesh (user\n\
          # decision D2 (d) of 2026-12-23): it drops F15Z.T27.s1 and F15V.T27.s1. The exclusion\n\
          # is scoped to T27: nine T9/O27 rows also have pulse closer than their U twin (F1.T9\n\
@@ -2345,7 +2356,7 @@ fn pulse_red_set_equals_expected_red() {
     assert!(
         !defer,
         "holdout deferred (HALLEN_GATE_HOLDOUT=defer): the linear pass skipped the \
-         registered rows (H1, P7, P8, P9A, P9C, P9G, P9W), so this run cannot pass"
+         registered rows (H1, P7, P8, P9A, P9C, P9G, P9J, P9W), so this run cannot pass"
     );
     println!(
         "hallen_gate: {} rows solved in {solve_s:.2} s, {:.2} s in all",
@@ -2624,8 +2635,8 @@ fn classes_follow_the_table() {
         Class::Unsettled
     );
     assert_eq!(
-        class_of("junction", "settled", true, false),
-        Class::Reported("junction".into())
+        class_of("other", "settled", true, false),
+        Class::Reported("other".into())
     );
     assert_eq!(class_of("straight", "settled", true, false), Class::Judged);
     assert_eq!(class_of("straight", "short", true, false), Class::Judged);
@@ -2648,13 +2659,14 @@ fn classes_follow_the_table() {
     );
     // P8's class from PR 8a on (PR 8 spec §5.2 item 1).
     assert_eq!(class_of("bend", "settled", true, false), Class::Judged);
-    // PR 9's from PR 9a on (PR 9 spec §6, §15.10); junction above and radius-step stay.
+    // PR 9's from PR 9a on (PR 9 spec §6, §15.10), junction from PR 9g on; radius-step stays.
     for class in [
         "plane-wave",
         "ground-contact",
         "ground-image",
         "ground-finite",
         "array",
+        "junction",
     ] {
         assert_eq!(
             class_of(class, "settled", true, false),
@@ -3267,7 +3279,7 @@ fn waives_c1_is_guarded() {
 }
 
 /// Test 13: the registrations (H1: user decision 4, 2026-12-20; P7: user decisions
-/// D3-D5, 2026-12-22; P8 and PR 9's four: user decisions of 2026-12-23). PR 9's are test
+/// D3-D5, 2026-12-22; P8 and PR 9's four: user decisions of 2026-12-23; P9J, 2026-12-24). PR 9's are test
 /// 22's in detail. `holdout.toml`'s H1 names
 /// exactly the rows of class `holdout`, all of its family, P7 exactly the rows of
 /// [`P7_CLASSES`] and P8 those of [`P8_CLASS`]; no row is in two. All are judged and
@@ -3321,18 +3333,18 @@ fn the_registrations_are_listed_and_guarded() {
         "P8's rows against rows.json's class"
     );
     assert_eq!(listed(&p8).len(), 16, "P8 registers the sixteen rows");
-    let p9 = ["P9C", "P9A", "P9G", "P9W"].map(by_id);
+    let p9 = ["P9C", "P9A", "P9G", "P9W", "P9J"].map(by_id);
     assert_eq!(
         g.registrations
             .iter()
             .map(|r| r.id.as_str())
             .collect::<Vec<_>>(),
-        ["H1", "P7", "P8", "P9C", "P9A", "P9G", "P9W"]
+        ["H1", "P7", "P8", "P9C", "P9A", "P9G", "P9W", "P9J"]
     );
     assert_eq!(
         seen,
-        ids(&|r: &Row| registered(r) && !UNLISTED_CLASSES.contains(&r.class.as_str())),
-        "registered() against the lists"
+        ids(&|r: &Row| registered(r)),
+        "registered() against the lists: no reserved row is unlisted"
     );
     assert!(g
         .rows
@@ -3355,6 +3367,7 @@ fn the_registrations_are_listed_and_guarded() {
         let want = v.class == Class::Judged
             && !v.low_power
             && r.family != "DA-d"
+            && r.id != "F16.U.s3"
             && CLAIMABLE.contains(&r.variant.as_str())
             && !t27_not_above_its_u_twin(&j, r);
         assert_eq!(
@@ -3437,6 +3450,7 @@ fn the_registrations_are_listed_and_guarded() {
         (&p9[1], "2026-12-22 user"),
         (&p9[2], "2026-12-22 user"),
         (&p9[3], "2026-12-22 user"),
+        (&p9[4], "2026-12-23 user"),
     ] {
         let id = &reg.rows[0];
         assert!(before < reg.date.as_str());
@@ -3928,7 +3942,9 @@ fn no_reserved_row_is_started_without_a_result_or_its_one_run() {
         .filter(|id| !registration_of(&g, id).is_some_and(|h| h.resulted))
         .cloned()
         .collect();
-    let names = ["H1", "P8", "P9C", "P9A", "P9G", "P9W", "array", ""];
+    let names = [
+        "H1", "P8", "P9C", "P9A", "P9G", "P9W", "P9J", "junction", "array", "",
+    ];
     for name in std::iter::once(None).chain(names.map(Some)) {
         let ran = started(&g, name);
         let hit: BTreeSet<&String> = open.iter().filter(|id| ran.contains(*id)).collect();
@@ -3952,6 +3968,21 @@ fn no_reserved_row_is_started_without_a_result_or_its_one_run() {
         let want = if name == Some("P9W") && due { 4 } else { 0 };
         assert_eq!(own.len(), want, "open and solving: {name:?} {own:?}");
     }
+    // P9J is open: F16 and F17 are in the pass under none of these names, its own included,
+    // while their route is refused (PR 9g). PR 9h opens the route, and its one run is the
+    // first linear solve of either.
+    let p9j = g.registrations.iter().find(|h| h.id == "P9J").expect("P9J");
+    let four = ["F16.U.s1", "F16.U.s3", "F17.U.s1", "F17.T27.s1"].map(String::from);
+    assert_eq!(p9j.rows, four);
+    assert!(!p9j.resulted && four.iter().all(|r| open.contains(r)));
+    let (notes, errs) = one_run_state(&g, None);
+    assert_eq!(notes, ["DEFERRED (P9J: refusal not run)"]);
+    assert_eq!(errs, Vec::<String>::new());
+    let (_, errs) = one_run_state(&g, Some("P9J"));
+    assert_eq!(
+        errs,
+        ["P9J's rows are expected to refuse; there is nothing to run"]
+    );
 
     // One injected row per class, listed by nobody, then by an open registration, then
     // by one with a result.
@@ -4144,7 +4175,8 @@ fn exception_pins_on_a_current_row_are_relative() {
     assert_eq!(pinned(ohm, 7e-3, 0.0).len(), 1, "an ohm row's pin 7e-3 off");
 }
 
-/// Test 22: PR 9's four registrations (PR 9 spec §6.3, §8.1, §15.7, §15.10, §16). Each
+/// Test 22: PR 9's registrations (PR 9 spec §6.3, §8.1, §15.7, §15.10, §16; P9J:
+/// `fnd504-505-pr9g-graph-product.md` §7, §11). Each
 /// lists exactly its class's rows; its bounds are every judged row's, recomputed here
 /// from the committed limits, readings and baseline to their printed digits; its claims
 /// are `claimed.toml`'s on its rows; and it says what is not blind and what must pass on
@@ -4155,12 +4187,13 @@ fn the_pr9_registrations_carry_their_rows_bounds_and_claims() {
     let doc = toml_file(&data_dir().join("holdout.toml")).expect("holdout.toml");
     let j = pulse_judgement(&g);
     let claimed = claimed_set(&g);
-    let table: [(&str, &[&str], usize, usize, usize); 4] = [
+    let table: [(&str, &[&str], usize, usize, usize); 5] = [
         // (id, classes, rows, judged, claimed)
         ("P9C", &["ground-contact"], 4, 4, 4),
         ("P9A", &["array"], 6, 6, 4),
         ("P9G", &["ground-image", "ground-finite"], 8, 6, 6),
         ("P9W", &["plane-wave"], 4, 4, 4),
+        ("P9J", &["junction", "radius-step"], 4, 2, 1),
     ];
     for (id, classes, n, judged, claims) in table {
         let h = g
@@ -4234,8 +4267,9 @@ fn the_pr9_registrations_carry_their_rows_bounds_and_claims() {
             .collect();
         assert_eq!(of(h.claims.iter().collect()), want, "{id}'s claims");
         assert_eq!(h.claims.len(), claims, "{id}: claims");
-        // P9C's one run was PR 9b's, P9A's PR 9c's, P9G's PR 9d's, P9W's PR 9e's.
-        assert!(h.resulted, "{id}: a result");
+        // P9C's one run was PR 9b's, P9A's PR 9c's, P9G's PR 9d's, P9W's PR 9e's; P9J's is
+        // PR 9h's.
+        assert_eq!(h.resulted, id != "P9J", "{id}: a result");
 
         let t = doc["registered"]
             .as_array()
@@ -4256,6 +4290,31 @@ fn the_pr9_registrations_carry_their_rows_bounds_and_claims() {
         assert_eq!(t["forecast"]["status"].as_str(), Some("reported-only"));
         assert_eq!(h.derived.is_some(), id == "P9C" || id == "P9W", "{id}");
     }
+
+    // P9J: the claim is on s1 and not on s3, which the rule alone would claim; its forecast
+    // names the distances above which the reading is a surprise for the user though the gate
+    // be green (design §11 R9); and it says what it cannot see.
+    let by_id = |id: &str| j.rows.iter().find(|v| v.id == id).expect("row");
+    let p9j = g.registrations.iter().find(|r| r.id == "P9J").expect("P9J");
+    assert_eq!(p9j.claims, ["F16.U.s1"]);
+    let s3 = by_id("F16.U.s3");
+    assert!(s3.class == Class::Judged && !s3.low_power, "F16.U.s3");
+    for id in ["F17.U.s1", "F17.T27.s1"] {
+        assert_eq!(by_id(id).class, Class::NoLimit, "{id}");
+    }
+    let t = doc["registered"].as_array().expect("registered").iter();
+    let t = t.clone().find(|t| t["id"].as_str() == Some("P9J"));
+    let t = t.expect("P9J's table");
+    let cannot = t["cannot_see"].as_str().unwrap_or_default();
+    assert!(cannot.len() >= 40, "cannot_see = {cannot:?}");
+    let above = &t["forecast"]["surprise_above_ohm"];
+    for (id, want) in [("F16.U.s1", 3.8), ("F16.U.s3", 2.5)] {
+        assert_eq!(above[id].as_float(), Some(want), "{id}");
+        let v = by_id(id);
+        let c1 = v.d_nec.expect("d_nec") + v.two_u;
+        assert!(want < c1, "{id}: the surprise is inside C1");
+    }
+    assert_eq!(above.as_table().expect("a table").len(), 2);
 }
 
 /// Test 23: a derived prediction (PR 9 spec §15.17, §16). While it lacks its tolerance or
