@@ -3973,26 +3973,21 @@ fn no_reserved_row_is_started_without_a_result_or_its_one_run() {
             .map(|r| &r.id)
             .collect();
         assert_eq!(hit, own, "started under {name:?}");
-        // P9J's four rows until its one run (PR 9h); the others have their results.
-        let p9j = g.registrations.iter().find(|h| h.id == "P9J").expect("P9J");
-        let due = name == Some("P9J") && !p9j.resulted;
-        let want = if due { 4 } else { 0 };
-        assert_eq!(own.len(), want, "open and solving: {name:?} {own:?}");
+        // Every registration has its result, P9J's since PR 9h.
+        assert!(own.is_empty(), "open and solving: {name:?} {own:?}");
     }
-    // P9J is open and its route solves (PR 9h): F16 and F17 are in the pass under its name
-    // alone, and without it the gate is red. Its one run is the first linear solve of either.
+    // P9J has its result (PR 9h): F16 and F17 are in every pass, none is open, and its name
+    // starts nothing a second time.
     let p9j = g.registrations.iter().find(|h| h.id == "P9J").expect("P9J");
     let four = ["F16.U.s1", "F16.U.s3", "F17.U.s1", "F17.T27.s1"].map(String::from);
     assert_eq!(p9j.rows, four);
-    assert!(!p9j.resulted && four.iter().all(|r| open.contains(r)));
+    assert!(p9j.resulted && four.iter().all(|r| !open.contains(r)));
+    let every = started(&g, None);
+    assert!(four.iter().all(|r| every.contains(r)));
     let (notes, errs) = one_run_state(&g, None);
-    assert_eq!(notes, Vec::<String>::new());
-    assert_eq!(
-        errs,
-        ["P9J awaits its one run (HALLEN_GATE_ONE_RUN=P9J); its rows were not run"]
-    );
-    let (notes, errs) = one_run_state(&g, Some("P9J"));
     assert_eq!((notes, errs), (Vec::<String>::new(), Vec::<String>::new()));
+    let (_, errs) = one_run_state(&g, Some("P9J"));
+    assert_eq!(errs.len(), 1, "a second run: {errs:?}");
 
     // One injected row per class, listed by nobody, then by an open registration, then
     // by one with a result.
@@ -4277,9 +4272,9 @@ fn the_pr9_registrations_carry_their_rows_bounds_and_claims() {
             .collect();
         assert_eq!(of(h.claims.iter().collect()), want, "{id}'s claims");
         assert_eq!(h.claims.len(), claims, "{id}: claims");
-        // P9C's one run was PR 9b's, P9A's PR 9c's, P9G's PR 9d's, P9W's PR 9e's; P9J's is
+        // P9C's one run was PR 9b's, P9A's PR 9c's, P9G's PR 9d's, P9W's PR 9e's, P9J's
         // PR 9h's.
-        assert_eq!(h.resulted, id != "P9J", "{id}: a result");
+        assert!(h.resulted, "{id}: a result");
 
         let t = doc["registered"]
             .as_array()

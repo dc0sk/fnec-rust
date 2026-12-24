@@ -22,7 +22,9 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   loops, and wires that change radius now solve in the linear basis with voltage or current
   sources, loads, `TL`/`NT` networks and sweeps; **its results differ from the default**. On
   five practice antennas with three or four arms at one point it is 0.36 to 1.21 Ω from
-  nec2c's converged value at two meshes each, where `pulse` is 1.5 to 6.5 Ω. Closed loops
+  nec2c's converged value at two meshes each, where `pulse` is 1.5 to 6.5 Ω. On the gate's
+  T-shaped antenna, registered before any was solved and run once, it is 3.3 and 1.6 Ω away
+  and `pulse` 12.8 and 5.6; that reference is itself uncertain by 1.2 Ω. Closed loops
   and changes of radius have no trusted reference value: loops rest on exact self-checks and
   convergence, a change of radius is not checked against a reference, and `linear` warns of
   both. A second new warning, `the linear system is nearly singular`, covers a short piece
