@@ -55,6 +55,7 @@ apps/nec-cli/tests/default_basis_exec.rs  # unguarded: the default against the f
 apps/nec-cli/tests/dipole_shared_limit.rs  # unguarded: one centre-fed wire at five meshes
 apps/nec-cli/tests/end_segment_source.rs  # unguarded: one wire fed at or beside its free end, and a Y
 apps/nec-cli/tests/exec_modes.rs  # unguarded: the device modes without a basis against `linear` named, on one half-wave wire
+apps/nec-cli/tests/hallen_residual.rs  # unguarded: one U of three straight runs (0.37 wavelengths in all, 7 mm wire), solved in both bases
 apps/nec-cli/tests/hallen_observer_radius.rs  # unguarded: wires and L-shaped wires with one radius step, and their uniform controls
 apps/nec-cli/tests/resonance_contract.rs  # no-solve: asserts that a sentence does not name the flag
 apps/nec-cli/tests/short_free_end_caveat.rs  # unguarded: one run in the linear basis, that it prints no short-tip caveat
