@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/python-bindings.md
 status: living
-last_updated: 2026-12-22
+last_updated: 2026-12-24
 ---
 
 # fnec Python Bindings (`fnec_py`)
@@ -99,13 +99,13 @@ any order or direction, fed by
 voltage sources or a current source (`EX 4`) or receiving a plane wave (`EX 1`/`2`/`3`,
 `solve_currents_deck_str` only), with any loads and with `TL`/`NT` between
 any two segments, on one wire or on two (on a bent or grounded wire or on one of several
-those three are covered by identity tests, not by a nec2c-referenced gate family), and in free
-space also junctions of three or more wires, closed loops and wires that change radius (not under
-a plane wave; a loop or a change of radius warns that no trusted reference value exists for it; a `GC` radius taper is refused, as
-`tapered-wire`). The result's
+those three are covered by identity tests, not by a nec2c-referenced gate family), and in all
+of these also junctions of three or more wires, closed loops and wires that change radius (over
+or on a ground and under a plane wave they rest on identity tests too; a loop or a change of
+radius warns that no trusted reference value exists for it). The result's
 `hallen_basis` reads `"linear"`; its numbers differ from the default. Any other deck
 raises `RuntimeError` naming the deck's route, e.g. `the linear Hallén basis
-is not implemented for this deck's route (section-graph-ground) yet …` for a junction of three wires over ground. Any other
+is not implemented for this deck's route (tapered-wire) yet …` for a `GC` radius taper. Any other
 string raises `ValueError("unknown hallen_basis '<s>' (expected: pulse|linear)")`, and
 a string given with `solver="mpie"` raises `ValueError("hallen_basis applies to
 solver='hallen' only")`. The same keyword, with the same rules, is on `sweep_deck_str`

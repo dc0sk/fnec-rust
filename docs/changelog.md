@@ -17,6 +17,22 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Added
 
+- **`--hallen-basis linear` solves junctions, closed loops and radius steps over ground,
+  standing on it, and receiving** (FND-504, FND-505, #823; experimental): over perfect and
+  finite ground, on perfect ground, and under a plane wave, with everything the free-space
+  case takes; **its results differ from the default**. No reference antenna of the gate
+  covers these combinations. They rest on identities: a grounded antenna equals itself and
+  its image written out, a bent wire equals the same wire on the separate-conductor route,
+  and symmetric antennas stay symmetric, all to rounding. Two practice junctions 1.5 m over
+  a perfect or a finite ground read 0.42 to 0.95 Ω from nec2c's converged value with the
+  same kind of ground, `pulse` 1.8 to 6.4 Ω; against nec2c's Sommerfeld ground both bases
+  are 1.5 to 4.1 Ω off, `linear` the further on the finer mesh. The warning about loops and
+  radius steps without a reference value now covers these decks and names a loop that only
+  the ground closes. The refusals `section-graph-ground` and `section-graph-wave` are gone; a
+  grounded riser of one segment (`one-segment-section`) and a `GC` taper (`tapered-wire`)
+  are still refused. Pulse results, and the linear results of every deck that solved before,
+  are unchanged to the bit.
+
 - **`--hallen-basis linear` solves junctions, closed loops and radius steps in free space**
   (FND-504, FND-505, #822; experimental). Three or more wires that meet at a point, closed
   loops, and wires that change radius now solve in the linear basis with voltage or current
@@ -30,7 +46,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   both. A second new warning, `the linear system is nearly singular`, covers a short piece
   between two junctions cut into segments far shorter than the wire radius, where the
   impedance looks plausible and can be wrong. The same antennas over any ground or under a
-  plane wave are still refused, now as `section-graph-ground` and `section-graph-wave`
+  plane wave were still refused by this change, as `section-graph-ground` and `section-graph-wave`
   instead of `section-graph`. `linear` now also refuses two decks it took for a wire of one
   radius: a `GC` radius taper (`tapered-wire`) and a change of radius on a deck where a
   straight run is one segment long (`one-segment-section`), where a 3:1 step read 9.7 Ω from
