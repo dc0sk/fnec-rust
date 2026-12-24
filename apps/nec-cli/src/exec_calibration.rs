@@ -618,15 +618,18 @@ fn quartiles(v: &mut [f64]) -> [f64; 3] {
     [q(0.25), q(0.5), q(0.75)]
 }
 
+/// The arguments of a timing run. The basis by name: the device solves the pulse basis
+/// only, so that is what both are timed on, whatever the default basis is.
+fn timing_args(exec: &str) -> [&str; 4] {
+    ["--exec", exec, "--hallen-basis", "pulse"]
+}
+
 /// One whole run of this binary: its wall time, and whether the device solved it
 /// (the run's own decision record, not the flag it was given).
 fn time_run(exe: &Path, deck: &Path, exec: &str) -> Result<(f64, bool), String> {
     let start = Instant::now();
     let out = Command::new(exe)
-        .args(["--exec", exec])
-        // By name: the device solves the pulse basis only, so that is what both are
-        // timed on, whatever the default basis is.
-        .args(["--hallen-basis", "pulse"])
+        .args(timing_args(exec))
         .arg(deck)
         .output()
         .map_err(|e| format!("running {}: {e}", exe.display()))?;
@@ -676,6 +679,18 @@ fn write_atomically(target: &Path, cal: &Calibration) -> Result<(), String> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// FND-504: the timing runs name the pulse basis, the only one the device solves;
+    /// the default basis would time the CPU against itself.
+    #[test]
+    fn the_timing_runs_name_the_pulse_basis() {
+        for exec in ["cpu", "gpu"] {
+            assert_eq!(
+                timing_args(exec),
+                ["--exec", exec, "--hallen-basis", "pulse"]
+            );
+        }
+    }
 
     /// FND-440: what the offer's answer reads as. End of input, a read error and
     /// bytes that are not UTF-8 are no answer; an answer without a line end is one.

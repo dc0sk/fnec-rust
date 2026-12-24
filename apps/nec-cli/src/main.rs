@@ -860,7 +860,7 @@ fn main() -> ExitCode {
             );
             return ExitCode::FAILURE;
         }
-        // The worker accepts `basis == "hallen"` and nothing else, so every task
+        // The worker solves the Hallén bases only (`hallen`, `hallen-linear`), so every task
         // of a non-Hallén run fails `UnsupportedConfig` — but only after the pool
         // has dialled every host at a 5 s SSH timeout each, and only once per
         // frequency point. The user waits N x 5 s to be told something knowable

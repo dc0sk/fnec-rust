@@ -95,6 +95,13 @@ fn resonance_search_worked_example_converges() {
         "CONVERGED field should be 'true'\nstdout: {stdout}"
     );
 
+    // The value moves with the basis, so the result names the one it was found in.
+    assert_eq!(
+        field_value("HALLEN_BASIS", &stdout),
+        Some("linear"),
+        "{stdout}"
+    );
+
     // Final reactance must be within 0.5 Ω of zero.
     let z_im_str = field_value("Z_IM", &stdout)
         .unwrap_or_else(|| panic!("Z_IM field missing\nstdout: {stdout}"));
