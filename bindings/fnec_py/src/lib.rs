@@ -173,7 +173,9 @@ fn solve_structure(
         warnings.extend(nec_solver::validate::solved_system_caveats(
             routed.residual.map(|(_, rel)| rel),
             threshold,
-            routed.pivot_ratio,
+            routed
+                .pivot_ratio
+                .map(nec_solver::validate::PivotRatio::Hallen),
         ));
         // The source currents: a feed that is also a TL/NT port delivers the
         // network branch too, and the impedance is priced from that (FND-123).

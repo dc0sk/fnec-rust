@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Simon Keimer (DC0SK)
 
-//! FND-164 — the Hallén solve's Tikhonov term must not bias the answer.
+//! FND-164 — no regularisation may bias the Hallén solve's answer. The solve has had none
+//! since FND-518; the term it had moved this one.
 //!
 //! The normal equations carried an absolute `λ = 1e-8`, whose weight relative
 //! to a column depended on that column's scale. On an electrically tiny dipole

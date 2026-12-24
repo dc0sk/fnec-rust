@@ -818,7 +818,9 @@ fn solve_inner(
         warnings.extend(nec_solver::validate::solved_system_caveats(
             routed.residual.map(|(_, rel)| rel),
             threshold,
-            routed.pivot_ratio,
+            routed
+                .pivot_ratio
+                .map(nec_solver::validate::PivotRatio::Hallen),
         ));
         // Only the feedpoint is read from these, so they are the SOURCE currents:
         // a feed that is also a TL/NT port includes the network branch (FND-123).

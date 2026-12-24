@@ -17,7 +17,7 @@ cpu = []
 [dependencies]
 nec_model   = { workspace = true }
 num-complex = { workspace = true }
-# The dense CPU kernels (fill, normal matrix, LU rows) run across the pool above
+# The dense CPU kernels (fill, LU rows) run across the pool above
 # a size threshold, bit-identical to one thread (FND-404).
 rayon       = { workspace = true }
 

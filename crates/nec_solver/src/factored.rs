@@ -2,11 +2,12 @@
 // Copyright (C) 2026 Simon Keimer (DC0SK)
 
 //! One factorisation of a square system, for every excitation of it (FND-504/505, PR 10a):
-//! what both routes of the linear Hallén basis are solved by.
+//! what every square Hallén system is solved by.
 //!
 //! The matrix is scaled and then factored as `P·A' = L·U`, with no regularisation. The normal
-//! equations the pulse basis solves carry a Tikhonov term, which on a system with short pieces
-//! on a thick wire moves the answer by ohms (FND-518).
+//! equations every Hallén solve once went through carry a Tikhonov term, which on a system
+//! with short pieces on a thick wire moves the answer by ohms (FND-518). The pulse basis and
+//! the sinusoidal solver come here through [`crate::linear::solve_augmented`].
 //!
 //! # Scaling
 //!
@@ -74,7 +75,24 @@ impl FactoredSquare {
                 *s += v.norm_sqr();
             }
         }
-        let col_scale: Vec<f64> = squares.iter().map(|s| s.sqrt()).collect();
+        // A column too small or too large to square has its norm taken over its largest entry:
+        // at 1e-200 MHz the sin(k·s) column is 1e-206 and not zero (FND-518).
+        let norm = |c: usize, s: f64| {
+            if s.is_normal() {
+                return s.sqrt();
+            }
+            let sizes = m.iter().map(|row| row[c].norm());
+            let top = sizes.clone().fold(0.0_f64, f64::max);
+            if top == 0.0 && !s.is_nan() {
+                return 0.0;
+            }
+            top * sizes.map(|v| (v / top).powi(2)).sum::<f64>().sqrt()
+        };
+        let col_scale: Vec<f64> = squares
+            .iter()
+            .enumerate()
+            .map(|(c, &s)| norm(c, s))
+            .collect();
         if col_scale.contains(&0.0) {
             return Err(SolveError::Singular);
         }
@@ -82,7 +100,18 @@ impl FactoredSquare {
         let mut row_scale = Vec::with_capacity(size);
         for mut row in m {
             row.iter_mut().zip(&col_scale).for_each(|(v, s)| *v /= s);
-            let largest = row.iter().fold(0.0_f64, |t, v| t.max(v.norm()));
+            // A NaN stays, or a matrix that is not finite would read as a row of zeros.
+            let largest =
+                row.iter().map(|v| v.norm()).fold(
+                    0.0_f64,
+                    |t, v| {
+                        if v > t || v.is_nan() {
+                            v
+                        } else {
+                            t
+                        }
+                    },
+                );
             if largest == 0.0 {
                 return Err(SolveError::Singular);
             }

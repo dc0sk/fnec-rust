@@ -107,3 +107,46 @@ fn straight_and_collinear_decks_still_solve() {
         );
     }
 }
+
+/// FND-518: 10 Mohm in a dipole's fifth segment is answered by the sinusoidal solver itself.
+/// The Tikhonov term of its normal equations left it 2.2 % off its own equations, and it fell
+/// back to the pulse basis: 36.6855 − j391.8263. The value is a QR's of its own system.
+#[test]
+fn a_large_load_does_not_send_the_sinusoidal_solver_back() {
+    let deck = tmp(
+        "load.nec",
+        "CE\nGW 1 21 0 0 -5 0 0 5 .001\nGE 0\nLD 4 1 5 5 1e7 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n",
+    );
+    let out = sinusoidal(deck.path());
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+    assert!(stderr.contains("diag: mode=sinusoidal "), "{stderr}");
+    assert!(!stderr.contains("falling back"), "{stderr}");
+    assert!(stdout.contains(" 36.282846 -392.817958"), "{stdout}");
+}
+
+/// The near-singular caveat comes out of the sinusoidal solver at that solver's limit: once at
+/// 1e14 ohm in the feed, never at 1e9, where the answer is sound; and not from the pulse basis,
+/// whose system the load does not spoil.
+#[test]
+fn the_sinusoidal_solver_announces_a_nearly_singular_system() {
+    let said = |solver: &str, ohms: &str| {
+        let deck = tmp(
+            "near.nec",
+            &format!("CE\nGW 1 21 0 0 -5 0 0 5 .001\nGE 0\nLD 4 1 11 11 {ohms} 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n"),
+        );
+        let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+            .args(["--solver", solver, "--exec", "cpu"])
+            .arg(deck.path())
+            .output()
+            .expect("run fnec");
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(out.status.success(), "{stderr}");
+        stderr.matches("nearly singular").count()
+    };
+    assert_eq!(said("sinusoidal", "1e14"), 1);
+    assert_eq!(said("sinusoidal", "1e9"), 0);
+    assert_eq!(said("hallen", "1e14"), 0);
+}

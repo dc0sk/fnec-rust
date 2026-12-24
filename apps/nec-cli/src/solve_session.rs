@@ -1,6 +1,7 @@
 use super::exec_profile::ExecutionMode;
 use super::warnings::{DeviceOrigin, RunDevice};
 use nec_model::card::Card;
+use nec_solver::validate::PivotRatio;
 
 use nec_solver::constants::C0;
 pub(super) const CONTINUITY_REL_RESIDUAL_MAX: f64 = 1e-3;
@@ -322,9 +323,9 @@ pub(super) struct FrequencySolveResult {
     /// (judged by `--sin-fallback-rel-max`) and the pulse and continuity bases
     /// (printed, not judged).
     pub(super) hallen_rel_res: Option<f64>,
-    /// The pivot ratio of this point's linear-basis solve, for
-    /// `validate::pivot_ratio_caveat`; `None` for the pulse basis and the other solvers.
-    pub(super) hallen_pivot_ratio: Option<f64>,
+    /// The pivot ratio of this point's Hallén or sinusoidal solve, for
+    /// `validate::PivotRatio::caveat`; `None` for the other solvers and a device solve.
+    pub(super) hallen_pivot_ratio: Option<PivotRatio>,
     /// The Hallén basis this point answered in, confirmed against the one asked
     /// for (FND-504); `None` for a solver with no Hallén basis.
     pub(super) hallen_basis: Option<ConfirmedBasis>,
@@ -1737,7 +1738,7 @@ pub(crate) fn probe_feedpoints(
     // solve, as the main command refuses it.
     let threshold = nec_solver::validate::residual_caveat_threshold()?;
     let mut worst_rel: Option<f64> = None;
-    let mut worst_pivot: Option<f64> = None;
+    let mut worst_pivot: Option<PivotRatio> = None;
     let mut points = Vec::with_capacity(freqs.len());
     let freqs_all = freqs.clone();
     for freq_hz in freqs {
@@ -1934,6 +1935,7 @@ fn maybe_gpu_resident_hallen(
         currents,
         c_hom_per_wire,
         c_hom,
+        pivot_ratio: None,
     })
 }
 
@@ -2231,7 +2233,7 @@ pub(super) fn solve_frequency_point(
     let mut sin_rel_res: Option<f64> = None;
     // Set by the current-source path: the solved port voltage V (feedpoint Z=V/i0).
     let mut current_source_port: Option<Complex64> = None;
-    let mut hallen_pivot_ratio: Option<f64> = None;
+    let mut hallen_pivot_ratio: Option<PivotRatio> = None;
 
     // The current each source delivers where it differs from its wire current: a
     // driven segment that is also a TL/NT port feeds the network in parallel.
@@ -2330,7 +2332,7 @@ pub(super) fn solve_frequency_point(
                     diag_spread = matrix_diagonal_spread(&z_mat);
                 }
                 current_source_port = routed.port_voltage;
-                hallen_pivot_ratio = routed.pivot_ratio;
+                hallen_pivot_ratio = routed.pivot_ratio.map(PivotRatio::Hallen);
                 network_branch.clone_from(&routed.network_branch);
                 // Computed by the session against the system it solved, corner term
                 // included (FND-302); `None` where the route computes none, which
@@ -2449,6 +2451,7 @@ pub(super) fn solve_frequency_point(
                 solved_basis = Some(z_mat.basis());
                 sin_rel_res = Some(r);
                 if r <= sin_fallback_rel_max {
+                    hallen_pivot_ratio = sol.pivot_ratio.map(PivotRatio::Sinusoidal);
                     (
                         sol.currents,
                         Some((
@@ -2471,6 +2474,7 @@ pub(super) fn solve_frequency_point(
                         &junction_tuples,
                     )
                     .map_err(|e| e.to_string())?;
+                    hallen_pivot_ratio = hallen_sol.pivot_ratio.map(PivotRatio::Hallen);
                     let h2 = nec_solver::hallen_homogeneous(
                         &hallen_rhs.cos_vec,
                         &hallen_rhs.sin_vec,

@@ -28,6 +28,8 @@ pub struct CurrentSourceFeedpoint {
     pub port_voltage: Complex64,
     pub source_tag: u32,
     pub source_segment: u32,
+    /// [`crate::HallenSolution::pivot_ratio`] of the system solved.
+    pub pivot_ratio: Option<f64>,
 }
 
 /// Why a current-source deck could not be solved.
@@ -206,6 +208,7 @@ pub fn solve_current_source_hallen(
         port_voltage,
         source_tag: cs.tag,
         source_segment: cs.segment,
+        pivot_ratio: sol.pivot_ratio,
     })
 }
 

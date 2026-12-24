@@ -378,6 +378,10 @@ fn a_deck_far_from_the_origin_has_the_cpu_pattern_on_the_device() {
 /// run says so in the spot-check's words and prints the CPU's rows to the digit,
 /// with `rp_exec=cpu`. Deleting the call turns this red on a GPU host; the
 /// adapter-free half of the proof is the unit test of `device_pattern_or_cpu`.
+///
+/// The solve is declined too, by a residual bound no f32 solve meets, so both runs have the
+/// CPU's currents. The device's differ by about 1e-6, which showed in the fourth decimal once
+/// the CPU's moved by as little (FND-518).
 #[test]
 fn an_unmeetable_pattern_bound_sends_the_pattern_to_the_cpu() {
     let deck = end_fire_pair(0.0);
@@ -387,7 +391,10 @@ fn an_unmeetable_pattern_bound_sends_the_pattern_to_the_cpu() {
             "fnd346-bound-gpu",
             &deck,
             "gpu",
-            &[("FNEC_DEVICE_PATTERN_MAX_DB", "1e-9")],
+            &[
+                ("FNEC_DEVICE_PATTERN_MAX_DB", "1e-9"),
+                ("FNEC_DEVICE_REL_RESIDUAL_MAX", "1e-12"),
+            ],
         );
         match common::classify_gpu_stderr(&run.1) {
             common::GpuRun::Missed(why) => Err(why),
@@ -401,6 +408,7 @@ fn an_unmeetable_pattern_bound_sends_the_pattern_to_the_cpu() {
     assert!(stderr.contains(common::DEVICE_PATTERN_DECLINE), "{stderr}");
     assert!(stderr.contains("falling back to CPU RP"), "{stderr}");
     common::assert_diag_field(&stderr, "rp_exec", "cpu");
+    common::assert_diag_field(&stderr, "solve_exec", "cpu");
     assert_eq!(
         parse_gain_total_column(&stdout),
         parse_gain_total_column(&cpu_out),

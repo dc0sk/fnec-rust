@@ -726,8 +726,8 @@ impl HomogeneousSpan {
     /// Whether `y` lies wholly in the span.
     ///
     /// Then the homogeneous constants absorb the whole excitation and, the system
-    /// having full column rank, the currents solve to zero: regularisation leaks
-    /// about 1e-11 A, which reads as 10¹⁰ Ω (FND-227). A zero `y` is not in question.
+    /// having full column rank, the currents solve to zero: what rounding (once,
+    /// regularisation) leaves of them, 1e-11 A or less, reads as 10¹⁰ Ω or more (FND-227). A zero `y` is not in question.
     pub(crate) fn absorbs(&self, y: &[Complex64]) -> bool {
         let total = Self::norm(y);
         if total == 0.0 {
@@ -855,8 +855,8 @@ fn write_constraint_rows(
 ///
 /// The Galerkin-projected system is assembled directly as `A = T^T Z T` and
 /// `b = T^T · rhs`, then the endpoint/junction boundary-condition rows are
-/// appended, and the overdetermined `(m + constraint_rows) × (m + W)` system
-/// is solved via normal equations.  Using the Galerkin projection preserves
+/// appended, and the system, square for the session's groupings, is solved by
+/// [`solve_augmented`].  Using the Galerkin projection preserves
 /// the complex-symmetric structure of the Hallén kernel, yielding results that
 /// converge to the Hallén pulse-basis solution as `m → N`.
 ///
@@ -1004,8 +1004,7 @@ pub fn solve_hallen_sinusoidal_basis(
         }
     });
 
-    // Solve the (m + constraint_rows) × (m + w) system via normal equations.
-    let x = solve_normal_equations(&mat, &y_vec, cols)?;
+    let (x, pivot_ratio) = solve_augmented(mat, &y_vec)?;
     let a_basis = &x[..m];
     let c_hom_per_wire = x[m..].to_vec();
     let currents = basis_to_currents(&global_t, a_basis);
@@ -1017,7 +1016,38 @@ pub fn solve_hallen_sinusoidal_basis(
             .copied()
             .unwrap_or(Complex64::new(0.0, 0.0)),
         c_hom_per_wire,
+        pivot_ratio,
     })
+}
+
+/// Solves an augmented Hallén system: the solution, and the ratio of the elimination's
+/// pivots when it ran. The one solve of every pulse-basis system and of the sinusoidal
+/// solver's (FND-518).
+///
+/// A SQUARE system, which is every one the session builds, is factored directly: `Some`
+/// ratio. It is never regularised, and one with no solution is [`SolveError::Singular`],
+/// not answered by the arm below. A Tikhonov term of 1e-12 used to be added to the normal
+/// matrix of a square system too: on a wire of 5 cm radius in 801 pieces it moved a feed
+/// by 13 ohm (14.73 − j58.48 where the system's own solution is 2.33 − j53.49).
+///
+/// A RECTANGULAR one, which only a caller of the public solvers with constraints of its own
+/// can build, is least squares through [`solve_normal_equations`]: `None`.
+pub(crate) fn solve_augmented(
+    m: Vec<Vec<Complex64>>,
+    y: &[Complex64],
+) -> Result<(Vec<Complex64>, Option<f64>), SolveError> {
+    #[cfg(test)]
+    let given = m.clone();
+    let cols = m.first().map_or(0, Vec::len);
+    let solved = if m.len() == cols {
+        let lu = crate::factored::FactoredSquare::new(m)?;
+        (lu.solve(y)?, Some(lu.pivot_ratio()))
+    } else {
+        (solve_normal_equations(&m, y, cols)?, None)
+    };
+    #[cfg(test)]
+    pulse_direct_tests::record(given, y, &solved);
+    Ok(solved)
 }
 
 /// Tikhonov weight for [`solve_normal_equations`], RELATIVE: it is added after
@@ -1031,8 +1061,10 @@ pub fn solve_hallen_sinusoidal_basis(
 /// relative 1e-8 is far MORE regularisation than the old absolute 1e-8 was here.
 const HALLEN_TIKHONOV_REL: f64 = 1e-12;
 
-/// Least squares `mat · x ≈ y` through its normal equations — the one
-/// implementation for every Hallén solver (it was five copies).
+/// Least squares `mat · x ≈ y` through its normal equations. Only a RECTANGULAR system comes
+/// here ([`solve_augmented`]), and the session builds none: it is reached from the public
+/// solvers with a caller's own constraints, and answers those as it always did. Every Hallén
+/// solve went through it until FND-518, where its Tikhonov term moved answers by ohms.
 ///
 /// The normal matrix is Jacobi-equilibrated (`D⁻¹ MᴴM D⁻¹`, `D_ii = √(MᴴM)_ii`)
 /// before the Tikhonov term is added, so the regularisation is the same
@@ -1418,6 +1450,11 @@ pub struct HallenSolution {
     pub c_hom_per_wire: Vec<Complex64>,
     /// Homogeneous-constant coefficient of the first wire (compat field).
     pub c_hom: Complex64,
+    /// The smallest pivot of the elimination over its largest
+    /// ([`crate::validate::pivot_ratio_caveat`]): `Some` exactly when the system was square
+    /// and so solved directly, `None` from the least squares of a rectangular one and from
+    /// the device (FND-518).
+    pub pivot_ratio: Option<f64>,
 }
 
 /// Solve Hallén's augmented system in least-squares form.
@@ -1442,8 +1479,8 @@ pub struct HallenSolution {
 /// midpoint, which modelled every wire one segment short.
 /// Pass an empty slice for the single-wire or collinear-multi-wire case.
 ///
-/// Solved via regularized normal equations:
-///   (MᴴM + λI) x = Mᴴy
+/// Square, and so solved directly, for every grouping the session builds; a caller's
+/// constraints can make it rectangular, and then it is least squares ([`solve_augmented`]).
 pub fn solve_hallen(
     z: &ZMatrix,
     rhs: &[Complex64],
@@ -1512,8 +1549,7 @@ pub fn solve_hallen(
         return Err(SolveError::ExcitationInHomogeneousSpan);
     }
 
-    // Normal equations with light Tikhonov regularization.
-    let x = solve_normal_equations(&m, &y, cols)?;
+    let (x, pivot_ratio) = solve_augmented(m, &y)?;
     let c_hom_per_wire = x[n..].to_vec();
     Ok(HallenSolution {
         currents: x[..n].to_vec(),
@@ -1522,6 +1558,7 @@ pub fn solve_hallen(
             .copied()
             .unwrap_or(Complex64::new(0.0, 0.0)),
         c_hom_per_wire,
+        pivot_ratio,
     })
 }
 
@@ -1610,7 +1647,7 @@ pub(crate) fn hallen_linear_system(
 /// segment `m` in its own direction is `sign[m]·I_path(s_m)`, so
 /// `cos_vec[m] = sign[m]·cos(k·s_m)` and the source term carries the same sign.
 ///
-/// Solved via regularized normal equations, mirroring [`solve_hallen`].
+/// Solved as [`solve_hallen`]'s system is, by [`solve_augmented`].
 ///
 /// [`build_hallen_rhs`]: crate::build_hallen_rhs
 pub fn solve_hallen_paths(
@@ -1708,8 +1745,7 @@ pub fn solve_hallen_paths(
     if augmented_excitation_in_homogeneous_span(&m, &y, n) {
         return Err(SolveError::ExcitationInHomogeneousSpan);
     }
-    // Normal equations with light Tikhonov regularization (mirrors solve_hallen).
-    let x = solve_normal_equations(&m, &y, cols)?;
+    let (x, pivot_ratio) = solve_augmented(m, &y)?;
     let c_hom_per_wire = x[n..].to_vec();
     Ok(HallenSolution {
         currents: x[..n].to_vec(),
@@ -1718,6 +1754,7 @@ pub fn solve_hallen_paths(
             .copied()
             .unwrap_or(Complex64::new(0.0, 0.0)),
         c_hom_per_wire,
+        pivot_ratio,
     })
 }
 
@@ -1734,8 +1771,8 @@ pub fn solve_hallen_paths(
 /// The per-segment row is `Z·I − C_cos·cos(k·s) − C_sin·sin(k·s) = rhs`, plus a
 /// free-end row at each wire end ([`free_end_row`]: zero current at the physical
 /// end, not at the end segment's midpoint). The system is square
-/// (`N + 2·wires` unknowns and equations) and solved via regularized normal
-/// equations, mirroring [`solve_hallen`]. Returns the segment currents.
+/// (`N + 2·wires` unknowns and equations) and solved directly, as
+/// [`solve_hallen`]'s is. Returns the segment currents.
 pub fn solve_hallen_planewave(
     z: &ZMatrix,
     rhs: &[Complex64],
@@ -1743,6 +1780,18 @@ pub fn solve_hallen_planewave(
     sin_vec: &[f64],
     wire_endpoints: &[(usize, usize)],
 ) -> Result<Vec<Complex64>, SolveError> {
+    planewave_solution(z, rhs, cos_vec, sin_vec, wire_endpoints).map(|s| s.currents)
+}
+
+/// [`solve_hallen_planewave`] with the constants and the pivot ratio of its system. The
+/// constants are `cos` then `sin` wire by wire, not [`HallenSolution`]'s usual order.
+pub(crate) fn planewave_solution(
+    z: &ZMatrix,
+    rhs: &[Complex64],
+    cos_vec: &[f64],
+    sin_vec: &[f64],
+    wire_endpoints: &[(usize, usize)],
+) -> Result<HallenSolution, SolveError> {
     require_pulse_matrix(z)?;
     let n = z.n;
     if rhs.len() != n || cos_vec.len() != n || sin_vec.len() != n {
@@ -1797,10 +1846,19 @@ pub fn solve_hallen_planewave(
         row[seg] += Complex64::new(v, 0.0);
     });
 
-    // Regularized normal equations (mirrors solve_hallen).
-    let x = solve_normal_equations(&m, &y, cols)?;
-    Ok(x[..n].to_vec())
+    let (x, pivot_ratio) = solve_augmented(m, &y)?;
+    let c_hom_per_wire = x[n..].to_vec();
+    Ok(HallenSolution {
+        currents: x[..n].to_vec(),
+        c_hom: c_hom_per_wire
+            .first()
+            .copied()
+            .unwrap_or(Complex64::new(0.0, 0.0)),
+        c_hom_per_wire,
+        pivot_ratio,
+    })
 }
+
 /// Result of a current-source Hallén solve (PH8-CHK-001).
 #[derive(Debug, Clone)]
 pub struct CurrentSourceSolution {
@@ -1894,6 +1952,10 @@ fn eliminate_row(row: &mut [Complex64], prow: &[Complex64], col: usize, diag: Co
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+#[cfg(test)]
+#[path = "pulse_direct_tests.rs"]
+pub(crate) mod pulse_direct_tests;
 
 #[cfg(test)]
 mod tests {

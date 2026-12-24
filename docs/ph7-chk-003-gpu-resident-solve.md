@@ -37,6 +37,9 @@ GPU-resident solve is an opt-in acceleration path, not the accuracy reference.
 
 ## Design
 
+(As designed. Since FND-518 the CPU reference factors `M` itself and forms no normal
+equations.)
+
 The CPU reference is `nec_solver::linear::solve_hallen` →
 `solve_square_in_place` (`crates/nec_solver/src/linear.rs:672,799`). It:
 
