@@ -1779,7 +1779,17 @@ fn the_linear_basis_caveats_are_printed_once_and_change_no_record() {
         if let Some(kind) = kind {
             assert_eq!(said(&lin, &body, kind), 1, "{name}");
         }
-        assert_eq!(said(&lin[..2], &body, label), 0, "{name} in pulse");
+        // Pulse says the radius steps, by its own name, and no loop.
+        let step = kind.filter(|k| k.contains("radius step"));
+        assert_eq!(
+            said(&lin[..2], &body, label),
+            usize::from(step.is_some()),
+            "{name} in pulse"
+        );
+        if let Some(step) = step {
+            let own = format!("the pulse basis solves {step}");
+            assert_eq!(said(&lin[..2], &body, &own), 1, "{name} in pulse");
+        }
         let keys = |basis: &str| -> Vec<String> {
             let args = [
                 "--exec",

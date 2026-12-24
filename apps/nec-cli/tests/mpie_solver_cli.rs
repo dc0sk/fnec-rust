@@ -125,13 +125,14 @@ fn mpie_impedance_is_independent_of_source_voltage() {
     );
 }
 
-/// A deck joining a fat and a thin wire solves without a radius caveat on both
-/// solvers: the MPIE models each segment's own radius (PH10-CHK-003), and Hallén
+/// A deck joining a fat and a thin wire solves without a caveat that its radii are not
+/// modelled on both solvers; Hallén says only that no reference value exists for a step
+/// (FND-504), the MPIE nothing. The MPIE models each segment's own radius (PH10-CHK-003), and Hallén
 /// takes the step on the section graph (FND-252). The MPIE used one radius for
 /// the whole geometry and warned; then Hallén warned, solving the step with one
 /// homogeneous solution across it.
 #[test]
-fn mixed_radii_solve_without_a_caveat_on_both_solvers() {
+fn mixed_radii_are_modelled_by_both_solvers() {
     let deck = write_deck(
         "mixed_radii",
         "\
@@ -153,7 +154,9 @@ EN
     let out = run_fnec(&["--solver", "hallen", deck.to_str().unwrap()]);
     assert!(out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(!stderr.contains("radius"), "{stderr}");
+    let label = "this radius step, but no trusted reference value exists for radius steps";
+    assert_eq!(stderr.matches(label).count(), 1, "{stderr}");
+    assert!(!stderr.contains("FND-252"), "{stderr}");
 }
 
 /// The MPIE stamps an `LD` load (PH10-CHK-004): a 100 Ω reactance on the fed

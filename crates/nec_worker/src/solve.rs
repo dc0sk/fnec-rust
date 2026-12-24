@@ -391,7 +391,7 @@ mod tests {
 
     /// So it does over a perfect ground, 6 m up (PR 9i). The missing reference of a loop or a
     /// radius step is the controller's to say, as every caveat read from the deck is
-    /// (`the_controller_labels_what_linear_has_no_reference_for` in the CLI).
+    /// (`the_controller_labels_what_has_no_reference` in the CLI).
     #[test]
     fn a_nearly_singular_linear_solve_over_the_ground_is_among_the_warnings() {
         let bar = "CE\nGW 1 90 4.63621222 0 3.32328162 0 0 6 0.001\n\

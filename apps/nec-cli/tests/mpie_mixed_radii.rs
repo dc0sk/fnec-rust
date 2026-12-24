@@ -145,7 +145,11 @@ fn a_radius_step_adds_the_first_order_reactance() {
                 "{args:?}, {thin} m: ΔX {dx:.3} Ω over the uniform wire, first order \
                  {expected:.3}"
             );
-            assert!(!stderr.contains("radius"), "{stderr}");
+            if args == HALLEN {
+                assert_step_label_only(&stderr);
+            } else {
+                assert!(!stderr.contains("radius"), "{stderr}");
+            }
         }
     }
 }
@@ -194,20 +198,32 @@ fn a_stepped_yagi_element_is_its_leeson_equivalent() {
         "MPIE {z21:?} vs the Leeson equivalent {leeson:?}"
     );
     let (h21, stderr) = solve(&stepped_element(21), HALLEN);
-    assert!(!stderr.contains("radius"), "{stderr}");
+    assert_step_label_only(&stderr);
     assert!(
         (h21.0 - leeson.0).abs() < 2.0 && (h21.1 - leeson.1).abs() < 4.0 && dist(h21, z21) < 1.0,
         "Hallén {h21:?} vs the Leeson equivalent {leeson:?} and the MPIE {z21:?}"
     );
 }
 
-/// Hallén warns on a radius step only where it cannot put a node there, and
-/// names why and the MPIE: here a step beside a run one segment long, which the
-/// section graph refuses. Where it can — every step of the stepped element, a
-/// step of 1 % — it is silent, as on separate wires of different radius and on a
-/// uniform wire. The MPIE warns on none of them.
+/// `stderr` of a Hallén solve that models every radius step of the deck: the label that no
+/// reference exists for them, once, and not the caveat that a step is left out (FND-252).
+fn assert_step_label_only(stderr: &str) {
+    let label = "but no trusted reference value exists for radius steps";
+    assert_eq!(stderr.matches(label).count(), 1, "{stderr}");
+    assert!(
+        !stderr.contains(STEP_CAVEAT) && !stderr.contains("FND-252"),
+        "{stderr}"
+    );
+}
+
+/// What Hallén says of a radius step. Where it cannot put a node there it says so, why,
+/// and names the MPIE: here a step beside a run one segment long and too short to split,
+/// which the section graph refuses. Where it can — a step at a run the solve splits, every
+/// step of the stepped element, a step of 1 % — it says once that no trusted reference
+/// value exists for radius steps, and nothing else. It is silent on separate wires of
+/// different radius and on a uniform wire, and the MPIE on all of them.
 #[test]
-fn hallen_warns_on_a_radius_step_only_where_it_cannot_model_it() {
+fn hallen_says_which_radius_steps_it_solves_and_which_it_leaves_out() {
     // The step at a run too short to split (FND-504), beside the element.
     let stub = common::STUB_STEP;
     let one_segment_run = &format!(
@@ -229,14 +245,16 @@ fn hallen_warns_on_a_radius_step_only_where_it_cannot_model_it() {
          GW 2 45 0 0 -1.26 0 0 1.26 0.005\nGW 3 72 0 0 1.26 0 0 5.2 0.005\nGE 0\n\
          EX 0 2 23 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n"
         .to_string();
-    for deck in [
-        split_run,
-        stepped_element(7),
-        feed_step(0.00495),
-        feed_step(0.005),
-        yagi(21),
-    ] {
+    for deck in [split_run, stepped_element(7), feed_step(0.00495)] {
         let (_, stderr) = solve(&deck, HALLEN);
+        assert_step_label_only(&stderr);
+        let (_, stderr) = solve(&deck, MPIE);
         assert!(!stderr.contains("radius"), "{deck}\n{stderr}");
+    }
+    for deck in [feed_step(0.005), yagi(21)] {
+        for solver in [HALLEN, MPIE] {
+            let (_, stderr) = solve(&deck, solver);
+            assert!(!stderr.contains("radius"), "{deck}\n{stderr}");
+        }
     }
 }

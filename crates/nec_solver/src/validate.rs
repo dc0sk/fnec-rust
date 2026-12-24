@@ -1705,8 +1705,12 @@ pub fn hallen_geometry_caveats(
 /// PR 9h): a closed loop, and a place where wires of different radius meet, a junction of
 /// unequal wires included. Both rest on exact self-checks and on convergence. Said once
 /// for each kind, however many places have it, and like every caveat of a deck's geometry
-/// again at each point of an `FR` sweep on the main command; a plain junction, a chain and
-/// every pulse solve say nothing.
+/// again at each point of an `FR` sweep on the main command; a plain junction and a chain
+/// say nothing.
+///
+/// The pulse basis says the radius-step half, by the same test: it solves the same nodes, is
+/// further from its own refined value there (a telescope of one-piece tubes by about 10 Ω),
+/// and has no reference either.
 ///
 /// Asked of the graph the solve takes, so a merged step under
 /// [`crate::hallen_session::JUNCTION_TOL_M`] is silent, and wires standing on perfect ground
@@ -1717,10 +1721,10 @@ fn unreferenced_graph_caveats(
     segs: &[Segment],
     basis: crate::HallenBasis,
 ) -> Vec<String> {
+    let linear = basis == crate::HallenBasis::Linear;
     // A graph this basis refuses is not one it solves.
-    if basis != crate::HallenBasis::Linear
-        || !crate::hallen_session::takes_graph(deck, segs)
-        || crate::hallen_session::linear_unimplemented(deck, segs).is_some()
+    if !crate::hallen_session::takes_graph(deck, segs)
+        || (linear && crate::hallen_session::linear_unimplemented(deck, segs).is_some())
     {
         return Vec::new();
     }
@@ -1733,14 +1737,17 @@ fn unreferenced_graph_caveats(
     let Some(graph) = crate::section_graph::build_section_graph(solved) else {
         return Vec::new();
     };
+    let name = if linear { "linear" } else { "pulse" };
     let label = |what: &str, kind: &str| {
         format!(
-            "the linear basis solves {what}, but no trusted reference value exists for \
+            "the {name} basis solves {what}, but no trusted reference value exists for \
              {kind}: it rests on exact self-checks and convergence only (FND-504)"
         )
     };
     let mut out = Vec::new();
-    if crate::section_graph::build_section_graph(segs).is_some_and(|own| own.has_loop()) {
+    if !linear {
+        // Loops: the linear basis's own label.
+    } else if crate::section_graph::build_section_graph(segs).is_some_and(|own| own.has_loop()) {
         out.push(label("this closed loop", "loops"));
     } else if graph.has_loop() {
         out.push(label("this loop closed through the ground", "loops"));
@@ -5467,6 +5474,15 @@ mod short_tip_basis_tests {
         }
     }
 
+    /// `linear`'s labels without its loops: what pulse says.
+    fn steps(linear: &[&'static str]) -> Vec<&'static str> {
+        linear
+            .iter()
+            .copied()
+            .filter(|k| !k.contains("loop"))
+            .collect()
+    }
+
     /// The caveats of `deck` in `basis`, for one frequency and for a sweep.
     fn both(src: &str, basis: crate::HallenBasis) -> [Vec<String>; 2] {
         let (deck, segs) = deck_and_segs(src);
@@ -5487,7 +5503,7 @@ mod short_tip_basis_tests {
         ]
     }
 
-    /// The label of an antenna the linear basis has no reference value for (PR 9h): the
+    /// The label of an antenna `basis` has no reference value for (PR 9h): the
     /// kinds named, once each, in both producers alike.
     fn unreferenced(src: &str, basis: crate::HallenBasis) -> Vec<&'static str> {
         let [at, swept] = both(src, basis).map(|all| {
@@ -5505,6 +5521,11 @@ mod short_tip_basis_tests {
             "these radius steps",
         ];
         let of = |w: &String| {
+            let name = match basis {
+                crate::HallenBasis::Pulse => "the pulse basis solves",
+                crate::HallenBasis::Linear => "the linear basis solves",
+            };
+            assert!(w.starts_with(name), "{w}");
             let kind = kinds
                 .iter()
                 .find(|k| w.contains(&format!("solves {k}, but")));
@@ -5517,7 +5538,7 @@ mod short_tip_basis_tests {
     /// a loop; a step along one wire; a junction of unequal wires, which has no node of two
     /// ends of different radius; a loop with a step; the same over ground, on the ground and
     /// under a wave (PR 9i); nothing at a plain junction, at a step under the junction
-    /// tolerance, or in pulse. Nothing is solved.
+    /// tolerance. In pulse the same steps and no loop. Nothing is solved.
     #[test]
     fn the_unreferenced_label_is_on_loops_and_on_unequal_radii_only() {
         let deck = |gws: &str| format!("CE\n{gws}GE 0\nEX 0 1 3 0 1 0\nFR 0 1 0 0 14 0\nEN\n");
@@ -5554,7 +5575,7 @@ mod short_tip_basis_tests {
         ] {
             let got = unreferenced(&src, crate::HallenBasis::Linear);
             assert_eq!(got, want, "{src}");
-            assert!(unreferenced(&src, crate::HallenBasis::Pulse).is_empty());
+            assert_eq!(unreferenced(&src, crate::HallenBasis::Pulse), steps(&want));
             let over = |gn: &str| src.replace("GE 0", &format!("GM 0 0 0 0 0 0 0 9 0\nGE 0\n{gn}"));
             // 5 m up the lowest end of every deck but the ring's stands on the ground, and the
             // ring's first wire would lie in it: its corner is put there instead.
@@ -5578,8 +5599,15 @@ mod short_tip_basis_tests {
             ] {
                 let got = unreferenced(&elsewhere, crate::HallenBasis::Linear);
                 assert_eq!(got, want, "{elsewhere}");
+                let got = unreferenced(&elsewhere, crate::HallenBasis::Pulse);
+                assert_eq!(got, steps(&want), "{elsewhere}");
             }
         }
+        // By name, not through `steps`: a loop of one radius is silent in pulse, and a loop
+        // with a step says the step alone.
+        let pulse = |src: &str| unreferenced(src, crate::HallenBasis::Pulse);
+        assert_eq!(pulse(&ring("0.001")), Vec::<&str>::new());
+        assert_eq!(pulse(&ring("0.002")), ["these radius steps"]);
         // What the image makes: a loop of a wire grounded at both ends, of two legs from one
         // place on the ground none, a step on the ground itself one, and one above it one.
         let grounded =
@@ -5604,19 +5632,21 @@ mod short_tip_basis_tests {
                 want,
                 "{src}"
             );
-            assert!(unreferenced(&src, crate::HallenBasis::Pulse).is_empty());
+            assert_eq!(unreferenced(&src, crate::HallenBasis::Pulse), steps(&want));
         }
     }
 
     /// Of every committed deck of the gate and of the development antennas, the label is on
-    /// these alone, and no other caveat came or went with the graph route: the linear list
-    /// is the pulse list without the pulse rows' own and with the label. Nothing is solved,
+    /// these alone, in pulse on those with a radius step, and no other caveat came or went
+    /// with the graph route: the linear list is the pulse list but for the pulse rows' own
+    /// caveats and the label. Nothing is solved,
     /// the reserved rows included.
     #[test]
     fn the_unreferenced_label_is_on_the_listed_decks_only() {
         let data =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/nec-cli/tests/data");
         let mut seen = std::collections::BTreeMap::new();
+        let mut seen_in_pulse = std::collections::BTreeMap::new();
         let mut asked = 0;
         for dir in ["hallen-gate/decks", "hallen-dev/decks"] {
             for f in std::fs::read_dir(data.join(dir)).expect("decks") {
@@ -5624,6 +5654,7 @@ mod short_tip_basis_tests {
                 let src = std::fs::read_to_string(&path).expect("a deck");
                 asked += 1;
                 let labels = unreferenced(&src, crate::HallenBasis::Linear);
+                let in_pulse = unreferenced(&src, crate::HallenBasis::Pulse);
                 let pulse = both(&src, crate::HallenBasis::Pulse);
                 for (p, l) in pulse.iter().zip(&both(&src, crate::HallenBasis::Linear)) {
                     let rest = |w: &&String| {
@@ -5637,11 +5668,13 @@ mod short_tip_basis_tests {
                     );
                     assert_eq!(p, l, "{}", path.display());
                 }
-                if !labels.is_empty() {
-                    let stem = path.file_stem().expect("a name").to_string_lossy();
-                    let family = stem.split('.').next().expect("a family").to_string();
-                    let was = seen.insert(family.clone(), labels.clone());
-                    assert!(was.is_none_or(|w| w == labels), "{family}");
+                let stem = path.file_stem().expect("a name").to_string_lossy();
+                let family = stem.split('.').next().expect("a family").to_string();
+                for (seen, labels) in [(&mut seen, labels), (&mut seen_in_pulse, in_pulse)] {
+                    if !labels.is_empty() {
+                        let was = seen.insert(family.clone(), labels.clone());
+                        assert!(was.is_none_or(|w| w == labels), "{family}");
+                    }
                 }
             }
         }
@@ -5654,6 +5687,14 @@ mod short_tip_basis_tests {
         ];
         assert_eq!(
             seen.into_iter().collect::<Vec<_>>(),
+            want.map(|(f, l)| (f.to_string(), l)).to_vec()
+        );
+        let want = [
+            ("DS", vec!["this radius step"]),
+            ("F17", vec!["these radius steps"]),
+        ];
+        assert_eq!(
+            seen_in_pulse.into_iter().collect::<Vec<_>>(),
             want.map(|(f, l)| (f.to_string(), l)).to_vec()
         );
     }

@@ -250,7 +250,7 @@ fn delta_on_ground(tags: [u32; 3]) -> String {
 
 /// The ledger's stepped element on one tag is the element the graph route solves:
 /// within 3.5 Ω in R and 6 Ω in X of nec2c's Leeson-equivalent value, within 1.5 Ω
-/// of the MPIE, and silent. Before: 78.697 + j36.840 and the taper caveat.
+/// of the MPIE, with no caveat that a step is left out. Before: 78.697 + j36.840 and the taper caveat.
 #[test]
 fn a_stepped_element_on_one_tag_is_its_leeson_equivalent() {
     let deck = stepped([1, 1, 1], "1 31");
@@ -263,9 +263,10 @@ fn a_stepped_element_on_one_tag_is_its_leeson_equivalent() {
     );
     let m = solve(&deck, MPIE);
     assert!(dist(h.z, m.z) < 1.5, "Hallén {:?} vs MPIE {:?}", h.z, m.z);
+    let label = "but no trusted reference value exists for radius steps";
     assert!(
-        !h.stderr.contains("radius"),
-        "a step solved on the graph needs no radius caveat: {}",
+        h.stderr.matches(label).count() == 1 && !h.stderr.contains("FND-252"),
+        "a step solved on the graph needs no caveat that it is left out: {}",
         h.stderr
     );
 }
