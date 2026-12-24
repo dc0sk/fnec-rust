@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 ---
 
 # Changelog
@@ -16,6 +16,17 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ## [Unreleased]
 
 ### Added
+
+- **The Hallén gate judges a T-shaped antenna and registers the linear basis's prediction
+  for junctions** (FND-504, FND-505, #821). `pulse` fails its accuracy bound on both of the
+  T's rows, 12.8 and 5.6 Ω from nec2c's converged value (85 rows in all), and the coarser
+  one is claimed. `holdout.toml` registers P9J before `linear` can solve any junction; it
+  also lists the wire of three radii, which has no reference value. Because the T's own
+  reference is uncertain by 1.2 Ω, eight practice antennas join `hallen-dev/`: five with
+  three or four arms at one point and sharp reference values, two closed loops, and one
+  wire of two radii. New finding FND-517: a radius step under 1 µm is read as no step, which
+  matters on wires around 0.1 mm. Developer tooling; no result changes, and `linear` still
+  refuses junctions, loops and radius steps.
 
 - **`--hallen-basis linear` solves receiving antennas** (FND-504, FND-505, #820;
   experimental). A deck lit by a plane wave (`EX 1`, `2` or `3`), one direction or a sweep,
