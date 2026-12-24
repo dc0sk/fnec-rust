@@ -315,7 +315,7 @@ mod tests {
     /// FND-504: `"hallen"` is the pulse basis and says so; `"hallen-linear"`
     /// reaches the session, which solves separate conductors in the linear basis (PR 6,
     /// bent ones PR 8, several PR 9c), their loads included (PR 7), and refuses a one-segment
-    /// piece by route, its sentence verbatim; any other string
+    /// piece too short to split by route, its sentence verbatim; any other string
     /// is refused before the deck is read.
     #[test]
     fn the_basis_string_is_parsed_and_linear_is_decided_by_route() {
@@ -344,10 +344,11 @@ mod tests {
         let p = solve_deck_at_frequency(pair, 14.0e6, "hallen-linear").expect("an array solves");
         assert_eq!(p.hallen_basis, "linear");
         assert!((p.impedance_re - lin.impedance_re).abs() > 10.0, "{p:?}");
-        // A straight piece of one segment between two bends is refused by its route.
+        // A straight piece of one segment between two bends, too short to be solved in
+        // three, is refused by its route.
         let single = pair.replace(
-            "GW 2 21 2 0 -5.282 2 0 5.282 0.001",
-            "GW 2 1 0 0 5.282 0.5 0 5.282 0.001\nGW 3 5 0.5 0 5.282 0.5 0 3.0 0.001",
+            "GW 2 21 2 0 -5.282 2 0 5.282 0.001\n",
+            crate::unsplit_runs::STUB_JOG,
         );
         match solve_deck_at_frequency(&single, 14.0e6, "hallen-linear") {
             Err(SolveError::UnsupportedConfig(m)) => assert_eq!(

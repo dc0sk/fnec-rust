@@ -303,6 +303,12 @@ def test_a_split_run_is_warned_of_in_the_pulse_basis_only():
     assert "tag 1 segment 1, 20 mm long" in pulse[0], pulse
     assert pulse[0].endswith('pass hallen_basis="linear"'), pulse
     assert (said(hallen_basis="linear"), said(solver="mpie")) == ([], [])
+    # The current table is the deck's 43 segments, the run's thirds not among them.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        rows = fnec_py.solve_currents_deck_str(SHORT_FEED_VEE)["currents"]
+    names = [(r["tag"], r["seg"]) for r in rows]
+    assert names == [(t, s) for t, n in ((2, 21), (1, 1), (3, 21)) for s in range(1, n + 1)]
 
 
 def test_a_superseded_fr_card_is_named_once():

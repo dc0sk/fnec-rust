@@ -15,6 +15,10 @@ pub mod solve;
 pub mod ssh_worker;
 pub mod worker;
 
+#[cfg(test)]
+#[path = "../../nec_solver/tests/support/unsplit_runs.rs"]
+mod unsplit_runs;
+
 pub use capability::{Capability, CapabilityCache};
 pub use controller::{DispatchError, LocalWorkerHandle};
 pub use hosts::{HostEntry, HostsConfig, HostsConfigError};

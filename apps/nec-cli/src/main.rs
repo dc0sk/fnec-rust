@@ -2326,6 +2326,10 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
 }
 
 #[cfg(test)]
+#[path = "../../../crates/nec_solver/tests/support/unsplit_runs.rs"]
+mod unsplit_runs;
+
+#[cfg(test)]
 mod tests {
     use super::solve_session::{
         negative_resistance_warnings, run_negative_resistance_warnings, GroundSolver, SolverMode,
@@ -2977,7 +2981,15 @@ mod tests {
     /// separate pre-solve caveats, which is what makes it useful: a deck earning one
     /// cannot tell a complete set from a lucky one. (A T with a one-segment stem
     /// served here until FND-251 made Hallén refuse it.)
-    const LOW_BENT: &str = "GW 1 13 -1.5 0 0.634 0 0 2.134 0.001\nGW 2 1 0 0 2.134 0.3 0 2.134 0.001\nGW 3 13 0.3 0 2.134 1.8 0 0.634 0.001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 5 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";
+    ///
+    /// The top run is solved in three pieces since FND-504, which models the bends, so the
+    /// other two are earned by a small stub whose run is too short to split.
+    fn low_bent() -> String {
+        format!(
+            "GW 1 13 -1.5 0 0.634 0 0 2.134 0.001\nGW 2 1 0 0 2.134 0.3 0 2.134 0.001\nGW 3 13 0.3 0 2.134 1.8 0 0.634 0.001\n{}GE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 5 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
+            crate::unsplit_runs::STUB_JOG
+        )
+    }
 
     #[test]
     fn the_distributed_caveats_come_from_the_shared_producer() {
@@ -2987,7 +2999,7 @@ mod tests {
         // `hallen_geometry_caveats` would have left both sides unchanged and the
         // test green while parity broke. Comparing against the producer makes the
         // fourth caveat arrive on both sides by construction.
-        let (deck, segs) = deck_and_segs(LOW_BENT);
+        let (deck, segs) = deck_and_segs(&low_bent());
         let ground = nec_solver::ground_model_from_deck(&deck);
 
         let produced = nec_solver::validate::hallen_geometry_caveats(
@@ -3029,7 +3041,7 @@ mod tests {
         // (FND-018), and the topology caveat says "re-run with `--solver mpie`" —
         // nonsense to someone already running it. Parity with the local path means
         // gating the same way, not emitting unconditionally.
-        let (deck, segs) = deck_and_segs(LOW_BENT);
+        let (deck, segs) = deck_and_segs(&low_bent());
         let ground = nec_solver::ground_model_from_deck(&deck);
         assert!(
             !distributed_pre_solve_caveats(
@@ -3372,7 +3384,7 @@ mod tests {
         // Raising the frequency shrinks lambda, so a fixed height stops being
         // "low". A sweep straddling the 0.1 lambda threshold must not imply the
         // caveat applies to every point.
-        let (deck, segs) = deck_and_segs(LOW_BENT);
+        let (deck, segs) = deck_and_segs(&low_bent());
         let ground = nec_solver::ground_model_from_deck(&deck);
         let freqs = [14.2e6, 30.0e6, 60.0e6];
         let tripping = freqs
@@ -3409,7 +3421,7 @@ mod tests {
         // entirely by anything that just looked at `freqs_hz[0]` — and an
         // ascending fixture cannot tell the two apart, which my first attempt at
         // this test did not.
-        let (deck, segs) = deck_and_segs(LOW_BENT);
+        let (deck, segs) = deck_and_segs(&low_bent());
         let ground = nec_solver::ground_model_from_deck(&deck);
 
         let descending = [60.0e6, 30.0e6, 14.2e6];

@@ -23,7 +23,12 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use nec_solver::{ground_model_from_deck, GroundModel, Segment};
+
 mod common;
+#[path = "../../../crates/nec_solver/tests/support/f15_like.rs"]
+#[allow(dead_code)]
+mod f15_like;
 
 const FREQ_MHZ: f64 = 14.2;
 
@@ -103,6 +108,13 @@ const DECISION_KEYS: [&str; 10] = [
 /// file body. A run that outlives [`RUN_TIMEOUT`] has its state captured, then is killed,
 /// and fails the cell by name — never a stalled gate.
 fn run(cell: &str, deck: &str, args: &[&str], files: &[(&str, &str)]) -> Outcome {
+    // A caveat names the linear basis (FND-504), and the remedy cells run what it names.
+    if args.contains(&"linear") {
+        let d = nec_parser::parse(deck).expect("parses").deck;
+        let segs: Vec<Segment> = nec_solver::build_geometry(&d).expect("geometry");
+        let ground: GroundModel = ground_model_from_deck(&d);
+        f15_like::assert_not_family_like(&d, &segs, &ground, FREQ_MHZ * 1e6);
+    }
     let dir = common::TempDir::new(&format!("parity-{}", cell.replace(['/', ' '], "_")));
     let deck_path = dir.join("d.nec");
     std::fs::write(&deck_path, deck).expect("write deck");
@@ -955,7 +967,9 @@ fn cells() -> Vec<Cell> {
     // sommerfeld`, …) must be one the run can take — rerunning with it is not refused.
     // FND-209: the negative-resistance caveat sent a --loads-config run to an MPIE that
     // refuses it. Decks chosen to draw caveats: a hook (a wire turned through a
-    // one-segment run, whose bends Hallén leaves unmodelled), a low dipole over finite
+    // one-segment run, which the solve splits and the pulse basis can get far wrong), a
+    // small stub whose such run is too short to split, so Hallén leaves its bends
+    // unmodelled (the hook itself until FND-504), a low dipole over finite
     // ground, a loaded loop, the same with a load from a file. The hook's one-segment
     // run sits between two bends: a free-end one-segment arm is refined into thirds
     // (FND-227). It was a T with a one-segment arm, for the topology caveat, until
@@ -964,6 +978,12 @@ fn cells() -> Vec<Cell> {
         (
             "hook-one-segment-run",
             "CE\nGW 1 21 0 0 0 0 0 5 .001\nGW 2 1 0 0 5 0.5 0 5 .001\nGW 3 5 0.5 0 5 0.5 0 5.5 .001\nGE 0\nEX 0 1 5 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n".into(),
+            vec![],
+            &["--hallen-basis linear"],
+        ),
+        (
+            "unsplit-one-segment-run",
+            format!("CE\nGW 1 21 0 0 0 0 0 5 .001\n{}GE 0\nEX 0 1 5 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n", common::STUB_JOG),
             vec![],
             &["--solver mpie"],
         ),
@@ -999,13 +1019,13 @@ fn cells() -> Vec<Cell> {
             // The negative-resistance caveat says to check the loads: no flag cures it.
             &[],
         ),
-        // The hook with a load from a file: the bent-conductor caveat names the MPIE,
+        // The stub with a load from a file: the bent-conductor caveat names the MPIE,
         // which takes --loads-config as it takes LD (it refused it until PH10-CHK-004,
         // and the topology caveat was withheld then: FND-222). It was the T above with
         // the load, until FND-251.
         (
-            "hook-loads-config",
-            "CE\nGW 1 21 0 0 0 0 0 5 .001\nGW 2 1 0 0 5 0.5 0 5 .001\nGW 3 5 0.5 0 5 0.5 0 5.5 .001\nGE 0\nEX 0 1 5 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n".into(),
+            "unsplit-loads-config",
+            format!("CE\nGW 1 21 0 0 0 0 0 5 .001\n{}GE 0\nEX 0 1 5 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n", common::STUB_JOG),
             vec![("--loads-config", "[[laplace_load]]\ntag = 1\nseg_first = 15\nnumerator = [50.0]\ndenominator = [1.0]\n".into())],
             &["--solver mpie"],
         ),
@@ -1148,11 +1168,15 @@ fn cells() -> Vec<Cell> {
     for (name, template) in [
         (
             "hook-one-segment-run",
-            "GW 1 51 0 0 -$HALF_LEN 0 0 $HALF_LEN 0.001\nGW 2 1 0 0 $HALF_LEN -0.5 0 $HALF_LEN 0.001\nGW 3 5 -0.5 0 $HALF_LEN -0.5 0.5 $HALF_LEN 0.001\nGE\nEX 0 1 26 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nEN\n",
+            "GW 1 51 0 0 -$HALF_LEN 0 0 $HALF_LEN 0.001\nGW 2 1 0 0 $HALF_LEN -0.5 0 $HALF_LEN 0.001\nGW 3 5 -0.5 0 $HALF_LEN -0.5 0.5 $HALF_LEN 0.001\nGE\nEX 0 1 26 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nEN\n".to_string(),
+        ),
+        (
+            "unsplit-one-segment-run",
+            format!("GW 1 51 0 0 -$HALF_LEN 0 0 $HALF_LEN 0.001\n{}GE\nEX 0 1 26 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nEN\n", common::STUB_JOG),
         ),
         (
             "low-dipole-gn2",
-            "GW 1 21 -$HALF_LEN 0 0.6 $HALF_LEN 0 0.6 .001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n",
+            "GW 1 21 -$HALF_LEN 0 0.6 $HALF_LEN 0 0.6 .001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n".to_string(),
         ),
     ] {
         let id = format!("R-remedy/resonance/{name}");
@@ -1676,7 +1700,7 @@ fn remedies(stderr: &str) -> Vec<Vec<String>> {
             .filter(|t| !t.is_empty())
             .collect();
         for w in toks.windows(2) {
-            if ["--solver", "--ground-solver", "--exec"].contains(&w[0]) {
+            if ["--solver", "--ground-solver", "--exec", "--hallen-basis"].contains(&w[0]) {
                 let val = w[1].trim_end_matches([',', '.', ';', ')']);
                 let r = vec![w[0].to_string(), val.to_string()];
                 if !out.contains(&r) {
@@ -1698,7 +1722,7 @@ fn scoped_remedies(stderr: &str) -> Vec<(bool, Vec<String>)> {
             .filter(|t| !t.is_empty())
             .collect();
         for i in 0..toks.len().saturating_sub(1) {
-            if ["--solver", "--ground-solver", "--exec"].contains(&toks[i]) {
+            if ["--solver", "--ground-solver", "--exec", "--hallen-basis"].contains(&toks[i]) {
                 let val = toks[i + 1].trim_end_matches([',', '.', ';', ')']);
                 let main_command = i > 0 && toks[i - 1] == "fnec";
                 let r = (main_command, vec![toks[i].to_string(), val.to_string()]);

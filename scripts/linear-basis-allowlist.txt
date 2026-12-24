@@ -31,7 +31,7 @@ crates/nec_solver/src/hallen_linear_graph.rs  # no-solve: the section graph's ro
 crates/nec_solver/src/hallen_linear_graph_tests.rs  # guarded: every deck is parsed by a helper that asks first; no T and no wire of three radius runs, DJ-t is assembled and not solved
 crates/nec_solver/src/hallen_linear_path_tests.rs  # guarded: solve() asks first
 crates/nec_solver/src/hallen_session.rs  # guarded: routed() and try_solve() ask first; each_route_is_refused_by_its_own_slug and every_reserved_gate_row_is_refused_by_its_class classify reserved antennas and solve none
-crates/nec_worker/src/solve.rs  # decks DIPOLE, let pair, let single, let bar: a half-wave wire in free space with one gap, two equal wires 2 m (0.095 wavelengths) apart, and a wire with a one-segment piece between two bends, refused by route, and two Y nodes joined by a 4 mm bar, in free space and 6 m over a perfect ground
+crates/nec_worker/src/solve.rs  # decks DIPOLE, let pair, let single, let bar: a half-wave wire in free space with one gap, two equal wires 2 m (0.095 wavelengths) apart, and the wire beside a stub with a 2.5 um piece between two bends, refused by route, and two Y nodes joined by a 4 mm bar, in free space and 6 m over a perfect ground
 
 # Integration tests.
 apps/nec-cli/tests/core_flags_contract.rs  # no-solve: usage errors only, refused before the deck is read
@@ -40,6 +40,8 @@ apps/nec-cli/tests/hallen_basis_routes.rs  # guarded: every spelling and twin of
 apps/nec-cli/tests/hallen_dev.rs  # guarded: every development deck asks first
 apps/nec-cli/tests/hallen_gate.rs  # one-run: the gate's harness: no reserved row is started without a result or HALLEN_GATE_ONE_RUN
 apps/nec-cli/tests/junction_band_nec2c.rs  # guarded: the closure that names the basis asks first
+apps/nec-cli/tests/one_piece_runs_nec2c.rs  # guarded: fnec() asks first of every deck
+apps/nec-cli/tests/parity_sweep.rs  # guarded: run() asks first of every run whose arguments name the basis
 apps/nec-cli/tests/worker_basis.rs  # no-solve: stand-in shell workers that answer fixed replies
 crates/nec_solver/tests/finely_curved_wire.rs  # guarded: solve() asks first
 crates/nec_solver/tests/gpu_resident_decline.rs  # no-solve: asks which requests the GPU path declines
@@ -56,6 +58,7 @@ docs/cli-guide.md  # docs: the flag's description
 docs/distributed-execution-design.md  # docs: the worker's basis string
 docs/json-output-schema.md  # docs: the hallen_basis field
 docs/project/findings-ledger.md  # docs: FND-504 and FND-505
+apps/nec-cli/tests/parity_manifest.txt  # data: parity_sweep.rs, its pinned cells
 docs/project/path-inventory.md  # docs: what each file is
 docs/project/test-catalog.md  # docs: what each test covers
 docs/worker-deployment.md  # docs: workers that predate the linear basis

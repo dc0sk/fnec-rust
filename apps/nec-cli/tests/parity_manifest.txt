@@ -90,29 +90,33 @@ R-reference/tilted-offcentre/pec Holds(dZ 1 %)
 R-reference/two-element-array/free Holds(dZ 2 %)
 R-reference/two-element-array/gn2 Holds(dZ 2 %)
 R-reference/two-element-array/pec Holds(dZ 2 %)
-R-remedy/hook-loads-config Holds[--solver mpie]
-R-remedy/hook-one-segment-run Holds[--solver mpie]
-R-remedy/hosts/hook-loads-config Refused(error: Laplace loads (--loads-config) are not supported with --hosts; the worker protocol carries no field for them. Run without --hosts.)
-R-remedy/hosts/hook-one-segment-run Holds[fnec --solver mpie]
+R-remedy/hook-one-segment-run Holds[--hallen-basis linear]
+R-remedy/hosts/hook-one-segment-run Holds[--hallen-basis linear]
 R-remedy/hosts/low-dipole-gn2 Holds[fnec --solver mpie]
 R-remedy/hosts/low-inverted-v-gn2 Holds[fnec --solver mpie]
 R-remedy/hosts/low-two-fed-gn2 Refused(error: this deck has 2 feedpoints, and --hosts reports one: the distributed worker returns a single feedpoint impedance per frequency, so the other 1 would be dropped. Run without --hosts to get every feedpoint.)
 R-remedy/hosts/negative-load-card Holds[]
 R-remedy/hosts/negative-load-config Refused(error: Laplace loads (--loads-config) are not supported with --hosts; the worker protocol carries no field for them. Run without --hosts.)
+R-remedy/hosts/unsplit-loads-config Refused(error: Laplace loads (--loads-config) are not supported with --hosts; the worker protocol carries no field for them. Run without --hosts.)
+R-remedy/hosts/unsplit-one-segment-run Holds[fnec --solver mpie]
 R-remedy/low-dipole-gn2 Holds[--solver mpie, --ground-solver sommerfeld]
 R-remedy/low-inverted-v-gn2 Holds[--solver mpie]
 R-remedy/low-two-fed-gn2 Holds[]
 R-remedy/negative-load-card Holds[]
 R-remedy/negative-load-config Holds[]
-R-remedy/resonance/hook-one-segment-run Holds[fnec --solver mpie]
+R-remedy/resonance/hook-one-segment-run Holds[fnec --hallen-basis linear]
 R-remedy/resonance/low-dipole-gn2 Holds[]
-R-remedy/sweep-config/hook-loads-config Holds[--solver mpie]
-R-remedy/sweep-config/hook-one-segment-run Holds[--solver mpie]
+R-remedy/resonance/unsplit-one-segment-run Holds[fnec --solver mpie]
+R-remedy/sweep-config/hook-one-segment-run Holds[--hallen-basis linear]
 R-remedy/sweep-config/low-dipole-gn2 Holds[--solver mpie, --ground-solver sommerfeld]
 R-remedy/sweep-config/low-inverted-v-gn2 Holds[--solver mpie]
 R-remedy/sweep-config/low-two-fed-gn2 Holds[]
 R-remedy/sweep-config/negative-load-card Holds[]
 R-remedy/sweep-config/negative-load-config Holds[]
+R-remedy/sweep-config/unsplit-loads-config Holds[--solver mpie]
+R-remedy/sweep-config/unsplit-one-segment-run Holds[--solver mpie]
+R-remedy/unsplit-loads-config Holds[--solver mpie]
+R-remedy/unsplit-one-segment-run Holds[--solver mpie]
 R-solver/collinear-split/free/mpie Holds(dZ 2 %)
 R-solver/collinear-split/free/sinusoidal Holds(dZ 1 %)
 R-solver/collinear-split/gn2/sinusoidal Holds(dZ 1 %)
@@ -633,7 +637,7 @@ count R-loss 36
 count R-lowground 10
 count R-network 18
 count R-reference 23
-count R-remedy 23
+count R-remedy 27
 count R-solver 39
 count S-drive 40
 count S-exec 69

@@ -149,7 +149,7 @@ fn no_segment_is_split_but_free_ends_and_runs() {
 /// asked for, and told why; one that stays inside solves its geometry.
 #[test]
 fn the_size_limit_is_asked_again_after_the_split() {
-    let fits = MAX_SEGMENTS as usize / 3;
+    let fits = MAX_SEGMENTS / 3;
     let own = build_geometry(&deck(&chain(&vec![1; fits]))).unwrap();
     assert_eq!(own.len(), 3 * fits);
     let text = chain(&vec![1; fits + 1]);

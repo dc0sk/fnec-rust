@@ -1719,6 +1719,9 @@ mod tests {
             .expect("solves")
             .warnings;
         assert!(mpie.iter().all(|w| !w.contains("three pieces")), "{mpie:?}");
+        // The Currents view plots the deck's 43 segments, not the run's thirds.
+        let points = current_distribution_deck_str(vee, SolverKind::Hallen).expect("solves");
+        assert_eq!(points.len(), 43);
     }
 
     /// FND-330's loophole, closed: a second source of any size no longer silences
