@@ -1936,8 +1936,10 @@ impl StraightRuns {
 /// point: nearer than [`crate::hallen_session::JUNCTION_TOL_M`], an absolute length, yet
 /// outside the join band, a thousandth of a segment (FND-537). Only segments under about
 /// 2 mm can have them, as the first nodes beside an acute joint in tiny pieces do. Asked
-/// across [`StraightRuns`] only: a straight wire in pieces that short is another fault
-/// (FND-543), and is right where they are just under the tolerance. The V of 0.3 mm legs at 5° in 33 pieces read
+/// only of two [`StraightRuns`] with a joint in common, whose other nodes are certainly
+/// not meant as one. Ends of two wires with none are solved as joined, which a joint left
+/// open means and NEC does not do, and a straight wire in pieces that short is right just
+/// under the tolerance (FND-543 has both). The V of 0.3 mm legs at 5° in 33 pieces read
 /// 0.41 − j1131 Ω in the MPIE against nec2c's 0.27 − j795.
 fn indistinct_ends(segs: &[Segment]) -> Option<GeometryError> {
     let tol = crate::hallen_session::JUNCTION_TOL_M;
@@ -1949,6 +1951,8 @@ fn indistinct_ends(segs: &[Segment]) -> Option<GeometryError> {
     let runs = StraightRuns::of(segs).run_of;
     let cell = |p: [f64; 3]| p.map(|x| (x / tol).floor() as i64);
     let mut seen: std::collections::HashMap<[i64; 3], Vec<(usize, [f64; 3])>> = Default::default();
+    let mut joined = std::collections::HashSet::new();
+    let mut near_misses = Vec::new();
     for (i, s) in segs.iter().enumerate() {
         for p in [s.start, s.end] {
             let c = cell(p);
@@ -1957,20 +1961,23 @@ fn indistinct_ends(segs: &[Segment]) -> Option<GeometryError> {
                 for &(j, q) in seen.get(&near).into_iter().flatten() {
                     let d = [0, 1, 2].map(|x| p[x] - q[x]);
                     let band = NEC_SMIN * s.length.min(segs[j].length);
-                    let apart = d.iter().map(|x| x.abs()).sum::<f64>() > band;
-                    if apart && runs[i] != runs[j] && dot(d, d).sqrt() <= tol {
-                        return Some(GeometryError::IndistinctEnds {
-                            a: nec_name(segs, j),
-                            b: nec_name(segs, i),
-                            gap: dot(d, d).sqrt(),
-                        });
+                    let pair = (runs[j], runs[i]);
+                    if d.iter().map(|x| x.abs()).sum::<f64>() <= band {
+                        joined.insert(pair);
+                    } else if pair.0 != pair.1 && dot(d, d).sqrt() <= tol {
+                        near_misses.push((pair, j, i, dot(d, d).sqrt()));
                     }
                 }
             }
             seen.entry(c).or_default().push((i, p));
         }
     }
-    None
+    let (_, a, b, gap) = near_misses.into_iter().find(|m| joined.contains(&m.0))?;
+    Some(GeometryError::IndistinctEnds {
+        a: nec_name(segs, a),
+        b: nec_name(segs, b),
+        gap,
+    })
 }
 
 /// Where segment `b` runs alongside segment `a`: the length of `a`'s axis that
@@ -2291,29 +2298,53 @@ pub fn unjoined_touch(segs: &[Segment]) -> Option<UnjoinedTouch> {
     })
 }
 
-/// The straight wire, of another run than segment `i`'s own, inside whose metal that
-/// segment's middle lies, and how far from its axis: the run's first segment as `(tag,
-/// segment number)`, the distance and the run's radius, metres (FND-540).
-pub(crate) fn inside_other_wire(segs: &[Segment], i: usize) -> Option<((u32, u32), f64, f64)> {
+/// The straight wire, or an image, whose metal a segment's middle shares (FND-540).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SharedMetal {
+    /// The wire's first segment, as `(tag, segment number)`.
+    pub wire: (u32, u32),
+    /// Whether it is that wire's image in perfect ground.
+    pub image: bool,
+    /// The segment's middle from the wire's axis, metres.
+    pub depth: f64,
+    /// The wire's radius, metres.
+    pub radius: f64,
+}
+
+/// For each segment of `at`, the straight wire of another run than its own that it lies
+/// inside at its middle, or that lies inside it: nearer than the larger radius, the
+/// nearest first. `pec` counts every wire's image in perfect ground too, its own included.
+pub(crate) fn shared_metal(segs: &[Segment], pec: bool, at: &[usize]) -> Vec<Option<SharedMetal>> {
     let StraightRuns { runs, run_of } = StraightRuns::of(segs);
-    let p = segs[i].midpoint;
-    let inside = |(r, w): (usize, &Segment)| {
-        let d = [0, 1, 2].map(|x| p[x] - w.start[x]);
-        let along = dot(d, w.direction);
-        let off = [0, 1, 2].map(|x| d[x] - along * w.direction[x]);
+    let up = |p: [f64; 3], image: bool| [p[0], p[1], if image { -p[2] } else { p[2] }];
+    let shares = |i: usize, r: usize, image: bool| {
+        let (s, w) = (&segs[i], &runs[r]);
+        let (from, axis) = (up(w.start, image), up(w.direction, image));
+        let d = [0, 1, 2].map(|x| s.midpoint[x] - from[x]);
+        let along = dot(d, axis);
+        let off = [0, 1, 2].map(|x| d[x] - along * axis[x]);
         let depth = dot(off, off).sqrt();
         // The end planes count, so a square corner reads the same from either side.
         let beside = along >= -1e-6 * w.length && along <= (1.0 + 1e-6) * w.length;
-        (r != run_of[i] && beside && depth < w.radius).then(|| {
-            let first = &segs[run_of
-                .iter()
-                .position(|&q| q == r)
-                .expect("a run's segment")];
-            ((first.tag, first.deck_number()), depth, w.radius)
+        ((image || r != run_of[i]) && beside && depth < w.radius.max(s.radius)).then_some(depth)
+    };
+    let nearest = |&i: &usize| {
+        let images: &[bool] = if pec { &[false, true] } else { &[false] };
+        let all = images
+            .iter()
+            .flat_map(|&m| (0..runs.len()).map(move |r| (r, m)));
+        let (r, image, depth) = all
+            .filter_map(|(r, m)| Some((r, m, shares(i, r, m)?)))
+            .min_by(|a, b| a.2.total_cmp(&b.2))?;
+        let first = &segs[run_of.iter().position(|&q| q == r)?];
+        Some(SharedMetal {
+            wire: (first.tag, first.deck_number()),
+            image,
+            depth,
+            radius: runs[r].radius,
         })
     };
-    let found = runs.iter().enumerate().filter_map(inside);
-    found.min_by(|a, b| (a.1 / a.2).total_cmp(&(b.1 / b.2)))
+    at.iter().map(nearest).collect()
 }
 
 /// Which segment ends meet: the joint of each segment's start and end, and the segments
@@ -5087,6 +5118,15 @@ mod tests {
         }
         for (scale, n) in [(100.0, 33), (1.0, 11)] {
             assert!(build_deck_geometry(&vee(scale, n)).is_ok(), "{scale} {n}");
+        }
+        // A joint left 0.4 µm open, past the band of 0.5 mm segments, is solved as joined on
+        // a fine mesh as on a coarse one: not refused.
+        for n in [60, 600] {
+            let bend = format!(
+                "CE\nGW 1 {n} 0 0 0 .3 0 0 1e-4\nGW 2 {n} 0 3e-7 3e-7 0 .3 3e-7 1e-4\nGE 0\n\
+                 EX 0 1 5 0 1 0\nFR 0 1 0 0 250 0\nEN\n"
+            );
+            assert!(build_deck_geometry(&parsed(&bend)).is_ok(), "{n}");
         }
         // A straight wire in pieces under the tolerance is one path, not two wires' ends.
         let wire =

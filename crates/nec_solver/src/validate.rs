@@ -66,11 +66,11 @@ pub fn unjoined_touch_warning(segs: &[Segment]) -> Option<String> {
     ))
 }
 
-/// A feedpoint, a network port or a load on one segment whose middle is inside the metal
-/// of another wire, as beside an acute joint cut fine or on a thin wire's first piece off a
-/// thick mast (FND-540). Where in there the gap acts is nothing a thin-wire model knows, and
-/// the solvers part: with the middle within half that wire's radius of its axis by up to
-/// eight times (400 joints of 3 to 90°), nearer its surface by 15 % at most.
+/// A feedpoint, a network port or a lumped load on a segment that shares its metal with
+/// another wire or an image, as beside a joint of a few degrees cut fine or on a thin wire's
+/// first piece off a thick mast (FND-540). Where in there the gap acts is nothing a
+/// thin-wire model knows. On 400 joints the solvers part by up to eight times at 3 and 10°
+/// and agree within 7 % from 30°.
 pub fn buried_drive_warning(deck: &NecDeck, segs: &[Segment]) -> Option<String> {
     let mut on: Vec<(&str, usize)> = driven_feeds(deck, segs)
         .iter()
@@ -84,44 +84,48 @@ pub fn buried_drive_warning(deck: &NecDeck, segs: &[Segment]) -> Option<String> 
             .map(|i| ("the network port", i)),
     );
     for card in &deck.cards {
+        // Types 0, 1 and 4 put a component on each segment; 2, 3 and 5 are the wire's own
+        // loss, per metre.
         let nec_model::card::Card::Ld(ld) = card else {
             continue;
         };
-        // A load on one segment is a component; over a stretch of wire it is the wire's own.
-        let mut at = (0..segs.len()).filter(|&i| crate::loads::segment_matches(ld, segs, i));
-        if let (true, Some(i), None) = (ld.load_type != 5, at.next(), at.next()) {
-            on.push(("the load", i));
+        if matches!(ld.load_type, 0 | 1 | 4) {
+            let at = (0..segs.len()).filter(|&i| crate::loads::segment_matches(ld, segs, i));
+            on.extend(at.map(|i| ("the load", i)));
         }
     }
-    let mut named: Vec<usize> = Vec::new();
-    let mut first: Option<String> = None;
-    for (what, i) in on {
-        if named.contains(&i) {
-            continue;
-        }
-        let Some(((tag, seg), depth, radius)) = crate::geometry::inside_other_wire(segs, i) else {
-            continue;
-        };
-        named.push(i);
-        let s = &segs[i];
-        first.get_or_insert_with(|| {
-            format!(
-                "{what} on tag {} segment {} lies inside another wire: the segment's middle is \
-                 {depth:.3e} m from the axis of the straight wire that starts at tag {tag} \
-                 segment {seg}, whose radius is {radius:.3e} m. No thin-wire solver can say what \
-                 a gap or component does in there, and the solvers here can differ several \
-                 times over; put it on a segment outside that wire, or use longer segments \
-                 (FND-540)",
-                s.tag,
-                s.deck_number()
-            )
-        });
-    }
-    first.map(|w| match named.len() - 1 {
-        0 => w,
-        1 => w + "; 1 other segment with a feed, port or load lies so",
-        n => format!("{w}; {n} other segments with a feed, port or load lie so"),
-    })
+    let mut seen = std::collections::HashSet::new();
+    on.retain(|&(_, i)| seen.insert(i));
+    let pec = matches!(
+        crate::geometry::ground_model_from_deck(deck),
+        GroundModel::PerfectConductor
+    );
+    let at: Vec<usize> = on.iter().map(|&(_, i)| i).collect();
+    let shared = crate::geometry::shared_metal(segs, pec, &at);
+    let mut found = on.iter().zip(shared).filter_map(|(o, m)| Some((o, m?)));
+    let (&(what, i), m) = found.next()?;
+    let others = match found.count() {
+        0 => String::new(),
+        1 => "; 1 other segment with a feed, port or load lies so".into(),
+        n => format!("; {n} other segments with a feed, port or load lie so"),
+    };
+    let s = &segs[i];
+    Some(format!(
+        "{what} on tag {} segment {} is inside the metal of another wire, or that wire inside \
+         its own: the segment's middle is {:.3e} m from the axis of {}the straight wire that \
+         starts at tag {} segment {} (radii {:.3e} m and {:.3e} m). No thin-wire solver can \
+         say what a gap or component does in there: where the two part by a few degrees the \
+         solvers here differ several times over, from 30 degrees by a few percent. Put it on \
+         a segment clear of that wire, or use longer segments (FND-540){others}",
+        s.tag,
+        s.deck_number(),
+        m.depth,
+        if m.image { "the ground image of " } else { "" },
+        m.wire.0,
+        m.wire.1,
+        s.radius,
+        m.radius,
+    ))
 }
 
 /// Parallel wires, or a level wire over perfect ground, so close that the current
@@ -5435,6 +5439,7 @@ mod tests {
             2.5 * c,
             2.5 * s
         );
+        let leg = format!("GW 1 99 0 0 0 {} 0 {} .0125\n", 2.5 * c, 2.5 * s);
         let off = "GW 1 20 0 0 0 0 0 10 .05\nGW 2 100 0 0 10 2.5 0 10 .001\nGE 0\n";
         let step = "GW 1 20 0 0 0 0 0 10 .05\nGW 2 100 0 0 10 0 0 12.5 .001\nGE 0\n";
         let elbow = "GW 1 100 0 0 0 0 0 2 .05\nGW 2 100 0 0 2 2 0 2 .05\nGE 0\n";
@@ -5459,6 +5464,36 @@ mod tests {
             (
                 "the loss of one segment",
                 format!("{vee}LD 5 2 1 1 5.8E7\n{far}"),
+                false,
+            ),
+            (
+                "a load in three parts",
+                format!("{vee}LD 4 2 1 3 16.67 0\n{far}"),
+                true,
+            ),
+            (
+                "the thick wire beside a thin leg",
+                vee.replace(".0125\nGE", ".001\nGE") + &feed(1, 1),
+                true,
+            ),
+            (
+                "the same, clear of it",
+                vee.replace(".0125\nGE", ".001\nGE") + &feed(1, 21),
+                false,
+            ),
+            (
+                "a wire beside its image",
+                format!("{leg}GE 1\nGN 1\n{}", feed(1, 1)),
+                true,
+            ),
+            (
+                "the same over nothing",
+                format!("{leg}GE 0\n{}", feed(1, 1)),
+                false,
+            ),
+            (
+                "a vertical on its image",
+                format!("GW 1 50 0 0 0 0 0 2.5 .02\nGE 1\nGN 1\n{}", feed(1, 1)),
                 false,
             ),
             (
@@ -5494,10 +5529,10 @@ mod tests {
         }
         let both = line(&format!("{vee}LD 4 2 1 1 50 0\n{}", feed(1, 2))).unwrap();
         assert!(
-            both.contains("the feedpoint on tag 1 segment 2 lies inside another wire"),
+            both.contains("the feedpoint on tag 1 segment 2 is inside the metal of another wire"),
             "{both}"
         );
-        assert!(both.contains("starts at tag 2 segment 1,"), "{both}");
+        assert!(both.contains("starts at tag 2 segment 1 ("), "{both}");
         assert!(both.ends_with("; 1 other segment with a feed, port or load lies so"));
     }
 

@@ -888,11 +888,11 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   along each other are refused as before. No result that was given before changes.
   - Unjoined wires that cross at a small angle, or part from each other, are solved at every
     mesh, with the warning below.
-  - Segment ends under 1 µm apart that are not joined are refused by name (only in antennas
-    a few millimetres long or smaller); they were refused for a wrong reason or solved as joined.
-- **A feed or load inside another wire is named** (FND-540, #835). On a segment whose middle
-  lies inside the metal of another wire, as beside an acute joint cut fine, the solvers differ
-  several times over and nothing said so. Every solver and frontend now prints one line.
+  - Beside such a joint in segments under about 2 mm, nodes less than 1 µm apart are refused
+    by name: the solvers would take them for one.
+- **A feed, port or lumped load inside another wire is named** (FND-540, #835), or beside its
+  own image in perfect ground. Beside a joint of a few degrees cut fine the solvers differ
+  several times over there, and nothing said so. Every solver and frontend now prints one line.
 - **Wires that touch without being joined are named** (FND-534, #834). A wire drawn through
   another a fraction of a millimetre off, or ending on the middle of another's segment, is
   solved as not connected, as in NEC-2, and nothing said so: a dipole crossed by such a wire
