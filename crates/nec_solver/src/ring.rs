@@ -202,7 +202,7 @@ mod tests {
     const W: [f64; 3] = [0.2, 1.0, 0.9];
 
     fn k() -> f64 {
-        2.0 * std::f64::consts::PI * 29.9e6 / 299_792_458.0
+        2.0 * std::f64::consts::PI * 29.9e6 / crate::constants::C0
     }
 
     /// A piece along z about the origin, `length` radii long.
