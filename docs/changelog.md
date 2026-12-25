@@ -880,6 +880,13 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **Wires that touch without being joined are named** (FND-534, #834). A wire drawn through
+  another a fraction of a millimetre off, or ending on the middle of another's segment, is
+  solved as not connected, as in NEC-2, and nothing said so: a dipole crossed by such a wire
+  reads 45 Ω of reactance where the joined antenna reads 101. Every solver and frontend now
+  prints one line with the two segments, the point, and what to do. No result changes.
+  - Two wires that cross exactly are now refused also where their segments are about 1 mm or
+    shorter; there the check took them for parallel.
 - **`--hallen-basis pulse` no longer crashes where a joint closes a small gap between
   crossing wires** (FND-535, #832). It refuses the deck, names the segment, and gives two ways
   out: the default basis, which solves it, or the joint drawn exactly.
