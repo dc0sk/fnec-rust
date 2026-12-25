@@ -37,9 +37,14 @@ fn run(deck: &str, args: &[&str]) -> (String, String) {
     (stdout, stderr)
 }
 
-/// The feedpoint impedance of `deck` on `solver`.
-fn z(deck: &str, solver: &str) -> (f64, f64) {
-    let (stdout, _) = run(deck, &["--solver", solver, "--exec", "cpu"]);
+/// The flags that name each formulation.
+const PULSE: [&str; 2] = ["--hallen-basis", "pulse"];
+const LINEAR: [&str; 2] = ["--hallen-basis", "linear"];
+const MPIE: [&str; 2] = ["--solver", "mpie"];
+
+/// The feedpoint impedance of `deck` in `formulation`.
+fn z(deck: &str, formulation: [&str; 2]) -> (f64, f64) {
+    let (stdout, _) = run(deck, &[&formulation[..], &["--exec", "cpu"]].concat());
     let row: Vec<f64> = stdout
         .lines()
         .skip_while(|l| *l != "FEEDPOINTS")
@@ -84,24 +89,11 @@ fn field<'a>(stdout: &'a str, key: &str) -> Option<&'a str> {
 #[test]
 fn a_stepped_element_settles_under_refinement_on_hallen() {
     let deck = stepped(10, 21, 0.003, 0.006);
-    let study = |solver: &str| {
-        let (stdout, _) = run(
-            &deck,
-            &[
-                "converge",
-                "--factors",
-                "1,3,9",
-                "--solver",
-                solver,
-                "--exec",
-                "cpu",
-            ],
-        );
-        stdout
+    let study = |formulation: [&str; 2]| {
+        let mut args = vec!["converge", "--factors", "1,3,9", "--exec", "cpu"];
+        args.extend(formulation);
+        run(&deck, &args).0
     };
-    let hallen = study("hallen");
-    assert_eq!(field(&hallen, "CLASS"), Some("settling"), "{hallen}");
-    assert_eq!(field(&hallen, "SETTLED"), Some("true"), "{hallen}");
     let extrapolated = |stdout: &str| -> (f64, f64) {
         let v: Vec<f64> = field(stdout, "Z_EXTRAPOLATED")
             .unwrap_or_else(|| panic!("no Z_EXTRAPOLATED in\n{stdout}"))
@@ -110,15 +102,20 @@ fn a_stepped_element_settles_under_refinement_on_hallen() {
             .collect();
         (v[0], v[1])
     };
-    let mpie = study("mpie");
-    let (h, m) = (extrapolated(&hallen), extrapolated(&mpie));
-    assert!(
-        dist(h, m) < 0.2,
-        "Hallén extrapolates to {h:?}, the MPIE to {m:?}"
-    );
+    let m = extrapolated(&study(MPIE));
+    for basis in [PULSE, LINEAR] {
+        let hallen = study(basis);
+        assert_eq!(field(&hallen, "CLASS"), Some("settling"), "{hallen}");
+        assert_eq!(field(&hallen, "SETTLED"), Some("true"), "{hallen}");
+        let h = extrapolated(&hallen);
+        assert!(
+            dist(h, m) < 0.2,
+            "{basis:?} extrapolates to {h:?}, the MPIE to {m:?}"
+        );
+    }
 }
 
-/// The 3 / 6 / 3 mm element at 21, 81 and 201 centre segments: Hallén's distance
+/// The 3 / 6 / 3 mm element at 21, 81 and 201 centre segments: the pulse basis's distance
 /// from the MPIE shrinks at every step and is under 0.5 % of the magnitude of Z at
 /// 201 (2.1 radii of the thick wire per segment). Before: 76.300 + j9.837 at 201
 /// against the MPIE's 74.991 - j0.929, 14 %, and growing with the mesh.
@@ -137,7 +134,7 @@ fn a_radius_step_tracks_the_mpie_down_to_two_radii() {
     let meshes = [(10, 21), (40, 81), (100, 201)];
     let gap = |r_out: f64, r_in: f64, no: u32, nc: u32| {
         let deck = stepped(no, nc, r_out, r_in);
-        let (h, m) = (z(&deck, "hallen"), z(&deck, "mpie"));
+        let (h, m) = (z(&deck, PULSE), z(&deck, MPIE));
         (dist(h, m) / m.0.hypot(m.1), h, m)
     };
     let mut prev = f64::INFINITY;
@@ -182,8 +179,20 @@ fn a_radius_step_tracks_the_mpie_down_to_two_radii() {
 #[test]
 fn a_thin_radius_step_at_the_same_segment_to_radius_ratio() {
     let deck = stepped(302, 603, 0.0005, 0.001);
-    let (h, m) = (z(&deck, "hallen"), z(&deck, "mpie"));
-    assert!(dist(h, m) < 0.2, "Hallén {h:?} vs the MPIE {m:?}");
+    let m = z(&deck, MPIE);
+    for basis in [PULSE, LINEAR] {
+        let h = z(&deck, basis);
+        assert!(dist(h, m) < 0.2, "{basis:?}: {h:?} vs the MPIE {m:?}");
+    }
+}
+
+/// An L of two 2.5 m arms of radii `r1` and `r2`, 181 segments each, fed at the
+/// middle of the first, at 29.9 MHz.
+fn bent(r1: f64, r2: f64) -> String {
+    format!(
+        "CE\nGW 1 181 0 0 0 2.5 0 0 {r1}\nGW 2 181 2.5 0 0 2.5 0 2.5 {r2}\nGE 0\n\
+         EX 0 1 91 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n"
+    )
 }
 
 /// The corner term's copy of the rule: an L of two 2.5 m arms at 29.9 MHz, 181
@@ -195,14 +204,102 @@ fn a_thin_radius_step_at_the_same_segment_to_radius_ratio() {
 #[test]
 fn a_bend_between_unequal_radii_tracks_the_mpie_in_r() {
     for (r1, r2) in [(0.003, 0.006), (0.006, 0.003)] {
-        let deck = format!(
-            "CE\nGW 1 181 0 0 0 2.5 0 0 {r1}\nGW 2 181 2.5 0 0 2.5 0 2.5 {r2}\nGE 0\n\
-             EX 0 1 91 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n"
-        );
-        let (h, m) = (z(&deck, "hallen"), z(&deck, "mpie"));
+        let deck = bent(r1, r2);
+        let (h, m) = (z(&deck, PULSE), z(&deck, MPIE));
         assert!(
             (h.0 - m.0).abs() < 0.5,
             "{r1} / {r2} m: Hallén {h:?} vs the MPIE {m:?}"
         );
+    }
+}
+
+/// The same steps in the linear basis, against the MPIE.
+///
+/// The limits of the two pulse tests above (1 % and 0.5 ohm) are not the linear
+/// basis's: linear and the MPIE differ by about 1.3 % on a UNIFORM 6 mm wire at 2 to
+/// 10 radii a segment, more on thicker wire, so on the 6 mm sections those limits
+/// would judge the wire and not the step (FND-524). The step is held to a uniform
+/// control instead, and the control to nec2c, which has no step to be wrong on: the
+/// control alone would pass if both drifted together.
+///
+/// Measured: 6 / 3 / 6 mm 1.53 / 1.29 % at 81 / 201 against the uniform wire's 1.46 /
+/// 1.32 %; 3 / 6 / 3 mm 0.76, 0.55, 0.34 %.
+#[test]
+fn a_radius_step_in_the_linear_basis_is_as_near_the_mpie_as_a_uniform_wire() {
+    let gap = |r_out: f64, r_in: f64, no: u32, nc: u32| {
+        let deck = stepped(no, nc, r_out, r_in);
+        let m = z(&deck, MPIE);
+        dist(z(&deck, LINEAR), m) / m.0.hypot(m.1)
+    };
+    for (no, nc) in [(40, 81), (100, 201)] {
+        let (step, control) = (gap(0.006, 0.003, no, nc), gap(0.006, 0.006, no, nc));
+        assert!(
+            (step - control).abs() < 0.002,
+            "6 / 3 / 6 mm at {nc}: {:.2} % from the MPIE, the uniform 6 mm control {:.2} %",
+            100.0 * step,
+            100.0 * control
+        );
+    }
+    let mut prev = f64::INFINITY;
+    for (no, nc) in [(10, 21), (40, 81), (100, 201)] {
+        let d = gap(0.003, 0.006, no, nc);
+        assert!(
+            d < prev,
+            "3 / 6 / 3 mm at {nc}: {:.2} % from the MPIE, {:.2} % before",
+            100.0 * d,
+            100.0 * prev
+        );
+        prev = d;
+    }
+    assert!(prev < 0.005, "3 / 6 / 3 mm at 201: {:.2} %", 100.0 * prev);
+}
+
+/// The uniform control above against nec2c 1.3.1 with its extended kernel (`EK 0`): a
+/// 5 m, 6 mm dipole at 43 and 163 segments, within 1 % (measured 0.70 and 0.52 %).
+///
+/// 403 segments (2.1 radii each) is left out, because nec2c is no reference there: its
+/// two kernels differ by 0.6 ohm, 84.018 + j45.125 extended and 84.288 + j45.669 thin,
+/// where the linear basis gives 84.818 + j45.720 (1.05 % and 0.56 %).
+#[test]
+fn a_uniform_thick_wire_in_the_linear_basis_is_near_nec2c() {
+    for (n, r, x) in [(43, 83.017, 44.857), (163, 83.753, 45.330)] {
+        let deck = format!(
+            "CE\nGW 1 {n} 0 0 -2.5 0 0 2.5 0.006\nGE 0\nEX 0 1 {} 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n",
+            (n + 1) / 2
+        );
+        let h = z(&deck, LINEAR);
+        let d = dist(h, (r, x)) / f64::hypot(r, x);
+        assert!(
+            d < 0.01,
+            "{n} segments: {h:?}, {:.2} % from nec2c",
+            100.0 * d
+        );
+    }
+}
+
+/// The L in the linear basis: its distance from the MPIE in R is the mean of the two
+/// uniform L's, one of each arm's radius, within 0.2 % of the magnitude of Z (0.17 ohm).
+///
+/// The first control tried, the L with both arms 6 mm alone, FAILED at that same
+/// margin, chosen before the run: 3 / 6 and 6 / 3 mm are 0.247 and 0.196 ohm from it,
+/// on the MPIE's side. The mean was then fixed as the control and confirmed on arms not
+/// solved before, 2 / 5 and 5 / 2 mm: 0.024 and 0.009 ohm (0.041 and 0.010 for 3 / 6
+/// and 6 / 3).
+#[test]
+fn a_bend_between_unequal_radii_in_the_linear_basis_is_between_its_uniform_controls() {
+    let from_mpie = |r1: f64, r2: f64| {
+        let deck = bent(r1, r2);
+        let m = z(&deck, MPIE);
+        (z(&deck, LINEAR).0 - m.0, m.0.hypot(m.1))
+    };
+    for (a, b) in [(0.003, 0.006), (0.002, 0.005)] {
+        let control = (from_mpie(a, a).0 + from_mpie(b, b).0) / 2.0;
+        for (r1, r2) in [(a, b), (b, a)] {
+            let (dr, magnitude) = from_mpie(r1, r2);
+            assert!(
+                (dr - control).abs() < 0.002 * magnitude,
+                "{r1} / {r2} m: R {dr:.3} ohm from the MPIE, the uniform L's {control:.3}"
+            );
+        }
     }
 }

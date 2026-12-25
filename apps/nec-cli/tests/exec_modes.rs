@@ -26,6 +26,8 @@ fn hybrid_exec_mode_runs_frequency_sweep_with_ordered_reports() {
         Command::new(env!("CARGO_BIN_EXE_fnec"))
             .arg("--solver")
             .arg("hallen")
+            // The basis the device solves: the lane is this test's subject.
+            .args(["--hallen-basis", "pulse"])
             .arg("--exec")
             .arg("hybrid")
             .arg(&deck_path)
@@ -94,6 +96,8 @@ fn hybrid_exec_mode_runs_a_real_gpu_lane_or_says_it_is_cpu_only() {
         Command::new(env!("CARGO_BIN_EXE_fnec"))
             .arg("--solver")
             .arg("hallen")
+            // The basis the device solves: the lane is this test's subject.
+            .args(["--hallen-basis", "pulse"])
             .arg("--exec")
             .arg("hybrid")
             .arg(&deck_path)
@@ -141,6 +145,8 @@ fn gpu_exec_mode_emits_no_stub_emulation_warning() {
         Command::new(env!("CARGO_BIN_EXE_fnec"))
             .arg("--solver")
             .arg("hallen")
+            // The basis the device solves.
+            .args(["--hallen-basis", "pulse"])
             .arg("--exec")
             .arg("gpu")
             .arg(&deck_path)
@@ -1242,4 +1248,63 @@ fn hybrid_on_one_frequency_says_it_runs_on_the_cpu() {
             .any(|l| l.starts_with("diag:") && l.contains(" exec=cpu ")),
         "{stderr}"
     );
+}
+
+/// FND-504: the device solves the pulse basis only. `--exec gpu` and `--exec hybrid`
+/// without a basis solve the default, `linear`, on the CPU: one line says why and how
+/// to get a device solve, before the first point, however many points there are; the
+/// answer is `--exec cpu`'s to the byte, and no point says a GPU solved it.
+#[test]
+fn a_device_mode_without_a_basis_solves_the_default_on_the_cpu_and_says_so_once() {
+    const REMEDY: &str = "the device solves `--hallen-basis pulse` only";
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let run = |args: &[&str], deck: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+            .args(args)
+            .arg(root.join(deck))
+            .output()
+            .expect("run fnec");
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(out.status.success(), "fnec {args:?}:\n{stderr}");
+        (out.stdout, stderr)
+    };
+    let one = "corpus/dipole-freesp-51seg.nec";
+    let sweep = "corpus/frequency-sweep-dipole.nec";
+    for deck in [one, sweep] {
+        let (cpu, _) = run(&["--exec", "cpu"], deck);
+        let (gpu, err) = run(&["--exec", "gpu"], deck);
+        assert_eq!(gpu, cpu, "{deck}: --exec gpu");
+        let line =
+            format!("info: --exec gpu: the default basis `linear` runs on the CPU; {REMEDY}");
+        assert_eq!(err.lines().filter(|l| **l == line).count(), 1, "{err}");
+        assert!(
+            err.find(&line) < err.find("diag:"),
+            "the line comes before the first point:\n{err}"
+        );
+        for l in err.lines().filter(|l| l.starts_with("diag:")) {
+            assert!(l.contains(" exec=gpu(cpu-fallback) "), "{l}");
+            assert!(l.contains(" solve_exec=cpu"), "{l}");
+            assert!(l.contains(" current_basis=linear"), "{l}");
+        }
+        let (named, err) = run(&["--exec", "gpu", "--hallen-basis", "linear"], deck);
+        assert_eq!(named, cpu);
+        assert!(
+            err.contains("--exec gpu: the basis `linear` runs on the CPU;"),
+            "{err}"
+        );
+        // The pulse basis is the device's own: no such line.
+        let (_, err) = run(&["--exec", "gpu", "--hallen-basis", "pulse"], deck);
+        assert!(!err.contains(REMEDY), "{err}");
+    }
+    let (cpu, _) = run(&["--exec", "cpu"], sweep);
+    let (hybrid, err) = run(&["--exec", "hybrid"], sweep);
+    assert_eq!(hybrid, cpu, "--exec hybrid");
+    let line = format!(
+        "info: --exec hybrid runs on the CPU only: the default basis `linear` runs on the \
+         CPU; {REMEDY}"
+    );
+    assert_eq!(err.lines().filter(|l| **l == line).count(), 1, "{err}");
+    // `fnec converge` says it once for the study.
+    let (_, err) = run(&["converge", "--exec", "gpu"], one);
+    assert_eq!(err.matches(REMEDY).count(), 1, "{err}");
 }

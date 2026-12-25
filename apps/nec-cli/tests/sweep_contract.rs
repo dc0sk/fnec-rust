@@ -349,6 +349,7 @@ fn a_sweep_reports_negative_resistance_once() {
     let run = |name: &str, fr: &str| {
         let deck = write_temp(name, &format!("{bent}{fr}EN\n"));
         let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+            .args(["--hallen-basis", "pulse"])
             .arg(&deck)
             .output()
             .expect("run fnec");

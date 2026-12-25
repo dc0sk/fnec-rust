@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 mod common;
-use common::{classify_gpu_stderr, GpuMiss, GpuRun};
+use common::{classify_gpu_stderr, GpuMiss, GpuRun, DEVICE_RESIDUAL_DECLINE};
 use nec_accel::gpu_test::{gpu_attempt, gpu_expected};
 
 fn workspace_root() -> PathBuf {
@@ -25,7 +25,8 @@ fn feedpoint_impedance(deck: &str, exec: &str) -> (f64, f64) {
     let deck_path = workspace_root().join("corpus").join(deck);
     let run = || {
         let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
-            .args(["--solver", "hallen", "--exec", exec])
+            .args(["--solver", "hallen", "--hallen-basis", "pulse"])
+            .args(["--exec", exec])
             .arg(&deck_path)
             .output()
             .unwrap_or_else(|e| panic!("failed to spawn fnec: {e}"));
@@ -48,7 +49,12 @@ fn feedpoint_impedance(deck: &str, exec: &str) -> (f64, f64) {
         let attempt = gpu_attempt(deck, || {
             let (stdout, stderr) = run();
             match classify_gpu_stderr(&stderr) {
-                GpuRun::OnDevice => Ok(stdout),
+                GpuRun::OnDevice => {
+                    // No fallback line is also what a run the device never got prints
+                    // (the linear basis): the record must say the device solved.
+                    common::assert_diag_field(&stderr, "solve_exec", "gpu");
+                    Ok(stdout)
+                }
                 GpuRun::Missed(why) => Err(GpuMiss {
                     why,
                     stdout,
@@ -143,7 +149,8 @@ EN
 
     let run = |exec: &str| {
         let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
-            .args(["--solver", "hallen", "--exec", exec])
+            .args(["--solver", "hallen", "--hallen-basis", "pulse"])
+            .args(["--exec", exec])
             .arg(&path)
             .output()
             .unwrap_or_else(|e| panic!("failed to spawn fnec: {e}"));
@@ -179,7 +186,23 @@ EN
             GpuRun::Declined(line) if !line.contains("did not converge") => panic!(
                 "the GPU-resident solve declined for a reason other than its residual check:\n{line}"
             ),
-            _ => Ok(z),
+            _ => {
+                // Every point was solved on the device, or tried there and declined on
+                // its residual: a run the device never got prints neither.
+                let on_device = stderr
+                    .lines()
+                    .filter(|l| l.starts_with("diag:") && l.contains(" solve_exec=gpu"))
+                    .count();
+                let declined = stderr
+                    .lines()
+                    .filter(|l| l.contains("did not converge") || l.contains(DEVICE_RESIDUAL_DECLINE))
+                    .count();
+                assert!(
+                    on_device + declined >= 3,
+                    "3 points, {on_device} on the device, {declined} declined there:\n{stderr}"
+                );
+                Ok(z)
+            }
         }
     });
     let Ok(gpu) = attempt else {
@@ -230,7 +253,8 @@ fn a_deck_past_the_old_gpu_ceilings_solves_on_the_device() {
     // re-run (FND-215).
     let stdout = gpu_attempt("the 2049-segment solve", || {
         let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
-            .args(["--solver", "hallen", "--exec", "gpu"])
+            .args(["--solver", "hallen", "--hallen-basis", "pulse"])
+            .args(["--exec", "gpu"])
             .arg(&path)
             .output()
             .unwrap_or_else(|e| panic!("failed to spawn fnec: {e}"));
@@ -241,7 +265,10 @@ fn a_deck_past_the_old_gpu_ceilings_solves_on_the_device() {
             out.status.code()
         );
         match classify_gpu_stderr(&stderr) {
-            GpuRun::OnDevice => Ok(String::from_utf8_lossy(&out.stdout).into_owned()),
+            GpuRun::OnDevice => {
+                common::assert_diag_field(&stderr, "solve_exec", "gpu");
+                Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+            }
             GpuRun::Missed(why) => Err(why),
             GpuRun::Declined(line) => panic!("the device declined: {line}"),
         }
@@ -300,8 +327,16 @@ fn a_point_the_device_does_not_solve_is_filled_in_f64() {
     let bent = "CE\nGW 1 100 0 0 0 2.5 0 0 .001\nGW 2 100 2.5 0 0 2.5 0 2.5 .001\nGE 0\nEX 0 1 50 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n";
     let loaded = dipole_201("LD 4 1 50 50 50 0\n");
     for (name, deck) in [("loaded", loaded.as_str()), ("bent", bent)] {
-        let (cpu_out, cpu_err) = run_deck(&format!("{name}-cpu"), deck, &["--exec", "cpu"]);
-        let (gpu_out, gpu_err) = run_deck(&format!("{name}-gpu"), deck, &["--exec", "gpu"]);
+        let (cpu_out, cpu_err) = run_deck(
+            &format!("{name}-cpu"),
+            deck,
+            &["--exec", "cpu", "--hallen-basis", "pulse"],
+        );
+        let (gpu_out, gpu_err) = run_deck(
+            &format!("{name}-gpu"),
+            deck,
+            &["--exec", "gpu", "--hallen-basis", "pulse"],
+        );
         common::assert_diag_field(&cpu_err, "fill_exec", "cpu");
         common::assert_diag_field(&gpu_err, "fill_exec", "cpu");
         common::assert_diag_field(&gpu_err, "solve_exec", "cpu");
@@ -325,7 +360,11 @@ fn a_point_the_device_does_not_solve_is_filled_in_f64() {
 #[test]
 fn the_record_names_where_the_matrix_was_filled() {
     let big = dipole_201("");
-    let (_, cpu_err) = run_deck("big-cpu", &big, &["--exec", "cpu"]);
+    let (_, cpu_err) = run_deck(
+        "big-cpu",
+        &big,
+        &["--exec", "cpu", "--hallen-basis", "pulse"],
+    );
     common::assert_diag_field(&cpu_err, "fill_exec", "cpu");
     common::assert_diag_field(&cpu_err, "solve_exec", "cpu");
     let (_, mpie_err) = run_deck("big-mpie", &big, &["--solver", "mpie", "--exec", "gpu"]);
@@ -335,7 +374,11 @@ fn the_record_names_where_the_matrix_was_filled() {
         "CE\nGW 1 51 0 0 -5.282 0 0 5.282 .001\nGE 0\nEX 0 1 26 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
     for (name, deck, fill) in [("big", big.as_str(), "cpu"), ("small", small, "cpu")] {
         let attempt = gpu_attempt(name, || {
-            let (_, stderr) = run_deck(&format!("{name}-gpu"), deck, &["--exec", "gpu"]);
+            let (_, stderr) = run_deck(
+                &format!("{name}-gpu"),
+                deck,
+                &["--exec", "gpu", "--hallen-basis", "pulse"],
+            );
             match classify_gpu_stderr(&stderr) {
                 GpuRun::OnDevice => Ok(stderr),
                 GpuRun::Missed(why) => Err(why),
@@ -404,7 +447,8 @@ fn the_device_solve_s_info_log_does_not_read_as_a_fallback() {
     let stderr = gpu_attempt("--exec gpu under RUST_LOG=info", || {
         let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
             .env("RUST_LOG", "info")
-            .args(["--solver", "hallen", "--exec", "gpu"])
+            .args(["--solver", "hallen", "--hallen-basis", "pulse"])
+            .args(["--exec", "gpu"])
             .arg(&deck)
             .output()
             .unwrap_or_else(|e| panic!("failed to spawn fnec: {e}"));

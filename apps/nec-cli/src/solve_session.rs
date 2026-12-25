@@ -835,13 +835,14 @@ pub(super) fn run_negative_resistance_warnings(
     deck: &nec_model::deck::NecDeck,
     segs: &[Segment],
     solver_mode: SolverMode,
+    hallen_basis: HallenBasis,
     run_loads: nec_solver::validate::RunLoads,
 ) -> Vec<String> {
     if per_point.len() <= 1 {
         return per_point.into_iter().flatten().collect();
     }
     let z_res: Vec<f64> = min_feed_re.iter().filter_map(|z| *z).collect();
-    match solver_ctx(solver_mode) {
+    match solver_ctx(solver_mode, hallen_basis) {
         Some(ctx) => nec_solver::validate::swept_negative_resistance_caveat(
             &z_res,
             deck,
@@ -867,23 +868,42 @@ pub(super) fn run_negative_resistance_warnings(
     }
 }
 
+/// The Hallén basis `solver_mode` solves in, given the one the command line named:
+/// the flag or the default for the Hallén solver, and the pulse basis for every
+/// other one, which solves in it whatever the default is. The caveats that are the
+/// pulse basis's own follow this, not the default (FND-504). The MPIE has no Hallén
+/// basis and reads none; it gets the same value so that nothing here follows the
+/// default by accident.
+pub(crate) fn mode_basis(solver_mode: SolverMode, named: Option<HallenBasis>) -> HallenBasis {
+    match solver_mode {
+        SolverMode::Hallen => named.unwrap_or(nec_solver::DEFAULT_HALLEN_BASIS),
+        SolverMode::Sinusoidal | SolverMode::Pulse | SolverMode::Continuity | SolverMode::Mpie => {
+            nec_solver::PULSE_ROUTE_BASIS
+        }
+    }
+}
+
 /// The shared validator's context for a mode; `None` for the pulse bases, whose
 /// negative resistance is the expected output of an unvalidated solver and gets
 /// its own wording (FND-080).
-fn solver_ctx(solver_mode: SolverMode) -> Option<nec_solver::validate::SolverContext<'static>> {
+fn solver_ctx(
+    solver_mode: SolverMode,
+    hallen_basis: HallenBasis,
+) -> Option<nec_solver::validate::SolverContext<'static>> {
     match solver_mode {
-        SolverMode::Hallen => Some(nec_solver::validate::SolverContext::cli_hallen()),
+        // FND-081: sinusoidal is Hallén's matrix in a projected basis and as
+        // accurate, so it takes Hallén's wording.
+        SolverMode::Hallen | SolverMode::Sinusoidal => Some(
+            nec_solver::validate::SolverContext::cli_hallen(hallen_basis),
+        ),
         SolverMode::Mpie => Some(nec_solver::validate::SolverContext {
             kind: nec_solver::validate::SolverKind::Mpie,
             mpie_remedy: CLI_MPIE_REMEDY,
             sommerfeld_remedy: None,
             linear_remedy: None,
             loads: nec_solver::validate::RunLoads::NONE,
-            hallen_basis: nec_solver::HallenBasis::Pulse,
+            hallen_basis,
         }),
-        // FND-081: sinusoidal is Hallén's matrix in a projected basis and as
-        // accurate, so it takes Hallén's wording.
-        SolverMode::Sinusoidal => Some(nec_solver::validate::SolverContext::cli_hallen()),
         SolverMode::Pulse | SolverMode::Continuity => None,
     }
 }
@@ -895,6 +915,7 @@ pub(super) fn negative_resistance_warnings(
     deck: &nec_model::deck::NecDeck,
     segs: &[Segment],
     solver_mode: SolverMode,
+    hallen_basis: HallenBasis,
     run_loads: nec_solver::validate::RunLoads,
 ) -> Vec<String> {
     // `negative_resistance_cause` takes the solver context and picks the cause
@@ -911,7 +932,7 @@ pub(super) fn negative_resistance_warnings(
         })
         .collect();
     let net_w = rows_net_power_w(rows);
-    let ctx = match solver_ctx(solver_mode) {
+    let ctx = match solver_ctx(solver_mode, hallen_basis) {
         Some(ctx) => ctx.with_loads(run_loads),
         None => {
             // The shared predicate (FND-330), the pulse bases' own wording.
@@ -1570,8 +1591,9 @@ pub(super) fn frequencies_from_fr(deck: &nec_model::deck::NecDeck) -> Vec<f64> {
 /// no-frequency refusal names a remedy the route can take (FND-070).
 pub(crate) struct ProbeConfig<'a> {
     pub(crate) solver_mode: SolverMode,
-    /// The Hallén basis asked for (FND-504): `--hallen-basis` resolved, or
-    /// [`nec_solver::DEFAULT_HALLEN_BASIS`] for a route that takes no flag.
+    /// The basis `solver_mode` solves in ([`mode_basis`]), which its caveats
+    /// follow too; [`nec_solver::DEFAULT_HALLEN_BASIS`] for a route that runs the
+    /// Hallén solver only and takes no flag (FND-504).
     pub(crate) hallen_basis: HallenBasis,
     pub(crate) ground_solver: GroundSolver,
     pub(crate) execution_mode: ExecutionMode,
@@ -2296,7 +2318,7 @@ pub(super) fn solve_frequency_point(
                 let res = nec_solver::ResidualInputs::plain(
                     h,
                     hallen_rhs.rhs.clone(),
-                    nec_solver::GPU_RESIDENT_BASIS,
+                    nec_solver::PULSE_ROUTE_BASIS,
                 )
                 .residual(&z_mat, &sol.currents)
                 .map_err(|e| e.to_string())?;
@@ -2313,7 +2335,7 @@ pub(super) fn solve_frequency_point(
 
             if let Some((currents, res)) = device {
                 ran_on_gpu = true;
-                solved_basis = Some(nec_solver::GPU_RESIDENT_BASIS);
+                solved_basis = Some(nec_solver::PULSE_ROUTE_BASIS);
                 (
                     currents,
                     Some((res, nec_solver::validate::ResidualKind::DeviceSolveF64)),
@@ -2520,7 +2542,7 @@ pub(super) fn solve_frequency_point(
     // it); the other solvers have no Hallén basis.
     let requested_basis = match solver_mode {
         SolverMode::Hallen => Some(hallen_basis),
-        SolverMode::Sinusoidal => Some(HallenBasis::Pulse),
+        SolverMode::Sinusoidal => Some(nec_solver::PULSE_ROUTE_BASIS),
         SolverMode::Pulse | SolverMode::Continuity | SolverMode::Mpie => None,
     };
     let confirmed_basis = match (requested_basis, solved_basis) {
@@ -2627,7 +2649,8 @@ pub(super) fn solve_frequency_point(
     {
         warn_if_sommerfeld_declined(sommerfeld_outcome);
     }
-    let negative_r = negative_resistance_warnings(&rows, deck, segs, solver_mode, run_loads);
+    let negative_r =
+        negative_resistance_warnings(&rows, deck, segs, solver_mode, hallen_basis, run_loads);
     // The resistance the sweep counter tests: the lowest port's when the point
     // violates passivity, never negative otherwise (FND-330).
     let min_feed_re = nec_solver::validate::passivity_witness_re(

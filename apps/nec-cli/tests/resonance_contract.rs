@@ -95,6 +95,13 @@ fn resonance_search_worked_example_converges() {
         "CONVERGED field should be 'true'\nstdout: {stdout}"
     );
 
+    // The value moves with the basis, so the result names the one it was found in.
+    assert_eq!(
+        field_value("HALLEN_BASIS", &stdout),
+        Some("linear"),
+        "{stdout}"
+    );
+
     // Final reactance must be within 0.5 Ω of zero.
     let z_im_str = field_value("Z_IM", &stdout)
         .unwrap_or_else(|| panic!("Z_IM field missing\nstdout: {stdout}"));
@@ -237,6 +244,11 @@ fn search_ex(prefix: &str, extra: &str, ex: &str, fr: &str) -> std::process::Out
         .expect("runs fnec")
 }
 
+/// The dipole raised to stand low over the ground of [`LOW_GROUND_FR`]: solved, with the
+/// low-ground caveat.
+const LOW_OVER_GROUND: &str = "GM 0 0 0 0 0 0 0 6.05\n";
+const LOW_GROUND_FR: &str = "GN 2 0 0 0 13 .005\nFR 0 1 0 0 14.2 0";
+
 /// The route called none of `pre_solve_error`'s refusals: an unsupported load
 /// solved WITHOUT the load and converged, a negative frequency converged, and
 /// crossing wires solved (FND-173). Each must now be refused, with the same
@@ -275,7 +287,10 @@ fn a_resonance_search_refuses_what_every_frontend_refuses() {
 /// refused as an unknown sweep option (FND-218, the sibling of FND-217). The
 /// search runs Hallén only, so the remedy is to check the value it finds on the
 /// main command. A hook beside the dipole, whose one-segment run is too short to split
-/// (FND-504), earns the bent-conductor caveat, which names the MPIE.
+/// (FND-504), earns the bent-conductor caveat, which names the MPIE, and is then refused:
+/// the linear basis, the only one a search takes, has no rows for it, and the refusal
+/// names the main command's way to the pulse basis. A low dipole over ground is the
+/// solved run with a caveat, held to the same.
 /// (A T with a one-segment arm served, for its topology caveat, until FND-251
 /// made Hallén refuse it.)
 #[test]
@@ -283,7 +298,21 @@ fn a_resonance_search_names_only_remedies_it_can_take() {
     let hook = common::STUB_JOG;
     let out = search("hook", hook, "FR 0 1 0 0 14.2 0");
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success(), "the search must run: {stderr}");
+    assert_eq!(out.status.code(), Some(1), "refused: {stderr}");
+    assert!(
+        stderr.contains("solve it in the pulse basis: `fnec --hallen-basis pulse`")
+            && !stderr.contains("re-run with `--hallen-basis"),
+        "the refusal must name a command that takes the flag: {stderr}"
+    );
+    let low = search("low", LOW_OVER_GROUND, LOW_GROUND_FR);
+    let low_err = String::from_utf8_lossy(&low.stderr);
+    assert!(low.status.success(), "the search must run: {low_err}");
+    assert_eq!(
+        low_err.matches("above finite ground").count(),
+        1,
+        "{low_err}"
+    );
+    assert!(!low_err.contains("re-run with `--"), "{low_err}");
     // Once: the search prints its caveats itself, and its probes used to repeat
     // them, one copy per probe (12 in an 11-iteration search).
     assert_eq!(
@@ -329,15 +358,22 @@ fn a_resonance_search_refuses_a_governing_fr_card_of_several_points() {
             "asks for 5",
         ),
     ];
-    // A hook (as in `a_resonance_search_names_only_remedies_it_can_take`) earns the
-    // bent-conductor caveat on a run that is solved; refused, it earns none.
-    let hook = common::STUB_JOG;
-    let refused = refused.iter().map(|&(n, f, d)| (n, "", f, d)).chain([(
-        "hook-many",
-        hook,
-        "FR 0 5 0 0 14.2 1.0",
-        "asks for 5",
-    )]);
+    // A hook and a low dipole (as in `a_resonance_search_names_only_remedies_it_can_take`)
+    // earn a caveat when the search gets that far; refused here, they earn none.
+    let refused = refused.iter().map(|&(n, f, d)| (n, "", f, d)).chain([
+        (
+            "hook-many",
+            common::STUB_JOG,
+            "FR 0 5 0 0 14.2 1.0",
+            "asks for 5",
+        ),
+        (
+            "low-many",
+            LOW_OVER_GROUND,
+            "GN 2 0 0 0 13 .005\nFR 0 5 0 0 14.2 1.0",
+            "asks for 5",
+        ),
+    ]);
     for (name, extra, fr, needle) in refused {
         let out = search(name, extra, fr);
         let stderr = String::from_utf8_lossy(&out.stderr);
@@ -364,7 +400,7 @@ fn a_resonance_search_refuses_a_governing_fr_card_of_several_points() {
     assert!(one.status.success(), "{stderr}");
     assert_eq!(
         field_value("CONVERGED_VALUE", &String::from_utf8_lossy(&one.stdout)),
-        Some("5.126953")
+        Some("5.121094")
     );
     assert!(stderr.is_empty(), "{stderr}");
     let first_many = search("first-many", "", "FR 0 5 0 0 14.2 1.0\nFR 0 1 0 0 14.2 0");
@@ -387,8 +423,10 @@ fn a_resonance_search_refuses_a_governing_fr_card_of_several_points() {
 #[test]
 fn a_resonance_search_refuses_a_template_of_several_feedpoints() {
     let fr = "FR 0 1 0 0 14.2 0";
-    // The hook earns the bent-conductor caveat on a solved run (see FND-417's test).
+    // The low dipole earns a caveat on a solved run (see FND-417's test), and the hook on
+    // one that gets as far as the solve.
     let hook = common::STUB_JOG;
+    let low_two = "GN 2 0 0 0 13 .005\nEX 0 1 26 0 1.0 0.0\nEX 0 1 20 0 1.0 0.0";
     let refused = [
         (
             "two-gap",
@@ -408,6 +446,7 @@ fn a_resonance_search_refuses_a_template_of_several_feedpoints() {
             "EX 0 1 26 0 1.0 0.0\nEX 0 1 20 0 1.0 0.0",
             "has 2 feedpoints",
         ),
+        ("low-two", LOW_OVER_GROUND, low_two, "has 2 feedpoints"),
         (
             "three-gap",
             "",
@@ -435,15 +474,22 @@ fn a_resonance_search_refuses_a_template_of_several_feedpoints() {
             "{name}: no caveat on a refused run: {stderr}"
         );
     }
-    // The control for the hook: one feedpoint, solved, and the caveat is printed,
-    // so the refused run's silence above is the refusal's, not the deck's.
-    let hook_one = search_ex("hook-one", hook, "EX 0 1 26 0 1.0 0.0", fr);
-    let stderr = String::from_utf8_lossy(&hook_one.stderr);
-    assert!(hook_one.status.success(), "{stderr}");
-    assert!(
-        stderr.contains("warning:"),
-        "the hook earns a caveat: {stderr}"
-    );
+    // The controls: one feedpoint, and the caveat is printed, so the refused runs'
+    // silence above is the refusal's, not the deck's. The low dipole is solved; the hook
+    // is refused by the solve, which comes after its caveat.
+    let low_one = "GN 2 0 0 0 13 .005\nEX 0 1 26 0 1.0 0.0";
+    for (name, extra, ex, solved) in [
+        ("low-one", LOW_OVER_GROUND, low_one, true),
+        ("hook-one", hook, "EX 0 1 26 0 1.0 0.0", false),
+    ] {
+        let one = search_ex(name, extra, ex, fr);
+        let stderr = String::from_utf8_lossy(&one.stderr);
+        assert_eq!(one.status.success(), solved, "{name}: {stderr}");
+        assert!(
+            stderr.contains("warning:"),
+            "{name} earns a caveat: {stderr}"
+        );
+    }
     // Two type-0 cards on one segment are one feedpoint (FND-305): solved, with the
     // overridden-source warning and no refusal.
     let one_seg = search_ex(

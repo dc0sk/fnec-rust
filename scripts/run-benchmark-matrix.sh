@@ -66,9 +66,13 @@ for deck_path in ${decks}; do
             echo -n "  ${deck_name}/${solver}/${exec_mode}: "
 
             times_ms=()
+            # The basis by name: the device solves pulse only, and the history was
+            # timed in it.
+            basis_args=()
+            if [[ "${solver}" == "hallen" ]]; then basis_args=(--hallen-basis pulse); fi
             for (( i=0; i<n_runs; i++ )); do
                 t0=$(date +%s%N)
-                "${binary}" --solver "${solver}" --experimental-solver --exec "${exec_arg}" "${deck_path}" \
+                "${binary}" --solver "${solver}" "${basis_args[@]}" --experimental-solver --exec "${exec_arg}" "${deck_path}" \
                     > /dev/null 2>&1 || true
                 t1=$(date +%s%N)
                 elapsed_ms=$(( (t1 - t0) / 1000000 ))

@@ -273,8 +273,10 @@ EN
 /// fnec's row on the two-card deck, Ω. NOT a discriminator between drive
 /// semantics: Z is drive-independent, so it reads the same whether the solve
 /// sums the cards or applies the last (FND-305) — the current is what differs.
-const TWO_EX_R: f64 = 78.955035;
-const TWO_EX_X: f64 = 43.483530;
+/// In the linear basis, the default since FND-504 (nec2c refined 79.71 + j46.74); the
+/// pulse basis reads 78.955 + j43.484.
+const TWO_EX_R: f64 = 79.387440;
+const TWO_EX_X: f64 = 46.125962;
 
 /// nec2c 1.3.1's |I| on this deck (`t_two` = `t_half`: the last card, 0.5 V,
 /// drives the segment): |4.7331e-3 − j2.7462e-3| A.
@@ -285,7 +287,8 @@ fn worker_z(deck: &str, task_id: &str) -> (f64, f64) {
     z
 }
 
-/// The worker's feed impedance and current magnitude.
+/// The worker's feed impedance and current magnitude, in the default basis, which
+/// [`cli_z`] solves in too.
 fn worker_z_and_i(deck: &str, task_id: &str) -> ((f64, f64), f64) {
     let fnec = env!("CARGO_BIN_EXE_fnec");
     let mut worker = nec_worker::LocalWorkerHandle::spawn(fnec).expect("spawn fnec worker");
@@ -294,7 +297,7 @@ fn worker_z_and_i(deck: &str, task_id: &str) -> ((f64, f64), f64) {
         deck_hash: "ignored".to_string(),
         deck_b64: b64(deck),
         solver_config: nec_worker::WorkerSolverConfig {
-            basis: "hallen".to_string(),
+            basis: nec_solver::DEFAULT_HALLEN_BASIS.worker_basis().to_string(),
             ground_model: "none".to_string(),
             exec: "cpu".to_string(),
         },
@@ -345,11 +348,11 @@ fn assert_same_z(what: &str, worker: (f64, f64), cli: (f64, f64)) {
 /// the bindings use. The worker read V from the EX card instead, which differs only
 /// when two cards share a segment: the solve summed them (1.5 V), and the worker
 /// divided one card's 1 V by the summed drive's current, 52.64 + j28.99 Ω where
-/// the CLI says 78.96 + j43.48 Ω.
+/// the CLI says 78.96 + j43.48 Ω (both in the pulse basis).
 ///
 /// FND-305: the drive is NEC-2's — the last type-0 card (0.5 V), not the sum
 /// (1.5 V) this test pinned before. The discriminator is the current: half the
-/// one-card (1 V) deck's to 1e-9, and nec2c's |I| within 3 % (fnec's |Z| is 1.4 %
+/// one-card (1 V) deck's to 1e-9, and nec2c's |I| within 3 % (fnec's Z is 0.5 %
 /// from nec2c's 79.03 + j45.86); summing gives a ratio of 1.5.
 #[test]
 fn a_worker_feed_row_is_priced_from_the_drive_the_solve_applied() {
@@ -749,7 +752,8 @@ fn a_worker_task_is_not_refused_for_the_fr_its_frequency_replaces() {
     std::fs::write(&deck_path, NEG_FR).expect("write deck");
     std::fs::write(&sweep_path, "[frequency]\npoints_mhz = [14.2]\n").expect("write sweep");
     let out = std::process::Command::new(fnec)
-        .args(["--solver", "hallen", "--exec", "cpu", "--sweep-config"])
+        // The worker's `hallen` is the pulse basis.
+        .args(["--hallen-basis", "pulse", "--exec", "cpu", "--sweep-config"])
         .arg(&sweep_path)
         .arg(&deck_path)
         .output()

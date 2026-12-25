@@ -49,7 +49,7 @@ fn fnec(deck: &str, args: &[&str]) -> Result<((f64, f64), String), String> {
     Ok(((row[6], row[7]), stderr))
 }
 
-const HALLEN: &[&str] = &["--solver", "hallen"];
+const HALLEN: &[&str] = &["--solver", "hallen", "--hallen-basis", "pulse"];
 const MPIE: &[&str] = &["--solver", "mpie"];
 const LINEAR: &[&str] = &["--solver", "hallen", "--hallen-basis", "linear"];
 

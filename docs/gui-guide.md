@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/gui-guide.md
 status: living
-last_updated: 2026-12-20
+last_updated: 2026-12-24
 ---
 
 # fnec-gui user guide
@@ -83,8 +83,9 @@ their range on the Sweep tab, or run `fnec` on the deck, which solves every poin
 >   perfect-ground contact.
 >
 >
-> A Hallén solve's Solve tab ends with `Basis      : pulse`, the Hallén current basis
-> it was solved in (FND-504); there is no control for the basis yet, and an MPIE
+> A Hallén solve's Solve tab ends with `Basis      : linear`, the Hallén current basis
+> it was solved in (FND-504). The window has no control for the basis: for the `pulse`
+> numbers it showed up to v0.26.0, run `fnec --hallen-basis pulse` on the deck. An MPIE
 > solve prints no such line.
 >
 > The choice applies to **every** tab — Solve, Sweep, Pattern and Currents — so
@@ -94,11 +95,10 @@ their range on the Sweep tab, or run `fnec` on the deck, which solves every poin
 >
 > On Hallén, a near-ground deck shows a warning naming the MPIE. A straight run
 > one segment long between bends, junctions or radius steps is solved in three
-> pieces, with a warning that the result can be far off there: this window solves
-> in the pulse basis, and `fnec --hallen-basis linear` does better (FND-504). A
-> radius step, a `GC` taper included, warns that no trusted reference exists for it.
-> A junction or loop with such a run under 3 µm is refused on Hallén, naming the
-> run and the MPIE (FND-251); the view still draws it, and the MPIE solves it.
+> pieces (FND-504). A radius step, a `GC` taper included, and a closed loop warn that
+> no trusted reference exists for them. A deck with such a run under 3 µm is refused
+> on Hallén, naming the MPIE or `fnec --hallen-basis pulse`; the view still draws it,
+> and the MPIE solves it.
 > On MPIE, those warnings are absent.
 >
 > The MPIE stamps `LD` loads. It has no solve for transmission lines or

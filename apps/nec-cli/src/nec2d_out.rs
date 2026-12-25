@@ -624,8 +624,14 @@ pub(crate) fn render(
             near_field: deck.cards.iter().any(|c| matches!(c, Card::Ne(_))),
         });
     }
+    // Every point of a run solves in one basis, or in a solver that has none (the MPIE).
+    let basis = points
+        .iter()
+        .find_map(|(r, _, _)| r.hallen_basis)
+        .map(|b| format!(" ({} BASIS)", b.to_uppercase()))
+        .unwrap_or_default();
     let mut notes = vec![format!(
-        "SOLVED BY FNEC {} (NOT NEC-2): HALLEN/MPIE FORMULATION, NEC-2D OUTPUT LAYOUT",
+        "SOLVED BY FNEC {} (NOT NEC-2): HALLEN/MPIE FORMULATION{basis}, NEC-2D OUTPUT LAYOUT",
         crate::VERSION
     )];
     if points.iter().any(|(_, _, on_device)| *on_device) {

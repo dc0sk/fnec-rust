@@ -9,10 +9,10 @@
 # The product.
 apps/nec-cli/src/cli_args.rs  # product: parses the flag
 apps/nec-cli/src/converge_cmd.rs  # no-solve: the refinement command passes the flag through; its tests build no linear request
+apps/nec-cli/src/exec_profile.rs  # no-solve: words the executor lines; its tests read a calibration
 apps/nec-cli/src/main.rs  # no-solve: passes the flag through; its tests build no linear request
 apps/nec-cli/src/match_cmd.rs  # no-solve: checks the basis a child process reports; its tests read report lines
 apps/nec-cli/src/solve_session.rs  # no-solve: passes the basis through; its tests ask for the pulse basis
-apps/nec-gui/src/solve.rs  # no-solve: names the CLI flag in a caveat; the GUI solves in the pulse basis
 crates/nec_solver/src/hallen_basis.rs  # no-solve: the type; its tests compare labels
 crates/nec_solver/src/linear.rs  # no-solve: the linear solve itself; its tests see a mismatched matrix refused
 crates/nec_solver/src/matrix.rs  # no-solve: tags a matrix with its basis
@@ -48,15 +48,26 @@ crates/nec_solver/tests/gpu_resident_decline.rs  # no-solve: asks which requests
 crates/nec_solver/tests/support/reserved_classes.rs  # no-solve: the table of reserved classes
 bindings/fnec_py/tests/test_smoke.py  # decks DIPOLE_14MHZ, SWEEP_3FREQ, TWO_PARALLEL_WIRES, ONE_SEGMENT_PIECE, SHORT_BAR, RECEIVE, RING, ARCH: a 10 m wire in free space with one gap at 14 to 16 MHz, two equal wires 2 m (0.093 wavelengths) apart, a wire with a one-segment piece between two bends, refused by route, two Y nodes joined by a 4 mm bar, and a half-wave wire under a wave 60 degrees off broadside, a closed square 3 m up and two legs on a perfect ground with a bar across them, both driven and under a wave
 
+# Tests of the default basis or of both, without the guard: allowed while every registration of
+# the gate has its result (the checker refuses the kind otherwise).
+apps/nec-cli/tests/bend_feed_adjacent.rs  # unguarded: two half waves meeting at a vanishing or a real bend, fed or loaded beside it
+apps/nec-cli/tests/default_basis_exec.rs  # unguarded: the default against the flag, on half-wave wires in free space
+apps/nec-cli/tests/dipole_shared_limit.rs  # unguarded: one centre-fed wire at five meshes
+apps/nec-cli/tests/end_segment_source.rs  # unguarded: one wire fed at or beside its free end, and a Y
+apps/nec-cli/tests/exec_modes.rs  # unguarded: the device modes without a basis against `linear` named, on one half-wave wire
+apps/nec-cli/tests/hallen_residual.rs  # unguarded: one U of three straight runs (0.37 wavelengths in all, 7 mm wire), solved in both bases
+apps/nec-cli/tests/hallen_observer_radius.rs  # unguarded: wires and L-shaped wires with one radius step, and their uniform controls
+apps/nec-cli/tests/resonance_contract.rs  # no-solve: asserts that a sentence does not name the flag
+apps/nec-cli/tests/short_free_end_caveat.rs  # unguarded: one run in the linear basis, that it prints no short-tip caveat
+apps/nec-cli/tests/tag_zero_nec2c.rs  # unguarded: two parallel wires through the worker and the CLI
+
 # Data.
-apps/nec-cli/tests/data/hallen-gate/baseline-linear.json  # data: hallen_gate.rs, its linear baseline
 apps/nec-cli/tests/data/hallen-gate/routes.toml  # data: hallen_basis_routes.rs, its route table
 
 # Prose.
 docs/changelog.md  # docs: release history
 docs/cli-guide.md  # docs: the flag's description
 docs/distributed-execution-design.md  # docs: the worker's basis string
-docs/gui-guide.md  # docs: the CLI flag the pulse warning names
 docs/json-output-schema.md  # docs: the hallen_basis field
 docs/project/findings-ledger.md  # docs: FND-504 and FND-505
 apps/nec-cli/tests/parity_manifest.txt  # data: parity_sweep.rs, its pinned cells

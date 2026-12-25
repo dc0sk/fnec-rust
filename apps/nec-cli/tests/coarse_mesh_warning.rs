@@ -349,10 +349,10 @@ fn t_deck(n: usize, q: f64) -> String {
 #[test]
 fn the_short_tip_caveat_and_the_coarse_mesh_warning_are_independent() {
     let tips = |s: &str| s.lines().filter(|l| l.contains("(FND-505)")).count();
-    let fine = stderr_of(&[], &t_deck(11, 27.0));
+    let fine = stderr_of(&["--hallen-basis", "pulse"], &t_deck(11, 27.0));
     assert_eq!(tips(&fine), 2, "{fine}");
     assert_eq!(coarse(&fine), Vec::<&str>::new(), "{fine}");
-    let both = stderr_of(&[], &t_deck(9, 27.0));
+    let both = stderr_of(&["--hallen-basis", "pulse"], &t_deck(9, 27.0));
     assert_eq!(tips(&both), 2, "{both}");
     assert_eq!(coarse(&both).len(), 1, "{both}");
 }

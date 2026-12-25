@@ -115,14 +115,15 @@ fn ge1_with_gn1_solves_over_the_pec_ground() {
     // FND-158 once more (was 77.41 + j41.67): the image makes the current
     // asymmetric, which the cos-only homogeneous term could not represent.
     // FND-227 (was 74.28 + j40.20): free wire ends refined into thirds.
+    // FND-504 (was 74.76 + j42.78): the linear basis is the default.
     // nec2c: 74.79 + j43.94.
     assert!(
-        (z_re - 74.763337).abs() < 0.05,
-        "Z_RE mismatch for GE1 PEC deck: got {z_re}, expected ~74.76"
+        (z_re - 75.014224).abs() < 0.05,
+        "Z_RE mismatch for GE1 PEC deck: got {z_re}, expected ~75.01"
     );
     assert!(
-        (z_im - 42.775033).abs() < 0.05,
-        "Z_IM mismatch for GE1 PEC deck: got {z_im}, expected ~42.78"
+        (z_im - 44.113242).abs() < 0.05,
+        "Z_IM mismatch for GE1 PEC deck: got {z_im}, expected ~44.11"
     );
 }
 
@@ -170,10 +171,11 @@ fn gn_type2_runs_without_deferred_warning_and_changes_impedance() {
 
     // PH9-CHK-006: corrected after the ground-image sign fix (was 78.17);
     // FND-156 end-row fix (was 72.86); FND-158 sin homogeneous term (was 77.04);
-    // FND-227 free ends refined into thirds (was 75.99).
+    // FND-227 free ends refined into thirds (was 75.99);
+    // FND-504 the linear basis is the default (was 76.47).
     assert!(
-        (z_re - 76.472132).abs() < 0.05,
-        "GN2 regression mismatch: got Z_RE={z_re}, expected ~76.47"
+        (z_re - 76.728145).abs() < 0.05,
+        "GN2 regression mismatch: got Z_RE={z_re}, expected ~76.73"
     );
 }
 
@@ -252,8 +254,8 @@ fn gn_negative1_null_ground_is_silent_free_space() {
         .expect("no feedpoint row in output");
 
     assert!(
-        (z_re - 79.33).abs() < 0.1,
-        "Z_RE mismatch for GN -1 deck: got {z_re}, expected ~79.33 (free-space)"
+        (z_re - 79.60).abs() < 0.1,
+        "Z_RE mismatch for GN -1 deck: got {z_re}, expected ~79.60 (free-space)"
     );
 }
 
@@ -373,14 +375,15 @@ fn near_ground_wire_with_active_ground_runs_without_deferred_warning() {
 
     // PH9-CHK-006: corrected after the ground-image sign fix (was 69.44). This
     // near-ground vertical dipole gains resistance from ground. Under the default
-    // reflection-coefficient model fnec's delta is +14.0 Ω against nec2c's +18.0;
+    // reflection-coefficient model fnec's delta is +14.1 Ω against nec2c's +18.0;
     // with --ground-solver sommerfeld it is +17.8. (This pin read 97.16, a +18.3
     // delta, between FND-156 and FND-158: the cos-only homogeneous term's error
     // cancelled the RCM model's, and the match was coincidence. 92.73 until
-    // FND-227 refined the free ends.)
+    // FND-227 refined the free ends, 93.37 until the linear basis became the
+    // default, FND-504.)
     assert!(
-        (z_re - 93.369842).abs() < 0.05,
-        "near-ground GN2 regression mismatch: got Z_RE={z_re}, expected ~93.37"
+        (z_re - 93.697543).abs() < 0.05,
+        "near-ground GN2 regression mismatch: got Z_RE={z_re}, expected ~93.70"
     );
 }
 

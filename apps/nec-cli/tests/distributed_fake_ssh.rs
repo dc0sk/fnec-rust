@@ -109,6 +109,13 @@ fn a_login_banner_over_ssh_does_not_shift_the_sweep() {
         "clean run prints four points:\n{}",
         clean.stdout
     );
+    // The controller names no basis, so its workers are asked for the default one.
+    assert_eq!(
+        clean.stdout.matches("HALLEN_BASIS linear").count(),
+        4,
+        "every point says the default basis:\n{}",
+        clean.stdout
+    );
 
     let banner = run(&dir, true);
     assert_eq!(

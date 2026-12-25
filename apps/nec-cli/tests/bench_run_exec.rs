@@ -74,7 +74,15 @@ fn hybrid_on_one_point_has_no_lane_so_says_cpu() {
     let (code, stderr) = run(
         "run-exec-hybrid-one",
         ONE,
-        &["--exec", "hybrid", "--bench", "--bench-format", "csv"],
+        &[
+            "--exec",
+            "hybrid",
+            "--hallen-basis",
+            "pulse",
+            "--bench",
+            "--bench-format",
+            "csv",
+        ],
     );
     assert_eq!(code, Some(0), "{stderr}");
     assert!(stderr.contains(LANE_CLOSED), "{stderr}");
@@ -90,7 +98,15 @@ fn a_hybrid_sweep_says_hybrid_exactly_when_its_lane_opened() {
         let (code, stderr) = run(
             name,
             THREE,
-            &["--exec", "hybrid", "--bench", "--bench-format", format],
+            &[
+                "--exec",
+                "hybrid",
+                "--hallen-basis",
+                "pulse",
+                "--bench",
+                "--bench-format",
+                format,
+            ],
         );
         assert_eq!(code, Some(0), "{stderr}");
         let want = if stderr.contains(LANE_CLOSED) {

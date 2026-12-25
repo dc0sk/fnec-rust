@@ -533,15 +533,16 @@ impl<'a> SolverContext<'a> {
 }
 
 impl SolverContext<'static> {
-    /// The Hallén path as a command-line tool describes it.
-    pub const fn cli_hallen() -> Self {
+    /// The Hallén path as a command-line tool describes it, for a solve in
+    /// `basis`: the one its mode solves in, not the frontend's default.
+    pub const fn cli_hallen(basis: crate::HallenBasis) -> Self {
         Self {
             kind: SolverKind::Hallen,
             mpie_remedy: "re-run with `--solver mpie`",
             sommerfeld_remedy: None,
             linear_remedy: Some("re-run with `--hallen-basis linear`"),
             loads: RunLoads::NONE,
-            hallen_basis: crate::HallenBasis::Pulse,
+            hallen_basis: basis,
         }
     }
 }
@@ -2822,8 +2823,8 @@ pub fn ground_contact_topology_error(
         "tag {} seg {} ends on the ground plane but {why}: NEC-2 then solves the base as \
          an open end and its answer does not converge (a quarter-wave vertical on GN 1 reads \
          58 - j7611 ohm at 21 segments, 56 - j15556 at 63); fnec does not model that end. \
-         Set `GE 1` if the wire stands on the ground (nec2c 39.88 + j23.11 ohm, fnec 39.80 + \
-         j22.37 at 21 segments), or raise it strictly above z = 0",
+         Set `GE 1` if the wire stands on the ground (nec2c 39.88 + j23.11 ohm, fnec 39.96 + \
+         j23.23 at 21 segments), or raise it strictly above z = 0",
         s.tag, seg
     ))
 }
@@ -3348,7 +3349,7 @@ mod tests {
             &segs,
             &GroundModel::FreeSpace,
             14.2e6,
-            SolverContext::cli_hallen(),
+            SolverContext::cli_hallen(crate::HallenBasis::Pulse),
         );
         assert!(diags.is_empty(), "unexpected diagnostics: {diags:?}");
         assert!(!has_error(&diags));
@@ -3400,7 +3401,7 @@ mod tests {
     #[test]
     fn a_gui_sweep_does_not_name_the_superseded_fr_card_and_diagnose_names_it_once() {
         let (deck, segs) = deck_and_segs(TWO_FR);
-        let ctx = || SolverContext::cli_hallen();
+        let ctx = || SolverContext::cli_hallen(crate::HallenBasis::Pulse);
         let count = |ds: &[ValidationDiagnostic]| {
             ds.iter()
                 .filter(|d| d.message.contains("is superseded by"))
@@ -3433,7 +3434,7 @@ mod tests {
     #[test]
     fn diagnose_at_asks_the_runs_frequencies_not_the_decks_fr() {
         let (deck, segs) = deck_and_segs(END_FED_BAD_FR);
-        let ctx = || SolverContext::cli_hallen();
+        let ctx = || SolverContext::cli_hallen(crate::HallenBasis::Pulse);
         let deck_form = diagnose(&deck, &segs, &GroundModel::FreeSpace, 0.0, ctx());
         assert!(
             has_error(&deck_form),
@@ -3482,7 +3483,13 @@ mod tests {
         let low = |d: &[ValidationDiagnostic]| {
             d.iter().any(|d| d.message.contains("above finite ground"))
         };
-        let at_deck = diagnose(&deck, &segs, &ground, 60e6, SolverContext::cli_hallen());
+        let at_deck = diagnose(
+            &deck,
+            &segs,
+            &ground,
+            60e6,
+            SolverContext::cli_hallen(crate::HallenBasis::Pulse),
+        );
         assert!(!low(&at_deck), "fixture is high at its FR: {at_deck:?}");
         let hz = [14.2e6, 40e6, 60e6];
         let run = |hz: &[f64]| {
@@ -3494,7 +3501,7 @@ mod tests {
                     hz,
                     source: "the sweep",
                 },
-                SolverContext::cli_hallen(),
+                SolverContext::cli_hallen(crate::HallenBasis::Pulse),
             )
         };
         assert!(low(&run(&hz)), "{:?}", run(&hz));
@@ -3515,7 +3522,7 @@ mod tests {
             &segs,
             &GroundModel::FreeSpace,
             14.2e6,
-            SolverContext::cli_hallen(),
+            SolverContext::cli_hallen(crate::HallenBasis::Pulse),
         );
         assert!(has_error(&diags), "diagnose must surface it as an Error");
     }
@@ -3536,7 +3543,7 @@ mod tests {
                 &segs,
                 &GroundModel::FreeSpace,
                 14.2e6,
-                SolverContext::cli_hallen(),
+                SolverContext::cli_hallen(crate::HallenBasis::Pulse),
             );
             assert!(has_error(&diags), "tags {a},{b}: diagnose must surface it");
         }
@@ -3978,7 +3985,7 @@ mod tests {
     /// GUI and the bindings call.
     #[test]
     fn a_slanted_wire_over_ground_warns_only_where_the_term_is_dropped() {
-        let ctx = SolverContext::cli_hallen();
+        let ctx = SolverContext::cli_hallen(crate::HallenBasis::Pulse);
         let slant = |geo: &str, ground: &str, ex: &str| -> Option<String> {
             let (deck, segs) = deck_and_segs(&format!("{geo}{ground}{ex}FR 0 1 0 0 14.2 0\nEN\n"));
             let g = crate::geometry::ground_model_from_deck(&deck);
@@ -4032,7 +4039,7 @@ mod tests {
     /// sloper was cautioned or not by how its cards were numbered.
     #[test]
     fn a_slanted_wire_is_cautioned_whatever_touches_the_ground() {
-        let ctx = SolverContext::cli_hallen();
+        let ctx = SolverContext::cli_hallen(crate::HallenBasis::Pulse);
         let slant = |geo: &str| -> Option<String> {
             let (deck, segs) = deck_and_segs(&format!(
                 "{geo}GE 1\nGN 1\nEX 0 1 1 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n"
@@ -4159,7 +4166,7 @@ mod tests {
         // unless a straight run is one segment long and the deck falls back.
         // Through `diagnose`, which the GUI and the bindings call, so its arm
         // cannot drift from the CLI's producer.
-        let ctx = SolverContext::cli_hallen();
+        let ctx = SolverContext::cli_hallen(crate::HallenBasis::Pulse);
         let warns = |text: &str| -> Vec<String> {
             let (deck, segs) = deck_and_segs(text);
             let ground = crate::geometry::ground_model_from_deck(&deck);
@@ -4323,7 +4330,7 @@ mod tests {
                 z_re: 0.145,
             },
         ];
-        let ctx = SolverContext::cli_hallen();
+        let ctx = SolverContext::cli_hallen(crate::HallenBasis::Pulse);
         let w = feed_passivity_warning(&ports, 2, -5.35e-6, &deck, &segs, ctx).expect("violation");
         assert!(
             w.contains("the 2 feedpoints together deliver negative power"),
@@ -4357,13 +4364,27 @@ mod tests {
     fn a_non_negative_resistance_produces_no_warning() {
         let (deck, segs) = deck_and_segs(STRAIGHT);
         assert_eq!(
-            negative_resistance_warning(74.24, 1, 11, &deck, &segs, SolverContext::cli_hallen()),
+            negative_resistance_warning(
+                74.24,
+                1,
+                11,
+                &deck,
+                &segs,
+                SolverContext::cli_hallen(crate::HallenBasis::Pulse)
+            ),
             None
         );
         // Exactly zero is not negative. A passive antenna can present a very small
         // resistance; only a sign change is the impossible-result signal.
         assert_eq!(
-            negative_resistance_warning(0.0, 1, 11, &deck, &segs, SolverContext::cli_hallen()),
+            negative_resistance_warning(
+                0.0,
+                1,
+                11,
+                &deck,
+                &segs,
+                SolverContext::cli_hallen(crate::HallenBasis::Pulse)
+            ),
             None
         );
     }
@@ -4371,9 +4392,15 @@ mod tests {
     #[test]
     fn a_junctioned_geometry_is_told_the_junction_cause() {
         let (deck, segs) = deck_and_segs(BENT);
-        let w =
-            negative_resistance_warning(-5.973, 1, 5, &deck, &segs, SolverContext::cli_hallen())
-                .expect("warning");
+        let w = negative_resistance_warning(
+            -5.973,
+            1,
+            5,
+            &deck,
+            &segs,
+            SolverContext::cli_hallen(crate::HallenBasis::Pulse),
+        )
+        .expect("warning");
         assert!(w.contains("negative resistance"), "{w}");
         assert!(w.contains("Re Z = -5.973"), "{w}");
         assert!(w.contains("PH9-CHK-002"), "{w}");
@@ -4386,8 +4413,15 @@ mod tests {
     #[test]
     fn a_junctionless_geometry_is_not_blamed_on_a_junction_it_lacks() {
         let (deck, segs) = deck_and_segs(STRAIGHT);
-        let w = negative_resistance_warning(-1.0, 1, 11, &deck, &segs, SolverContext::cli_hallen())
-            .expect("warning");
+        let w = negative_resistance_warning(
+            -1.0,
+            1,
+            11,
+            &deck,
+            &segs,
+            SolverContext::cli_hallen(crate::HallenBasis::Pulse),
+        )
+        .expect("warning");
         assert!(w.contains("no wire junction"), "{w}");
         // This deck the MPIE can take, so the cross-check is worth offering.
         assert!(w.contains("--solver mpie"), "{w}");
@@ -4401,8 +4435,15 @@ mod tests {
         // `mpie_compatible_deck` exists to prevent. An `LD` it now takes.
         let loaded = "GW 1 21 0 0 -5.282 0 0 5.282 0.001\nGE 0\nLD 0 1 11 11 50.0 0.0 0.0\nEX 0 1 11 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";
         let (deck, segs) = deck_and_segs(loaded);
-        let w = negative_resistance_warning(-1.0, 1, 11, &deck, &segs, SolverContext::cli_hallen())
-            .expect("warning");
+        let w = negative_resistance_warning(
+            -1.0,
+            1,
+            11,
+            &deck,
+            &segs,
+            SolverContext::cli_hallen(crate::HallenBasis::Pulse),
+        )
+        .expect("warning");
         assert!(
             w.contains("--solver mpie"),
             "an LD deck may take the MPIE: {w}"
@@ -4410,8 +4451,15 @@ mod tests {
         let (deck, segs) = deck_and_segs(
             &loaded.replace("LD 0 1 11 11 50.0 0.0 0.0", "TL 1 5 1 17 50.0 0.0 0 0 0 0"),
         );
-        let w = negative_resistance_warning(-1.0, 1, 11, &deck, &segs, SolverContext::cli_hallen())
-            .expect("warning");
+        let w = negative_resistance_warning(
+            -1.0,
+            1,
+            11,
+            &deck,
+            &segs,
+            SolverContext::cli_hallen(crate::HallenBasis::Pulse),
+        )
+        .expect("warning");
         assert!(w.contains("no wire junction"), "{w}");
         assert!(
             !w.contains("--solver mpie"),
@@ -4739,7 +4787,7 @@ mod tests {
             &segs,
             &GroundModel::FreeSpace,
             14.2e6,
-            SolverContext::cli_hallen(),
+            SolverContext::cli_hallen(crate::HallenBasis::Pulse),
         );
         assert!(
             diags
@@ -4908,7 +4956,7 @@ mod tests {
             &segs,
             &GroundModel::FreeSpace,
             14.2e6,
-            SolverContext::cli_hallen(),
+            SolverContext::cli_hallen(crate::HallenBasis::Pulse),
         );
         assert!(!has_error(&hallen), "the TL deck must solve on Hallén");
     }
@@ -4932,7 +4980,7 @@ mod tests {
             .expect("geometry");
             let ctx = SolverContext {
                 kind,
-                ..SolverContext::cli_hallen()
+                ..SolverContext::cli_hallen(crate::HallenBasis::Pulse)
             };
             diagnose(&deck, &segs, &GroundModel::FreeSpace, 14.2e6, ctx)
                 .into_iter()
@@ -4978,7 +5026,7 @@ mod tests {
             let (deck, segs) = deck_and_segs(text);
             let ctx = SolverContext {
                 kind,
-                ..SolverContext::cli_hallen()
+                ..SolverContext::cli_hallen(crate::HallenBasis::Pulse)
             };
             diagnose(&deck, &segs, &GroundModel::FreeSpace, 28.4e6, ctx)
                 .into_iter()
@@ -5036,7 +5084,7 @@ mod tests {
             &GroundModel::FreeSpace,
             &[30e6, 28.4e6, 29e6],
             false,
-            SolverContext::cli_hallen().remedies(),
+            SolverContext::cli_hallen(crate::HallenBasis::Pulse).remedies(),
             crate::HallenBasis::Pulse,
         );
         assert_eq!(
@@ -5433,7 +5481,7 @@ mod coarse_mesh_tests {
                 let segs = crate::geometry::geometry_for(&d, kind).expect("builds");
                 let ctx = SolverContext {
                     kind,
-                    ..SolverContext::cli_hallen()
+                    ..SolverContext::cli_hallen(crate::HallenBasis::Pulse)
                 };
                 let diags = diagnose(&d, &segs, &GroundModel::FreeSpace, 14e6, ctx);
                 let got = diags
@@ -5494,12 +5542,12 @@ mod short_tip_basis_tests {
              GW 2 7 0 0 1.7844789 2.0470701 0 4.7079981 0.001\nGE 0\n\
              LD 4 2 1 1 0 1000\nEX 0 1 14 0 1 0\nFR 0 1 0 0 14 0\nEN\n",
         );
-        let remedies = SolverContext::cli_hallen().remedies();
+        let remedies = SolverContext::cli_hallen(crate::HallenBasis::Pulse).remedies();
         let all = |basis| -> [Vec<String>; 3] {
             let free = GroundModel::FreeSpace;
             let ctx = SolverContext {
                 hallen_basis: basis,
-                ..SolverContext::cli_hallen()
+                ..SolverContext::cli_hallen(crate::HallenBasis::Pulse)
             };
             [
                 hallen_geometry_caveats(&deck, &segs, &[], &free, 14e6, false, remedies, basis),
@@ -5579,7 +5627,7 @@ mod short_tip_basis_tests {
             let (deck, segs) = deck_and_segs(&src);
             let mpie = SolverContext {
                 kind: crate::validate::SolverKind::Mpie,
-                ..SolverContext::cli_hallen()
+                ..SolverContext::cli_hallen(crate::HallenBasis::Pulse)
             };
             let all = diagnose(&deck, &segs, &GroundModel::FreeSpace, 14e6, mpie);
             assert!(
@@ -5618,7 +5666,7 @@ mod short_tip_basis_tests {
     fn both(src: &str, basis: crate::HallenBasis) -> [Vec<String>; 2] {
         let (deck, segs) = deck_and_segs(src);
         let ground = crate::ground_model_from_deck(&deck);
-        let r = SolverContext::cli_hallen().remedies();
+        let r = SolverContext::cli_hallen(crate::HallenBasis::Pulse).remedies();
         [
             hallen_geometry_caveats(&deck, &segs, &[], &ground, 14e6, false, r, basis),
             hallen_geometry_caveats_swept(
@@ -5899,7 +5947,7 @@ mod short_tip_basis_tests {
                 &GroundModel::FreeSpace,
                 14e6,
                 false,
-                SolverContext::cli_hallen().remedies(),
+                SolverContext::cli_hallen(crate::HallenBasis::Pulse).remedies(),
                 basis,
             )
             .iter()
@@ -5922,7 +5970,7 @@ mod short_tip_basis_tests {
              LD 4 2 1 1 0 1000\nEX 0 1 6 0 1 0\nFR 0 1 0 0 14 0\nEN\n",
         );
         let all = |basis| {
-            let remedies = SolverContext::cli_hallen().remedies();
+            let remedies = SolverContext::cli_hallen(crate::HallenBasis::Pulse).remedies();
             let pec = GroundModel::PerfectConductor;
             hallen_geometry_caveats(&deck, &segs, &[], &pec, 14e6, false, remedies, basis)
         };
@@ -5950,7 +5998,7 @@ mod short_tip_basis_tests {
              GW 5 1 0 0 5.3173867 0 0 5.3534368 0.001\n\
              GE 0\nEX 0 3 5 0 1 0\nFR 0 1 0 0 14 0\nEN\n",
         );
-        let remedies = SolverContext::cli_hallen().remedies();
+        let remedies = SolverContext::cli_hallen(crate::HallenBasis::Pulse).remedies();
         let short = |w: &Vec<String>| w.iter().filter(|w| w.contains("FND-505")).count();
         let at = |basis| {
             hallen_geometry_caveats(
@@ -5997,7 +6045,7 @@ mod short_tip_basis_tests {
         let diag = |basis| {
             let ctx = SolverContext {
                 hallen_basis: basis,
-                ..SolverContext::cli_hallen()
+                ..SolverContext::cli_hallen(crate::HallenBasis::Pulse)
             };
             diagnose(&deck, &segs, &GroundModel::FreeSpace, 14e6, ctx)
                 .into_iter()

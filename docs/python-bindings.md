@@ -92,7 +92,8 @@ an alternative there, and the one the warning names for a junction or loop deck
 outside that scope.
 
 `hallen_basis` selects the Hallén current basis (FND-504): `None` (the default) is
-`"pulse"`, the basis every release has solved in; `"linear"` (experimental) solves separate
+`"linear"`; `"pulse"` is the basis every fnec up to v0.26.0 solved in, so naming it gives
+those releases' method. `"linear"` solves separate
 conductors in free space, standing on perfect ground, or over perfect or finite ground
 without touching it, each straight or bent and written in
 any order or direction, fed by
@@ -103,10 +104,11 @@ those three are covered by identity tests, not by a nec2c-referenced gate family
 of these also junctions of three or more wires, closed loops and wires that change radius (over
 or on a ground and under a plane wave they rest on identity tests too; a loop or a change of
 radius warns that no trusted reference value exists for it). The result's
-`hallen_basis` reads `"linear"`; its numbers differ from the default. Any other deck
+`hallen_basis` reads the basis it was solved in, and the two bases' numbers differ (a 21-segment λ/2 dipole at
+14.2 MHz: 79.39 + j46.13 Ω, `"pulse"` 78.96 + j43.48). Any other deck
 raises `RuntimeError` naming the deck's route, e.g. `the linear Hallén basis
 is not implemented for this deck's route (one-segment-section) yet …` for a straight run of
-one segment under 3 µm (a longer one is solved in three pieces, and in `"pulse"` raises a
+one segment under 3 µm, and saying that `hallen_basis="pulse"` solves it (a longer one is solved in three pieces, and in `"pulse"` raises a
 warning that names `hallen_basis="linear"`). Any other
 string raises `ValueError("unknown hallen_basis '<s>' (expected: pulse|linear)")`, and
 a string given with `solver="mpie"` raises `ValueError("hallen_basis applies to
@@ -152,7 +154,7 @@ the CLI's `CURRENTS` table:
 {'freq_mhz': 14.2,
  'currents': [{'tag': 1, 'seg': 1, 're': ..., 'im': ..., 'mag': ..., 'phase_deg': ...},
               ...],
- 'hallen_basis': 'pulse'}   # rows: one per segment, in geometry order; amperes, degrees
+ 'hallen_basis': 'linear'}   # rows: one per segment, in geometry order; amperes, degrees
 ```
 
 `hallen_basis` is present for `solver="hallen"` only, as in `solve_deck_str`.

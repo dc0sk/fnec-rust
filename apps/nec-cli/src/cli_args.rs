@@ -97,10 +97,6 @@ pub(crate) fn hallen_basis_refusal(
     Ok(())
 }
 
-/// The one line `--hallen-basis linear` prints before a solve (FND-504).
-pub(crate) const LINEAR_BASIS_INFO: &str =
-    "info: --hallen-basis linear is experimental (FND-504, FND-505)";
-
 pub fn parse_args(args: &[String]) -> Result<ParsedArgs, String> {
     let mut solver_mode = SolverMode::Hallen;
     let mut hallen_basis: Option<HallenBasis> = None;

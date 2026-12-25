@@ -129,11 +129,12 @@ fn assert_declines(label: &str, deck: &str) {
 fn a_segment_longer_than_its_height_declines_the_correction() {
     let finding = horizontal(0.02, 21, 11);
     assert_declines("H 0.02 m, 21 segments", &finding);
-    // The rcm row it keeps: 31.02 + j18.77 (measured with fnec 0.26.0), not the
+    // The rcm row it keeps: 31.09 + j20.47 in the linear basis (31.02 + j18.77 in the
+    // pulse basis, the default until FND-504), not the
     // corrected 1185.64 + j132187.3 the finding reported.
     let z = feed_z(&fnec(&["--ground-solver", "sommerfeld"], &finding));
     assert!(
-        (z.0 - 31.02).abs() < 0.05 && (z.1 - 18.77).abs() < 0.05,
+        (z.0 - 31.09).abs() < 0.05 && (z.1 - 20.47).abs() < 0.05,
         "the finding deck: {z:?}"
     );
     assert_declines("3° tilt, low end 0.02 m", TILT3);
@@ -271,11 +272,11 @@ fn converge_and_match_carry_the_decline() {
     let somm_rows: Vec<String> = mesh_rows(&somm)
         .iter()
         .map(|l| {
-            // The tag sits before the line's last field, ` BASIS pulse` (FND-504).
-            l.strip_suffix(" BASIS pulse")
+            // The tag sits before the line's last field, ` BASIS linear` (FND-504).
+            l.strip_suffix(" BASIS linear")
                 .and_then(|l| l.strip_suffix(tag))
-                .map(|l| format!("{l} BASIS pulse"))
-                .unwrap_or_else(|| panic!("no `{tag} BASIS pulse`: {l}"))
+                .map(|l| format!("{l} BASIS linear"))
+                .unwrap_or_else(|| panic!("no `{tag} BASIS linear`: {l}"))
         })
         .collect();
     assert_eq!(
@@ -471,8 +472,8 @@ fn match_notes_exactly_the_block_below_the_band() {
 
 /// FND-497: `fnec converge` on the G4 deck (0.005 λ): every mesh applied below
 /// the band, so the row is one ground model and not "not-comparable". Measured
-/// 2026-12-17 (this branch): 1x 131.30 + j166.15, 3x 131.51 + j166.60, SETTLED
-/// undecided (two meshes).
+/// 2026-12-17 (this branch): 1x 131.30 + j166.15, 3x 131.51 + j166.60 in the
+/// pulse basis, SETTLED undecided (two meshes).
 #[test]
 fn converge_below_the_band_compares_its_meshes() {
     let o = fnec(
@@ -492,7 +493,7 @@ fn converge_below_the_band_compares_its_meshes() {
         meshes.len() == 2
             && meshes
                 .iter()
-                .all(|m| m.ends_with(&format!("GSOLVER {BELOW_BAND} BASIS pulse"))),
+                .all(|m| m.ends_with(&format!("GSOLVER {BELOW_BAND} BASIS linear"))),
         "{out}"
     );
     assert!(
@@ -597,7 +598,8 @@ fn a_hundredth_of_a_degree_of_tilt_moves_the_corrected_impedance_by_nothing() {
 
 /// G5c (FND-354): the 3° wire against the MPIE, which reads the same table through a
 /// separate integration. The 40 × 40 `(Δs, Σs)` grid left X 29 Ω low (174.74 + j41.70
-/// against 176.37 + j71.09, 15.5 %); now 177.40 + j74.65, 1.9 % from the MPIE.
+/// against 176.37 + j71.09, 15.5 %); then 177.40 + j74.65, 1.9 % from the MPIE,
+/// and 177.80 + j75.84 in the linear basis, the default since FND-504.
 /// Tier: cross-solver agreement between two fnec formulations that share the
 /// remainder table — not a validation. nec2c is not a reference on this 1.5 λ wire
 /// at this height: its `GN 2` is not, once two segments are about a wavelength apart
@@ -615,8 +617,8 @@ fn the_tilted_wire_agrees_with_the_mpie_it_shares_its_table_with() {
         100.0 * rel(z, m)
     );
     assert!(
-        (z.0 - 177.40).hypot(z.1 - 74.65) < 0.5,
-        "pinned value 177.40 + j74.65: {z:?}"
+        (z.0 - 177.802444).hypot(z.1 - 75.83524) < 0.5,
+        "pinned value 177.80 + j75.84: {z:?}"
     );
 }
 
@@ -624,10 +626,12 @@ fn the_tilted_wire_agrees_with_the_mpie_it_shares_its_table_with() {
 /// credible — a 5 m wire, centre 0.3 m, 3°, 63 segments (nec2c 1.3.1, this deck
 /// text, ANTENNA INPUT PARAMETERS: 88.742 + j62.100). The grid read X 61.198 (0.90 Ω
 /// low); the table reads 62.011 (0.09 Ω). The only nec2c evidence for the tilted fix.
+/// In the pulse basis, by name (FND-504): its own X error and the correction's cancel on
+/// this mesh, and refined it misses the same limit; the test below has the linear basis.
 #[test]
 fn the_tilted_branch_reads_the_reactance_nec2c_does_on_a_short_wire() {
     let o = fnec(
-        &["--ground-solver", "sommerfeld"],
+        &["--ground-solver", "sommerfeld", "--hallen-basis", "pulse"],
         &tilted(5.0, 0.3, 3.0, 63, 32),
     );
     assert!(o.status.success(), "{}", stderr(&o));
@@ -636,6 +640,33 @@ fn the_tilted_branch_reads_the_reactance_nec2c_does_on_a_short_wire() {
     assert!(
         (z.1 - 62.100).abs() < 0.4 && (z.0 - 88.742).abs() < 3.0,
         "{z:?} against nec2c 88.742 + j62.100"
+    );
+}
+
+/// The same wire in the linear basis, the default (FND-504): pinned, and nearer nec2c on
+/// nine times the pieces (89.215 + j62.574) than the pulse basis is. Its X stays 0.67 Ω
+/// above that value on every mesh: the first-order ground correction's error, not the
+/// basis's (FND-526).
+#[test]
+fn the_tilted_wire_in_the_linear_basis_is_nearer_the_refined_nec2c_value() {
+    let z = |extra: &[&str]| {
+        let args = [&["--ground-solver", "sommerfeld"], extra].concat();
+        let o = fnec(&args, &tilted(5.0, 0.3, 3.0, 63, 32));
+        assert!(o.status.success(), "{}", stderr(&o));
+        common::assert_diag_field(&stderr(&o), "gsolver", "sommerfeld-applied");
+        (feed_z(&o), stdout(&o))
+    };
+    let (linear, out) = z(&[]);
+    assert!(out.lines().any(|l| l == "HALLEN_BASIS linear"), "{out}");
+    let (pulse, _) = z(&["--hallen-basis", "pulse"]);
+    assert!(
+        (linear.0 - 87.874).hypot(linear.1 - 63.242) < 0.01,
+        "pinned value 87.874 + j63.242: {linear:?}"
+    );
+    let nec2c = (89.215, 62.574);
+    assert!(
+        rel(linear, nec2c) < rel(pulse, nec2c),
+        "linear {linear:?}, pulse {pulse:?}, nec2c x9 {nec2c:?}"
     );
 }
 

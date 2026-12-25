@@ -28,6 +28,11 @@ fn fnec(deck: &str, name: &str) -> Result<String, String> {
         .output()
         .expect("run fnec");
     if out.status.success() {
+        let basis = b"HALLEN_BASIS linear\n";
+        assert!(
+            out.stdout.windows(basis.len()).any(|w| w == basis),
+            "the default basis is linear"
+        );
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
         Err(String::from_utf8_lossy(&out.stderr).into_owned())
@@ -66,6 +71,13 @@ fn assert_gains(rows: &[(f64, f64, f64)], want: &[(f64, f64)], what: &str) {
 /// with a series load at the feed, where the current's shape does not change).
 const NEC2C_UNLOADED: [(f64, f64); 4] = [(0.0, -999.99), (30.0, -5.48), (60.0, 0.38), (90.0, 2.16)];
 
+/// nec2c's power gains with 50 Ω at the feed, on nine times the pieces (each load on the
+/// same place). They were -7.61 / -1.75 / 0.03, on the deck's own mesh, until the linear
+/// basis became the default (FND-504): the efficiency follows R, which that basis reads
+/// nearer the limit.
+const POWER_LOADED_FEED: [(f64, f64); 4] =
+    [(0.0, -999.99), (30.0, -7.60), (60.0, -1.73), (90.0, 0.05)];
+
 /// FND-284: seven integer fields are `RP I1 NTH NPH XNDA θ0 φ0 Δθ` with Δφ
 /// zero; nec2c reads θ 0/30/60/90. fnec read them as the old no-XNDA layout and
 /// printed four rows at θ = 1000.
@@ -81,20 +93,17 @@ fn a_seven_field_integer_rp_is_the_eight_field_grid() {
 /// without the radiation efficiency. On a 50 Ω series load at the feed nec2c
 /// prints directive gains −5.48/0.38/2.16 dB and power gains −7.61/−1.75/0.03
 /// (efficiency 61.24 %); on one at segment 5, where the current's shape changes,
-/// −5.59/0.32/2.16 against −6.66/−0.75/1.09 (78.20 %). fnec printed power gains
+/// −5.59/0.32/2.16 against −6.66/−0.75/1.09 (78.20 %). The power gains gated below are
+/// nec2c's on nine times the pieces, 0.01 to 0.02 dB higher (FND-504). fnec printed power gains
 /// for both, D never read.
 #[test]
 fn the_d_digit_reports_directive_gain_as_nec2c() {
     for (load, directive, power) in [
-        (
-            "LD 4 1 11 11 50 0",
-            NEC2C_UNLOADED,
-            [(0.0, -999.99), (30.0, -7.61), (60.0, -1.75), (90.0, 0.03)],
-        ),
+        ("LD 4 1 11 11 50 0", NEC2C_UNLOADED, POWER_LOADED_FEED),
         (
             "LD 4 1 5 5 50 0",
             [(0.0, -999.99), (30.0, -5.59), (60.0, 0.32), (90.0, 2.16)],
-            [(0.0, -999.99), (30.0, -6.66), (60.0, -0.75), (90.0, 1.09)],
+            [(0.0, -999.99), (30.0, -6.64), (60.0, -0.73), (90.0, 1.11)],
         ),
     ] {
         let d = pattern(&fnec(&dipole(load, "RP 0 4 1 0010 0 0 30 0"), "directive").unwrap());
@@ -120,11 +129,7 @@ fn directive_gain_is_per_card() {
     );
     assert_eq!(rows.len(), 8, "{rows:?}");
     assert_gains(&rows[..4], &NEC2C_UNLOADED, "the directive card");
-    assert_gains(
-        &rows[4..],
-        &[(0.0, -999.99), (30.0, -7.61), (60.0, -1.75), (90.0, 0.03)],
-        "the power-gain card",
-    );
+    assert_gains(&rows[4..], &POWER_LOADED_FEED, "the power-gain card");
 }
 
 /// FND-298: every 4nec2 deck writes XNDA 1000, whose X digit only picks nec2c's

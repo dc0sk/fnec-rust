@@ -412,7 +412,15 @@ fn a_device_nec2d_report_is_the_cpu_reports_within_f32_bounds() {
     assert_eq!(decks.len(), 16);
     let run = |exec: &str, deck: &PathBuf| {
         let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
-            .args(["--exec", exec, "--output-format", "nec2d"])
+            // The basis the device solves.
+            .args([
+                "--exec",
+                exec,
+                "--hallen-basis",
+                "pulse",
+                "--output-format",
+                "nec2d",
+            ])
             .arg(deck)
             .output()
             .expect("runs fnec");

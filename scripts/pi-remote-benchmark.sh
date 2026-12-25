@@ -271,7 +271,11 @@ for deck in ${BENCH_DECKS}; do
         fi
         export FNEC_ACCEL_STUB_GPU="${bench_stub_gpu}"
 
-        if ! target/debug/fnec --solver "${solver}" --experimental-solver --exec "${exec_arg}" "${deck}" </dev/null >"${scratch}/out.txt" 2>"${scratch}/err.txt"; then
+        basis_args=()
+        # The basis by name: the device solves pulse only, and the history was
+        # timed in it.
+        if [[ "${solver}" == "hallen" ]]; then basis_args=(--hallen-basis pulse); fi
+        if ! target/debug/fnec --solver "${solver}" "${basis_args[@]}" --experimental-solver --exec "${exec_arg}" "${deck}" </dev/null >"${scratch}/out.txt" 2>"${scratch}/err.txt"; then
           status="fail"
         fi
 

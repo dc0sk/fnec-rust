@@ -1,8 +1,9 @@
 # nec2c feedpoint impedance (first feed) for the parity sweep's placements.
-# Captured by `capture_nec2c_goldens` with nec2c 1.3.1-3build1, from the same deck text
+# Captured by `capture_nec2c_goldens` with nec2c 1.3.1, from the same deck text
 # the sweep runs (voltage drive, unloaded, FR 14.2 MHz). id R X
 # An id@Sx row is nec2c at S times that deck's mesh (scripts/nec2c-converged-series.py,
-# thin kernel): the converged series of a cell that gates against it (CONVERGED_LOW_REFS).
+# thin kernel): the refined series of a cell that gates against it (R-reference,
+# PLACEMENT_REF_MESH; R-lowground, CONVERGED_LOW_REFS).
 dipole/free 7.8942E+01 4.5277E+01
 dipole/pec 8.0250E+01 3.6694E+01
 dipole/gn2 7.8328E+01 3.9279E+01
@@ -36,8 +37,54 @@ low/dipole-0.05/41 6.7563E+01 5.3542E+01
 low/dipole-0.1/41 5.9941E+01 5.9151E+01
 low/vertical/41 9.5164E+01 4.1974E+01
 low/inverted-v/41 3.4280E+01 -3.4883E+02
-low/inverted-v/21@3x 3.4038E+01 -3.4739E+02
-low/inverted-v/21@9x 3.3737E+01 -3.4542E+02
-low/inverted-v/21@27x 3.3597E+01 -3.4448E+02
-low/inverted-v/41@3x 3.3779E+01 -3.4528E+02
-low/inverted-v/41@9x 3.3586E+01 -3.4397E+02
+dipole/free@3x 7.9304E1 4.5706E1
+dipole/free@9x 7.9481E1 4.5944E1
+dipole/pec@3x 8.0560E1 3.7075E1
+dipole/pec@9x 8.0716E1 3.7293E1
+dipole/gn2@3x 7.8639E1 3.9681E1
+dipole/gn2@9x 7.8796E1 3.9908E1
+tilted-offcentre/free@3x 1.9937E2 3.0931E2
+tilted-offcentre/free@9x 2.0189E2 3.1092E2
+tilted-offcentre/pec@3x 2.0352E2 2.8937E2
+tilted-offcentre/pec@9x 2.0593E2 2.9071E2
+tilted-offcentre/gn2@3x 1.9856E2 2.9756E2
+tilted-offcentre/gn2@9x 2.0098E2 2.9903E2
+collinear-split/free@3x 7.9826E1 4.5955E1
+collinear-split/free@9x 7.9998E1 4.6185E1
+collinear-split/pec@3x 8.1077E1 3.7362E1
+collinear-split/pec@9x 8.1227E1 3.7571E1
+collinear-split/gn2@3x 7.9161E1 3.9956E1
+collinear-split/gn2@9x 7.9315E1 4.0176E1
+inverted-v/free@3x 5.4616E1 1.2153E2
+inverted-v/free@9x 5.4803E1 1.2184E2
+inverted-v/pec@3x 6.8281E1 1.1001E2
+inverted-v/pec@9x 6.8496E1 1.1027E2
+inverted-v/gn2@3x 6.1280E1 1.1347E2
+inverted-v/gn2@9x 6.1478E1 1.1375E2
+tee/free@3x 2.6417E1 -1.5684E3
+tee/free@9x 2.5734E1 -1.5447E3
+tee/pec@3x 3.1420E1 -1.5724E3
+tee/pec@9x 3.0604E1 -1.5486E3
+tee/gn2@3x 2.9004E1 -1.5721E3
+tee/gn2@9x 2.8252E1 -1.5483E3
+square-loop/free@3x 3.4189E2 -4.1246E3
+square-loop/free@9x 3.2197E2 -4.0027E3
+square-loop/pec@3x 3.1091E2 -4.2051E3
+square-loop/pec@9x 2.9245E2 -4.0783E3
+square-loop/gn2@3x 3.1275E2 -4.1692E3
+square-loop/gn2@9x 2.9432E2 -4.0445E3
+two-element-array/free@3x 1.4405E2 3.1759E1
+two-element-array/free@9x 1.4430E2 3.1719E1
+two-element-array/pec@3x 1.4333E2 1.4955E1
+two-element-array/pec@9x 1.4350E2 1.4894E1
+two-element-array/gn2@3x 1.4051E2 2.0689E1
+two-element-array/gn2@9x 1.4070E2 2.0649E1
+monopole/pec@3x 3.9568E1 2.3079E1
+monopole/pec@9x 3.9605E1 2.3179E1
+inverted-l/pec@3x 4.8937E1 2.9660E2
+inverted-l/pec@9x 4.9333E1 2.9781E2
+low/inverted-v/21@3x 3.4038E1 -3.4739E2
+low/inverted-v/21@9x 3.3737E1 -3.4542E2
+low/inverted-v/21@27x 3.3597E1 -3.4448E2
+low/inverted-v/41@3x 3.3779E1 -3.4528E2
+low/inverted-v/41@9x 3.3586E1 -3.4397E2

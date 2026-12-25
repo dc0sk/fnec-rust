@@ -20,7 +20,7 @@
 //!
 //! - at 641, |ΔX| ≤ 0.20 Ω and |ΔR| ≤ 0.06 Ω (measured 0.129–0.153 and
 //!   0.000–0.039);
-//! - fnec approaches from below, ΔX(161) < ΔX(641) < 0, as at all nine meshes
+//! - the pulse basis approaches from below, ΔX(161) < ΔX(641) < 0, as at all nine meshes
 //!   measured on this wire;
 //! - |ΔX(641)| ≤ 0.45·|ΔX(161)| (measured 0.365–0.37 over the two halvings): the
 //!   gap is still contracting.
@@ -53,10 +53,11 @@ const NEC2C_161: [(f64, f64); 3] = [(63.540, -66.859), (70.730, -10.408), (78.72
 const NEC2C_641: [(f64, f64); 3] = [(63.495, -66.704), (70.739, -10.289), (78.805, 46.193)];
 
 /// `(R, X)` at 28, 29 and 30 MHz from fnec's JSON records.
-fn fnec(segments: u32, solver: &str) -> Vec<(f64, f64)> {
+fn fnec(segments: u32, args: &[&str]) -> Vec<(f64, f64)> {
     let deck = common::TempDeck::new(
         &format!(
-            "fnec-shared-limit-{solver}-{segments}-{}.nec",
+            "fnec-shared-limit-{}-{segments}-{}.nec",
+            args.concat(),
             std::process::id()
         ),
         &format!(
@@ -66,20 +67,14 @@ fn fnec(segments: u32, solver: &str) -> Vec<(f64, f64)> {
         ),
     );
     let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
-        .args([
-            "--solver",
-            solver,
-            "--exec",
-            "cpu",
-            "--output-format",
-            "json",
-        ])
+        .args(args)
+        .args(["--exec", "cpu", "--output-format", "json"])
         .arg(&*deck)
         .output()
         .expect("run fnec");
     assert!(
         out.status.success(),
-        "{solver} {segments}: {}",
+        "{args:?} {segments}: {}",
         String::from_utf8_lossy(&out.stderr)
     );
     let recs: Vec<serde_json::Value> = serde_json::from_slice(&out.stdout).expect("JSON records");
@@ -105,7 +100,8 @@ fn within_the_bound(what: &str, f: usize, z: (f64, f64), n: (f64, f64), x_bound:
 
 #[test]
 fn hallen_holds_nec2c_s_limit_and_the_gap_still_closes() {
-    let (coarse, fine) = (fnec(161, "hallen"), fnec(641, "hallen"));
+    const PULSE: [&str; 2] = ["--hallen-basis", "pulse"];
+    let (coarse, fine) = (fnec(161, &PULSE), fnec(641, &PULSE));
     for i in 0..3 {
         let f = 28 + i;
         let dx = within_the_bound("Hallén", f, fine[i], NEC2C_641[i], 0.20);
@@ -121,9 +117,21 @@ fn hallen_holds_nec2c_s_limit_and_the_gap_still_closes() {
     }
 }
 
+/// The linear basis is held to the same bound at 641 segments, on both sides. It does
+/// not come from below (ΔX +0.13 Ω at 161 segments, 28 MHz), so the two shape checks
+/// above are the pulse basis's.
+#[test]
+fn the_linear_basis_holds_nec2c_s_limit() {
+    let z = fnec(641, &["--hallen-basis", "linear"]);
+    for i in 0..3 {
+        within_the_bound("the linear basis", 28 + i, z[i], NEC2C_641[i], 0.20);
+    }
+}
+
 #[test]
 fn the_mpie_joins_the_same_limit() {
-    let (coarse, fine) = (fnec(161, "mpie"), fnec(641, "mpie"));
+    const MPIE: [&str; 2] = ["--solver", "mpie"];
+    let (coarse, fine) = (fnec(161, &MPIE), fnec(641, &MPIE));
     for i in 0..3 {
         let f = 28 + i;
         let dx = within_the_bound("the MPIE", f, fine[i], NEC2C_641[i], 0.10);

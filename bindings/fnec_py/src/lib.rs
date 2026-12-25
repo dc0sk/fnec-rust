@@ -50,6 +50,7 @@ const PY_MPIE_REMEDY: &str = "pass solver=\"mpie\"";
 /// choice is stated once rather than defaulted three times.
 fn py_solver_context(
     kind: nec_solver::validate::SolverKind,
+    basis: nec_solver::HallenBasis,
 ) -> nec_solver::validate::SolverContext<'static> {
     nec_solver::validate::SolverContext {
         kind,
@@ -62,8 +63,8 @@ fn py_solver_context(
         // The bindings' loads are the deck's own; the negative-resistance sites
         // describe them with `with_loads` (FND-209).
         loads: nec_solver::validate::RunLoads::NONE,
-        // Set per solve where the basis is known (`solve_structure`).
-        hallen_basis: nec_solver::HallenBasis::Pulse,
+        // The basis the solve is asked for; the MPIE reads none.
+        hallen_basis: basis,
     }
 }
 
@@ -113,10 +114,7 @@ fn solve_structure(
     // the excitation is built, so a deck with two faults names the same one on
     // every frontend (FND-180).
     let mut warnings = Vec::new();
-    let ctx = validate::SolverContext {
-        hallen_basis: basis,
-        ..py_solver_context(solver)
-    };
+    let ctx = py_solver_context(solver, basis);
     for d in validate::diagnose(deck, &segs, &ground, freq_hz, ctx) {
         match d.level {
             nec_model::DiagnosticLevel::Error => return Err(d.message),
@@ -295,7 +293,7 @@ fn solve_at_freq(
         ..
     } = solve_structure(deck, freq_hz, solver, basis)?;
     let loads = || {
-        py_solver_context(solver).with_loads(nec_solver::validate::RunLoads::of_run(
+        py_solver_context(solver, basis).with_loads(nec_solver::validate::RunLoads::of_run(
             deck,
             &segs,
             &[],
@@ -537,7 +535,7 @@ fn sweep_deck_str(
         &z_res,
         &result.deck,
         &segs,
-        py_solver_context(solver).with_loads(nec_solver::validate::RunLoads::of_run(
+        py_solver_context(solver, basis).with_loads(nec_solver::validate::RunLoads::of_run(
             &result.deck,
             &segs,
             &[],

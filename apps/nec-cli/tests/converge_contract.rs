@@ -64,6 +64,9 @@ fn text(out: &Output) -> (String, String) {
     )
 }
 
+/// For the tests of a behaviour that is the pulse basis's.
+const PULSE: &[&str] = &["--hallen-basis", "pulse"];
+
 /// The study as JSON; the run must succeed.
 fn study(deck: &Path, extra: &[&str]) -> Value {
     let mut args = extra.to_vec();
@@ -237,9 +240,16 @@ fn the_worked_example_settles_and_matches_the_main_command() {
         "3x vs the script's deck",
     );
     // Hallén's own series on this deck, measured 2026-10-22 on main 39e0fa5
-    // (79.3315 + j45.0368, 79.5431 + j45.9348, 79.6473 + j46.3620): a settling
-    // series, against nec2c's 27× EK value 79.710 + j46.719.
-    same(z_at(&v, 0, 9), (79.6473, 46.3620), 1e-3, "9x as measured");
+    // (79.3315 + j45.0368, 79.5431 + j45.9348, 79.6473 + j46.3620 in the pulse
+    // basis) and 2026-12-24 in the linear one, the default (FND-504: 79.5957 + j46.3795,
+    // 79.6764 + j46.5551, 79.7178 + j46.6698): a settling series, against nec2c's 27×
+    // EK value 79.710 + j46.719.
+    same(
+        z_at(&v, 0, 9),
+        (79.717753, 46.669773),
+        1e-3,
+        "9x as measured",
+    );
 
     // The verdict, recomputed from the series.
     let row = &v["rows"][0];
@@ -271,9 +281,9 @@ fn the_worked_example_settles_and_matches_the_main_command() {
             tail(values)
         );
     }
-    // The worked example's numbers: R steps 0.2117, 0.1042 (ratio 0.49), tail
-    // 0.101; X tail 0.388; the tolerance max(0.5, 1 % of |Z| = 0.92) holds both.
-    assert!((tail(&r) - 0.101).abs() < 1e-3 && (tail(&x) - 0.388).abs() < 1e-3);
+    // The worked example's numbers: R steps 0.0806, 0.0414 (ratio 0.51), tail
+    // 0.044; X tail 0.215; the tolerance max(0.5, 1 % of |Z| = 0.92) holds both.
+    assert!((tail(&r) - 0.0437).abs() < 1e-3 && (tail(&x) - 0.2154).abs() < 1e-3);
     let sign = |v: &[f64]| (v[2] - v[1]).signum();
     let ex = (
         row["extrapolated"]["z_re"].as_f64().unwrap(),
@@ -368,7 +378,7 @@ fn a_series_that_does_not_settle_is_a_result() {
         "CE\nGW 1 10 0 0 -2.64 0 0 0 .001\nGW 2 10 0 0 0 1.5 0 2.2 .001\nGE 0\nEX 0 1 10 0 1 0\n\
          FR 0 1 0 0 28.4 0\nEN\n",
     );
-    let out = converge(&deck, &[]);
+    let out = converge(&deck, PULSE);
     let (stdout, stderr) = text(&out);
     assert!(
         out.status.success(),
@@ -379,9 +389,9 @@ fn a_series_that_does_not_settle_is_a_result() {
         Some("EX 1 10 -> 1x 10, 3x 30, 9x 90"),
         "{stdout}"
     );
-    // The premise, measured 2026-12-05 (Hallén R 75.152, 75.232, 75.423): the
+    // The premise, measured 2026-12-05 (the pulse basis, R 75.152, 75.232, 75.423): the
     // steps grow.
-    let v = study(&deck, &[]);
+    let v = study(&deck, PULSE);
     let r: Vec<f64> = [1, 3, 9].iter().map(|&f| z_at(&v, 0, f).0).collect();
     assert!(
         (r[1] - r[0]).abs() < (r[2] - r[1]).abs(),
@@ -984,14 +994,14 @@ fn moving_the_neutral_warnings_out_prints_nothing_else() {
     }
     // 2. The Hallén geometry caveats are not printed for the MPIE, which solves
     // what they warn of: a load and the feed either side of a bend (FND-278) are named on
-    // Hallén, never on the MPIE.
+    // the Hallén pulse basis, never on the MPIE.
     let joined = temp_deck(
         "fnd341-joined",
         "CE\nGW 1 10 0 0 -2.64 0 0 0 .001\nGW 2 10 0 0 0 2.64 0 0 .001\nGE 0\n\
          LD 4 2 1 1 0 1000\nEX 0 1 10 0 1 0\nFR 0 1 0 0 28.4 0\nEN\n",
     );
     let bent = joined.path();
-    let hallen = converge(bent, &["--factors", "1,3"]);
+    let hallen = converge(bent, &["--factors", "1,3", "--hallen-basis", "pulse"]);
     let (_, hallen_err) = text(&hallen);
     assert!(
         hallen_err.contains("FND-278"),

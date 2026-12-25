@@ -43,7 +43,9 @@ fn dipole_801() -> String {
 fn run(name: &str, deck: &str, exec: &str, max: Option<&str>) -> (String, String) {
     let file = TempDeck::new(&format!("fnec-devres-{name}.nec"), deck);
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_fnec"));
-    cmd.args(["--solver", "hallen", "--exec", exec]).arg(&file);
+    cmd.args(["--solver", "hallen", "--hallen-basis", "pulse"])
+        .args(["--exec", exec])
+        .arg(&file);
     match max {
         Some(m) => cmd.env(nec_solver::validate::DEVICE_REL_RESIDUAL_MAX_ENV, m),
         None => cmd.env_remove(nec_solver::validate::DEVICE_REL_RESIDUAL_MAX_ENV),
@@ -175,7 +177,8 @@ fn a_residual_bound_that_is_not_unicode_is_refused() {
     let file = TempDeck::new("fnec-devres-not-unicode.nec", &dipole_801());
     let refused = gpu_attempt("bound not unicode", || {
         let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
-            .args(["--solver", "hallen", "--exec", "gpu"])
+            .args(["--solver", "hallen", "--hallen-basis", "pulse"])
+            .args(["--exec", "gpu"])
             .arg(&file)
             .env(
                 nec_solver::validate::DEVICE_REL_RESIDUAL_MAX_ENV,

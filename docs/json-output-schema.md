@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/json-output-schema.md
 status: living
-last_updated: 2026-12-20
+last_updated: 2026-12-24
 ---
 
 # fnec JSON Output Schema (v1)
@@ -237,14 +237,14 @@ not contract) is `null`.
       "freq_mhz": 14.2, "tag": 1, "seg": 26,
       "refs": [{"card": "EX", "tag": 1, "seg": 26, "touches_end": false, "mapped": [26, 77, 230]}],
       "meshes": [
-        {"factor": 1, "segments": 51,  "z_re": 79.33145613209469, "z_im": 45.0368125202649,  "route": "plain", "gsolver": null, "hallen_basis": "pulse"},
-        {"factor": 3, "segments": 153, "z_re": 79.54313114171482, "z_im": 45.93478250751455, "route": "plain", "gsolver": null, "hallen_basis": "pulse"},
-        {"factor": 9, "segments": 459, "z_re": 79.64733213740355, "z_im": 46.36200675862539, "route": "plain", "gsolver": null, "hallen_basis": "pulse"}
+        {"factor": 1, "segments": 51,  "z_re": 79.59571159862072, "z_im": 46.379449550973334, "route": "plain", "gsolver": null, "hallen_basis": "linear"},
+        {"factor": 3, "segments": 153, "z_re": 79.67634979367526, "z_im": 46.55512012647469, "route": "plain", "gsolver": null, "hallen_basis": "linear"},
+        {"factor": 9, "segments": 459, "z_re": 79.71775266127447, "z_im": 46.6697725588205, "route": "plain", "gsolver": null, "hallen_basis": "linear"}
       ],
-      "steps": {"r": [0.2116750096201372, 0.10420099568872843], "x": [0.8979699872496454, 0.42722425111084306]},
-      "tail": {"r": 0.10102765408438183, "x": 0.387726423683216},
+      "steps": {"r": [0.08063819505453296, 0.041402867599217075], "x": [0.175670575501357, 0.11465243234580669]},
+      "tail": {"r": 0.04369015264089626, "x": 0.21543068279379576},
       "class": "settling",
-      "extrapolated": {"z_re": 79.74835979148793, "z_im": 46.74973318230861},
+      "extrapolated": {"z_re": 79.76144281391537, "z_im": 46.88520324161429},
       "settled": true,
       "notes": []
     }
@@ -262,7 +262,7 @@ not contract) is `null`.
 | `rows[]` | `object[]` | One per (frequency, source) feedpoint row of the deck, in the main report's order. |
 | `rows[].freq_mhz`, `tag`, `seg` | `number`, `integer` | The row's frequency and the deck's own feedpoint segment. |
 | `rows[].refs[]` | `object[]` | Every segment reference the refinement mapped (`EX`, `LD`, `NT`, `TL`): the deck's `tag`/`seg`, whether it is a wire's first or last segment (`touches_end`), and its segment at each factor (`mapped`, in `factors` order). |
-| `rows[].meshes[]` | `object[]` | Per factor: the structure's segment count, the impedance, the `route=` the solve took (its `diag:` line): `plain`, `paths`, `graph` (the section graph, FND-363), `unsupported`, `mpie` or `pulse`, and `gsolver`: the `diag:` line's value under `--ground-solver sommerfeld` (`sommerfeld-applied`, `sommerfeld-applied-below-band`, `sommerfeld-declined-…`), `null` without it (FND-481, FND-497). The main command's record carries the same value as `gsolver`, absent rather than `null` (FND-488). Last, `hallen_basis`: the basis the probe answered in (`"pulse"`), `null` for a solver with no Hallén basis (FND-504). |
+| `rows[].meshes[]` | `object[]` | Per factor: the structure's segment count, the impedance, the `route=` the solve took (its `diag:` line): `plain`, `paths`, `graph` (the section graph, FND-363), `unsupported`, `mpie` or `pulse`, and `gsolver`: the `diag:` line's value under `--ground-solver sommerfeld` (`sommerfeld-applied`, `sommerfeld-applied-below-band`, `sommerfeld-declined-…`), `null` without it (FND-481, FND-497). The main command's record carries the same value as `gsolver`, absent rather than `null` (FND-488). Last, `hallen_basis`: the basis the probe answered in (`"linear"`, the default, or `"pulse"`), `null` for a solver with no Hallén basis (FND-504). |
 | `rows[].steps` | `object` | `r`, `x`: the absolute step between consecutive meshes. |
 | `rows[].tail` | `object \| null` | `r`, `x`: the geometric tail of the last two steps (`null` per axis when they do not contract). `null` with two meshes. |
 | `rows[].class` | `string \| null` | `"settling"`, `"diverging"` or `"log-drift"` (four meshes or more); `null` with two. |

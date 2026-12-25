@@ -454,7 +454,7 @@ fn the_pulse_basis_warns_of_the_run_and_no_other_solver_does() {
         ),
     ] {
         fnec(&text, "linear", &[]); // the content guard, and that the remedy solves
-        let (ok, said) = run(&text, &[]);
+        let (ok, said) = run(&text, &["--hallen-basis", "pulse"]);
         assert!(ok && said.len() == 1, "{said:?}");
         assert!(
             said[0].starts_with("warning: ") && said[0].contains(names),
@@ -468,7 +468,10 @@ fn the_pulse_basis_warns_of_the_run_and_no_other_solver_does() {
         assert_eq!(run(&text, &["--solver", "mpie"]), (true, vec![]));
         assert!(!run(&text, &["--solver", "sinusoidal"]).0);
     }
-    assert_eq!(run(&deck(&jog(0.4), FED_1, 3), &[]), (true, vec![]));
+    assert_eq!(
+        run(&deck(&jog(0.4), FED_1, 3), &["--hallen-basis", "pulse"]),
+        (true, vec![])
+    );
 }
 
 /// Runs shorter than their three-piece deck can be written (its pieces fall under NEC's

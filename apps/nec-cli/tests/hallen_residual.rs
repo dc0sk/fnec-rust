@@ -80,21 +80,28 @@ fn assert_tiny_residual(err: &str, what: &str, bound: f64) -> f64 {
 }
 
 /// The 3× U (committed fixture with its provenance): the conductor-path route
-/// with sections and both bends. Its residual is the solve's, ~1e-11, and its
-/// impedance is nec2c's at the same mesh (2.2719 − j448.82) within 1.5 % / 1 %.
+/// with sections and both bends, in both bases. Its residual is the solve's, ~1e-11,
+/// and its impedance is nec2c's within 1.5 % / 1 %: for the pulse basis at the same
+/// mesh (2.2719 − j448.82), for the linear one (2.2108 − j440.43) on three times the
+/// segments with the extended kernel (`EK 0`), 2.2191 − j442.40. nec2c 1.3.1 does not
+/// settle on this 7 mm wire: at nine times, 1.9 radii a segment, it reads
+/// 2.1668 − j438.38, and the linear basis goes the same way (2.1758 − j436.13 at three
+/// times), so the finest mesh well inside its kernel's range is the reference.
 #[test]
 fn the_bent_u_reports_the_residual_of_the_system_it_solved() {
     let deck = root().join("apps/nec-cli/tests/fixtures/fnd302/u-one-segment-negative-r-3x.nec");
-    let out = fnec(&[], &deck);
-    let err = stderr(&out);
-    common::assert_diag_field(&err, "route", "paths");
-    assert_tiny_residual(&err, "3x U", 1e-8);
-    let (r, x) = z_in(&out);
-    let (nr, nx) = (2.2719, -448.82);
-    assert!(
-        ((r - nr) / nr).abs() < 0.015 && ((x - nx) / nx).abs() < 0.01,
-        "3x U: {r} {x:+} against nec2c {nr} {nx:+}"
-    );
+    for (basis, (nr, nx)) in [("pulse", (2.2719, -448.82)), ("linear", (2.2191, -442.40))] {
+        let out = fnec(&["--exec", "cpu", "--hallen-basis", basis], &deck);
+        let err = stderr(&out);
+        common::assert_diag_field(&err, "route", "paths");
+        common::assert_diag_field(&err, "current_basis", basis);
+        assert_tiny_residual(&err, "3x U", 1e-8);
+        let (r, x) = z_in(&out);
+        assert!(
+            ((r - nr) / nr).abs() < 0.015 && ((x - nx) / nx).abs() < 0.01,
+            "3x U, {basis}: {r} {x:+} against nec2c {nr} {nx:+}"
+        );
+    }
 }
 
 /// The corpus split-V: a valid deck that read `rel_res = 0.96` before FND-302,
@@ -185,9 +192,9 @@ fn a_device_solve_is_not_judged_by_the_f64_threshold() {
     }
     text.push_str("GE 0\nEX 0 2 77 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n");
     let deck = TempDeck::new("fnec-fnd302-yagi3x.nec", &text);
-    let cpu = stderr(&fnec(&["--exec", "cpu"], &deck));
+    let cpu = stderr(&fnec(&["--exec", "cpu", "--hallen-basis", "pulse"], &deck));
     assert_tiny_residual(&cpu, "yagi 3x, cpu", 1e-7);
-    let gpu = stderr(&fnec(&["--exec", "gpu"], &deck));
+    let gpu = stderr(&fnec(&["--exec", "gpu", "--hallen-basis", "pulse"], &deck));
     if common::diag_field(&gpu, "solve_exec") != Some("gpu") {
         eprintln!("no GPU-resident solve on this host; the device half is dormant");
         return;
@@ -220,18 +227,20 @@ fn a_loaded_bent_path_reports_a_tiny_residual() {
 /// source, a plane wave, and the MPIE.
 #[test]
 fn routes_without_a_residual_print_not_computed() {
+    // The routes on which the pulse basis computes none; linear always has one.
+    const PULSE: &[&str] = &["--hallen-basis", "pulse"];
     for (what, deck, args) in [
         (
             "PEC-contact monopole",
             "corpus/monopole-pec-26seg.nec",
-            &[][..],
+            PULSE,
         ),
         (
             "current source",
             "corpus/dipole-ex4-freesp-51seg.nec",
-            &[][..],
+            PULSE,
         ),
-        ("plane wave", "corpus/dipole-ex1-freesp-51seg.nec", &[][..]),
+        ("plane wave", "corpus/dipole-ex1-freesp-51seg.nec", PULSE),
         (
             "mpie",
             "corpus/dipole-freesp-51seg.nec",
@@ -251,7 +260,7 @@ fn routes_without_a_residual_print_not_computed() {
          GW 3 9 1.8 1.8 0 0 1.8 0 .001\nGW 4 9 0 1.8 0 0 0 0 .001\nGE 0\n\
          EX 0 1 5 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n",
     );
-    let err = stderr(&fnec(&[], &deck));
+    let err = stderr(&fnec(PULSE, &deck));
     common::assert_diag_field_not_computed(&err, "rel_res");
     assert!(!err.contains(FND302), "loop: no FND-302 caveat:\n{err}");
 }
@@ -451,7 +460,15 @@ fn a_device_point_is_not_judged_and_its_cpu_fallback_is() {
     let path = deck.path().display().to_string();
     let attempt = nec_accel::gpu_test::gpu_attempt("FND-302 device exclusion", || {
         let out = run_raw(
-            &["--exec", "gpu", "--hallen-residual-caveat", "1e-30", &path],
+            &[
+                "--exec",
+                "gpu",
+                "--hallen-basis",
+                "pulse",
+                "--hallen-residual-caveat",
+                "1e-30",
+                &path,
+            ],
             None,
         );
         if common::diag_field(&stderr(&out), "solve_exec") == Some("gpu") {

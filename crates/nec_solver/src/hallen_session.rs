@@ -170,7 +170,7 @@ pub fn gpu_resident_class(
 /// span (FND-227), which needs the frequency's right-hand side.
 ///
 /// `basis` is the Hallén basis the run asks for: the device solves
-/// [`crate::GPU_RESIDENT_BASIS`] only, and any other is declined first, so the
+/// [`crate::PULSE_ROUTE_BASIS`] only, and any other is declined first, so the
 /// CPU answers in the basis asked for — or the session refuses it (FND-504).
 pub fn gpu_resident_decline(
     deck: &NecDeck,
@@ -180,7 +180,7 @@ pub fn gpu_resident_decline(
     laplace: &[crate::loads::LaplaceLoad],
     basis: HallenBasis,
 ) -> Option<&'static str> {
-    if basis != crate::GPU_RESIDENT_BASIS {
+    if basis != crate::PULSE_ROUTE_BASIS {
         return Some("the device solves the pulse basis only");
     }
     if let Err(why) = gpu_resident_class(deck, segs, ground) {
@@ -2131,7 +2131,8 @@ impl std::fmt::Display for HallenSessionError {
             Self::BasisUnimplemented { route } => write!(
                 f,
                 "the linear Hallén basis is not implemented for this deck's route ({route}) \
-                 yet (FND-504, FND-505); solve it in the pulse basis"
+                 yet (FND-504, FND-505); solve it in the pulse basis: \
+                 `fnec --hallen-basis pulse`, or in Python `hallen_basis=\"pulse\"`"
             ),
         }
     }

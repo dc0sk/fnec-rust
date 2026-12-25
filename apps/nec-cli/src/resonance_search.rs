@@ -227,8 +227,13 @@ where
     })
 }
 
-/// Emit the structured resonance result to stdout.
-pub fn print_result(var_name: &str, result: &ResonanceResult) {
+/// Emit the structured resonance result to stdout. `hallen_basis` is the basis the
+/// search's solves answered in: the value it finds moves with it (FND-504).
+pub fn print_result(
+    var_name: &str,
+    result: &ResonanceResult,
+    hallen_basis: Option<nec_solver::ConfirmedBasis>,
+) {
     println!("RESONANCE_SEARCH_RESULT");
     println!("VAR {var_name}");
     println!("CONVERGED_VALUE {:.6}", result.converged_value);
@@ -236,4 +241,7 @@ pub fn print_result(var_name: &str, result: &ResonanceResult) {
     println!("Z_IM {:.6}", result.final_z_im);
     println!("ITERATIONS {}", result.iterations);
     println!("CONVERGED {}", result.converged);
+    if let Some(b) = hallen_basis {
+        println!("HALLEN_BASIS {}", b.label());
+    }
 }

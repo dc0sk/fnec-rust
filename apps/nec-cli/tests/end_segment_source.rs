@@ -116,24 +116,44 @@ fn a_source_at_a_free_wire_end_solves_on_every_hallen_route() {
 /// N-segment wire against the uniform 3N one, at 11 / 21 / 41 / 81 segments:
 /// 0.5 λ, 1 mm 3.40 / 1.97 / 1.44 / 1.23 %; the worst 0.5 λ (5 mm) 3.55 / 2.29 /
 /// 1.76 / 1.11 %; 1 λ 6.5 / 2.9–3.1 / 1.5–2.1 / 1.0–1.6 %; 0.3 λ 0.2–0.9 %.
+///
+/// Those are the pulse basis's figures, and its difference closes because its first step
+/// has the opposite sign to all the later ones. With the gap held where 41 segments put it
+/// and the mesh made 3, 9 and 27 times finer, the steps are, in % of |Z|: pulse 1.44, 6.19,
+/// 4.70; linear 0.89, 2.61, 3.79; nec2c 37.4, 11.4, 6.3; the MPIE 17.8 from 3 to 9 times.
+/// All move the same way and none settles: the feed is singular. So the linear basis is held
+/// to the two bounds and to moving less than pulse does, here 0.53 against 1.97 % at 21 and
+/// 0.89 against 1.44 % at 41 — on these two meshes, not as a law: at 161 segments its first
+/// step is 2.69 % where pulse's is 1.18 %.
 #[test]
 fn an_end_fed_wire_agrees_with_the_mesh_three_times_finer() {
-    let err = |n: usize| {
-        let (ok, split, e) = run(&["--exec", "cpu"], &wire(n, "EX 0 1 1 0 1 0"));
+    let err = |basis: &str, n: usize| {
+        let args = ["--exec", "cpu", "--hallen-basis", basis];
+        let (ok, split, e) = run(&args, &wire(n, "EX 0 1 1 0 1 0"));
         assert!(ok, "{e}");
-        let (ok, fine, e) = run(&["--exec", "cpu"], &wire(3 * n, "EX 0 1 2 0 1 0"));
+        let (ok, fine, e) = run(&args, &wire(3 * n, "EX 0 1 2 0 1 0"));
         assert!(ok, "{e}");
         rel(z_at(&split, 1, 1), z_at(&fine, 1, 2))
     };
-    let (e21, e41) = (err(21), err(41));
-    println!(
-        "end-fed vs 3N: {:.3} % at 21, {:.3} % at 41",
-        e21 * 100.0,
-        e41 * 100.0
+    let bases = ["pulse", "linear"].map(|basis| (basis, err(basis, 21), err(basis, 41)));
+    for (basis, e21, e41) in bases {
+        println!(
+            "{basis}, end-fed vs 3N: {:.3} % at 21, {:.3} % at 41",
+            e21 * 100.0,
+            e41 * 100.0
+        );
+        assert!(e21 < 0.025, "{basis}, h = λ/42: {:.3} %", e21 * 100.0);
+        assert!(e41 < 0.02, "{basis}, h = λ/82: {:.3} %", e41 * 100.0);
+    }
+    let [(_, p21, p41), (_, l21, l41)] = bases;
+    assert!(
+        p41 < p21,
+        "pulse must close with the mesh: {p21:.4} -> {p41:.4}"
     );
-    assert!(e21 < 0.025, "h = λ/42: {:.3} %", e21 * 100.0);
-    assert!(e41 < 0.02, "h = λ/82: {:.3} %", e41 * 100.0);
-    assert!(e41 < e21, "must close with the mesh: {e21:.4} -> {e41:.4}");
+    assert!(
+        l21 < p21 && l41 < p41,
+        "linear must move less than pulse: {l21:.4} / {p21:.4}, {l41:.4} / {p41:.4}"
+    );
 }
 
 /// The device and the hybrid lane solve the refined mesh too, within the f32
@@ -141,11 +161,11 @@ fn an_end_fed_wire_agrees_with_the_mesh_three_times_finer() {
 #[test]
 fn an_end_fed_wire_solves_alike_on_every_exec() {
     let deck = wire(201, "EX 0 1 1 0 1 0");
-    let (ok, cpu, e) = run(&["--exec", "cpu"], &deck);
+    let (ok, cpu, e) = run(&["--exec", "cpu", "--hallen-basis", "pulse"], &deck);
     assert!(ok, "{e}");
     let z_cpu = z_at(&cpu, 1, 1);
     for exec in ["gpu", "hybrid"] {
-        let (ok, out, e) = run(&["--exec", exec], &deck);
+        let (ok, out, e) = run(&["--exec", exec, "--hallen-basis", "pulse"], &deck);
         assert!(ok, "--exec {exec}: {e}");
         let z = z_at(&out, 1, 1);
         assert!(
@@ -159,17 +179,20 @@ fn an_end_fed_wire_solves_alike_on_every_exec() {
 #[test]
 fn the_worker_solves_an_end_fed_wire_as_the_cli_does() {
     let deck = wire(21, "EX 0 1 1 0 1 0");
-    let (ok, out, e) = run(&["--exec", "cpu"], &deck);
-    assert!(ok, "{e}");
-    let cli = z_at(&out, 1, 1);
-    let r = nec_worker::solve::solve_deck_at_frequency_with_exec(&deck, 29.98e6, "hallen", "cpu")
-        .expect("the worker solves it");
-    assert!(
-        rel((r.impedance_re, r.impedance_im), cli) < 1e-6,
-        "worker {} + j{} against the CLI's {cli:?}",
-        r.impedance_re,
-        r.impedance_im
-    );
+    for (wire_name, basis) in [("hallen", "pulse"), ("hallen-linear", "linear")] {
+        let (ok, out, e) = run(&["--exec", "cpu", "--hallen-basis", basis], &deck);
+        assert!(ok, "{e}");
+        let cli = z_at(&out, 1, 1);
+        let r =
+            nec_worker::solve::solve_deck_at_frequency_with_exec(&deck, 29.98e6, wire_name, "cpu")
+                .expect("the worker solves it");
+        assert!(
+            rel((r.impedance_re, r.impedance_im), cli) < 1e-6,
+            "{basis}: worker {} + j{} against the CLI's {cli:?}",
+            r.impedance_re,
+            r.impedance_im
+        );
+    }
 }
 
 /// FND-230: a lumped load on a free-end segment is seen. It did nothing — 1000 Ω

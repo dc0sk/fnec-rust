@@ -348,8 +348,10 @@ fn a_delta_loop_on_one_tag_is_the_loop() {
 
 /// A folded dipole on one tag is the one on four, and now says what the four-tag
 /// deck says: the two long wires run 0.1 m apart (FND-342). Before: 79.857 +
-/// j151.704 and one warning fewer, against 345.808 + j195.248 (nec2c 345.28 +
-/// j221.1; the close-parallel caveat says why 26 Ω of X is not closer).
+/// j151.704 and one warning fewer, against 345.808 + j195.248. The linear basis (FND-504)
+/// reads 354.764 + j212.151 and is held to nec2c on nine times the pieces,
+/// 354.68 + j211.96; it was nec2c on the deck's own mesh, 345.28 + j221.1, which moves
+/// 13 Ω under its own refinement.
 #[test]
 fn a_folded_dipole_on_one_tag_is_solved_and_cautioned_as_on_four() {
     let four = solve(&folded([1, 2, 3, 4]), HALLEN);
@@ -364,7 +366,7 @@ fn a_folded_dipole_on_one_tag_is_solved_and_cautioned_as_on_four() {
     );
     assert_eq!(warnings(&one.stderr), warnings(&four.stderr));
     assert_eq!(warnings(&zero.stderr), warnings(&four.stderr));
-    let nec2c = (345.28, 221.1);
+    let nec2c = (354.68, 211.96);
     assert!(
         (one.z.0 - nec2c.0).abs() < 3.0 && (one.z.1 - nec2c.1).abs() < 30.0,
         "{:?} vs nec2c {nec2c:?}",
@@ -458,7 +460,8 @@ fn a_loop_on_the_ground_is_one_answer_on_every_numbering() {
 // ---------------------------------------------------------------------------
 
 /// A straight uniform conductor split across two cards does not move with the tag:
-/// 80.902 + j39.846 before and after, one tag or two.
+/// one tag or two (80.902 + j39.846 in the pulse basis before and after FND-335,
+/// 81.765 + j43.164 in the linear one, the default since FND-504).
 #[test]
 fn a_straight_uniform_split_does_not_move() {
     let split = |a: u32, b: u32, ex: &str| {
@@ -471,7 +474,7 @@ fn a_straight_uniform_split_does_not_move() {
     let two = solve(&split(1, 2, "2 1"), HALLEN);
     assert!(dist(one.z, two.z) < 1e-6, "{:?} vs {:?}", one.z, two.z);
     assert!(
-        (one.z.0 - 80.902).abs() < 1e-3 && (one.z.1 - 39.846).abs() < 1e-3,
+        (one.z.0 - 81.765).abs() < 1e-3 && (one.z.1 - 43.164).abs() < 1e-3,
         "{:?}",
         one.z
     );

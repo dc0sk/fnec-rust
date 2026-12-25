@@ -39,9 +39,11 @@
 //! can never read as a green gate. `HALLEN_GATE_REPORT=<path>` also writes both
 //! reports there; `HALLEN_GATE_VALUES=<path>` writes both passes' Z at full precision.
 //!
-//! **The linear pass** (PR 6; FND-504/505). Every row is solved a second time with
-//! `--hallen-basis linear`, subject `linear`, judged as a fix and always enforced: no
-//! red pair, no failure. A row's class says what the pass must see (`linear_expect`):
+//! **The linear pass** (PR 6; FND-504/505) judges the default. Every row is solved a second
+//! time naming no basis, and must say `linear` (until PR 11 made that the default the pass
+//! named it): subject `linear`, judged as a fix and always enforced, no red pair, no failure.
+//! The first pass, above, names `--hallen-basis pulse` and goes on being reported. That an
+//! explicit `linear` is the default bit for bit is `hallen_basis_routes.rs`'s. A row's class says what the pass must see (`linear_expect`):
 //! the classes of separate conductors (several since PR 9c), straight or bent, in free
 //! space, standing on perfect ground (PR 9b) or over a ground (PR 9d), under either
 //! ground solver, driven or receiving a plane wave (PR 9e), solve, labelled linear, and
@@ -807,7 +809,12 @@ fn solve_all(g: &Gate) -> BTreeMap<String, Obs> {
     let dir = data_dir();
     let mut out = BTreeMap::new();
     for row in &g.rows {
-        let run = run_fnec(&row.id, &row_args(g, row, &[]), &dir.join(&row.deck), &[]);
+        let run = run_fnec(
+            &row.id,
+            &row_args(g, row, &["--hallen-basis", "pulse"]),
+            &dir.join(&row.deck),
+            &[],
+        );
         assert!(run.ok, "{}: fnec exited non-zero:\n{}", row.id, run.stderr);
         assert!(
             !run.stderr.lines().any(|l| l.starts_with("error:")),
@@ -894,7 +901,7 @@ fn linear_outcome(id: &str, expect: Expect, json_out: bool, run: &Run) -> Result
     }
 }
 
-/// The linear pass: every row with `--hallen-basis linear`. Returns the solved rows'
+/// The linear pass: every row in the default basis, none named. Returns the solved rows'
 /// observations and every row whose outcome is not `linear_expect`'s. `defer` skips
 /// the registered rows; `one_run` is `HALLEN_GATE_ONE_RUN` ([`linear_pass_rows`]).
 fn solve_linear(
@@ -907,7 +914,7 @@ fn solve_linear(
     let mut errs = Vec::new();
     for row in linear_pass_rows(g, defer, one_run) {
         let expect = linear_expect(row);
-        let args = row_args(g, row, &["--hallen-basis", "linear"]);
+        let args = row_args(g, row, &[]);
         let run = run_fnec(&row.id, &args, &dir.join(&row.deck), &[]);
         let json_out = g.refs[&row.id].observe.is_none();
         match linear_outcome(&row.id, expect, json_out, &run) {
@@ -3533,7 +3540,7 @@ fn the_linear_outcome_table_and_its_checker() {
     )
     .is_err());
     let refusal = "error: the linear Hallén basis is not implemented for this deck's route \
-                   (tapered-wire) yet (FND-504, FND-505); solve it in the pulse basis\n";
+                   (tapered-wire) yet (FND-504, FND-505); solve it in the pulse basis: `fnec --hallen-basis pulse`\n";
     assert!(linear_outcome(
         "r",
         Expect::Refuse("tapered-wire"),

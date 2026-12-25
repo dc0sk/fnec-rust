@@ -3,7 +3,8 @@
 
 //! Minimal Hallén solve path used by the distributed worker.
 //!
-//! Only `basis = "hallen"` is supported.  Other basis values return
+//! Two `basis` values are supported: `"hallen-linear"`, the linear Hallén basis and a
+//! task's default, and `"hallen"`, the pulse one (FND-504).  Others return
 //! [`SolveError::UnsupportedConfig`].  This is sufficient for PH6-CHK-006;
 //! additional bases are added in subsequent milestones.
 
@@ -132,7 +133,7 @@ mod tests {
     /// other three frontends handle.
     #[test]
     fn a_type_5_voltage_source_is_a_feedpoint_here_as_it_is_everywhere_else() {
-        let r = solve_deck_at_frequency(DIPOLE_EX5, 14.2e6, "hallen")
+        let r = solve_deck_at_frequency(DIPOLE_EX5, 14.2e6, "hallen-linear")
             .expect("EX 5 is a voltage source fnec models as a delta gap");
         // The corpus reference for this deck, which the CLI already matches.
         let (re, im) = corpus_z("dipole-ex5-freesp-51seg");
@@ -176,8 +177,12 @@ mod tests {
             r.exec_used, "cpu",
             "a current source must not go to the GPU"
         );
-        // ...and the answer is the same one the CPU path gives.
-        let (re, _) = corpus_z("dipole-ex4-freesp-51seg");
+        // ...and the answer is the one the CPU path gives in the pulse basis, the only
+        // one the resident path solves (79.33 ohm; the corpus pins the linear basis's).
+        let re = solve_deck_at_frequency(DIPOLE_EX4, 14.2e6, "hallen")
+            .expect("the CPU path solves")
+            .impedance_re;
+        assert!((re - 79.331456).abs() < 0.05, "{re}");
         assert!(
             (r.impedance_re - re).abs() < 0.05,
             "{} against {re}",
@@ -187,7 +192,7 @@ mod tests {
 
     #[test]
     fn a_current_source_deck_is_priced_and_agrees_with_the_cli() {
-        let r = solve_deck_at_frequency(DIPOLE_EX4, 14.2e6, "hallen")
+        let r = solve_deck_at_frequency(DIPOLE_EX4, 14.2e6, "hallen-linear")
             .expect("the worker prices a current source now");
         let (re, im) = corpus_z("dipole-ex4-freesp-51seg");
         assert!(
@@ -354,7 +359,8 @@ mod tests {
             Err(SolveError::UnsupportedConfig(m)) => assert_eq!(
                 m,
                 "the linear Hallén basis is not implemented for this deck's route \
-                 (one-segment-section) yet (FND-504, FND-505); solve it in the pulse basis"
+                 (one-segment-section) yet (FND-504, FND-505); solve it in the pulse basis: \
+                 `fnec --hallen-basis pulse`, or in Python `hallen_basis=\"pulse\"`"
             ),
             other => panic!("expected the session's refusal, got {other:?}"),
         }
@@ -498,7 +504,7 @@ impl std::error::Error for SolveError {}
 
 /// Run a Hallén solve on `deck_str` at `freq_hz` and return the feedpoint result.
 ///
-/// The `basis` parameter must be `"hallen"`; any other value returns
+/// The `basis` parameter must be `"hallen-linear"` or `"hallen"`; any other value returns
 /// [`SolveError::UnsupportedConfig`]. Always uses the CPU solve; the GPU-capable
 /// variant is [`solve_deck_at_frequency_with_exec`].
 pub fn solve_deck_at_frequency(
@@ -761,7 +767,7 @@ fn solve_inner(
                 let (_, rel) = nec_solver::ResidualInputs::plain(
                     h,
                     hallen_rhs.rhs.clone(),
-                    nec_solver::GPU_RESIDENT_BASIS,
+                    nec_solver::PULSE_ROUTE_BASIS,
                 )
                 .residual(&z_mat, currents)
                 .map_err(|e| SolveError::UnsupportedConfig(e.to_string()))?;
@@ -791,7 +797,7 @@ fn solve_inner(
         // breaks this arm's build.
         const _: () =
             assert!(!nec_solver::validate::ResidualKind::DeviceSolveF64.judged_by_hallen_caveat());
-        (x, "gpu", nec_solver::GPU_RESIDENT_BASIS)
+        (x, "gpu", nec_solver::PULSE_ROUTE_BASIS)
     } else {
         // One call for every Hallén route: plane-wave, current-source, and
         // delta-gap on either the merged-conductor or the conductor-path basis.

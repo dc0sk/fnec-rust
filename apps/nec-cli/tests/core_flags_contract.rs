@@ -549,7 +549,7 @@ fn the_hallen_basis_is_printed_before_the_build_line_and_on_the_diag_line() {
     );
     assert_eq!(
         sections[n - 2],
-        "HALLEN_BASIS pulse",
+        "HALLEN_BASIS linear",
         "the section before FNEC_BUILD:\n{stdout}"
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -557,7 +557,7 @@ fn the_hallen_basis_is_printed_before_the_build_line_and_on_the_diag_line() {
         .lines()
         .find(|l| l.starts_with("diag:"))
         .unwrap_or_else(|| panic!("no diag line in\n{stderr}"));
-    assert!(diag.ends_with(" current_basis=pulse"), "{diag}");
+    assert!(diag.ends_with(" current_basis=linear"), "{diag}");
 
     let mpie = run_fnec(&["--solver", "mpie", deck.to_str().unwrap()]);
     assert_eq!(mpie.status.code(), Some(0));

@@ -237,6 +237,13 @@ fn corpus_validation_cases_with_references() {
                 stderr
             );
         }
+        // A case that names no solver of its own is the default Hallén basis's.
+        if output.status.success() && !cli_args.contains(&"--solver") {
+            assert!(
+                stderr.contains(" current_basis=linear"),
+                "Case '{case_name}' was not solved in the linear basis:\n{stderr}"
+            );
+        }
         // Forbidden in every case, not per case: no corpus deck may print the
         // FND-302 residual caveat. The "warnings are not acceptable" at the top of
         // this file is a comment; this is the assertion for that one warning.

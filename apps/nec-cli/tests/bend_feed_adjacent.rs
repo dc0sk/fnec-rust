@@ -10,6 +10,9 @@
 // rad, a 1 % step no correct scheme makes. The row now takes the gap segment's
 // current from the other section's quadratic extrapolation — on the conductor
 // paths and on the section graph alike, for a feed, a port or a load step.
+//
+// That row is the pulse basis's, which the tests name; what the linear basis does at the
+// same joins has tests of its own at the end.
 
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -33,8 +36,17 @@ fn deck_with(t: f64, cards: &str, r2: &str) -> String {
     )
 }
 
+/// The feedpoint impedance in the pulse basis.
 fn z_in(text: &str) -> (f64, f64) {
-    let lines = run(text);
+    z_of(&run(text))
+}
+
+/// The same in the linear basis.
+fn linear(text: &str) -> (f64, f64) {
+    z_of(&run_in("linear", text))
+}
+
+fn z_of(lines: &[String]) -> (f64, f64) {
     let at = lines
         .iter()
         .position(|l| l == "FEEDPOINTS")
@@ -67,6 +79,10 @@ fn rel((a, b): (f64, f64), (c, d): (f64, f64)) -> f64 {
 }
 
 fn run(text: &str) -> Vec<String> {
+    run_in("pulse", text)
+}
+
+fn run_in(basis: &str, text: &str) -> Vec<String> {
     static RUN: AtomicUsize = AtomicUsize::new(0);
     let name = format!(
         "fnec-270-{}-{}.nec",
@@ -75,7 +91,7 @@ fn run(text: &str) -> Vec<String> {
     );
     let deck = common::TempDeck::new(&name, text);
     let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
-        .args(["--solver", "hallen"])
+        .args(["--solver", "hallen", "--hallen-basis", basis])
         .arg(&deck)
         .output()
         .expect("run fnec");
@@ -242,4 +258,140 @@ fn a_receive_load_beside_a_node_is_marked_on_both_bases() {
         (path - graph).abs() / graph < 1e-3,
         "path {path:e} vs graph {graph:e}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// The linear basis at the same joins (FND-504).
+// ---------------------------------------------------------------------------
+
+/// The straight pair of [`deck`] in `n` pieces a half, the upper half's radius changed by
+/// the fraction `step`: any step but zero sends the solve to the section graph, which has
+/// a node at the join; zero is one path with none.
+fn stepped(n: u32, cards: &str, step: f64) -> String {
+    format!(
+        "CE\nGW 1 {n} 0 0 -2.64 0 0 0 .001\nGW 2 {n} 0 0 0 0 0 2.64 {:.9}\nGE 0\n\
+         {cards}FR 0 1 0 0 28.4 0\nEN\n",
+        0.001 * (1.0 + step)
+    )
+}
+
+/// What sits beside the join, at 10 pieces a half and, held in place, at 30.
+const BESIDE: [(&str, &str, &str); 3] = [
+    (
+        "load, fed far",
+        "LD 4 2 1 1 0 1000\nEX 0 1 5 0 1 0\n",
+        "LD 4 2 2 2 0 1000\nEX 0 1 14 0 1 0\n",
+    ),
+    ("feed", "EX 0 1 10 0 1 0\n", "EX 0 1 29 0 1 0\n"),
+    (
+        "feed and 50 ohm",
+        "LD 4 2 1 1 50 0\nEX 0 1 10 0 1 0\n",
+        "LD 4 2 2 2 50 0\nEX 0 1 29 0 1 0\n",
+    ),
+];
+
+/// The graph's value at a step of zero: the mean of the two steps of `step` either way,
+/// whose own effect on Z is linear.
+fn graph_at_zero(n: u32, cards: &str, step: f64) -> (f64, f64) {
+    let (up, down) = (
+        linear(&stepped(n, cards, step)),
+        linear(&stepped(n, cards, -step)),
+    );
+    ((up.0 + down.0) / 2.0, (up.1 + down.1) / 2.0)
+}
+
+/// In the linear basis a bend is one more point of the same current, so a vanishing one
+/// changes nothing: measured 9e-9 of |Z| and less. (The pulse basis steps by 0.1 %, and
+/// by 0.7 % beside a load.)
+#[test]
+fn a_vanishing_bend_is_the_straight_join_in_the_linear_basis() {
+    let port = "NT 1 10 1 10 0.002 0.004 0 0 0.002 0.004\nEX 0 1 5 0 1 0\n";
+    let source = "EX 4 1 10 0 1 0\n";
+    let cards = BESIDE.map(|(_, cards, _)| cards);
+    for cards in cards.into_iter().chain([port, source]) {
+        let (s, b) = (
+            linear(&deck_with(0.0, cards, ".001")),
+            linear(&deck_with(2e-4, cards, ".001")),
+        );
+        assert!(rel(b, s) < 1e-6, "{cards}: {b:?} vs {s:?}");
+    }
+}
+
+/// A closed node is one more knot of the linear basis's current, at the node, and the path
+/// has none there: that is the whole difference between the two routes. It is 8.1e-4,
+/// 5.2e-4 and 3.5e-4 of |Z| here, 6.8e-7, 3.3e-6 and 2.2e-6 with the mesh three times finer
+/// and the feed and load held in place, and it goes where only the path's piece beyond the
+/// node is cut to put a knot beside it: 3.4e-5 (load) and 7.7e-6 (feed) with the knot a
+/// thirtieth of a piece from the node. Nothing else on the wire may move for that.
+#[test]
+fn the_linear_basis_reads_a_node_as_one_more_knot() {
+    for (what, coarse, fine) in BESIDE {
+        let (path, graph) = (
+            linear(&stepped(10, coarse, 0.0)),
+            graph_at_zero(10, coarse, 0.002),
+        );
+        assert!(rel(path, graph) < 1.5e-3, "{what}: {path:?} vs {graph:?}");
+        let (path, graph) = (
+            linear(&stepped(30, fine, 0.0)),
+            graph_at_zero(30, fine, 0.002),
+        );
+        assert!(rel(path, graph) < 1e-5, "{what}, 3x: {path:?} vs {graph:?}");
+    }
+    // The piece beyond the node in two, the shorter part, h/30, at the node.
+    let (h, near) = (0.264, 0.0088);
+    let below = format!(
+        "GW 1 9 0 0 -2.64 0 0 {:.9} .001\nGW 5 1 0 0 {:.9} 0 0 {:.9} .001\n\
+         GW 6 1 0 0 {:.9} 0 0 0 .001\n",
+        -h, -h, -near, -near
+    );
+    let above = format!(
+        "GW 2 1 0 0 0 0 0 {near:.9} .001\nGW 3 1 0 0 {near:.9} 0 0 {h:.9} .001\n\
+         GW 4 9 0 0 {h:.9} 0 0 2.64 .001\n"
+    );
+    let whole = [
+        "GW 1 10 0 0 -2.64 0 0 0 .001\n",
+        "GW 2 10 0 0 0 0 0 2.64 0.001000000\n",
+    ];
+    for ((what, cards, _), uncut, cut) in
+        [(BESIDE[0], whole[0], &below), (BESIDE[1], whole[1], &above)]
+    {
+        let text = stepped(10, cards, 0.0);
+        assert!(text.contains(uncut), "{text}");
+        let path = linear(&text.replace(uncut, cut));
+        let graph = graph_at_zero(10, cards, 0.002);
+        assert!(rel(path, graph) < 1e-4, "{what}: {path:?} vs {graph:?}");
+    }
+}
+
+/// The graph's own effect of a radius step is linear in the step, so its intercept is what
+/// [`the_linear_basis_reads_a_node_as_one_more_knot`] compares: the intercept read at 0.2,
+/// 0.5 and 1 % is one value (within 6e-7), and Z moves by the same amount per step.
+#[test]
+fn the_linear_basis_effect_of_a_radius_step_is_linear_in_it() {
+    for (what, cards, _) in BESIDE {
+        let zero = graph_at_zero(10, cards, 0.002);
+        let slope = |step: f64| {
+            assert!(
+                rel(graph_at_zero(10, cards, step), zero) < 2e-6,
+                "{what} at {step}"
+            );
+            let z = linear(&stepped(10, cards, step));
+            ((z.0 - zero.0) / step, (z.1 - zero.1) / step)
+        };
+        let small = slope(0.002);
+        for step in [0.005, 0.01] {
+            let s = slope(step);
+            assert!(rel(s, small) < 0.01, "{what} at {step}: {s:?} vs {small:?}");
+        }
+    }
+}
+
+/// A real bend fed beside it, in the linear basis: 64.237 + j34.053 Ω, 0.5 % in R from the
+/// converged nec2c value of [`a_real_bend_fed_beside_it_sits_with_the_straight_offset`],
+/// where the pulse basis is 1.3 % low. The band is centred on that reference.
+#[test]
+fn a_real_bend_fed_beside_it_is_near_nec2c_in_the_linear_basis() {
+    let (r, _) = linear(&deck(1.0, 0, 10));
+    let off = (r - 64.565) / 64.565;
+    assert!(off.abs() < 0.009, "{r}: {off:.4} from converged nec2c");
 }

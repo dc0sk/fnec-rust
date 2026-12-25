@@ -15,6 +15,8 @@
 // At a real bend it drops the jump of the tangential vector potential at the
 // corner and the result carries a caveat naming the MPIE: no reference converges
 // there (nec2c's series for a point load beside a gap drifts logarithmically).
+//
+// The row and its caveat are the pulse basis's, which every test here names.
 
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -46,7 +48,7 @@ fn run_with(text: &str, toml: Option<&str>) -> (Vec<String>, String) {
     let deck = common::TempDeck::new(&format!("{stem}.nec"), text);
     let config = toml.map(|t| common::TempDeck::new(&format!("{stem}.toml"), t));
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_fnec"));
-    cmd.args(["--solver", "hallen"]);
+    cmd.args(["--solver", "hallen", "--hallen-basis", "pulse"]);
     if let Some(config) = &config {
         cmd.arg("--loads-config").arg(config);
     }

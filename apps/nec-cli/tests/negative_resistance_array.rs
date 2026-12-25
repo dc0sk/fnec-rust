@@ -149,7 +149,7 @@ fn a_swept_phased_pair_reports_no_aggregate() {
 /// nec2c reads feed 1 at +297.4 Ω), and the caveat must still fire — once, as one line.
 #[test]
 fn a_second_source_does_not_silence_a_wrong_solve() {
-    let o = run("loophole", LOOPHOLE, &["--solver", "hallen"]);
+    let o = run("loophole", LOOPHOLE, &["--hallen-basis", "pulse"]);
     let err = stderr(&o);
     let rows = feed_rows(&o);
     assert!(
@@ -177,7 +177,7 @@ fn a_second_source_does_not_silence_a_wrong_solve() {
     );
     // Swept, it is one aggregate line, still.
     let swept = LOOPHOLE.replace("FR 0 1 0 0 14.2 0", "FR 0 3 0 0 14.2 0.1");
-    let o = run("loophole_sweep", &swept, &["--solver", "hallen"]);
+    let o = run("loophole_sweep", &swept, &["--hallen-basis", "pulse"]);
     let err = stderr(&o);
     assert_eq!(
         err.lines()

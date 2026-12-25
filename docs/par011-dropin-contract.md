@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/par011-dropin-contract.md
 status: living
-last_updated: 2026-12-16
+last_updated: 2026-12-24
 ---
 
 # PAR-011 4nec2 Drop-In Contract
@@ -349,7 +349,8 @@ in two (output format first, kernel mode second).
 3. **P3: Windows build** (in place 2026-10-16: `scripts/build-windows-kernel.sh`, `scripts/par011-wine-e2e.sh`, `docs/4nec2-drop-in.md`; tested under Wine only). An x86_64 Windows build (the observed prefix is win64),
    shipped under the six `nec2dxs*` names and **always running `--exec cpu`**: a
    calibrated default is not implemented. The kernel runs fnec on the deck as
-   `--exec cpu --output-format nec2d --deck-bytes`; `--deck-bytes` (FND-489) reads
+   `--exec cpu --output-format nec2d --deck-bytes`, so in the default Hallén basis,
+   `linear` since FND-504 (`docs/4nec2-drop-in.md` says how to get the old numbers); `--deck-bytes` (FND-489) reads
    the deck as bytes, so a comment reaches the `.out` in 4nec2's code page.
    FND-357 (a device solve with a CPU pattern, the NEC-2D bar on the device lifted) is in place; a default would also need the
    drop-in profile joining the automatic pick, which runs for the native profile

@@ -250,9 +250,17 @@ const SQUARE_LOOP_ONE_SEGMENT_SIDE: &str =
 #[test]
 fn closed_loop_now_solves() {
     let (stdout, stderr, _status) = run(SQUARE_LOOP_FED_MIDWIRE, "square-loop");
+    // The linear basis, the default, says that a loop has no trusted reference
+    // (FND-504), once, and nothing else of the loop or of its resistance.
+    let warned: Vec<&str> = stderr
+        .lines()
+        .filter(|l| l.contains("closed loop"))
+        .collect();
     assert!(
-        !stderr.contains("closed loop") && !stderr.contains("negative resistance"),
-        "a solved loop must not warn; stderr:\n{stderr}"
+        warned.len() == 1
+            && warned[0].contains("the linear basis solves this closed loop")
+            && !stderr.contains("negative resistance"),
+        "a solved loop says only that it has no reference; stderr:\n{stderr}"
     );
     let r = feedpoint_r(&stdout);
     assert!(
@@ -301,7 +309,7 @@ fn closed_loop_the_graph_refuses_is_refused() {
 // ---------------------------------------------------------------------------
 
 /// A single straight wire, badly under-segmented (2 segments over 3.3 λ), which
-/// the Hallén solve returns a negative resistance for (Re Z = −333.6 Ω). There is
+/// the Hallén pulse basis returns a negative resistance for (Re Z = −333.6 Ω). There is
 /// no junction anywhere in it. It was 3 segments over ~1.9 λ until FND-227 refined
 /// the free ends, which that wire then solved to a positive resistance.
 const STRAIGHT_NEGATIVE_R: &str = "\
@@ -324,7 +332,7 @@ const JUNCTION_NEGATIVE_R: &str = include_str!("fixtures/fnd504/coarse-l-negativ
 fn stderr_for(deck: &str, name: &str) -> String {
     let path = common::TempDeck::new(&format!("negr-{name}.nec"), deck);
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_fnec"))
-        .args(["--solver", "hallen"])
+        .args(["--solver", "hallen", "--hallen-basis", "pulse"])
         .arg(&path)
         .output()
         .expect("run fnec");
