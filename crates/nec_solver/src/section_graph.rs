@@ -1425,18 +1425,25 @@ mod corner_parallel_tests {
         assert!(GraphSystem::build(&z, &segs, &twice, &sources, k, &gaps).is_err());
     }
 
-    /// FND-535: a joined gap tilts the segment beside the joint, and the cut there leaves
-    /// it a section by itself, which the graph system refuses by name.
+    /// FND-535: a segment tilted beside a joint is a section by itself, which the graph
+    /// system refuses by name. The deck builder made it where it closed a gap, until it laid
+    /// the wire straight (FND-536); made by hand here, `tilt` off one side of the crossing.
     #[test]
     fn a_section_of_one_segment_is_refused_and_named() {
-        let build = |gap: f64| {
-            let deck = nec_parser::parse(&format!(
-                "GW 1 20 -5 0 0 5 0 0 0.001\nGW 2 20 0 -5 {gap} 0 5 {gap} 0.001\nGE 0\n\
-                 EX 0 1 3 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n"
-            ))
+        let build = |tilt: f64| {
+            let deck = nec_parser::parse(
+                "GW 1 20 -5 0 0 5 0 0 0.001\nGW 2 20 0 -5 0 0 5 0 0.001\nGE 0\n\
+                 EX 0 1 3 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n",
+            )
             .expect("deck parses")
             .deck;
-            let segs = build_geometry(&deck).expect("geometry");
+            let mut segs = build_geometry(&deck).expect("geometry");
+            for s in segs.iter_mut().filter(|s| s.tag == 2) {
+                for p in [&mut s.start, &mut s.end] {
+                    p[2] = if p[1].abs() < 1e-9 { 0.0 } else { tilt };
+                }
+                s.rederive_from_ends();
+            }
             let ground = ground_model_from_deck(&deck);
             let sources = corner_sources(&segs, &ground, F_HZ);
             let z = crate::matrix::assemble_z_matrix_with_ground(&segs, F_HZ, &ground);

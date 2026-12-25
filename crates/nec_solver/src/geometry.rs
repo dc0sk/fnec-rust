@@ -343,7 +343,7 @@ impl Segment {
     /// Recompute `midpoint`, `length` and `direction` from `start` and `end`,
     /// after an operation that moved the ends other than rigidly (the `GS` scale,
     /// the ground-contact snap).
-    fn rederive_from_ends(&mut self) {
+    pub(crate) fn rederive_from_ends(&mut self) {
         let d = [
             self.end[0] - self.start[0],
             self.end[1] - self.start[1],
@@ -1840,7 +1840,8 @@ pub fn geometry_for(
 /// answer however it is written. The deck's own segments, which the MPIE solves and the
 /// reports name, keep the one wire (`Segment::wire`).
 fn build_unnumbered(deck: &NecDeck, tapers_apart: bool) -> Result<Vec<Segment>, GeometryError> {
-    let mut segments = expand_cards(deck, tapers_apart)?;
+    let drawn = expand_cards(deck, tapers_apart)?;
+    let mut segments = drawn.clone();
     if ends_join_ground(deck) {
         snap_ground_contacts(&mut segments);
     }
@@ -1855,6 +1856,19 @@ fn build_unnumbered(deck: &NecDeck, tapers_apart: bool) -> Result<Vec<Segment>, 
     let perfect = matches!(ground_model_from_deck(deck), GroundModel::PerfectConductor);
     if let Some(e) = indistinct_ends(&segments, perfect) {
         return Err(e);
+    }
+    // Wires that cross as drawn are left as they are, to be refused as that later: the
+    // laying would move them past each other, and they would be solved as unconnected.
+    if let Some(laid) = laid_straight(&drawn, &segments) {
+        if crate::validate::segment_intersection_error(&segments).is_none() {
+            segments = laid;
+            if let Some(e) = overlapping_segments(&segments) {
+                return Err(e);
+            }
+            if let Some(e) = indistinct_ends(&segments, perfect) {
+                return Err(e);
+            }
+        }
     }
     Ok(segments)
 }
@@ -2615,7 +2629,7 @@ pub fn joint_change(deck: &NecDeck, fine: &NecDeck, factor: u32) -> Option<Joint
                     (a[0] - b[0]).abs() + (a[1] - b[1]).abs() + (a[2] - b[2]).abs(),
                     band(&own, p, q),
                     band(&finer, fp, fq),
-                    // The snap's anchor: the earliest end of the joint.
+                    // The earliest end of the joint, at most a band off the snap's anchor.
                     point(at(&own, own_group[p])),
                 ),
             });
@@ -2771,7 +2785,8 @@ fn dot(p: [f64; 3], q: [f64; 3]) -> f64 {
 ///
 /// A joined group must be a clique — every pair of its ends joined by that rule —
 /// or it is refused ([`GeometryError::NonTransitiveJunction`]). Each group moves
-/// onto its earliest member (lowest segment, start before end), not nec2c's
+/// onto its earliest member (lowest segment, start before end), the earliest inside a
+/// wire where there is one, so that no wire bends there (FND-536), and not onto nec2c's
 /// centroid: an exactly drawn joint, the usual case, then never moves, and the two
 /// differ by under the band (about 1e-5 of the impedance on a 50 µm gap).
 /// Afterwards every junction is exact to float noise, which is what every
@@ -2885,8 +2900,22 @@ fn snap_junctions(segments: &mut [Segment]) -> Result<(), GeometryError> {
                 band: short,
             });
         }
-        let anchor = point(segments, members[0]);
-        for &p in &members[1..] {
+        // A node inside a wire as drawn (its next segment starts there, straight on).
+        let inside = |&&p: &&usize| {
+            let i = p / 2;
+            if p % 2 == 1 {
+                segments
+                    .get(i + 1)
+                    .is_some_and(|b| goes_on(&segments[i], b))
+            } else {
+                i > 0 && goes_on(&segments[i - 1], &segments[i])
+            }
+        };
+        let anchor = point(
+            segments,
+            *members.iter().find(inside).unwrap_or(&members[0]),
+        );
+        for &p in members {
             if point(segments, p) == anchor {
                 continue;
             }
@@ -2905,6 +2934,103 @@ fn snap_junctions(segments: &mut [Segment]) -> Result<(), GeometryError> {
         }
     }
     Ok(())
+}
+
+/// `snapped` with every wire whose end [`snap_junctions`] or [`snap_ground_contacts`] moved
+/// from where it is `drawn` laid straight again, or `None` where that moves nothing (FND-536).
+///
+/// The snap tilts the one segment beside the joint, by up to [`NEC_SMIN`]; over 4.5e-5 rad
+/// it counts as a straight run of its own, and `pulse` was up to 18 % off the same antenna
+/// drawn closed. Here the end's displacement is spread over the wire: each node between it
+/// and the next stop moves by the share of the way, as drawn, that is left from it to there.
+///
+/// A stop is a node that moved itself, a free end, a node of three ends or more, and a bend
+/// as drawn; a wire written as several cards in line goes on through them. What the snaps
+/// joined stays joined, and no node moves further than a joint did.
+fn laid_straight(drawn: &[Segment], snapped: &[Segment]) -> Option<Vec<Segment>> {
+    let at = |segs: &[Segment], p: usize| {
+        let s = &segs[p / 2];
+        if p % 2 == 0 {
+            s.start
+        } else {
+            s.end
+        }
+    };
+    let ends = 2 * drawn.len();
+    let moved: Vec<bool> = (0..ends)
+        .map(|p| !one_point(at(drawn, p), at(snapped, p), drawn[p / 2].length))
+        .collect();
+    if !moved.contains(&true) {
+        return None;
+    }
+    // Every joint is one point to the bit after the snap; -0.0 is 0.0.
+    let key = |p: usize| at(snapped, p).map(|x| (x + 0.0).to_bits());
+    let mut nodes: std::collections::HashMap<[u64; 3], Vec<usize>> = Default::default();
+    for p in 0..ends {
+        nodes.entry(key(p)).or_default().push(p);
+    }
+    // The direction of a segment, as drawn, going in at its end `p`.
+    let along = |p: usize| {
+        let d = drawn[p / 2].direction;
+        if p % 2 == 0 {
+            d
+        } else {
+            d.map(|x| -x)
+        }
+    };
+    // The end the wire goes on at from its end `q`, unless that is a stop.
+    let next = |q: usize| match nodes[&key(q)][..] {
+        [a, b] if !moved[a] && !moved[b] => {
+            let r = if a == q { b } else { a };
+            dir_aligned(along(q ^ 1), along(r), 1e-6).then_some(r)
+        }
+        _ => None,
+    };
+    let mut shift = vec![[0.0_f64; 3]; ends];
+    let mut laid = false;
+    for p in (0..ends).filter(|&p| moved[p]) {
+        // The inside nodes from `p` to the stop, as the end on each side and the way to it.
+        let (mut way, mut inside, mut q) = (drawn[p / 2].length, Vec::new(), p ^ 1);
+        while let Some(r) = next(q) {
+            inside.push((q, r, way));
+            way += drawn[r / 2].length;
+            q = r ^ 1;
+        }
+        let (from, to) = (at(drawn, p), at(snapped, p));
+        for (q, r, s) in inside {
+            laid = true;
+            for x in 0..3 {
+                let part = (to[x] - from[x]) * (1.0 - s / way);
+                shift[q][x] += part;
+                shift[r][x] += part;
+            }
+        }
+    }
+    laid.then(|| {
+        let mut out = snapped.to_vec();
+        for (i, s) in out.iter_mut().enumerate() {
+            let (a, b) = (shift[2 * i], shift[2 * i + 1]);
+            if (a, b) != ([0.0; 3], [0.0; 3]) {
+                for x in 0..3 {
+                    s.start[x] += a[x];
+                    s.end[x] += b[x];
+                }
+                s.rederive_from_ends();
+            }
+        }
+        out
+    })
+}
+
+/// Whether `b` starts where `a` ends as drawn, in one straight line with it.
+fn goes_on(a: &Segment, b: &Segment) -> bool {
+    one_point(a.end, b.start, a.length) && dir_aligned(a.direction, b.direction, 1e-6)
+}
+
+/// Whether two ends are drawn at one point, on a segment of length `len`. A card's last end
+/// is its start plus its length, which can miss the next card's start by the last digit.
+fn one_point(a: [f64; 3], b: [f64; 3], len: f64) -> bool {
+    dist2(a, b) <= (1e-9 * len) * (1e-9 * len)
 }
 
 /// `(tag, segment number)` for the `i`-th segment as NEC numbers it: the running
@@ -5669,6 +5795,48 @@ mod tests {
         }
     }
 
+    /// A stem drawn first, a gap off a node inside a later wire: the stem moves, the wire is
+    /// not bent (FND-536).
+    #[test]
+    fn a_node_inside_a_wire_does_not_move_to_a_wire_end() {
+        let deck = parsed(
+            "CE\nGW 9 7 .8 0 7 .8 .0002 5 .001\nGW 1 7 0 0 5 2.8 0 5 .001\nGE 0\n\
+             EX 0 1 4 0 1 0\nFR 0 1 0 0 30 0\nEN\n",
+        );
+        let (drawn, segs) = (
+            expand_cards(&deck, false).unwrap(),
+            build_unnumbered(&deck, false).unwrap(),
+        );
+        assert_eq!(drawn[7..], segs[7..]);
+        assert_eq!(segs[6].end, segs[8].end);
+    }
+
+    /// The wire whose end moved is laid straight, no node further than the gap, and what did
+    /// not move comes out to the bit (FND-536).
+    #[test]
+    fn a_moved_end_takes_its_wire_along() {
+        let deck = parsed(
+            "CE\nGW 1 5 0 0 5 2 0 5 .001\nGW 2 4 0 .0002 5 0 0 9 .001\nGW 3 5 0 0 9 3 0 9 .001\n\
+             GE 0\nEX 0 1 3 0 1 0\nFR 0 1 0 0 30 0\nEN\n",
+        );
+        let (drawn, segs) = (
+            expand_cards(&deck, false).unwrap(),
+            build_unnumbered(&deck, false).unwrap(),
+        );
+        for (a, b) in drawn.iter().zip(&segs).filter(|(a, _)| a.tag != 2) {
+            assert_eq!(a, b);
+        }
+        for w in segs[5..9].windows(2) {
+            assert_eq!(w[0].end, w[1].start);
+            assert!(dir_aligned(w[0].direction, w[1].direction, 1e-12));
+            assert!((w[0].length - w[1].length).abs() < 1e-12);
+        }
+        assert_eq!(
+            (segs[5].start, segs[8].end),
+            ([0.0, 0.0, 5.0], [0.0, 0.0, 9.0])
+        );
+    }
+
     /// Two ends within the band on either side of a grid-cell boundary — at
     /// x = 1 cell and across x = 0, where the floor changes sign — still join: the
     /// search looks in the neighbouring cells. 1 m segments, so the cell is 1 mm.
@@ -5922,7 +6090,8 @@ mod tests {
     fn a_step_on_thin_wire_ends_the_straight_wire_for_every_rule() {
         let wire = |second: f64, gap: f64| {
             build_deck_geometry(&parsed(&format!(
-                "CE\nGW 1 5 0 0 0 0 0 .005 1e-7\nGW 2 5 0 {gap:e} .005 0 {gap:e} .01 {second:e}\n\
+                "CE\nGW 1 5 0 0 0 0 0 .005 1e-7\nGW 2 1 0 {gap:e} .005 0 0 .006 {second:e}\n\
+                 GW 3 4 0 0 .006 0 0 .01 {second:e}\nGW 4 5 0 0 .006 .005 0 .006 1e-7\n\
                  GE 0\nEX 0 1 3 0 1 0\nFR 0 1 0 0 3000 0\nEN\n"
             )))
             .unwrap()
@@ -5935,10 +6104,11 @@ mod tests {
         ] {
             let segs = wire(second, 0.0);
             assert_eq!(continues_straight(&segs[4], &segs[5]), one, "{second}");
-            // 0.8 µm off line is closed at the joint, which tilts the second wire's first piece.
+            // 0.8 µm off line is closed at the joint, which tilts the piece from there to the
+            // stem (tag 4): between two joints there is nothing to spread it over.
             for gap in [0.0, 8e-7] {
                 let segs = wire(second, gap);
-                let runs = StraightRuns::of(&segs).runs.len();
+                let runs = StraightRuns::of(&segs).runs.len() - 1;
                 assert_eq!(runs == 1, one, "{second} {gap}: {runs}");
             }
             let changes = crate::hallen_linear::radius_changes(&segs, &(0..10).collect::<Vec<_>>());

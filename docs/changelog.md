@@ -880,6 +880,13 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A small gap closed at a joint no longer bends the wire** (FND-536, #841). NEC joins wire
+  ends up to a thousandth of a segment apart. fnec moved the end and tilted the one segment
+  beside it, which then counted as a bend: `pulse` was up to 18 % off the same antenna drawn
+  closed, or refused it, `linear` up to 0.5 % and the MPIE 0.03 %. The whole wire is now laid
+  straight, up to the next joint, bend or free end, and reads as the closed drawing. Decks
+  whose ends meet exactly are unchanged. A distributed sweep needs workers of the same
+  version.
 - **A radius step on thin wire is no longer ignored** (FND-517, #840). Two wires whose radii
   differ by less than a micrometre were solved as one wire of one radius, however thin they
   are: a corner of 0.5 and 0.05 µm wires read 30.6 − j8.0 Ω for 33.7 − j2.3. A step of more
