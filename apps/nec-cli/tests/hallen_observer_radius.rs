@@ -94,13 +94,25 @@ fn a_stepped_element_settles_under_refinement_on_hallen() {
         args.extend(formulation);
         run(&deck, &args).0
     };
+    // The geometric limit of the three meshes, from the printed impedances: the study
+    // itself prints none for the MPIE, whose R steps contract by 0.72 only (FND-523).
     let extrapolated = |stdout: &str| -> (f64, f64) {
-        let v: Vec<f64> = field(stdout, "Z_EXTRAPOLATED")
-            .unwrap_or_else(|| panic!("no Z_EXTRAPOLATED in\n{stdout}"))
-            .split_whitespace()
-            .map(|t| t.parse().expect("number"))
+        let z: Vec<(f64, f64)> = stdout
+            .lines()
+            .filter(|l| l.starts_with("MESH "))
+            .map(|l| {
+                let f: Vec<&str> = l.split_whitespace().collect();
+                assert_eq!((f[4], f[6]), ("Z_RE", "Z_IM"), "{l}");
+                (f[5].parse().expect("number"), f[7].parse().expect("number"))
+            })
             .collect();
-        (v[0], v[1])
+        assert_eq!(z.len(), 3, "{stdout}");
+        let limit = |a: f64, b: f64, c: f64| {
+            let q = (c - b) / (b - a);
+            assert!(q > 0.0 && q < 1.0, "no limit in {a}, {b}, {c}");
+            c + (c - b) * q / (1.0 - q)
+        };
+        (limit(z[0].0, z[1].0, z[2].0), limit(z[0].1, z[1].1, z[2].1))
     };
     let m = extrapolated(&study(MPIE));
     for basis in [PULSE, LINEAR] {

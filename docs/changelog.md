@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-12-24
+last_updated: 2026-12-25
 ---
 
 # Changelog
@@ -56,6 +56,22 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   The entries below that call `linear` experimental, or say it differs from the default,
   describe the steps on the way.
 
+- **`fnec converge` prices a slow drift instead of calling it diverging, so more rows read
+  `SETTLED true`** (FND-523, #828). A series whose steps do not shrink had an infinite tail
+  whatever their size: a loop moving 0.02 then 0.07 Ω against a 1.7 Ω tolerance read
+  `CLASS diverging`, `SETTLED false`. It is now judged by how far it can be expected to move
+  over the meshes the wire still allows. Over 99 decks judged from three meshes and checked
+  on finer ones, axes held back though they stayed within the tolerance fall from 43 to 22 of
+  468; on 42 further decks, axes called settled that then moved out of it fall from 9 to 5
+  of 190.
+  - **`SETTLED true` no longer promises `Z_EXTRAPOLATED`** (JSON: `settled: true` with
+    `extrapolated: null`): a drift has no limit to print. Scripts that read the extrapolated
+    value of every settled row must fall back to the finest mesh, as the
+    [automation guide](automation-guide.md) now shows.
+  - New: `TAIL_KIND_R … TAIL_KIND_X … MESHES_LEFT` (JSON `tail_kind`, `meshes_left`) say which
+    of the two a tail is, and `CLASS` has the new word `not-contracting`. `diverging` is kept
+    for steps that grow and are over the tolerance.
+  - A last step that nearly vanished no longer prices a tail of almost nothing.
 - **A straight run one segment long is solved in three pieces** (FND-504, #826): **default
   results change** on decks with a run between bends, junctions, changes of radius or the
   ground that is written as one segment; every other deck reads as before to the bit. The

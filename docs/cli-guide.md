@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/cli-guide.md
 status: living
-last_updated: 2026-12-24
+last_updated: 2026-12-25
 ---
 
 # CLI Guide — fnec (v0.26.0)
@@ -176,11 +176,27 @@ input-impedance print (FND-309), in a note of its own — the study reports ever
 mesh's impedance itself.
 
 **Verdict, per row and axis.** With three meshes or more: the last two steps
-`d1`, `d2`, their ratio `r = d2/d1`, and the tail `d2·r/(1−r)` (infinite for
-`r ≥ 1`). `SETTLED true` when the tail is within the tolerance on R and on X;
-then `Z_EXTRAPOLATED` is the finest mesh plus the tail. `CLASS` is `settling`,
-`diverging`, or (four meshes or more, the last two ratios both in 0.7–1.3)
-`log-drift`. Two meshes give a step and `SETTLED undecided`. Under
+`d1`, `d2`, their ratio `r = d2/d1`, and a tail, priced in one of two ways that
+`TAIL_KIND_R` and `TAIL_KIND_X` name:
+
+- `limit`, for `r` under 0.7: the steps shrink, and the tail is the distance to the
+  limit, `d2·q/(1−q)`. `q` is `r`, but at least 1 over the factor between meshes: a
+  step that nearly vanished is an error changing sign, not a series that has arrived.
+- `meshes-left`, otherwise: there is no limit in sight, and the tail is the larger of the two
+  steps times `MESHES_LEFT`, the refinements by that factor before the shortest segment is
+  under 2 radii (rounded up, at least 1; the segment budget is not counted). It estimates how
+  far the value moves over every mesh the wire still allows; it is not a bound.
+
+`SETTLED true` when both tails are within the tolerance. On a `meshes-left` axis that means
+the value is not expected to leave the tolerance however far you refine, not that it has a
+limit; so `Z_EXTRAPOLATED`, the finest mesh plus the tail, is printed only when both axes
+are `limit` (and neither's last step nearly vanished, `r` under 1 over the factor squared).
+`CLASS` is the worse axis's: `settling`, `not-contracting`, `log-drift` (four meshes or more,
+the last two ratios both in 0.7–1.3) or `diverging` (the last step over 1.3 times the one
+before AND over the tolerance, so it depends on `--tol-ohm` and `--tol-pct`). Three meshes
+cannot show a series that turns round after the third: it can read `settling` and move on.
+Pass `--factors 1,3,9,27` where that matters. Two meshes give a step and
+`SETTLED undecided`. Under
 `--ground-solver sommerfeld` each `MESH` line ends `GSOLVER <value>` (the `diag:`
 line's), and a row whose meshes differ there — the correction applied on one and
 declined on another — is `SETTLED not-comparable`, with no tail, class or
@@ -191,8 +207,7 @@ ends ` BASIS <pulse|linear>`, the basis the probe answered in (FND-504), after
 JSON mesh object's `hallen_basis` is `null` for it. `SETTLED`
 means the remaining drift is within the tolerance, not that a limit was reached:
 a delta-gap feed's reactance drifts slowly with the mesh in every code, nec2c's
-included (FND-232). The class can read `diverging` on a series whose steps are far below
-the tolerance, because it looks at their ratio alone (FND-523).
+included (FND-232).
 
 The deck's own warnings are printed once per mesh, under that mesh's prefix: a
 superseded `FR` card, an `FR` card asking for more than 100 000 points (only the
@@ -216,6 +231,7 @@ MESH 9 SEGMENTS 459 Z_RE 79.717753 Z_IM 46.669773 ROUTE plain BASIS linear
 STEPS_R 0.080638 0.041403
 STEPS_X 0.175671 0.114652
 TAIL_R 0.043690 TAIL_X 0.215431
+TAIL_KIND_R limit TAIL_KIND_X limit MESHES_LEFT 3
 CLASS settling
 Z_EXTRAPOLATED 79.761443 46.885203
 SETTLED true
