@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Simon Keimer (DC0SK)
+
+//! FND-543: points within a micrometre are one to the solvers, so a deck that has two of
+//! them unjoined is refused by every solver, and the way out the message names is right.
+
+mod common;
+
+use std::process::Command;
+
+const SOLVERS: [&[&str]; 3] = [&[], &["--hallen-basis", "pulse"], &["--solver", "mpie"]];
+
+fn run(cards: &str, args: &[&str]) -> Result<(f64, f64), String> {
+    let deck = common::TempDeck::new("fnd543.nec", &format!("CE\n{cards}EN\n"));
+    let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+        .arg(deck.path())
+        .args(["--exec", "cpu", "--output-format", "json"])
+        .args(args)
+        .output()
+        .expect("fnec runs");
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+    }
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON");
+    let r = v.get(0).unwrap_or(&v).clone();
+    Ok((r["z_re"].as_f64().unwrap(), r["z_im"].as_f64().unwrap()))
+}
+
+fn near(a: (f64, f64), b: (f64, f64), rel: f64) {
+    let off = (a.0 - b.0).hypot(a.1 - b.1) / b.0.hypot(b.1);
+    assert!(off < rel, "{a:?} and {b:?}: {off}");
+}
+
+/// A dipole of 11 pieces of `piece` metres, as long in wavelengths whatever the piece.
+fn dipole(piece: f64) -> String {
+    let half = 5.5 * piece;
+    format!(
+        "GW 1 11 0 0 -{half:e} 0 0 {half:e} {:e}\nGE 0\nEX 0 1 6 0 1 0\nFR 0 1 0 0 {:e} 0\n",
+        piece * 11.0 * 0.0005,
+        28.0 * 5.0 / (11.0 * piece)
+    )
+}
+
+/// Pieces of 0.95 µm read 64.7 − j35.5 Ω in `linear` and 61.3 − j50.9 in `pulse`; the
+/// antenna drawn a thousand times larger, as the refusal says to, reads what it is. Just
+/// over a micrometre the pieces are solved, and to the same digits: the wire's own next
+/// pieces do not keep its end segment from being cut.
+#[test]
+fn a_wire_in_pieces_under_a_micrometre_is_refused_and_the_larger_one_is_right() {
+    let want = [(65.001, -34.439), (64.522, -39.397), (66.200, -38.159)];
+    for (args, want) in SOLVERS.into_iter().zip(want) {
+        let said = run(&dipole(0.95e-6), args).unwrap_err();
+        assert!(
+            said.contains("draw the whole antenna a thousand times larger"),
+            "{said}"
+        );
+        assert!(
+            said.contains("segment 1 of tag 1 is 9.500e-7 m long"),
+            "{said}"
+        );
+        near(run(&dipole(0.95e-3), args).unwrap(), want, 1e-4);
+        near(run(&dipole(1.05e-6), args).unwrap(), want, 1e-4);
+    }
+}
+
+/// An L in 0.5 mm pieces, 0.6 µm open: 51.9 − j166 Ω, as if closed, where nec2c reads
+/// 11.18 − j813.7. Closed, and open further than the solvers' tolerance, each is solved.
+#[test]
+fn a_joint_left_open_by_less_than_a_micrometre_is_refused() {
+    let bend = |gap: f64| {
+        format!(
+            "GW 1 600 .3 0 0 0 0 0 .0001\nGW 2 600 0 {gap:e} 0 0 .3 0 .0001\nGE 0\n\
+             EX 0 1 300 0 1 0\nFR 0 1 0 0 230 0\n"
+        )
+    };
+    for args in SOLVERS {
+        let said = run(&bend(6e-7), args).unwrap_err();
+        assert!(
+            said.contains("give both ends the same coordinates"),
+            "{said}"
+        );
+    }
+    near(run(&bend(0.0), &[]).unwrap(), (52.07, -166.07), 0.01);
+    near(run(&bend(1.1e-6), &[]).unwrap(), (11.18, -813.76), 0.01);
+}
+
+/// A wire 0.4 µm above perfect ground beside a grounded mast was solved as grounded:
+/// 0.26 − j1255 Ω, where nec2c reads 0.22 − j41158.
+#[test]
+fn an_end_nearer_its_image_than_a_micrometre_is_refused() {
+    let feet = |z: f64| {
+        format!(
+            "GW 1 25 0 0 0 0 0 .25 .0001\nGW 2 250 .05 0 {z:e} .05 0 {:e} .00002\nGE 1\nGN 1\n\
+             EX 0 2 3 0 1 0\nFR 0 1 0 0 300 0\n",
+            0.05 + z
+        )
+    };
+    for args in SOLVERS {
+        let said = run(&feet(4e-7), args).unwrap_err();
+        assert!(said.contains("is 4.000e-7 m above the ground"), "{said}");
+    }
+    near(run(&feet(0.0), &[]).unwrap(), (0.26, -1258.4), 0.01);
+    let up = run(&feet(1e-6), &[]).unwrap();
+    assert!(up.1 < -30_000.0, "{up:?}");
+}

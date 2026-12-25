@@ -880,6 +880,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **Points within a micrometre of each other are refused where they are not joined**
+  (FND-543, #839). Every solver takes two such points for one. NEC joins them only within a
+  thousandth of a segment, so in pieces under a millimetre a gap could be solved as a joint:
+  an L in 0.5 mm pieces, 0.6 µm open, read 51.9 − j166 Ω for 11.2 − j814. A wire in pieces
+  under a micrometre was wrong as well. Both are now refused with what to draw instead, and
+  so is a wire end less than half a micrometre above a ground.
 - **`--solver mpie` says which segment it cannot feed, and what to do** (FND-542, #839). A
   feed on a wire of one segment between two junctions was refused with "no interior
   (degree-2) node to drive". The message now names the tag and segment, and the way out:
@@ -890,9 +896,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   stem ending 2 m along a wire of 3 m segments read 8.59 − j1171 Ω, and 2.75 − j2099 a
   centimetre to either side. The cut now moves off the other wire, and the "without a joint"
   warning appears as it does elsewhere. Two wires that cross at a cut are refused as any
-  crossing is; they were solved as one conductor. Other results do not change by a bit,
-  except that wires cut into pieces of about 1.0 to 1.5 µm are refused, by name, where they
-  solved before. A distributed sweep needs workers of the same version.
+  crossing is; they were solved as one conductor. Other results do not change by a bit. A
+  distributed sweep needs workers of the same version.
 - **`fnec converge` no longer compares two different antennas** (FND-545, #837). NEC joins wire
   ends within a thousandth of their segment, so a finer mesh can let go of a joint or ground
   contact the deck's own mesh makes, or make one it does not. A vertical drawn 0.1 mm above
