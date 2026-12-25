@@ -212,6 +212,15 @@ pub(crate) const CLI_MPIE_REMEDY: &str = "re-run with `--solver mpie`";
 /// How a command-line user reaches the linear Hallén basis (FND-504).
 pub(crate) const CLI_LINEAR_REMEDY: &str = "re-run with `--hallen-basis linear`";
 
+/// The same for a run of `mode`: the other solvers refuse `--hallen-basis linear`, so
+/// they are sent to Hallén, whose default it is.
+pub(crate) fn cli_linear_remedy(mode: SolverMode) -> &'static str {
+    match mode {
+        SolverMode::Hallen => CLI_LINEAR_REMEDY,
+        _ => "re-run with `--solver hallen`",
+    }
+}
+
 /// Who prints a point's geometry caveats.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GeometryCaveats {
@@ -2625,7 +2634,7 @@ pub(super) fn solve_frequency_point(
                     // would apply: it sent end-fed and `EX 4` decks, which the MPIE
                     // refuses, to a correction that printed negative R (FND-481).
                     sommerfeld: sommerfeld_would_apply.then_some(CLI_SOMMERFELD_REMEDY),
-                    linear: Some(CLI_LINEAR_REMEDY),
+                    linear: Some(cli_linear_remedy(solver_mode)),
                 },
                 hallen_basis,
             ),

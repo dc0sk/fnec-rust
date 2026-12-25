@@ -32,8 +32,8 @@ use nec_solver::refine::{refine_deck, EndRule, MappedRef};
 use crate::cli_args::{OutputFormat, UNVALIDATED_SOLVER_CAVEAT};
 use crate::exec_profile::{basis_off_the_device, ExecutionMode, DEVICE_BASIS_REMEDY};
 use crate::solve_session::{
-    self, GroundSolver, ProbeConfig, ProbeFrequencies, SolverMode, CLI_LINEAR_REMEDY,
-    CLI_MPIE_REMEDY, CLI_SOMMERFELD_REMEDY,
+    self, GroundSolver, ProbeConfig, ProbeFrequencies, SolverMode, CLI_MPIE_REMEDY,
+    CLI_SOMMERFELD_REMEDY,
 };
 use crate::VERSION;
 
@@ -1018,7 +1018,7 @@ fn probe_config<'a>(args: &Args, prefix: &'a str) -> ProbeConfig<'a> {
             mpie: Some(CLI_MPIE_REMEDY),
             mpie_low_ground: Some(CLI_MPIE_REMEDY),
             sommerfeld: (args.ground_solver == GroundSolver::Rcm).then_some(CLI_SOMMERFELD_REMEDY),
-            linear: Some(CLI_LINEAR_REMEDY),
+            linear: Some(solve_session::cli_linear_remedy(args.solver_mode)),
         },
         no_frequency_remedy: "Add an `FR` card to the deck.",
         stderr_prefix: prefix,

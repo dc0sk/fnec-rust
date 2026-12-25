@@ -998,7 +998,7 @@ fn marked(stderr: &str, marker: &str) -> usize {
 fn the_solver_neutral_warnings_are_printed_on_every_solver() {
     for (name, body, marker) in [
         ("two-ex", TWO_EX, "FND-305"),
-        ("close", CLOSE_WIRES, "FND-274"),
+        ("close", CLOSE_WIRES, "opposite currents crowd"),
     ] {
         let deck = temp_deck(&format!("fnd341-{name}"), body);
         let path = deck.path().to_str().expect("utf-8 path");

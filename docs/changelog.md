@@ -880,6 +880,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The warning about close wires says what is true of the solver that ran** (FND-532,
+  FND-533, FND-516, #831). It was measured on `pulse` and printed on every solver.
+  - **Every solver:** parallel wires under 3 times the sum of their radii apart, where
+    opposite currents crowd to the facing sides (3 % in reactance at that spacing, 24 % at half
+    of it). Between 3 and 10 times, and for segments longer than the spacing, `linear`, the
+    default, and the MPIE no longer warn: they are right there.
+  - **`--hallen-basis pulse` and the solvers that use its matrix:** parallel wires under 0.1
+    of a segment apart, and, new, wires that cross without meeting under 0.05 of a segment
+    apart. There it can be off by tens of percent or more, and said nothing about crossings.
+  - **A wire low over perfect ground** is warned about like the pair it forms with its image.
 - **The default solver no longer answers wrongly for a thick wire in very short pieces**
   (FND-518, FND-509, #825). **Default results change**, and so do `--solver sinusoidal`'s.
   A small term added to the equations to keep them solvable (a Tikhonov term) is gone; they
