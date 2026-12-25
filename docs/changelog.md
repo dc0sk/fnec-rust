@@ -880,6 +880,9 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`--hallen-basis pulse` no longer crashes where a joint closes a small gap between
+  crossing wires** (FND-535, #832). It refuses the deck, names the segment, and gives two ways
+  out: the default basis, which solves it, or the joint drawn exactly.
 - **The warning about close wires says what is true of the solver that ran** (FND-532,
   FND-533, FND-516, #831). It was measured on `pulse` and printed on every solver.
   - **Every solver:** parallel wires under 3 times the sum of their radii apart, where

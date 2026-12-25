@@ -42,6 +42,10 @@ pub enum SolveError {
         matrix: HallenBasis,
         solver: HallenBasis,
     },
+    /// A section of one segment reached the pulse basis's section graph, which reads two
+    /// at each end of a section (FND-535). Only a segment tilted by closing a gap gets
+    /// here ([`crate::build_geometry`] splits every other such run in three).
+    OnePieceSection { tag: u32, seg: u32 },
 }
 
 impl std::fmt::Display for SolveError {
@@ -71,6 +75,13 @@ impl std::fmt::Display for SolveError {
                 "internal: a {}-basis Hallén matrix reached a {}-basis solver (FND-504)",
                 crate::hallen_basis::error_name(*matrix),
                 crate::hallen_basis::error_name(*solver)
+            ),
+            SolveError::OnePieceSection { tag, seg } => write!(
+                f,
+                "the pulse Hallén basis cannot solve this deck: segment {seg} of tag {tag} is \
+                 a straight section by itself, because its end was moved to close a small gap \
+                 to another wire and it now turns against the rest of its own; solve it in the \
+                 linear basis, the default, or draw the joint exactly (FND-535)"
             ),
         }
     }

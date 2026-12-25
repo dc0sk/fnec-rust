@@ -409,7 +409,7 @@ pub fn hallen_route(deck: &NecDeck, segs: &[Segment]) -> HallenRoute {
 /// | # | Slug | Condition |
 /// |---|---|---|
 /// | 0 | `unsupported-topology` | a topology neither basis solves (degree-3+ junction, closed loop, off the section graph) |
-/// | 1 | `one-segment-section` | a straight section of a single piece, between tips, bends, the ground, junctions or radius steps |
+/// | 1 | `one-segment-section` | a straight section of a single piece, between tips, bends, the ground, junctions or radius steps; not one that a closed gap tilted beside a junction, which the graph solves (FND-535) |
 /// | 2 | `tapered-wire` | a wire changes radius along itself (a `GC` taper) |
 /// | — | `None`: solve | wires in free space, over perfect or finite ground or standing on perfect ground, straight or bent, their cards in any order and sense, separate or meeting in junctions, closed loops and radius steps, with delta gaps, a current source or an incident plane wave, any loads and any networks between their segments |
 ///

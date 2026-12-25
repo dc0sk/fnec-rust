@@ -812,6 +812,14 @@ impl GraphSystem {
         gaps: &NodeGaps,
     ) -> Result<Self, SolveError> {
         crate::linear::require_pulse_matrix(z)?;
+        // `extrapolated` reads two segments at each end of a section (FND-535).
+        if let Some(sec) = graph.sections.iter().find(|s| s.segs.len() < 2) {
+            let one = &segs[sec.segs[0]];
+            return Err(SolveError::OnePieceSection {
+                tag: one.tag,
+                seg: one.tag_index,
+            });
+        }
         let n = z.n;
         let ns = graph.sections.len();
         let cols = n + 2 * ns;
@@ -1416,6 +1424,33 @@ mod corner_parallel_tests {
         twice.sections[1].signs.push(sign);
         twice.sections[1].s_mid.push(s_mid);
         assert!(GraphSystem::build(&z, &segs, &twice, &sources, k, &gaps).is_err());
+    }
+
+    /// FND-535: a joined gap tilts the segment beside the joint, and the cut there leaves
+    /// it a section by itself, which the graph system refuses by name.
+    #[test]
+    fn a_section_of_one_segment_is_refused_and_named() {
+        let build = |gap: f64| {
+            let deck = nec_parser::parse(&format!(
+                "GW 1 20 -5 0 0 5 0 0 0.001\nGW 2 20 0 -5 {gap} 0 5 {gap} 0.001\nGE 0\n\
+                 EX 0 1 3 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n"
+            ))
+            .expect("deck parses")
+            .deck;
+            let segs = build_geometry(&deck).expect("geometry");
+            let ground = ground_model_from_deck(&deck);
+            let sources = corner_sources(&segs, &ground, F_HZ);
+            let z = crate::matrix::assemble_z_matrix_with_ground(&segs, F_HZ, &ground);
+            let k = 2.0 * std::f64::consts::PI * F_HZ / crate::constants::C0;
+            let gaps = NodeGaps::new(&segs, vec![8], &[]);
+            let graph = build_section_graph(&segs).expect("a section graph");
+            GraphSystem::build(&z, &segs, &graph, &sources, k, &gaps).err()
+        };
+        assert_eq!(build(0.0), None);
+        assert_eq!(
+            build(2e-4),
+            Some(SolveError::OnePieceSection { tag: 2, seg: 10 })
+        );
     }
 
     /// FND-504: a matrix tagged for the linear basis is refused by the graph

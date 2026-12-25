@@ -40,6 +40,7 @@ apps/nec-cli/tests/gc_card_nec2c.rs  # guarded: solve() asks first; the caveat c
 apps/nec-cli/tests/hallen_basis_routes.rs  # guarded: every spelling and twin of the route table asks first, and so do the ground refusals, the caveat decks and the sweeps
 apps/nec-cli/tests/hallen_dev.rs  # guarded: every development deck asks first
 apps/nec-cli/tests/hallen_gate.rs  # one-run: the gate's harness: no reserved row is started without a result or HALLEN_GATE_ONE_RUN
+apps/nec-cli/tests/joined_gap_section.rs  # unguarded: one crossing, solved as the way out of a refusal; every registration has its result
 apps/nec-cli/tests/junction_band_nec2c.rs  # guarded: the closure that names the basis asks first
 apps/nec-cli/tests/one_piece_runs_nec2c.rs  # guarded: fnec() asks first of every deck
 apps/nec-cli/tests/parity_sweep.rs  # guarded: run() asks first of every run whose arguments name the basis
