@@ -323,6 +323,14 @@ pub enum SegmentPart {
 }
 
 impl Segment {
+    /// The deck segment number this is, or is a third of: what a message names.
+    pub fn deck_number(&self) -> u32 {
+        match self.part {
+            SegmentPart::Flank { parent } => parent,
+            SegmentPart::Whole | SegmentPart::Centre => self.tag_index,
+        }
+    }
+
     /// Recompute `midpoint`, `length` and `direction` from `start` and `end`,
     /// after an operation that moved the ends other than rigidly (the `GS` scale,
     /// the ground-contact snap).
@@ -1902,9 +1910,10 @@ pub struct CloseParallel {
 }
 
 impl CloseParallel {
-    /// So close that the current crowds round the wire, in every solver here.
+    /// So close that the current crowds round the wire, in every solver here. Two wires
+    /// nearer than their radii are [`unjoined_touch`]'s.
     pub fn crowds(&self) -> bool {
-        self.spacing < CROWDING_RADII * self.radii
+        self.spacing < CROWDING_RADII * self.radii && (self.image || self.spacing >= self.radii)
     }
     /// Too close for the pulse matrix's sum over a segment.
     pub fn under_pulse_rule(&self) -> bool {
@@ -2041,7 +2050,9 @@ pub fn close_crossing(segs: &[Segment]) -> Option<CloseCrossing> {
             let t = (e - c * d) / (1.0 - c * c);
             let r = [0, 1, 2].map(|x| w[x] + s * a.direction[x] - t * b.direction[x]);
             let (gap, segment) = (dot(r, r).sqrt(), a.length.max(b.length));
-            if gap >= PULSE_CROSSING_SEGMENTS * segment || !on(i, s) || !on(j, t) {
+            // Nearer than the radii, the wires' own fault is said: `unjoined_touch`.
+            let far = gap >= PULSE_CROSSING_SEGMENTS * segment;
+            if far || gap < a.radius + b.radius || !on(i, s) || !on(j, t) {
                 continue;
             }
             let joined = [a.start, a.end]
@@ -2049,7 +2060,7 @@ pub fn close_crossing(segs: &[Segment]) -> Option<CloseCrossing> {
                 .any(|&p| meet(p, b.start) || meet(p, b.end));
             if !joined {
                 return Some(CloseCrossing {
-                    at: [(a.tag, a.tag_index), (b.tag, b.tag_index)],
+                    at: [(a.tag, a.deck_number()), (b.tag, b.deck_number())],
                     gap,
                     segment,
                 });
@@ -2057,6 +2068,150 @@ pub fn close_crossing(segs: &[Segment]) -> Option<CloseCrossing> {
         }
     }
     None
+}
+
+/// The conductor, in sums of the two radii, by which two segments may be joined and still
+/// lie nearer than their radii without a word. Straight arms of one radius meeting at a
+/// point need at most 1.4 (2122 random hubs that the overlap rule lets through) and a thick
+/// wire in short pieces 1; an arm that thickens away from the joint up to 3.7 at 30°.
+const JOINED_NEARBY_RADII: f64 = 4.0;
+
+/// Two segments nearer than their radii that nothing joins there.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnjoinedTouch {
+    /// The two segments, as `(tag, segment number)`.
+    pub at: [(u32, u32); 2],
+    /// Their axes' distance where they are nearest, metres.
+    pub gap: f64,
+    /// The sum of their radii, metres.
+    pub radii: f64,
+    /// Halfway between the two nearest points.
+    pub point: [f64; 3],
+    /// How many further pairs of segments are as close.
+    pub others: usize,
+}
+
+/// The pair of segments that lies deepest within the sum of its radii although no
+/// conductor joins the two near that point (FND-534): wires drawn through each other, or
+/// an end on the middle of another wire's segment. NEC joins wires where segment ends
+/// meet and nowhere else, so such wires are solved as not connected.
+///
+/// Whether they are joined is read from the conductor, not from tags or wires (FND-342):
+/// neighbours, a sharp bend and thick wire in short pieces are joined within
+/// [`JOINED_NEARBY_RADII`], the two legs of a hairpin are not. An exact crossing is
+/// `validate::segment_intersection_error`'s.
+pub fn unjoined_touch(segs: &[Segment]) -> Option<UnjoinedTouch> {
+    let mut found: Option<UnjoinedTouch> = None;
+    let mut count = 0;
+    let mut joints: Option<Joints> = None;
+    for (i, a) in segs.iter().enumerate() {
+        for (j, b) in segs.iter().enumerate().skip(i + 1) {
+            let radii = a.radius + b.radius;
+            let m = [0, 1, 2].map(|x| a.midpoint[x] - b.midpoint[x]);
+            let span = 0.5 * (a.length + b.length) + radii;
+            if dot(m, m) > span * span {
+                continue;
+            }
+            let (gap, s, t) = crate::validate::segment_closest_distance_and_params(
+                a.start, a.end, b.start, b.end,
+            );
+            if gap >= radii || crate::validate::is_exact_crossing(gap, s, t) {
+                continue;
+            }
+            let joints = joints.get_or_insert_with(|| Joints::of(segs));
+            if joints.within(segs, (i, s), (j, t), JOINED_NEARBY_RADII * radii) {
+                continue;
+            }
+            count += 1;
+            if !found
+                .as_ref()
+                .is_some_and(|f| gap / radii >= f.gap / f.radii)
+            {
+                let on = |g: &Segment, u: f64| {
+                    [0, 1, 2].map(|x| g.start[x] + u * (g.end[x] - g.start[x]))
+                };
+                let (p, q) = (on(a, s), on(b, t));
+                found = Some(UnjoinedTouch {
+                    at: [(a.tag, a.deck_number()), (b.tag, b.deck_number())],
+                    gap,
+                    radii,
+                    point: [0, 1, 2].map(|x| 0.5 * (p[x] + q[x])),
+                    others: 0,
+                });
+            }
+        }
+    }
+    found.map(|f| UnjoinedTouch {
+        others: count - 1,
+        ..f
+    })
+}
+
+/// Which segment ends meet: the joint of each segment's start and end, and the segments
+/// at each joint.
+struct Joints {
+    ends: Vec<[usize; 2]>,
+    at: Vec<Vec<usize>>,
+}
+
+impl Joints {
+    fn of(segs: &[Segment]) -> Self {
+        let tol = crate::hallen_session::JUNCTION_TOL_M;
+        let cell = |p: [f64; 3]| p.map(|x| (x / (2.0 * tol)).floor() as i64);
+        let mut cells: std::collections::HashMap<[i64; 3], Vec<usize>> = Default::default();
+        let mut points: Vec<[f64; 3]> = Vec::new();
+        let mut at: Vec<Vec<usize>> = Vec::new();
+        let mut joint = |p: [f64; 3], i: usize| {
+            let c = cell(p);
+            let near = (0..27).find_map(|k| {
+                let n = [c[0] + k % 3 - 1, c[1] + k / 3 % 3 - 1, c[2] + k / 9 - 1];
+                cells.get(&n)?.iter().copied().find(|&q| {
+                    let d = [0, 1, 2].map(|x| p[x] - points[q][x]);
+                    dot(d, d).sqrt() <= tol
+                })
+            });
+            let q = near.unwrap_or_else(|| {
+                points.push(p);
+                at.push(Vec::new());
+                cells.entry(c).or_default().push(points.len() - 1);
+                points.len() - 1
+            });
+            at[q].push(i);
+            q
+        };
+        let ends = segs
+            .iter()
+            .enumerate()
+            .map(|(i, s)| [joint(s.start, i), joint(s.end, i)])
+            .collect();
+        Joints { ends, at }
+    }
+
+    /// Whether at most `limit` metres of conductor lie between a point on one segment
+    /// and a point on another, each given as a fraction of its segment.
+    fn within(&self, segs: &[Segment], a: (usize, f64), b: (usize, f64), limit: f64) -> bool {
+        let to_ends = |(i, s): (usize, f64)| {
+            let l = segs[i].length;
+            [(self.ends[i][0], s * l), (self.ends[i][1], (1.0 - s) * l)]
+        };
+        let target = to_ends(b);
+        let mut best: std::collections::HashMap<usize, f64> = Default::default();
+        let mut queue: std::collections::VecDeque<(usize, f64)> = to_ends(a).into();
+        while let Some((q, d)) = queue.pop_front() {
+            if d > limit || best.get(&q).is_some_and(|&known| known <= d) {
+                continue;
+            }
+            if target.iter().any(|&(e, rest)| e == q && d + rest <= limit) {
+                return true;
+            }
+            best.insert(q, d);
+            for &i in &self.at[q] {
+                let [s, e] = self.ends[i];
+                queue.push_back((if s == q { e } else { s }, d + segs[i].length));
+            }
+        }
+        false
+    }
 }
 
 fn dot(p: [f64; 3], q: [f64; 3]) -> f64 {

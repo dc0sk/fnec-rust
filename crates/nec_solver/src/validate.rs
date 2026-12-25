@@ -42,6 +42,30 @@ pub fn points_close(a: [f64; 3], b: [f64; 3], eps: f64) -> bool {
     (dx * dx + dy * dy + dz * dz).sqrt() <= eps
 }
 
+/// Wires nearer than their radii that nothing joins there (FND-534): solved as not
+/// connected, as in NEC-2, which a deck drawn so rarely means. A dipole crossed so by a
+/// wire reads 45 Ω of reactance for the joined antenna's 101. The same text on every
+/// solver and frontend.
+pub fn unjoined_touch_warning(segs: &[Segment]) -> Option<String> {
+    let t = crate::geometry::unjoined_touch(segs)?;
+    let [(ta, sa), (tb, sb)] = t.at;
+    let [x, y, z] = t.point;
+    let others = match t.others {
+        0 => String::new(),
+        1 => "; 1 other pair of segments is as close".into(),
+        n => format!("; {n} other pairs of segments are as close"),
+    };
+    Some(format!(
+        "wires closer than their radii without a joint: tag {ta} segment {sa} and tag {tb} \
+         segment {sb} come within {:.3e} m of each other at ({x:.4}, {y:.4}, {z:.4}) m, less \
+         than the sum of their radii ({:.3e} m). Wires are joined only where segment ends \
+         meet, as in NEC-2, so these are solved as not connected there. If they should be \
+         connected, end both wires at that point; if not, move them more than {:.3e} m apart \
+         (FND-534){others}",
+        t.gap, t.radii, t.radii,
+    ))
+}
+
 /// Parallel wires, or a level wire over perfect ground, so close that the current
 /// crowds to the facing sides (FND-274, FND-516), which no solver here models
 /// ([`crate::geometry::CROWDING_RADII`]). A caveat, not a refusal: the deck is legal,
@@ -131,7 +155,10 @@ fn close_wires_in_pulse_warnings(
 /// The geometry caveats that hold whatever the solver (FND-274): part of
 /// [`solver_neutral_warnings`], the one list every frontend prints.
 pub fn solver_neutral_geometry_warnings(segs: &[Segment], ground: &GroundModel) -> Vec<String> {
-    current_crowding_warning(segs, ground).into_iter().collect()
+    unjoined_touch_warning(segs)
+        .into_iter()
+        .chain(current_crowding_warning(segs, ground))
+        .collect()
 }
 
 /// Every caveat that holds whatever the solver, and the only list of them: the
@@ -209,10 +236,17 @@ pub fn coarse_mesh_warning(deck: &NecDeck, frequencies: RunFrequencies<'_>) -> O
     ))
 }
 
-pub fn segment_intersection_error(segs: &[Segment]) -> Option<String> {
-    const TOUCH_EPS: f64 = 1.0e-9;
+/// Two segments' nearest points, `dist` apart at the fractions `s` and `t`, are one point
+/// inside both: the pair [`segment_intersection_error`] refuses.
+pub(crate) fn is_exact_crossing(dist: f64, s: f64, t: f64) -> bool {
     const CROSS_EPS: f64 = 1.0e-7;
     const INTERIOR_EPS: f64 = 1.0e-6;
+    let interior = |u: f64| u > INTERIOR_EPS && u < 1.0 - INTERIOR_EPS;
+    dist <= CROSS_EPS && interior(s) && interior(t)
+}
+
+pub fn segment_intersection_error(segs: &[Segment]) -> Option<String> {
+    const TOUCH_EPS: f64 = 1.0e-9;
 
     for i in 0..segs.len() {
         for j in (i + 1)..segs.len() {
@@ -229,9 +263,7 @@ pub fn segment_intersection_error(segs: &[Segment]) -> Option<String> {
             }
 
             let (dist, s, t) = segment_closest_distance_and_params(a.start, a.end, b.start, b.end);
-            let a_interior = s > INTERIOR_EPS && s < 1.0 - INTERIOR_EPS;
-            let b_interior = t > INTERIOR_EPS && t < 1.0 - INTERIOR_EPS;
-            if dist <= CROSS_EPS && a_interior && b_interior {
+            if is_exact_crossing(dist, s, t) {
                 return Some(format!(
                     "unsupported intersecting-wire geometry between tag {} seg {} and tag {} seg {}; only endpoint junctions are currently supported",
                     a.tag, a.tag_index, b.tag, b.tag_index
@@ -328,13 +360,16 @@ fn segments_share_endpoint(a: &Segment, b: &Segment, eps: f64) -> bool {
         || points_close(a.end, b.end, eps)
 }
 
-fn segment_closest_distance_and_params(
+/// The least distance between two segments and where on each it is, as fractions.
+pub(crate) fn segment_closest_distance_and_params(
     p1: [f64; 3],
     q1: [f64; 3],
     p2: [f64; 3],
     q2: [f64; 3],
 ) -> (f64, f64, f64) {
-    const SMALL_NUM: f64 = 1.0e-12;
+    // Of the squared sine between the two, so that it holds for segments of any length:
+    // an absolute one read two 1 mm segments at right angles as parallel.
+    const PARALLEL: f64 = 1.0e-12;
 
     let u = [q1[0] - p1[0], q1[1] - p1[1], q1[2] - p1[2]];
     let v = [q2[0] - p2[0], q2[1] - p2[1], q2[2] - p2[2]];
@@ -351,7 +386,7 @@ fn segment_closest_distance_and_params(
     let mut s_n;
     let mut t_n;
 
-    if s_d < SMALL_NUM {
+    if s_d <= PARALLEL * a * c {
         s_n = 0.0;
         s_d = 1.0;
         t_n = e;
@@ -393,16 +428,8 @@ fn segment_closest_distance_and_params(
         }
     }
 
-    let s_c = if s_n.abs() < SMALL_NUM {
-        0.0
-    } else {
-        s_n / s_d
-    };
-    let t_c = if t_n.abs() < SMALL_NUM {
-        0.0
-    } else {
-        t_n / t_d
-    };
+    let s_c = if s_n == 0.0 { 0.0 } else { s_n / s_d };
+    let t_c = if t_n == 0.0 { 0.0 } else { t_n / t_d };
 
     let dx = w[0] + s_c * u[0] - t_c * v[0];
     let dy = w[1] + s_c * u[1] - t_c * v[1];
@@ -5217,6 +5244,227 @@ mod tests {
     }
 
     use crate::HallenBasis::{Linear, Pulse};
+
+    /// The unjoined-touch line of a deck of these cards, fed on tag 1 segment 3.
+    fn touch_line(cards: &str) -> Option<String> {
+        let (deck, segs) = deck_and_segs(&format!(
+            "CE\n{cards}GE 0\nEX 0 1 3 0 1 0\nFR 0 1 0 0 28.4 0\nEN\n"
+        ));
+        let all = solver_neutral_warnings(&deck, &segs, RunFrequencies::Deck);
+        let mut lines = all.into_iter().filter(|w| w.contains("FND-534"));
+        let line = lines.next();
+        assert_eq!(lines.next(), None, "said once");
+        line
+    }
+
+    /// FND-534: wires nearer than their radii with no joint there, whatever their tags.
+    #[test]
+    fn wires_closer_than_their_radii_without_a_joint_are_named() {
+        const BAR: &str = "GW 1 21 -2.5 0 0 2.5 0 0 .001\n";
+        let node = -2.5 + 5.0 / 21.0 * 13.0;
+        let cross =
+            |g: f64, tag: u32| format!("{BAR}GW {tag} 11 0.1 -1.03 {g} 0.8 1.31 {g} .001\n");
+        let stem =
+            |x: f64, y: f64, z: f64| format!("{BAR}GW 2 11 {x} {y} {z} {x} {} {z} .001\n", y + 1.3);
+        let gap = |g: f64| {
+            format!(
+                "GW 1 13 -2.5 0 0 {node} 0 0 .001\nGW 2 8 {} 0 0 2.5 0 0 .001\n",
+                node + g
+            )
+        };
+        let turned = |g: f64| {
+            format!(
+                "GW 2 8 {} 0 0 2.5 0 0 .001\nGW 1 13 -2.5 0 0 {node} 0 0 .001\n",
+                node + g
+            )
+        };
+        let mast = |x: f64| {
+            format!(
+                "GW 1 20 0 0 -5 0 0 5 .05\nGW 2 21 {x} 0 2.6 {} 0 2.6 .001\n",
+                x + 5.3
+            )
+        };
+        // One wire's cards, bent back on itself: joined, but two metres of wire away.
+        let hairpin =
+            "GW 1 20 0 0 0 2 0 0 .001\nGW 1 4 2 0 0 2 0 .4 .001\nGW 1 20 2 0 .4 0 0 .0015 .001\n";
+        for (what, cards, want) in [
+            ("crossing, half the radii", cross(0.001, 2), true),
+            ("crossing, just under", cross(0.00198, 2), true),
+            ("crossing, just over", cross(0.00202, 2), false),
+            ("crossing on one tag", cross(0.001, 1), true),
+            ("an end inside a segment", stem(0.05, 0.0, 0.0), true),
+            ("an end on a node", stem(node, 0.0, 0.0), false),
+            ("an end beside a node", stem(node, 0.0, 0.0003), true),
+            ("an end short of the wire", stem(node, 0.0019, 0.0), true),
+            ("an end clear of the wire", stem(node, 0.0021, 0.0), false),
+            ("in line, 1 mm apart", gap(0.001), true),
+            ("the same, cards turned", turned(0.001), true),
+            ("in line, 3 mm apart", gap(0.003), false),
+            ("on a mast's surface", mast(0.0505), true),
+            ("clear of the mast", mast(0.052), false),
+            ("a hairpin's legs", hairpin.into(), true),
+        ] {
+            assert_eq!(touch_line(&cards).is_some(), want, "{what}: {cards}");
+        }
+        let line = touch_line(&stem(node, 0.0, 0.0003)).unwrap();
+        // The stem's end is a third of its first segment: named as the deck names it.
+        assert!(
+            line.contains("tag 1 segment 13 and tag 2 segment 1 "),
+            "{line}"
+        );
+        assert!(line.contains("come within 3.000e-4 m"), "{line}");
+        assert!(line.contains("at (0.5952, 0.0000, 0.0001) m"), "{line}");
+        assert!(
+            line.ends_with("; 1 other pair of segments is as close"),
+            "{line}"
+        );
+    }
+
+    /// FND-534: a coil's turns that touch are one wire's, an exact crossing is refused and
+    /// carries no second line, and a pair inside the radii is not also called crowded.
+    #[test]
+    fn touching_is_said_of_one_wire_and_in_place_of_the_other_lines() {
+        let coil = |pitch: f64| {
+            let text = format!(
+                "CE\nGH 1 26 {pitch} {} .05 .05 .05 .05 .001\nGE 0\nEX 0 1 3 0 1 0\n\
+                 FR 0 1 0 0 28.4 0\nEN\n",
+                4.0 * pitch
+            );
+            let deck = nec_parser::parse(&text).unwrap().deck;
+            unjoined_touch_warning(&crate::geometry::build_deck_geometry(&deck).unwrap())
+        };
+        assert!(coil(0.0019).is_some());
+        assert_eq!(coil(0.0025), None);
+
+        // One segment over the middle one of eleven, from `y` = `a` to `b` at height `z`.
+        let over = |a: f64, b: f64, z: f64| {
+            format!("GW 1 11 -2.5 0 0 2.5 0 0 .001\nGW 2 1 -.2 {a} {z} .2 {b} {z} .001\n")
+        };
+        let lines = |cards: &str| {
+            let text = format!("CE\n{cards}GE 0\nEX 0 1 3 0 1 0\nFR 0 1 0 0 28.4 0\nEN\n");
+            let deck = nec_parser::parse(&text).unwrap().deck;
+            let segs = crate::geometry::build_deck_geometry(&deck).unwrap();
+            (
+                segment_intersection_error(&segs).is_some(),
+                solver_neutral_geometry_warnings(&segs, &GroundModel::FreeSpace),
+            )
+        };
+        assert_eq!(lines(&over(-0.3, 0.3, 0.0)), (true, Vec::new()));
+        // Nearly parallel, apart by 1.5 mm at one end, then by 2.1 mm.
+        for (z, word) in [(0.0015, "FND-534"), (0.0021, "crowd")] {
+            let (refused, said) = lines(&over(0.0, 0.006, z));
+            assert!(!refused);
+            assert_eq!(said.len(), 1, "{said:?}");
+            assert!(said[0].contains(word), "{said:?}");
+        }
+    }
+
+    /// FND-534: conductors joined close by are nearer than their radii as a matter of
+    /// course and carry no such line.
+    #[test]
+    fn wires_joined_nearby_are_not_named_as_touching() {
+        let mut quiet: Vec<(String, String)> = Vec::new();
+        let r = 0.05;
+        for l in [0.5, 1.0, 2.0] {
+            let n = |len: f64| (len / (l * r)) as u32;
+            let mast = format!("GW 1 {} 0 0 0 0 0 2 {r}\n", n(2.0));
+            quiet.push((format!("a straight fat wire, {l}"), mast.clone()));
+            quiet.push((
+                format!("a fat right angle, {l}"),
+                format!("{mast}GW 2 {} 0 0 2 2 0 2 {r}\n", n(2.0)),
+            ));
+            quiet.push((
+                format!("a fat T, {l}"),
+                format!("{mast}GW 2 {} -1 0 2 1 0 2 {r}\n", 2 * n(1.0)),
+            ));
+        }
+        quiet.push((
+            "a taper".into(),
+            "GW 1 20 0 0 0 0 0 5 0\nGC 0 0 .8 .02 .002\n".into(),
+        ));
+        quiet.push((
+            "a folded dipole".into(),
+            "GW 1 41 -5 0 0 5 0 0 .001\nGW 2 1 5 0 0 5 0 .02 .001\n\
+             GW 3 41 5 0 .02 -5 0 .02 .001\nGW 4 1 -5 0 .02 -5 0 0 .001\n"
+                .into(),
+        ));
+        let radials: String = (0..120)
+            .map(|k| {
+                let (s, c) = (3.0 * f64::from(k)).to_radians().sin_cos();
+                format!("GW {} 10 0 0 0 {} {} -.5 .001\n", k + 2, 5.0 * c, 5.0 * s)
+            })
+            .collect();
+        quiet.push((
+            "120 radials".into(),
+            format!("GW 1 10 0 0 0 0 0 5 .001\n{radials}"),
+        ));
+        for (what, cards) in quiet {
+            assert_eq!(touch_line(&cards), None, "{what}");
+        }
+        let arc = "CE\nGA 1 40 .5 0 180 .02\nGE 0\nEX 0 1 3 0 1 0\nFR 0 1 0 0 28.4 0\nEN\n";
+        let arc = nec_parser::parse(arc).unwrap().deck;
+        let arc = crate::geometry::build_deck_geometry(&arc).unwrap();
+        assert_eq!(unjoined_touch_warning(&arc), None, "a fat arc");
+        // The limit is the conductor between the two points, four radius sums (8 cm here):
+        // a triangle whose last side ends 12 mm beside its first corner, three sides round.
+        let ring = |side: f64| {
+            let h = side * 0.75_f64.sqrt();
+            format!(
+                "GW 1 9 -1 0 0 0 0 0 .01\nGW 2 1 0 0 0 {side} 0 0 .01\n\
+                 GW 3 1 {side} 0 0 {} 0 {h} .01\nGW 4 1 {} 0 {h} 0 .012 0 .01\n",
+                side / 2.0,
+                side / 2.0
+            )
+        };
+        assert_eq!(touch_line(&ring(0.0255)), None);
+        assert!(touch_line(&ring(0.0275)).is_some());
+    }
+
+    /// FND-534: no deck of the corpus carries the line but the one drawn so, whose top
+    /// loop the dipole's tip meets in the middle of a segment.
+    #[test]
+    fn one_deck_of_the_corpus_has_wires_that_touch_unjoined() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus");
+        let mut named = Vec::new();
+        let mut seen = 0;
+        for e in std::fs::read_dir(dir).unwrap() {
+            let path = e.unwrap().path();
+            if !path.extension().is_some_and(|x| x == "nec") {
+                continue;
+            }
+            let Ok(parsed) = nec_parser::parse(&std::fs::read_to_string(&path).unwrap()) else {
+                continue;
+            };
+            let Ok(segs) = crate::geometry::build_geometry(&parsed.deck) else {
+                continue;
+            };
+            seen += 1;
+            if unjoined_touch_warning(&segs).is_some() {
+                named.push(path.file_name().unwrap().to_string_lossy().into_owned());
+            }
+        }
+        assert!(seen > 30, "{seen}");
+        assert_eq!(named, ["dipole-loaded.nec"]);
+    }
+
+    /// Two short segments at right angles are not parallel: 1 mm ones that cross in their
+    /// middles are refused as long ones are.
+    #[test]
+    fn short_segments_that_cross_are_refused_as_long_ones() {
+        for k in [1.0, 1e-3, 1e-4] {
+            let (_, segs) = deck_and_segs(&format!(
+                "CE\nGW 1 3 {} 0 0 {} 0 0 {}\nGW 2 3 0 {} 0 0 {} 0 {}\nGE 0\n\
+                 EX 0 1 2 0 1 0\nFR 0 1 0 0 28.4 0\nEN\n",
+                -1.4 * k,
+                1.6 * k,
+                0.01 * k,
+                -1.4 * k,
+                1.6 * k,
+                0.01 * k
+            ));
+            assert!(segment_intersection_error(&segs).is_some(), "{k}");
+        }
+    }
 
     #[test]
     fn close_parallel_wires_carry_the_clause_that_holds() {
