@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/json-output-schema.md
 status: living
-last_updated: 2026-12-24
+last_updated: 2026-12-25
 ---
 
 # fnec JSON Output Schema (v1)
@@ -222,8 +222,7 @@ examples.
 `fnec converge --output-format json <deck.nec>` (the convergence-study helper,
 GAP-012; see [`cli-guide.md`](cli-guide.md#fnec-converge-options-decknec))
 prints **one JSON object**, not an array, tagged `"schema": "fnec-converge/1"`.
-Numbers are full-precision doubles; an infinite tail (a series whose steps do
-not contract) is `null`.
+Numbers are full-precision doubles; a tail that cannot be priced is `null`.
 
 ```json
 {
@@ -243,6 +242,8 @@ not contract) is `null`.
       ],
       "steps": {"r": [0.08063819505453296, 0.041402867599217075], "x": [0.175670575501357, 0.11465243234580669]},
       "tail": {"r": 0.04369015264089626, "x": 0.21543068279379576},
+      "tail_kind": {"r": "limit", "x": "limit"},
+      "meshes_left": 3,
       "class": "settling",
       "extrapolated": {"z_re": 79.76144281391537, "z_im": 46.88520324161429},
       "settled": true,
@@ -264,10 +265,12 @@ not contract) is `null`.
 | `rows[].refs[]` | `object[]` | Every segment reference the refinement mapped (`EX`, `LD`, `NT`, `TL`): the deck's `tag`/`seg`, whether it is a wire's first or last segment (`touches_end`), and its segment at each factor (`mapped`, in `factors` order). |
 | `rows[].meshes[]` | `object[]` | Per factor: the structure's segment count, the impedance, the `route=` the solve took (its `diag:` line): `plain`, `paths`, `graph` (the section graph, FND-363), `unsupported`, `mpie` or `pulse`, and `gsolver`: the `diag:` line's value under `--ground-solver sommerfeld` (`sommerfeld-applied`, `sommerfeld-applied-below-band`, `sommerfeld-declined-…`), `null` without it (FND-481, FND-497). The main command's record carries the same value as `gsolver`, absent rather than `null` (FND-488). Last, `hallen_basis`: the basis the probe answered in (`"linear"`, the default, or `"pulse"`), `null` for a solver with no Hallén basis (FND-504). |
 | `rows[].steps` | `object` | `r`, `x`: the absolute step between consecutive meshes. |
-| `rows[].tail` | `object \| null` | `r`, `x`: the geometric tail of the last two steps (`null` per axis when they do not contract). `null` with two meshes. |
-| `rows[].class` | `string \| null` | `"settling"`, `"diverging"` or `"log-drift"` (four meshes or more); `null` with two. |
-| `rows[].extrapolated` | `object \| null` | The finest mesh plus the tail, only when `settled` is `true`. |
-| `rows[].settled` | `true \| false \| "undecided" \| "not-comparable"` | `"undecided"` with two meshes: a step, no verdict. `"not-comparable"` when the meshes' `gsolver` differ (the correction applied on some, declined on others): no `tail`, `class` or `extrapolated` (FND-481). |
+| `rows[].tail` | `object \| null` | `r`, `x`: how far the axis has still to move, in ohms, in the sense `tail_kind` names. `null` with two meshes; `null` per axis for a series that does not contract on a structure with no radius. |
+| `rows[].tail_kind` | `object \| null` | `r`, `x`: `"limit"` (the steps contract: the distance to the limit) or `"meshes-left"` (they do not: the larger of the last two steps times `meshes_left`, an estimate over the meshes the wire still allows) (FND-523). `null` with two meshes. |
+| `rows[].meshes_left` | `integer \| null` | Refinements by the study's factor before the shortest segment is under 2 radii, at least 1. `null` with two meshes. |
+| `rows[].class` | `string \| null` | The worse axis: `"settling"`, `"not-contracting"`, `"log-drift"` (four meshes or more) or `"diverging"` (steps that grow and are over `tol`); `null` with two. |
+| `rows[].extrapolated` | `object \| null` | The finest mesh plus the tail, only when `settled` is `true` and both axes' `tail_kind` is `"limit"`. **`settled: true` with `extrapolated: null` is a normal row** (a slow drift, or a last step that nearly vanished): use the finest mesh's value. |
+| `rows[].settled` | `true \| false \| "undecided" \| "not-comparable"` | `"undecided"` with two meshes: a step, no verdict. `"not-comparable"` when the meshes' `gsolver` differ (the correction applied on some, declined on others): no `tail`, `tail_kind`, `meshes_left`, `class` or `extrapolated` (FND-481). |
 | `rows[].notes` | `string[]` | Dropped cards, a re-interpolated taper, a mesh under nec2c's thin-kernel limit, a reference touching a wire end. |
 | `all_settled` | `true \| false \| "undecided"` | `false` if any row is not settled or not comparable; else `"undecided"` if any row is; else `true`. |
 

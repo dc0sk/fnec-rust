@@ -378,7 +378,10 @@ fn a_series_that_does_not_settle_is_a_result() {
         "CE\nGW 1 10 0 0 -2.64 0 0 0 .001\nGW 2 10 0 0 0 1.5 0 2.2 .001\nGE 0\nEX 0 1 10 0 1 0\n\
          FR 0 1 0 0 28.4 0\nEN\n",
     );
-    let out = converge(&deck, PULSE);
+    // Under a tight tolerance: at the default one the steps are too small to matter
+    // (FND-523).
+    let tight: Vec<&str> = [PULSE, &["--tol-ohm", "0.15", "--tol-pct", "0.1"]].concat();
+    let out = converge(&deck, &tight);
     let (stdout, stderr) = text(&out);
     assert!(
         out.status.success(),
@@ -398,6 +401,11 @@ fn a_series_that_does_not_settle_is_a_result() {
         "a growing step: {r:?}"
     );
     assert_eq!(field(&stdout, "CLASS"), Some("diverging"), "{stdout}");
+    // Three refinements are left from 29 radii a piece, each priced at R's last step.
+    let kinds = "meshes-left TAIL_KIND_X limit MESHES_LEFT 3";
+    assert_eq!(field(&stdout, "TAIL_KIND_R"), Some(kinds), "{stdout}");
+    let tail = v["rows"][0]["tail"]["r"].as_f64().expect("a finite tail");
+    assert!((tail - 3.0 * (r[2] - r[1])).abs() < 1e-9, "{tail}");
     assert_eq!(field(&stdout, "SETTLED"), Some("false"));
     assert_eq!(field(&stdout, "ALL_SETTLED"), Some("false"));
     assert!(field(&stdout, "Z_EXTRAPOLATED").is_none(), "{stdout}");
@@ -410,6 +418,43 @@ fn a_series_that_does_not_settle_is_a_result() {
         stderr.contains("warning: converge: row 1") && stderr.contains("has not settled"),
         "{stderr}"
     );
+}
+
+/// FND-523: a square loop whose R moves 0.022 then 0.073 Ω against a tolerance of
+/// 1.7 Ω read `CLASS diverging`, `SETTLED false`. It is a slow drift, priced by the
+/// three refinements a 53-radii piece still allows.
+#[test]
+fn a_drift_far_under_the_tolerance_is_settled_and_not_diverging() {
+    let deck = temp_deck(
+        "c3-loop",
+        "CE\nGW 1 11 -2.65 -2.65 0 2.65 -2.65 0 .001\nGW 2 11 2.65 -2.65 0 2.65 2.65 0 .001\n\
+         GW 3 11 2.65 2.65 0 -2.65 2.65 0 .001\nGW 4 11 -2.65 2.65 0 -2.65 -2.65 0 .001\nGE 0\n\
+         EX 0 1 6 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n",
+    );
+    let out = converge(&deck, &[]);
+    let (stdout, stderr) = text(&out);
+    assert!(out.status.success(), "{stderr}");
+    let v = study(&deck, &[]);
+    let row = &v["rows"][0];
+    let steps: Vec<f64> = (0..2)
+        .map(|i| row["steps"]["r"][i].as_f64().unwrap())
+        .collect();
+    assert!(steps[1] > 1.3 * steps[0], "the premise, growing: {steps:?}");
+    assert_eq!(field(&stdout, "CLASS"), Some("not-contracting"), "{stdout}");
+    assert_eq!(field(&stdout, "SETTLED"), Some("true"), "{stdout}");
+    assert_eq!(field(&stdout, "ALL_SETTLED"), Some("true"), "{stdout}");
+    assert!(field(&stdout, "Z_EXTRAPOLATED").is_none(), "{stdout}");
+    assert!(!stderr.contains("warning: converge"), "{stderr}");
+    // The JSON: a number for the tail, what it is, and no limit.
+    assert_eq!(row["settled"], true);
+    assert_eq!(
+        row["tail_kind"],
+        serde_json::json!({"r": "meshes-left", "x": "limit"})
+    );
+    assert_eq!(row["meshes_left"], 3);
+    let tail = row["tail"]["r"].as_f64().expect("a finite tail");
+    assert!((tail - 3.0 * steps[1]).abs() < 1e-12, "{tail}");
+    assert!(row["extrapolated"].is_null(), "{row}");
 }
 
 // ---------------------------------------------------------------------------
@@ -425,7 +470,7 @@ fn two_meshes_give_a_step_and_no_verdict() {
     assert_eq!(field(&stdout, "SETTLED"), Some("undecided"), "{stdout}");
     assert_eq!(field(&stdout, "ALL_SETTLED"), Some("undecided"));
     assert!(field(&stdout, "STEPS_R").is_some());
-    for absent in ["TAIL_R", "CLASS", "Z_EXTRAPOLATED"] {
+    for absent in ["TAIL_R", "TAIL_KIND_R", "CLASS", "Z_EXTRAPOLATED"] {
         assert!(
             field(&stdout, absent).is_none(),
             "{absent} printed on two meshes:\n{stdout}"
@@ -788,6 +833,11 @@ fn json_is_valid_and_stable() {
     assert_eq!(row["meshes"][1]["route"], "plain");
     assert_eq!(row["steps"]["r"].as_array().unwrap().len(), 2);
     assert_eq!(row["class"], "settling");
+    assert_eq!(
+        row["tail_kind"],
+        serde_json::json!({"r": "limit", "x": "limit"})
+    );
+    assert_eq!(row["meshes_left"], 3);
     assert_eq!(row["settled"], true);
     assert!(row["extrapolated"]["z_re"].as_f64().is_some());
     assert_eq!(row["notes"], serde_json::json!([]));
@@ -798,7 +848,7 @@ fn json_is_valid_and_stable() {
     let v = study(&deck, &["--factors", "1,3"]);
     let row = &v["rows"][0];
     assert_eq!(row["settled"], "undecided");
-    for absent in ["tail", "class", "extrapolated"] {
+    for absent in ["tail", "tail_kind", "meshes_left", "class", "extrapolated"] {
         assert!(row[absent].is_null(), "{absent}: {row}");
     }
     assert_eq!(v["all_settled"], "undecided");

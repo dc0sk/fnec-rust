@@ -111,7 +111,8 @@ fn remaining_drift(values: &[f64]) -> f64 {
         .iter()
         .map(|v| printed_ulp(*v))
         .fold(0.0, f64::max);
-    nec_solver::convergence::remaining_drift(values, ulp)
+    // Every series here is a tripling (`multipliers`).
+    nec_solver::convergence::remaining_drift(values, 3.0, ulp)
 }
 
 // How a nec2c mesh series behaves (FND-256): the shared rule.
@@ -539,5 +540,7 @@ fn nec2c_has_no_converged_value_on_the_top_hat_dipole() {
         );
         assert!(remaining_drift(&r) <= tol_r / 3.0, "{name}: R {r:?}");
     }
-    assert_eq!(classify(&x), Series::Settling, "slowly: {x:?}");
+    // Its last step is three quarters of the one before: too slow a contraction to
+    // price a limit from (FND-523; it read settling while any shorter step did).
+    assert_eq!(classify(&x), Series::NotContracting, "{x:?}");
 }

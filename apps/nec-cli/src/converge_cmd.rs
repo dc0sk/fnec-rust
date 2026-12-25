@@ -7,8 +7,10 @@
 //! 9× finer by [`nec_solver::refine`] — and reports every feedpoint's impedance per
 //! mesh with whether it has settled, by the rule the corpus holds nec2c's own
 //! series to ([`nec_solver::convergence`]): the geometric tail of the last two
-//! steps must be within the tolerance on R and on X. Two meshes give a step, not a
-//! verdict; a series that drifts or diverges is a result, reported and exited 0,
+//! steps must be within the tolerance on R and on X. A series that does not contract
+//! has no such tail and is held to what it can be expected to move over the
+//! refinements the wire still allows (FND-523). Two meshes give a step, not a
+//! verdict; a series that does not settle is a result, reported and exited 0,
 //! because NEC-2's own series does that at a junction or beside a delta gap
 //! (FND-256, FND-278).
 //!
@@ -22,7 +24,9 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use nec_solver::convergence::{remaining_drift, trend, Trend};
+use nec_solver::convergence::{
+    classify, drift_over_meshes_left, meshes_left, remaining_drift, step_ratio, Trend,
+};
 use nec_solver::refine::{refine_deck, EndRule, MappedRef};
 
 use crate::cli_args::{OutputFormat, UNVALIDATED_SOLVER_CAVEAT};
@@ -290,6 +294,11 @@ struct Row {
     steps_x: Vec<f64>,
     /// `None` below three meshes.
     tail: Option<(f64, f64)>,
+    /// How each axis's tail was priced; `None` with `tail`.
+    tail_kind: Option<(TailKind, TailKind)>,
+    /// The refinements by the study's factor the structure still allows after its
+    /// finest mesh; `None` with `tail`, or for a structure with no radius.
+    meshes_left: Option<u32>,
     trend: Option<Trend>,
     extrapolated: Option<(f64, f64)>,
     /// `Some(true|false)`, or `None` for "undecided" (two meshes).
@@ -298,6 +307,25 @@ struct Row {
     /// applied on some and declined on others (FND-481). Such a series is no
     /// convergence evidence, and gets no verdict.
     not_comparable: bool,
+}
+
+/// What a tail is the distance to (FND-523).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TailKind {
+    /// The limit of a contracting series.
+    Limit,
+    /// The finest mesh the wire allows: the series does not contract, and is
+    /// expected to go on moving by its last step at each refinement left.
+    MeshesLeft,
+}
+
+impl TailKind {
+    fn label(self) -> &'static str {
+        match self {
+            TailKind::Limit => "limit",
+            TailKind::MeshesLeft => "meshes-left",
+        }
+    }
 }
 
 /// One mesh of a row: `(factor, segments, z_re, z_im, route, gsolver, basis)`.
@@ -335,8 +363,9 @@ fn route_of(diag_line: &str) -> String {
 }
 
 /// The verdict of one series: tail, trend, extrapolation and whether it settled
-/// within `tol = max(tol_ohm, tol_pct % × |Z_last|)` on each axis.
-fn judge(row: &mut Row, tol_pct: f64, tol_ohm: f64) {
+/// within `tol = max(tol_ohm, tol_pct % × |Z_last|)` on each axis. `thinnest` is the
+/// finest mesh's shortest segment in radii, which says how much finer it could be.
+fn judge(row: &mut Row, tol_pct: f64, tol_ohm: f64, thinnest: Option<f64>) {
     let r: Vec<f64> = row.meshes.iter().map(|m| m.2).collect();
     let x: Vec<f64> = row.meshes.iter().map(|m| m.3).collect();
     row.steps_r = r.windows(2).map(|w| (w[1] - w[0]).abs()).collect();
@@ -344,28 +373,57 @@ fn judge(row: &mut Row, tol_pct: f64, tol_ohm: f64) {
     // FND-481: a series that changes model between meshes measures the change,
     // not the mesh — no tail, trend or verdict.
     row.not_comparable = row.meshes.windows(2).any(|w| w[0].5 != w[1].5);
-    if row.not_comparable || r.len() < 3 {
+    let n = r.len();
+    if row.not_comparable || n < 3 {
         return;
     }
-    // Full-precision values: no printed-unit widening.
-    let (tail_r, tail_x) = (remaining_drift(&r, 0.0), remaining_drift(&x, 0.0));
+    // The study's factors are geometric (`parse_args`), so any two neighbours give it.
+    let factor = f64::from(row.meshes[n - 1].0) / f64::from(row.meshes[n - 2].0);
+    row.meshes_left = thinnest.map(|t| meshes_left(t, factor));
+    let (z_re, z_im) = (r[n - 1], x[n - 1]);
+    let tol = tol_ohm.max(tol_pct / 100.0 * z_re.hypot(z_im));
+
+    let axis = |v: &[f64]| -> (f64, TailKind, Trend) {
+        let trend = match classify(v) {
+            // FND-523: growing steps that are still inside the tolerance are not a
+            // divergence the user should hear of.
+            Trend::Diverging if (v[n - 1] - v[n - 2]).abs() <= tol => Trend::NotContracting,
+            t => t,
+        };
+        if trend == Trend::Settling {
+            // Full-precision values: no printed-unit widening.
+            (remaining_drift(v, factor, 0.0), TailKind::Limit, trend)
+        } else {
+            let tail = row
+                .meshes_left
+                .map_or(f64::INFINITY, |k| drift_over_meshes_left(v, k));
+            (tail, TailKind::MeshesLeft, trend)
+        }
+    };
+    let ((tail_r, kind_r, trend_r), (tail_x, kind_x, trend_x)) = (axis(&r), axis(&x));
     row.tail = Some((tail_r, tail_x));
+    row.tail_kind = Some((kind_r, kind_x));
     // One class for the point: the worse of the two axes' trends.
     let rank = |t: Trend| match t {
         Trend::Settling => 0,
-        Trend::LogDrift => 1,
-        Trend::Diverging => 2,
+        Trend::NotContracting => 1,
+        Trend::LogDrift => 2,
+        Trend::Diverging => 3,
     };
-    row.trend = match (trend(&r), trend(&x)) {
-        (Some(a), Some(b)) => Some(if rank(b) > rank(a) { b } else { a }),
-        (a, b) => a.or(b),
-    };
-    let (z_re, z_im) = (*r.last().unwrap(), *x.last().unwrap());
-    let tol = tol_ohm.max(tol_pct / 100.0 * z_re.hypot(z_im));
+    row.trend = Some(if rank(trend_x) > rank(trend_r) {
+        trend_x
+    } else {
+        trend_r
+    });
     row.settled = Some(tail_r <= tol && tail_x <= tol);
-    // Extrapolated only where it is priced: settled on both axes.
-    if row.settled == Some(true) {
-        let n = r.len();
+    // Extrapolated only where a limit is priced, on both axes: a drift has none. Nor
+    // from a step that nearly vanished, under 1/factor² of the one before: that is an
+    // error changing sign, and the next steps go either way (FND-523).
+    let priced = |v: &[f64], kind: TailKind| {
+        let q = step_ratio(v);
+        kind == TailKind::Limit && (q == 0.0 || q >= 1.0 / (factor * factor))
+    };
+    if row.settled == Some(true) && priced(&r, kind_r) && priced(&x, kind_x) {
         let sign = |v: &[f64]| (v[n - 1] - v[n - 2]).signum();
         row.extrapolated = Some((z_re + sign(&r) * tail_r, z_im + sign(&x) * tail_x));
     }
@@ -458,6 +516,16 @@ fn print_study(args: &Args, meshes: &[Mesh], rows: &[Row], notes: &[String]) {
                 if let Some((tr, tx)) = row.tail {
                     println!("TAIL_R {tr:.6} TAIL_X {tx:.6}");
                 }
+                if let Some((kr, kx)) = row.tail_kind {
+                    let left = row
+                        .meshes_left
+                        .map_or_else(|| "n/a".to_string(), |k| k.to_string());
+                    println!(
+                        "TAIL_KIND_R {} TAIL_KIND_X {} MESHES_LEFT {left}",
+                        kr.label(),
+                        kx.label()
+                    );
+                }
                 if let Some(t) = row.trend {
                     println!("CLASS {}", t.label());
                 }
@@ -510,6 +578,20 @@ fn print_study(args: &Args, meshes: &[Mesh], rows: &[Row], notes: &[String]) {
                         .tail
                         .map(|(r, x)| format!("{{\"r\":{},\"x\":{}}}", num(r), num(x)))
                         .unwrap_or_else(|| "null".to_string());
+                    let tail_kind = row
+                        .tail_kind
+                        .map(|(r, x)| {
+                            format!(
+                                "{{\"r\":{},\"x\":{}}}",
+                                json_str(r.label()),
+                                json_str(x.label())
+                            )
+                        })
+                        .unwrap_or_else(|| "null".to_string());
+                    let left = row
+                        .meshes_left
+                        .map(|k| k.to_string())
+                        .unwrap_or_else(|| "null".to_string());
                     let class = row
                         .trend
                         .map(|t| json_str(t.label()))
@@ -523,7 +605,7 @@ fn print_study(args: &Args, meshes: &[Mesh], rows: &[Row], notes: &[String]) {
                         word => json_str(word),
                     };
                     format!(
-                        "{{\"freq_mhz\":{},\"tag\":{},\"seg\":{},\"refs\":[{}],\"meshes\":[{}],\"steps\":{{\"r\":[{}],\"x\":[{}]}},\"tail\":{tail},\"class\":{class},\"extrapolated\":{extrapolated},\"settled\":{settled},\"notes\":[{}]}}",
+                        "{{\"freq_mhz\":{},\"tag\":{},\"seg\":{},\"refs\":[{}],\"meshes\":[{}],\"steps\":{{\"r\":[{}],\"x\":[{}]}},\"tail\":{tail},\"tail_kind\":{tail_kind},\"meshes_left\":{left},\"class\":{class},\"extrapolated\":{extrapolated},\"settled\":{settled},\"notes\":[{}]}}",
                         num(row.freq_mhz),
                         row.tag,
                         row.seg,
@@ -613,6 +695,8 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     let mut refined = Vec::with_capacity(args.factors.len());
     let mut notes: Vec<String> = Vec::new();
     let mut size_refusal: Option<String> = None;
+    // The shortest segment in radii at each factor kept, for the refinements left.
+    let mut thinnest_at: Vec<(u32, f64)> = Vec::new();
     for &factor in &args.factors {
         let r = match refine_deck(deck, factor, args.ends) {
             Ok(r) => r,
@@ -675,6 +759,9 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
             if !notes.contains(n) {
                 notes.push(n.clone());
             }
+        }
+        if let Some((ratio, _)) = thinnest {
+            thinnest_at.push((factor, ratio));
         }
         refined.push((factor, deck_segments, r));
     }
@@ -787,12 +874,20 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
                     steps_r: Vec::new(),
                     steps_x: Vec::new(),
                     tail: None,
+                    tail_kind: None,
+                    meshes_left: None,
                     trend: None,
                     extrapolated: None,
                     settled: None,
                     not_comparable: false,
                 };
-                judge(&mut row, args.tol_pct, args.tol_ohm);
+                // Of the finest mesh this row has: a mesh that failed ends the study.
+                let finest = row.meshes.last().map(|m| m.0);
+                let thinnest = thinnest_at
+                    .iter()
+                    .find(|(f, _)| Some(*f) == finest)
+                    .map(|(_, ratio)| *ratio);
+                judge(&mut row, args.tol_pct, args.tol_ohm, thinnest);
                 rows.push(row);
             }
         }
@@ -941,5 +1036,111 @@ fn in_converge_words(e: &str) -> String {
     match e.strip_prefix("refine: ") {
         Some(rest) => format!("converge: {rest}"),
         None => format!("converge: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A row judged at the default tolerance (0.5 Ω, 1 %), its finest mesh's shortest
+    /// segment `radii` long.
+    fn judged(factors: &[u32], r: &[f64], x: &[f64], radii: Option<f64>) -> Row {
+        let mut row = Row {
+            freq_mhz: 14.2,
+            tag: 1,
+            seg: 1,
+            meshes: factors
+                .iter()
+                .zip(r.iter().zip(x))
+                .map(|(&f, (&r, &x))| (f, 11, r, x, "plain".to_string(), None, None))
+                .collect(),
+            steps_r: Vec::new(),
+            steps_x: Vec::new(),
+            tail: None,
+            tail_kind: None,
+            meshes_left: None,
+            trend: None,
+            extrapolated: None,
+            settled: None,
+            not_comparable: false,
+        };
+        judge(&mut row, 1.0, 0.5, radii);
+        row
+    }
+
+    const SETTLING: [f64; 3] = [0.0, 0.1, 0.15];
+
+    /// FND-523: one drift, two verdicts: a thin wire can be refined further than a
+    /// thick one, so the same steps leave more to move.
+    #[test]
+    fn a_drift_is_priced_by_the_meshes_the_wire_still_allows() {
+        let r = [40.0, 40.18, 40.38];
+        let thick = judged(&[1, 3, 9], &r, &SETTLING, Some(10.0));
+        assert_eq!(thick.meshes_left, Some(2));
+        assert!(
+            (thick.tail.unwrap().0 - 0.4).abs() < 1e-9,
+            "{:?}",
+            thick.tail
+        );
+        assert_eq!(thick.settled, Some(true));
+        let thin = judged(&[1, 3, 9], &r, &SETTLING, Some(100.0));
+        assert_eq!(thin.meshes_left, Some(4));
+        assert!((thin.tail.unwrap().0 - 0.8).abs() < 1e-9, "{:?}", thin.tail);
+        assert_eq!(thin.settled, Some(false));
+        // With no radius nothing says where refinement ends.
+        let none = judged(&[1, 3, 9], &r, &SETTLING, None);
+        assert_eq!((none.meshes_left, none.settled), (None, Some(false)));
+        assert!(none.tail.unwrap().0.is_infinite());
+        // One drifting axis: the row says so, and no limit is extrapolated.
+        assert_eq!(thick.trend, Some(Trend::NotContracting));
+        assert_eq!(
+            thick.tail_kind,
+            Some((TailKind::MeshesLeft, TailKind::Limit))
+        );
+        assert_eq!(thick.extrapolated, None);
+    }
+
+    /// Steps that grow are called diverging only once they are over the tolerance.
+    #[test]
+    fn growing_steps_are_diverging_only_past_the_tolerance() {
+        let small = judged(&[1, 3, 9], &[40.0, 40.02, 40.09], &SETTLING, Some(50.0));
+        assert_eq!(small.trend, Some(Trend::NotContracting));
+        assert_eq!(small.settled, Some(true));
+        let large = judged(&[1, 3, 9], &[40.0, 40.2, 40.8], &SETTLING, Some(50.0));
+        assert_eq!(large.trend, Some(Trend::Diverging));
+        assert_eq!(large.settled, Some(false));
+    }
+
+    /// The refinement factor is the study's own, and four meshes tell a steady drift.
+    #[test]
+    fn the_factor_and_the_mesh_count_are_read_from_the_study() {
+        let r = [40.0, 40.1, 40.2];
+        let by_five = judged(&[1, 5, 25], &r, &SETTLING, Some(40.0));
+        assert_eq!(by_five.meshes_left, Some(2));
+        let by_three = judged(&[1, 3, 9], &r, &SETTLING, Some(40.0));
+        assert_eq!(by_three.meshes_left, Some(3));
+        let four = judged(
+            &[1, 3, 9, 27],
+            &[40.0, 40.1, 40.2, 40.3],
+            &[0.0, 0.1, 0.15, 0.175],
+            Some(13.0),
+        );
+        assert_eq!(four.trend, Some(Trend::LogDrift));
+        assert_eq!((four.settled, four.extrapolated), (Some(true), None));
+    }
+
+    /// The extrapolation is the finest mesh plus the tail printed beside it, and is
+    /// left out where the last step nearly vanished.
+    #[test]
+    fn a_limit_is_extrapolated_only_from_a_contraction() {
+        let fast = judged(&[1, 3, 9], &[40.0, 41.0, 41.2], &SETTLING, Some(50.0));
+        let (tail, _) = fast.tail.unwrap();
+        assert!((tail - 0.1).abs() < 1e-9, "floored at a third: {tail}");
+        assert!((fast.extrapolated.unwrap().0 - 41.3).abs() < 1e-9);
+        let turned = judged(&[1, 3, 9], &[40.0, 41.0, 41.05], &SETTLING, Some(50.0));
+        assert_eq!((turned.settled, turned.extrapolated), (Some(true), None));
+        let still = judged(&[1, 3, 9], &[40.0, 41.0, 41.0], &SETTLING, Some(50.0));
+        assert!((still.extrapolated.unwrap().0 - 41.0).abs() < 1e-12);
     }
 }

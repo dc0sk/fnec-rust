@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/automation-guide.md
 status: living
-last_updated: 2026-05-03
+last_updated: 2026-12-25
 ---
 
 # Automation Guide — fnec
@@ -531,24 +531,25 @@ ENDS keep
 TOL_OHM 0.500000 TOL_PCT 1.000000
 ROW 1 FREQ_MHZ 14.200000 TAG 1 SEG 26
 REF EX 1 26 -> 1x 26, 3x 77, 9x 230
-MESH 1 SEGMENTS 51 Z_RE 79.331456 Z_IM 45.036813 ROUTE plain
-MESH 3 SEGMENTS 153 Z_RE 79.543131 Z_IM 45.934783 ROUTE plain
-MESH 9 SEGMENTS 459 Z_RE 79.647332 Z_IM 46.362007 ROUTE plain
-STEPS_R 0.211675 0.104201
-STEPS_X 0.897970 0.427224
-TAIL_R 0.101028 TAIL_X 0.387726
+MESH 1 SEGMENTS 51 Z_RE 79.595712 Z_IM 46.379450 ROUTE plain BASIS linear
+MESH 3 SEGMENTS 153 Z_RE 79.676350 Z_IM 46.555120 ROUTE plain BASIS linear
+MESH 9 SEGMENTS 459 Z_RE 79.717753 Z_IM 46.669773 ROUTE plain BASIS linear
+STEPS_R 0.080638 0.041403
+STEPS_X 0.175671 0.114652
+TAIL_R 0.043690 TAIL_X 0.215431
+TAIL_KIND_R limit TAIL_KIND_X limit MESHES_LEFT 3
 CLASS settling
-Z_EXTRAPOLATED 79.748360 46.749733
+Z_EXTRAPOLATED 79.761443 46.885203
 SETTLED true
 ALL_SETTLED true
 ```
 
 Reading it: the feed on segment 26 of 51 is the centre sub-segment 77 of 153
-and 230 of 459. R moved 0.212 Ω and then 0.104 Ω (each step about half the one
-before, ratio 0.49), so the geometric tail it has still to move is
-0.104 · 0.49 / (1 − 0.49) ≈ 0.101 Ω; X's tail is 0.388 Ω. The tolerance is
+and 230 of 459. R moved 0.081 Ω and then 0.041 Ω (each step about half the one
+before, ratio 0.51), so the geometric tail it has still to move is
+0.041 · 0.51 / (1 − 0.51) ≈ 0.044 Ω; X's tail is 0.215 Ω. The tolerance is
 max(0.5 Ω, 1 % of |Z| ≈ 0.92 Ω) = 0.92 Ω, and both tails are inside it:
-**settled**. The extrapolated limit 79.748 + j46.750 Ω sits 0.04 Ω from nec2c's
+**settled**. The extrapolated limit 79.761 + j46.885 Ω sits 0.17 Ω from nec2c's
 own value at 27× with the extended kernel (79.710 + j46.719 Ω).
 
 In a script, read the JSON and act on the verdict:
@@ -565,8 +566,9 @@ if out.returncode != 0:            # 1: refused or a mesh failed; 2: usage
 study = json.loads(out.stdout)
 for row in study["rows"]:
     if row["settled"] is True:
-        z = row["extrapolated"]
-        print(f'{row["freq_mhz"]} MHz: converged, Z ≈ {z["z_re"]:.3f} {z["z_im"]:+.3f}j')
+        # No limit is extrapolated from a slow drift: take the finest mesh there.
+        z = row["extrapolated"] or row["meshes"][-1]
+        print(f'{row["freq_mhz"]} MHz: settled, Z ≈ {z["z_re"]:.3f} {z["z_im"]:+.3f}j')
     else:                          # False, or "undecided" with two meshes
         print(f'{row["freq_mhz"]} MHz: not settled ({row["class"]}); refine the deck')
 ```
@@ -575,8 +577,9 @@ A series that does not settle is a result, not an error: the exit status is 0
 and stderr says which rows did not. The usual cause is a feed or load on a
 wire's first or last segment beside a junction. Under the default
 `--ends keep` that gap stays at the node, so it moves toward the node as the
-mesh refines and the series may have no limit (FND-277/278): a dipole fed beside
-its join reads `CLASS diverging`. `--ends centre` studies the gap at a fixed
+mesh refines and the series may have no limit (FND-277/278): a wire fed beside
+its bend reads `CLASS not-contracting`, and is settled all the same where its steps
+are too small to leave the tolerance on any mesh the wire allows. `--ends centre` studies the gap at a fixed
 position instead, which is what the corpus's converged nec2c references use.
 
 ---
