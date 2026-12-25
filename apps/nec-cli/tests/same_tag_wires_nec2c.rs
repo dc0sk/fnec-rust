@@ -461,7 +461,7 @@ fn a_loop_on_the_ground_is_one_answer_on_every_numbering() {
 
 /// A straight uniform conductor split across two cards does not move with the tag:
 /// one tag or two (80.902 + j39.846 in the pulse basis before and after FND-335,
-/// 81.765 + j43.164 in the linear one, the default since FND-504).
+/// 81.741 + j43.072 in the linear one, the default since FND-504).
 #[test]
 fn a_straight_uniform_split_does_not_move() {
     let split = |a: u32, b: u32, ex: &str| {
@@ -474,7 +474,7 @@ fn a_straight_uniform_split_does_not_move() {
     let two = solve(&split(1, 2, "2 1"), HALLEN);
     assert!(dist(one.z, two.z) < 1e-6, "{:?} vs {:?}", one.z, two.z);
     assert!(
-        (one.z.0 - 81.765).abs() < 1e-3 && (one.z.1 - 43.164).abs() < 1e-3,
+        (one.z.0 - 81.741).abs() < 1e-3 && (one.z.1 - 43.072).abs() < 1e-3,
         "{:?}",
         one.z
     );

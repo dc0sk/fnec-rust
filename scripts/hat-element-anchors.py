@@ -3,12 +3,13 @@
 # Copyright (C) 2026 Simon Keimer (DC0SK)
 """Anchor constants for the hat element's in-test reference (FND-504/505, PR 5).
 
-Each anchor is  I = integral over the source piece of  w(l) * exp(-j k R) / R  dl,
-  R = sqrt(|obs - (mid + l*dir)|^2 + a^2),  l in [-L/2, L/2],
+Each anchor is  I = integral over the source piece of  w(l) * K(|obs - (mid + l*dir)|)  dl,
+  K(d) = (1/pi) int_0^pi exp(-j k R) / R dphi,  R^2 = d^2 + 4 a^2 sin^2(phi/2),  l in [-L/2, L/2],
   w linear from w[0] (l = -L/2) to w[1] (l = 0) and from w[1] to w[2] (l = +L/2),
 with the source piece centred on the origin along +z, WITHOUT the cos(alpha) factor.
 
-Method: QUADPACK (scipy.integrate.quad) on the kernel as written above. No substitution, no
+Method: QUADPACK (scipy.integrate.quad) on K, its static part as a complete elliptic integral and
+the rest by the midpoint rule. No substitution, no
 closed form, no singularity subtraction: nothing here is shared with the product's element or
 with the Rust test's sinh-substitution reference. Panels are split at l = 0 (the weight's kink)
 and at the foot of the perpendicular; break points are handed to QUADPACK near the foot.
@@ -16,7 +17,9 @@ and at the foot of the perpendicular; break points are handed to QUADPACK near t
 Run by hand (needs scipy); not part of the gate. Paste the printed table into the test.
 """
 import math
+import numpy as np
 from scipy.integrate import quad
+from scipy.special import ellipkm1
 
 K = 2.0 * math.pi * 14.0e6 / 299792458.0
 
@@ -31,6 +34,18 @@ ANCHORS = [
     ("A7 30 m, short piece", (0.0, 0.0, 30.0),   0.012, 1e-3, (0.2, 1.0, 0.9)),
 ]
 
+PHI = (np.arange(128) + 0.5) * math.pi / 128
+
+
+def kernel(d, a, imag):
+    d = max(d, 1e-14 * a)  # log-singular: the point itself carries nothing
+    q = d * d + 4 * a * a
+    r = np.sqrt(d * d + 4 * a * a * np.sin(PHI / 2) ** 2)
+    if imag:
+        return -float(np.mean(np.sin(K * r) / r))
+    return 2 / (math.pi * math.sqrt(q)) * ellipkm1(d * d / q) - float(np.mean(2 * np.sin(K * r / 2) ** 2 / r))
+
+
 def anchor(obs, L, a, w):
     h = L / 2.0
     ax = obs[2]
@@ -43,14 +58,12 @@ def anchor(obs, L, a, w):
         beta = (w[1] - w[0]) / h if left else (w[2] - w[1]) / h
 
         def f(l, imag):
-            r = math.sqrt(p2 + (l - ax) ** 2 + a * a)
-            v = (w[1] + beta * l) / r
-            return -v * math.sin(K * r) if imag else v * math.cos(K * r)
+            return (w[1] + beta * l) * kernel(math.sqrt(p2 + (l - ax) ** 2), a, imag)
 
-        pts = sorted(x for x in (ax + s * b * m for s in (-1, 1) for m in (1, 4, 16, 64, 256, 1024, 4096))
+        pts = sorted(x for x in (ax + s * b * m for s in (-1, 1) for m in [10.0**e for e in range(-12, 0)] + [1, 4, 16, 64, 256, 1024, 4096])
                      if l0 < x < l1) or None
-        re += quad(f, l0, l1, args=(False,), points=pts, epsabs=1e-16, epsrel=1e-14, limit=5000)[0]
-        im += quad(f, l0, l1, args=(True,), points=pts, epsabs=1e-16, epsrel=1e-14, limit=5000)[0]
+        re += quad(f, l0, l1, args=(False,), points=pts, epsabs=1e-15, epsrel=1e-13, limit=5000)[0]
+        im += quad(f, l0, l1, args=(True,), points=pts, epsabs=1e-15, epsrel=1e-13, limit=5000)[0]
     return re, im
 
 if __name__ == "__main__":

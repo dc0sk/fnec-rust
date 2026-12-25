@@ -275,8 +275,8 @@ EN
 /// sums the cards or applies the last (FND-305) — the current is what differs.
 /// In the linear basis, the default since FND-504 (nec2c refined 79.71 + j46.74); the
 /// pulse basis reads 78.955 + j43.484.
-const TWO_EX_R: f64 = 79.387440;
-const TWO_EX_X: f64 = 46.125962;
+const TWO_EX_R: f64 = 79.386;
+const TWO_EX_X: f64 = 46.116;
 
 /// nec2c 1.3.1's |I| on this deck (`t_two` = `t_half`: the last card, 0.5 V,
 /// drives the segment): |4.7331e-3 − j2.7462e-3| A.

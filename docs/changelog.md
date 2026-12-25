@@ -20,7 +20,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 - **BREAKING: `linear` is the default Hallén basis, so most impedances change** (FND-504,
   FND-505, #827). It is the more accurate one: of the Hallén gate's 143 judged rows `pulse`
   fails 85 and `linear` none. A plain 21-segment dipole (10.564 m, 1 mm, 14.2 MHz) reads
-  79.39 + j46.13 Ω where it read 78.96 + j43.48; nec2c, refined until it settles, reads
+  79.39 + j46.12 Ω where it read 78.96 + j43.48; nec2c, refined until it settles, reads
   79.71 + j46.74. Coarse, bent and joined antennas move more, finely cut straight ones less.
   - **For the old numbers** pass `--hallen-basis pulse` (`converge`, `match` and the main
     command) or `hallen_basis="pulse"` in Python; those results are unchanged to the bit. The
@@ -48,14 +48,29 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
     dipole, 2.3 times on a 21-point sweep, 4.9 times on a ground plane of 5 x 21 segments (6.5
     over a ground) and 1.7 to 2.0 times at 5 x 251.
   - **Less certain than the rest:** wires that change thickness have no reference value; loops
-    and junctions over real ground were checked by identities only; on wire of 6 mm and
-    thicker cut into pieces of 2 to 20 radii, `linear` and `--solver mpie` differ by 1.3 to
-    1.9 % and which of them is right near 2 radii is open (FND-524); a tilted wire with
-    `--ground-solver sommerfeld` reads about 0.7 Ω high in reactance (FND-526).
+    and junctions over real ground were checked by identities only; a tilted wire with
+    `--ground-solver sommerfeld` reads about 0.6 Ω high in reactance (FND-526).
 
   The entries below that call `linear` experimental, or say it differs from the default,
   describe the steps on the way.
 
+- **`linear` is right on thick wire cut into short pieces** (FND-524, #829). Its equations put
+  the current on the wire's axis, which has no limit as the pieces get shorter; they now
+  average the field round the wire's surface, at bends, junctions and over ground too.
+  `pulse`, `--solver mpie` and `--solver sinusoidal` are unchanged to the bit.
+  - A 5 m dipole of 6 mm wire at 29.9 MHz in pieces of 2.1 radii has a conductance 0.12 % from
+    an exact tube's, computed by an independent program; it was 1.34 % off and moving away.
+    A 10 m wire of 5 cm radius beside a dipole, which moved the feed by up to 4.7 Ω too much
+    in reactance, is within 0.5 Ω.
+  - Usual antennas move little: over 129 decks by 0.014 % in the middle, 0.4 % at most.
+  - **Coarse pieces of thick wire get worse**, because the old error hid part of another one
+    (FND-529): 6 mm wire in 43 pieces 0.55 to 0.97 % off, 5 cm wire in 11 pieces 0.5 to 2.9 %.
+  - `the linear system is nearly singular` is no longer printed for pieces shorter than the
+    wire's radius, whose answers are now sound. What still causes it is a loop far smaller
+    than a wavelength, and the warning names that too.
+  - It takes longer than before: 1.2 to 1.3 times on one straight wire of 1400 to 1500 pieces,
+    1.5 times on a T of 80 to 480, up to 1.8 times on small antennas, where that is
+    milliseconds.
 - **`fnec converge` prices a slow drift instead of calling it diverging, so more rows read
   `SETTLED true`** (FND-523, #828). A series whose steps do not shrink had an infinite tail
   whatever their size: a loop moving 0.02 then 0.07 Ω against a 1.7 Ω tolerance read
@@ -106,9 +121,6 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
     ends of its thirds would count as one point. A deck that the split takes past the
     segment limit is refused and told so. `fnec converge` solves such a run in three pieces at 1×
     and at 3×; its refusal of a feed on a one-segment wire names `--ends centre` first.
-  - One committed test tolerance is wider: the 189-segment row of the radius taper in
-    `linear`, 0.3 to 1.5 %, the 63-segment row's, because its reference is itself uncertain by
-    0.4 %.
 
 - **The Hallén session's public signatures take the basis asked for** (FND-504):
   `solve_hallen_routed`, `solve_hallen_planewave_routed`, `plan_hallen_planewave`,

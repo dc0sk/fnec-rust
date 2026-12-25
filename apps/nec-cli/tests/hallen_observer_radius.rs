@@ -85,7 +85,8 @@ fn field<'a>(stdout: &'a str, key: &str) -> Option<&'a str> {
 /// Before: Hallén 74.430 - j2.840, 74.930 - j0.396, 76.135 + j8.598, `CLASS
 /// diverging`, no extrapolation, exit 0. With the observer's radius 74.415 -
 /// j2.992, 74.786 - j1.743, 75.005 - j1.148, settling on 75.321 - j0.607; the MPIE
-/// settles on 75.309 - j0.570. Two formulations, 0.04 ohm apart.
+/// settles on 75.309 - j0.570. Two formulations, 0.04 ohm apart. (The linear basis is judged
+/// by its conductance since FND-524: 13.325 mS against the MPIE's 13.335.)
 #[test]
 fn a_stepped_element_settles_under_refinement_on_hallen() {
     let deck = stepped(10, 21, 0.003, 0.006);
@@ -94,9 +95,7 @@ fn a_stepped_element_settles_under_refinement_on_hallen() {
         args.extend(formulation);
         run(&deck, &args).0
     };
-    // The geometric limit of the three meshes, from the printed impedances: the study
-    // itself prints none for the MPIE, whose R steps contract by 0.72 only (FND-523).
-    let extrapolated = |stdout: &str| -> (f64, f64) {
+    let meshes = |stdout: &str| -> Vec<(f64, f64)> {
         let z: Vec<(f64, f64)> = stdout
             .lines()
             .filter(|l| l.starts_with("MESH "))
@@ -107,6 +106,13 @@ fn a_stepped_element_settles_under_refinement_on_hallen() {
             })
             .collect();
         assert_eq!(z.len(), 3, "{stdout}");
+        z
+    };
+    let finest = |stdout: &str| meshes(stdout)[2];
+    // The geometric limit of the three meshes, from the printed impedances: the study
+    // itself prints none for the MPIE, whose R steps contract by 0.72 only (FND-523).
+    let extrapolated = |stdout: &str| -> (f64, f64) {
+        let z = meshes(stdout);
         let limit = |a: f64, b: f64, c: f64| {
             let q = (c - b) / (b - a);
             assert!(q > 0.0 && q < 1.0, "no limit in {a}, {b}, {c}");
@@ -114,16 +120,30 @@ fn a_stepped_element_settles_under_refinement_on_hallen() {
         };
         (limit(z[0].0, z[1].0, z[2].0), limit(z[0].1, z[1].1, z[2].1))
     };
-    let m = extrapolated(&study(MPIE));
+    let mpie = study(MPIE);
+    let m = extrapolated(&mpie);
     for basis in [PULSE, LINEAR] {
         let hallen = study(basis);
         assert_eq!(field(&hallen, "CLASS"), Some("settling"), "{hallen}");
         assert_eq!(field(&hallen, "SETTLED"), Some("true"), "{hallen}");
-        let h = extrapolated(&hallen);
-        assert!(
-            dist(h, m) < 0.2,
-            "{basis:?} extrapolates to {h:?}, the MPIE to {m:?}"
-        );
+        if basis == PULSE {
+            let h = extrapolated(&hallen);
+            assert!(
+                dist(h, m) < 0.2,
+                "{basis:?} extrapolates to {h:?}, the MPIE to {m:?}"
+            );
+            continue;
+        }
+        // The linear basis has another kernel than the MPIE (FND-524), so not its limit: on
+        // a plain 6 mm wire the two are as far apart, and there an exact tube's conductance,
+        // 9.260 mS, has linear 0.13 % off at this mesh and the MPIE 0.17 %, still falling.
+        // The reactance depends on the gap. So: the conductance on the finest mesh.
+        let g = |out: &str| {
+            let z = finest(out);
+            1e3 * z.0 / (z.0 * z.0 + z.1 * z.1)
+        };
+        let (l, m) = (g(&hallen), g(&mpie));
+        assert!((l / m - 1.0).abs() < 1.5e-3, "{l} mS, the MPIE {m} mS");
     }
 }
 

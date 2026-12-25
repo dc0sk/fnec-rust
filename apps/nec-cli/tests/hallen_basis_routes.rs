@@ -1637,7 +1637,7 @@ fn raised(text: &str, up: f64, ground: &str) -> String {
 }
 
 /// Two Y-shaped nodes 4 mm apart on 1 mm wire, its bar cut into 0.11 mm pieces, where
-/// the linear system is nearly singular. `n` divides the segment counts (3: 0.33 mm pieces).
+/// the linear system was nearly singular before FND-524. `n` divides the segment counts (3: 0.33 mm pieces).
 fn four_millimetre_bar(n: usize, fr: &str) -> String {
     let (x, y) = ([4.63621222, -2.67671838], [3.70896978, 2.1453747]);
     let t = [0.0, 0.0, 0.004];
@@ -1657,10 +1657,25 @@ fn four_millimetre_bar(n: usize, fr: &str) -> String {
     body
 }
 
+/// A 5 m square of 1 mm wire, its side a millionth of a wavelength or less at 10 Hz
+/// (`FR 0 1 0 0 0.00001 0`): the one kind of deck known to be nearly singular since the
+/// linear basis has the kernel's mean round the wire (FND-524), in either basis.
+fn small_loop(fr: &str) -> String {
+    let c = [[0.0; 3], [5.0, 0.0, 0.0], [5.0, 0.0, 5.0], [0.0, 0.0, 5.0]];
+    let gws = [0, 1, 2, 3].map(|i| gw(i + 1, 7, c[i], c[(i + 1) % 4], "0.001"));
+    deck(&gws, "GE 0", "", "EX 0 1 4 0 1 0").replace("FR 0 1 0 0 14 0", fr)
+}
+
+/// Two legs of 2.5 m on a perfect ground and a bar across them: a loop with its image.
+fn small_arch(fr: &str) -> String {
+    let c = [[0.0; 3], [0.0, 0.0, 2.5], [3.0, 0.0, 2.5], [3.0, 0.0, 0.0]];
+    let gws = [0, 1, 2].map(|i| gw(i + 1, 6, c[i], c[i + 1], "0.001"));
+    deck(&gws, "GE 1\nGN 1", "", "EX 0 2 3 0 1 0").replace("FR 0 1 0 0 14 0", fr)
+}
+
 /// What the linear basis says of an antenna it cannot vouch for (PR 9h): the near-singular
-/// system once per run, of a single point and of a sweep, and not of the same antenna in
-/// coarser pieces or in pulse (`converge` refuses pieces this short itself); and the missing reference of a loop and of a
-/// radius step. All of it on stderr: the record has the fields it has in pulse.
+/// system once per run, of a single point and of a sweep, and not of the same antenna at
+/// 14 MHz; and the missing reference of a loop and of a radius step. All of it on stderr: the record has the fields it has in pulse.
 #[test]
 fn the_linear_basis_caveats_are_printed_once_and_change_no_record() {
     let dir = common::TempDir::new("hallen-graph-caveats");
@@ -1671,47 +1686,47 @@ fn the_linear_basis_caveats_are_printed_once_and_change_no_record() {
     const SINGULAR: &str = "warning: the linear system is nearly singular";
     let lin = ["--exec", "cpu", "--hallen-basis", "linear"];
     let pulse = ["--exec", "cpu", "--hallen-basis", "pulse"];
-    let one = "FR 0 1 0 0 14 0";
-    guarded(&four_millimetre_bar(1, one), 14.1);
-    let bar_over = |fr: &str| {
-        let body = raised(&four_millimetre_bar(1, fr), 6.0, "GE 0\nGN 1");
-        guarded(&body, 14.0);
+    let (one, slow) = ("FR 0 1 0 0 14 0", "FR 0 1 0 0 0.00001 0");
+    let checked = |body: String, mhz: f64| {
+        guarded(&body, mhz);
         body
     };
-    // Its two lower tips on the ground: solved with its image.
-    let bar_on = |fr: &str| {
-        let body = raised(&four_millimetre_bar(1, fr), 2.67671838, "GE 1\nGN 1");
-        guarded(&body, 14.0);
-        body
-    };
-    let bar_wave = |ex: &str| {
-        let body = four_millimetre_bar(1, one).replace("EX 0 1 54 0 1 0", ex);
+    let wave = |ex: &str| {
+        let body = small_loop(slow).replace("EX 0 1 4 0 1 0", ex);
         assert!(body.contains(ex));
-        guarded(&body, 14.0);
-        body
+        checked(body, 1e-5)
     };
-    let sweep = four_millimetre_bar(1, "FR 0 2 0 0 14 0.1");
+    let over = raised(&small_loop(slow), 6.0, "GE 0\nGN 1");
+    let sweep = small_loop("FR 0 2 0 0 0.00001 0.000001");
+    let square = || checked(small_loop(slow), 1e-5);
     for (what, args, body, want) in [
-        ("one point", &lin[..], four_millimetre_bar(1, one), 1),
-        ("a sweep", &lin[..], sweep, 1),
-        ("coarser", &lin[..], four_millimetre_bar(3, one), 0),
-        ("over ground", &lin[..], bar_over(one), 1),
-        ("on ground", &lin[..], bar_on(one), 1),
-        ("a wave", &lin[..], bar_wave("EX 1 1 1 0 40 20 10"), 1),
+        ("one point", &lin[..], square(), 1),
+        ("a sweep", &lin[..], checked(sweep, 1.1e-5), 1),
+        ("at 14 MHz", &lin[..], checked(small_loop(one), 14.0), 0),
+        ("over ground", &lin[..], checked(over, 1e-5), 1),
+        ("on ground", &lin[..], checked(small_arch(slow), 1e-5), 1),
+        ("a wave", &lin[..], wave("EX 1 1 1 0 40 20 10"), 1),
         (
             "a receive sweep",
             &lin[..],
-            bar_wave("EX 1 2 2 0 40 20 10 30 50"),
+            wave("EX 1 2 2 0 40 20 10 30 50"),
             1,
         ),
-        ("no flag", &lin[..2], four_millimetre_bar(1, one), 1),
-        ("pulse", &pulse[..], four_millimetre_bar(1, one), 0),
+        ("no flag", &lin[..2], square(), 1),
+        ("pulse", &pulse[..], square(), 1),
+        // Pieces a ninth of the radius long: announced with the reduced kernel (FND-524).
+        (
+            "a short bar",
+            &lin[..],
+            checked(four_millimetre_bar(1, one), 14.0),
+            0,
+        ),
     ] {
         assert_eq!(said(args, &body, SINGULAR), want, "{what}");
     }
 
-    // On separate conductors too (PR 10a): a parasitic of 0.2 m radius beside a dipole, in
-    // pieces of a sixth of its radius and of four fifths of it. A load of 1e9 Ω, an open
+    // Nor on separate conductors: a parasitic of 0.2 m radius beside a dipole, in pieces of
+    // a sixth of its radius (announced until FND-524) and of four fifths of it. A load of 1e9 Ω, an open
     // gap, makes no system singular (FND-519), here and on a radius step.
     let checked = |gws: &[String], load: &str, ex: &str| {
         let body = deck(gws, "GE 0", load, ex);
@@ -1732,7 +1747,7 @@ fn the_linear_basis_caveats_are_printed_once_and_change_no_record() {
     const OPEN: &str = "LD 4 2 10 10 1e9 0\n";
     let step = checked(&step, OPEN, "EX 0 1 11 0 1 0");
     for (what, basis, body, want) in [
-        ("short pieces", "linear", beside(301, ""), 1),
+        ("short pieces", "linear", beside(301, ""), 0),
         ("short pieces in pulse", "pulse", beside(301, ""), 0),
         ("longer pieces", "linear", beside(61, ""), 0),
         ("a large load", "linear", beside(61, OPEN), 0),

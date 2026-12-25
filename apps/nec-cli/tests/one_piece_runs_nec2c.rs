@@ -540,7 +540,7 @@ fn a_telescope_of_one_segment_tubes_does_not_jump() {
     };
     let one = feed(&element([1, 1, 1], 1, 3), "linear");
     let fine = feed(&element([27, 27, 27], 27, 27), "linear");
-    assert!(dist(fine, (68.63, -24.15)) < 0.02, "{fine:?}");
+    assert!(dist(fine, (68.561, -24.477)) < 0.02, "{fine:?}");
     assert!(dist(one, fine) < 2.0, "{one:?} against {fine:?}");
     let pulse = feed(&element([27, 27, 27], 27, 27), "pulse");
     assert!(dist(pulse, fine) < 1.0, "{pulse:?} against {fine:?}");

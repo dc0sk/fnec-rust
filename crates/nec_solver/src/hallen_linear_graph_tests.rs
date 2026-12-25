@@ -34,12 +34,13 @@ const ONE: Complex64 = Complex64::new(1.0, 0.0);
 /// The path route's floors in G2 to G6, of the largest
 /// current (G2, G4, G5), of `|Z|` (G3) and of a row's largest entry (G6: elements, then the
 /// transverse term). The graph's bound is ten times
-/// its floor. Measured in PR 9f's trial and committed there before any junction was solved.
+/// its floor. Measured in PR 9f's trial and committed there before any junction was solved;
+/// G6's are FND-524's, whose mean round the wire is chosen for 1e-10 ([`crate::ring`]).
 const FLOOR_G2: f64 = 2.481e-14;
 const FLOOR_G3: f64 = 4.028e-13;
 const FLOOR_G4: f64 = 1.208e-16;
 const FLOOR_G5: f64 = 1.561e-15;
-const FLOOR_G6: [f64; 2] = [3.051e-15, 4.275e-14];
+const FLOOR_G6: [f64; 2] = [1.0e-12, 1.2e-11];
 
 fn k0() -> f64 {
     2.0 * std::f64::consts::PI * F / C0
@@ -725,29 +726,29 @@ fn the_shipped_path_solve_and_the_graph_route_agree() {
     }
 }
 
-/// The product's Z is the trial's (PR 9f, head aa752218, printed 2026-12-24 at full
-/// precision): both eliminate.
+/// The junctions', loops' and radius steps' Z, kept at full precision. They were the trial's
+/// of PR 9f until FND-524's kernel moved them.
 #[test]
-fn the_product_gives_the_trials_impedances() {
+fn the_product_gives_the_impedances_kept() {
     let want = [
-        (dj_a(), 1, 46.604_969_630_688_444, 24.126_995_566_544_498),
-        (dj_a(), 3, 46.851_505_211_704_996, 24.429_299_323_870_943),
-        (dj_b(), 1, 71.582_913_763_124_13, 35.984_030_468_292_34),
-        (dj_b(), 3, 72.030_249_968_924_56, 36.441_304_944_780_86),
-        (dj_p(), 1, 37.236_244_785_338_33, 17.663_825_690_955_5),
-        (dj_p(), 3, 37.428_716_018_742_64, 17.921_337_816_088_9),
-        (dj_q(), 1, 56.625_288_137_261_805, 26.606_928_708_294_11),
-        (dj_q(), 3, 56.961_873_332_925, 26.999_233_964_410_44),
-        (dj_n(), 1, 70.250_653_393_964_78, -49.006_038_395_611_44),
-        (dj_n(), 3, 70.518_050_706_167_73, -48.650_913_551_402_38),
-        (dj_x(), 1, 48.903_884_809_216_12, -45.394_418_545_258_35),
-        (dj_x(), 3, 48.383_322_959_826_565, -45.157_842_269_096_705),
-        (ds(), 1, 78.090_221_733_033_43, 26.358_931_222_720_525),
-        (ds(), 3, 78.320_074_881_084_68, 26.660_867_072_810_746),
-        (dq_r(), 1, 67.508_820_152_115_87, -35.888_825_218_518_72),
-        (dq_r(), 3, 67.699_203_969_649_69, -36.359_063_048_710_03),
-        (dq(), 1, 109.063_432_742_027_77, -145.537_109_355_994_4),
-        (dq(), 3, 109.155_102_550_712_41, -145.994_185_955_624_2),
+        (dj_a(), 1, 46.604_123_951_339_844, 24.121_873_645_469_492),
+        (dj_a(), 3, 46.850_362_919_745_24, 24.421_982_626_815_04),
+        (dj_b(), 1, 71.581_870_505_803_78, 35.976_437_674_344_48),
+        (dj_b(), 3, 72.028_721_457_990_78, 36.430_396_934_352_13),
+        (dj_p(), 1, 37.235_589_804_613_625, 17.659_850_969_477_468),
+        (dj_p(), 3, 37.427_830_708_351_2, 17.915_423_837_030_556),
+        (dj_q(), 1, 56.624_642_794_107_075, 26.601_089_518_637_77),
+        (dj_q(), 3, 56.960_903_400_950_336, 26.990_478_622_179_133),
+        (dj_n(), 1, 70.250_256_382_201_41, -49.015_143_959_299_91),
+        (dj_n(), 3, 70.517_560_050_698_69, -48.663_796_579_751_846),
+        (dj_x(), 1, 48.899_764_461_869_96, -45.390_274_810_296_62),
+        (dj_x(), 3, 48.385_251_938_141_84, -45.157_532_348_868_02),
+        (ds(), 1, 78.087_093_374_430_18, 26.343_213_697_982_24),
+        (ds(), 3, 78.315_370_046_622_46, 26.637_813_010_522_93),
+        (dq_r(), 1, 67.509_475_619_464_44, -35.872_831_591_340_03),
+        (dq_r(), 3, 67.699_944_465_049_44, -36.343_081_140_159_21),
+        (dq(), 1, 109.064_735_310_417_59, -145.523_524_133_147_7),
+        (dq(), 3, 109.156_761_151_331_89, -145.980_685_187_254_72),
     ];
     for (d, m, re, im) in want {
         let d = d.refined(m);
@@ -858,10 +859,15 @@ fn g5_the_mirror_symmetry_of_a_cross() {
 /// The integral of `f` over [0, `to`], by panels growing from both ends.
 fn from_both_ends(to: f64, width: f64, mut f: impl FnMut(f64, f64)) {
     let mut cuts = vec![0.0, to, to / 2.0];
-    let mut t = width / 8.0;
+    let mut t = width * 1e-8;
     while t < to / 2.0 {
         cuts.extend([t, to - t]);
-        t = (t * 1.4).min(t + 0.05);
+        // Far inside the radius only a logarithm is left, and wide panels resolve it.
+        t = if t < 1e-3 * width {
+            4.0 * t
+        } else {
+            (t * 1.4).min(t + 0.05)
+        };
     }
     cuts.sort_by(f64::total_cmp);
     panels(&cuts, &mut f);
@@ -878,8 +884,8 @@ fn panels(cuts: &[f64], f: &mut impl FnMut(f64, f64)) {
     }
 }
 
-/// `∫ w(l) g(r − r′, R) dl` over a piece for its three unit weights, by panels growing
-/// from the foot of the perpendicular. Shares nothing with the product.
+/// `∫ w(l) g(r − r′, |r − r′|) dl` over a piece for its three unit weights, by panels
+/// growing from the foot of the perpendicular. Shares nothing with the product.
 fn over_piece(
     r: [f64; 3],
     src: &Segment,
@@ -892,7 +898,7 @@ fn over_piece(
     let off: f64 = (0..3)
         .map(|i| (rel[i] - foot * src.direction[i]).powi(2))
         .sum::<f64>();
-    let width = (off + radius * radius).sqrt();
+    let width = off.sqrt().max(1e-12 * radius);
     let mut cuts = vec![-h, 0.0, h];
     if foot.abs() < h {
         cuts.push(foot);
@@ -900,13 +906,13 @@ fn over_piece(
     let mut t = width / 4.0;
     while t < 2.0 * h + foot.abs() {
         cuts.extend([foot - t, foot + t].into_iter().filter(|c| c.abs() < h));
-        t *= 1.5;
+        t *= if t < 1e-3 * radius { 4.0 } else { 1.5 };
     }
     cuts.sort_by(f64::total_cmp);
     let mut out = [ZERO; 3];
     panels(&cuts, &mut |l, w| {
         let d = [0, 1, 2].map(|i| rel[i] - l * src.direction[i]);
-        let dist = (d.iter().map(|x| x * x).sum::<f64>() + radius * radius).sqrt();
+        let dist = d.iter().map(|x| x * x).sum::<f64>().sqrt();
         let v = g(d, dist) * w;
         let end = l.abs() / h;
         out[1] += v * (1.0 - end);
@@ -945,14 +951,16 @@ fn g6_section(
             })
             .collect()
     };
-    let green = |r: f64| Complex64::from_polar(1.0 / r, -k * r);
     let dot = |a: [f64; 3], b: [f64; 3]| (0..3).map(|i| a[i] * b[i]).sum::<f64>();
     for obs in nodes {
         let units: Vec<[Complex64; 3]> = segs
             .iter()
             .map(|s| {
                 let c = dot(obs.dir, s.direction);
-                over_piece(obs.point, s, obs.radius, |_, r| green(r)).map(|v| v * c)
+                over_piece(obs.point, s, obs.radius, |_, r| {
+                    crate::ring::reference::green(r, obs.radius, k)
+                })
+                .map(|v| v * c)
             })
             .collect();
         judge(0, &row_at(obs, &sources, cols, k), &gather(&units));
@@ -972,7 +980,7 @@ fn g6_section(
                 }
                 let across = [0, 1, 2].map(|i| s.direction[i] - c * frame.tan[i]);
                 let f = over_piece(at, s, radius, |d, r| {
-                    -Complex64::new(1.0, k * r) * green(r) / (r * r) * dot(across, d)
+                    crate::ring::reference::slope(r, radius, k) * dot(across, d)
                 });
                 for j in 0..3 {
                     units[0][p][j] += f[j] * (w * cos * frame.dir);
@@ -1280,9 +1288,9 @@ fn the_span_check_starts_after_the_end_currents() {
     assert!(g.route.answer_to(&factors, &column(currents)).is_err());
 }
 
-/// R1: a section whose pieces are far shorter than the wire is thick makes the system
-/// nearly singular. Its residual shows nothing; the ratio of the pivots does, and healthy
-/// antennas are four orders above the bound.
+/// R1: the system is not singular, nor announced as such, on healthy antennas; nor on pieces
+/// far shorter than the wire is thick, which were until the kernel's mean round the wire
+/// (FND-524). A loop far smaller than a wavelength is.
 #[test]
 fn a_nearly_singular_system_is_announced() {
     let ratio = |d: &Deck| {
@@ -1302,18 +1310,23 @@ fn a_nearly_singular_system_is_announced() {
             assert_eq!(crate::validate::pivot_ratio_caveat(r), None);
         }
     }
-    // A 4 mm bar on a wire of 1 mm radius, in pieces of 0.22, 0.13 and 0.12 mm, and how
-    // far a homogeneous solution moves its currents: 5.5e-10, 8.6e-6 and 1.5e-4. The limit
-    // lies between the last two.
-    for (m, announced, moved) in [(9, false, 1e-8), (15, false, 5e-5), (17, true, 1e-3)] {
+    // A 4 mm bar on a wire of 1 mm radius, in pieces of 0.22, 0.13 and 0.12 mm. With the
+    // reduced kernel a homogeneous solution moved its currents by 5.5e-10, 8.6e-6 and 1.5e-4.
+    for m in [9, 15, 17] {
         let d = double_y(0.004, 2).refined(m);
         let (r, by) = (ratio(&d), g2(&d));
         println!("4 mm bar s{m}: pivot ratio {r:.2e}, a homogeneous solution moves {by:.1e}");
-        let said = crate::validate::pivot_ratio_caveat(r);
-        assert_eq!(said.is_some(), announced, "s{m}: {r:e}");
-        assert!(said.is_none_or(|s| s.contains("nearly singular")));
-        assert!(by < moved, "s{m}: {by:e}");
+        assert_eq!(crate::validate::pivot_ratio_caveat(r), None, "s{m}: {r:e}");
+        assert!(by < 1e-12, "s{m}: {by:e}");
     }
+    // The closed loop at 10 Hz.
+    let segs = kept(dq().segments());
+    let graph = section_graph(segs).expect("sections");
+    let route = GraphLinear::new(segs, &graph, &GroundModel::FreeSpace, 10.0, &[]);
+    let r = route.solve(&route.matrix(), &unit(&[0])).expect("solves");
+    println!("a loop at 10 Hz: pivot ratio {:.2e}", r.pivot_ratio);
+    let said = crate::validate::pivot_ratio_caveat(r.pivot_ratio);
+    assert!(said.is_some_and(|s| s.contains("nearly singular")));
 }
 
 /// A T is assembled, square, and solved nowhere: that antenna is P9J's.
@@ -1639,7 +1652,7 @@ fn wave(ground: &GroundModel) -> IncidentField {
 /// the ground: nothing at all where the doubled deck is written in the solver's own order,
 /// and 2.54e-13 of the largest current where a card of it is turned or the cards are in
 /// another order (2.53e-13 gap-fed, 2.52e-13 under a wave). Ten times that is the bound.
-const CONTACT_BOUND: f64 = 2.6e-12;
+const CONTACT_BOUND: f64 = 1e-11;
 
 /// DC-L, a conductor of the path route standing on perfect ground, is its doubled deck
 /// written by hand, in any spelling: gap-fed, with a load, and under a wave, both solved by
@@ -1969,7 +1982,8 @@ fn the_waves_value_and_slope_are_the_fields_integrals() {
 }
 
 /// G1 under a wave: a bent chain on the graph has the path route's currents, in free space
-/// and (R13) over perfect and finite ground, both by elimination: the design's floor, 2.6e-13.
+/// and (R13) over perfect and finite ground, both by elimination: to the
+/// transverse term's quadrature, 3e-12.
 #[test]
 fn a_bent_chain_under_a_wave_is_the_path_route() {
     let mut red = Vec::new();
@@ -1984,14 +1998,15 @@ fn a_bent_chain_under_a_wave_is_the_path_route() {
                 let x = path_system(&p, &[]).solve(&y);
                 let got = answer(&Graph::new(&d), Excitation::Wave(&field));
                 let what = format!("path = graph {} {ground:?} s{m}", d.name);
-                hold(&mut red, &what, apart(&got, &x[..got.len()]), 2.6e-12);
+                hold(&mut red, &what, apart(&got, &x[..got.len()]), 1e-11);
             }
         }
     }
     none(&red);
 }
 
-/// G3 under a wave: no spelling of the cards moves a current: the design's floor, 1.1e-13.
+/// G3 under a wave: no spelling of the cards moves a current: to the transverse
+/// term's quadrature, 5e-12.
 #[test]
 fn a_wave_reads_the_same_in_any_spelling() {
     let mut red = Vec::new();
@@ -2009,12 +2024,7 @@ fn a_wave_reads_the_same_in_any_spelling() {
                 apart(&x, &want)
             })
             .fold(0.0, f64::max);
-        hold(
-            &mut red,
-            &format!("wave spelling {}", d.name),
-            worst,
-            1.1e-12,
-        );
+        hold(&mut red, &format!("wave spelling {}", d.name), worst, 1e-11);
     }
     none(&red);
 }

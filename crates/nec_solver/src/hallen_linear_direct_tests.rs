@@ -9,7 +9,8 @@
 //!   another way;
 //! - a thin dipole beside a thick wire in short pieces, where that term moved the answer by
 //!   ohms (FND-518);
-//! - what the ratio of the pivots says of short pieces and of large loads (FND-519);
+//! - what the ratio of the pivots says of short pieces and of large loads (FND-519, FND-524);
+//! - thick wire in short pieces against an exact tube, straight and barely bent (FND-524);
 //! - one factorisation for many drives.
 //!
 //! Every deck goes through [`Case::new`], which asks the content guard first.
@@ -118,17 +119,20 @@ fn elimination_and_the_unweighted_normal_equations_agree() {
     }
 }
 
-/// FND-518: a thin dipole beside a wire of 5 cm radius whose pieces are made shorter, down
-/// to a quarter of the radius. The impedance settles; solved through the weighted normal
-/// equations it left at 401 pieces and was 8.8 Ω off at 801, with a residual that passed.
+/// FND-518, FND-524: a thin dipole beside a wire of 5 cm radius whose pieces are made
+/// shorter, down to a quarter of the radius. The impedance settles, each step at most 0.6 of
+/// the last, and what the wire adds is within 0.6 Ω of an independent calculation's
+/// −64.33 − j21.54 (Galerkin on exact tubes, 2583 pieces a wire). With the reduced kernel
+/// the steps shrank by a tenth only and it added −64.50 − j16.87 at 801; solved through the
+/// weighted normal equations it was 8.8 Ω off there, with a residual that passed.
 #[test]
 fn short_pieces_on_a_thick_wire_settle() {
     let mut last: Option<(Complex64, f64)> = None;
     for (pieces, re, im) in [
-        (101, 2.456_015_392, -53.702_843_659),
-        (201, 2.389_390_675, -52.948_306_197),
-        (401, 2.347_823_690, -52.271_339_870),
-        (801, 2.324_941_307, -51.655_721_477),
+        (101, 2.814_119_453, -56.126_540_321),
+        (201, 2.796_469_324, -56.035_242_014),
+        (401, 2.787_623_491, -55.988_797_585),
+        (801, 2.783_181_704, -55.965_297_011),
     ] {
         let (z, ratio) = beside_a_thick_wire(0.05, pieces).solved();
         println!("{pieces}: {z:.9}, pivot ratio {ratio:.1e}");
@@ -136,28 +140,26 @@ fn short_pieces_on_a_thick_wire_settle() {
         assert!(off < 1e-6, "{pieces}: {off:e} Ω from the value kept");
         if let Some((before, step)) = last {
             let now = (z - before).norm();
-            assert!(
-                now < 0.95 * step,
-                "{pieces}: a step of {now} Ω after {step}"
-            );
+            assert!(now < 0.6 * step, "{pieces}: a step of {now} Ω after {step}");
             last = Some((z, now));
         } else {
             last = Some((z, f64::INFINITY));
         }
     }
+    let (alone, _) = Case::new("GW 1 41 0 0 -5 0 0 5 0.001\n", "", (1, 21)).solved();
+    let added = last.expect("four meshes").0 - alone;
+    let off = (added - Complex64::new(-64.33, -21.54)).norm();
+    assert!(off < 0.6, "the wire adds {added}, {off} Ω off");
 }
 
-/// The ratio of the pivots tells short pieces on a thick wire, on the path route too, and
-/// is silent on a large load (FND-519), which leaves the answer sound on either route.
+/// The ratio of the pivots is silent on short pieces on a thick wire, which make no system
+/// singular since the kernel is averaged round the wire (FND-524: 6.6e-14 before), and on a
+/// large load (FND-519), which leaves the answer sound on either route.
 #[test]
-fn the_pivot_ratio_tells_short_pieces_and_not_a_large_load() {
-    let (_, bad) = beside_a_thick_wire(0.2, 801).solved();
-    let said = pivot_ratio_caveat(bad);
-    println!("0.2 m radius, 801 pieces: {bad:.1e}");
-    assert!(
-        said.is_some_and(|s| s.contains("nearly singular")),
-        "{bad:e}"
-    );
+fn the_pivot_ratio_is_silent_on_short_pieces_and_on_a_large_load() {
+    let (_, short) = beside_a_thick_wire(0.2, 801).solved();
+    println!("0.2 m radius, 801 pieces: {short:.1e}");
+    assert_eq!(pivot_ratio_caveat(short), None);
     for (name, of) in [("bent", bent as fn(&str) -> Case), ("stepped", stepped)] {
         let (_, bare) = of("").solved();
         let z = ["1e6", "1e8", "1e9"].map(|ohms| {
@@ -208,5 +210,53 @@ fn one_factorisation_answers_every_drive() {
         let sound = one.solve(&gaps[0]).expect("solves").currents;
         let moved = (early[case.feed] - sound[case.feed]).norm() / sound[case.feed].norm();
         assert!(moved > 1e-3, "{name}: the load moves the feed by {moved:e}");
+    }
+}
+
+/// 5 m of 6 mm wire at 29.9 MHz, scaled to [`F`]: its length and radius here.
+const THICK: (f64, f64) = (5.0 * 29.9 / 14.2, 0.006 * 29.9 / 14.2);
+
+/// FND-524: a thick wire's conductance goes to the exact tube's, 9.2595 mS (Galerkin on
+/// its surface, and a second program's Hallén equation, alike to four digits), and has a
+/// limit down to pieces of two radii. With the reduced kernel it passed the value at ten
+/// radii and was 1.34 % under it at 2.1, each step larger than the last. The conductance and
+/// not Z: the susceptance has the gap's width in it.
+#[test]
+fn a_thick_wires_conductance_is_an_exact_tubes() {
+    let (l, a) = THICK;
+    let g = [(43_u32, 1.1), (163, 0.35), (263, 0.25), (403, 0.2)].map(|(n, cap)| {
+        let card = format!("GW 1 {n} 0 0 {} 0 0 {} {a}\n", -l / 2.0, l / 2.0);
+        let (z, _) = Case::new(&card, "", (1, n.div_ceil(2))).solved();
+        let g = 1e3 * (ONE / z).re;
+        let off = 100.0 * (g / 9.2595 - 1.0);
+        println!(
+            "{n} pieces of {:.1} radii: {g:.4} mS, {off:+.2} %",
+            l / f64::from(n) / a
+        );
+        assert!(off.abs() < cap, "{n}: {g} mS, {off:+.2} %");
+        g
+    });
+    assert!((g[3] - g[2]).abs() < (g[2] - g[1]).abs(), "{g:?}");
+}
+
+/// FND-524: a bend that vanishes is the straight wire on thick wire in short pieces too, the
+/// feed beside it. A mean round the wire taken for collinear pieces only, tried first,
+/// moved Z by 5.08 Ω at the angle where it stopped.
+#[test]
+fn a_vanishing_bend_of_thick_wire_is_the_straight_wire() {
+    let (l, a) = THICK;
+    let (n1, n2) = (268, 135);
+    let d = l / f64::from(n1 + n2);
+    let (l1, l2) = (d * f64::from(n1), d * f64::from(n2));
+    let bent = |t: f64| {
+        let (x, z) = (l2 * t.sin(), l1 + l2 * t.cos());
+        let cards = format!("GW 1 {n1} 0 0 0 0 0 {l1} {a}\nGW 2 {n2} 0 0 {l1} {x} 0 {z} {a}\n");
+        Case::new(&cards, "", (1, n1)).solved().0
+    };
+    let straight = bent(0.0);
+    for (t, bound) in [(3e-5, 1e-4), (1e-4, 1e-4), (1e-3, 1e-3), (1e-2, 1e-2)] {
+        let off = (bent(t) - straight).norm();
+        println!("{t:.0e} rad: {off:.1e} Ω");
+        assert!(off < bound, "{t:e} rad: {off:e} Ω");
     }
 }

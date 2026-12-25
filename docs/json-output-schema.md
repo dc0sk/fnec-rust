@@ -236,16 +236,16 @@ Numbers are full-precision doubles; a tail that cannot be priced is `null`.
       "freq_mhz": 14.2, "tag": 1, "seg": 26,
       "refs": [{"card": "EX", "tag": 1, "seg": 26, "touches_end": false, "mapped": [26, 77, 230]}],
       "meshes": [
-        {"factor": 1, "segments": 51,  "z_re": 79.59571159862072, "z_im": 46.379449550973334, "route": "plain", "gsolver": null, "hallen_basis": "linear"},
-        {"factor": 3, "segments": 153, "z_re": 79.67634979367526, "z_im": 46.55512012647469, "route": "plain", "gsolver": null, "hallen_basis": "linear"},
-        {"factor": 9, "segments": 459, "z_re": 79.71775266127447, "z_im": 46.6697725588205, "route": "plain", "gsolver": null, "hallen_basis": "linear"}
+        {"factor": 1, "segments": 51,  "z_re": 79.59322807947439, "z_im": 46.3662806472392, "route": "plain", "gsolver": null, "hallen_basis": "linear"},
+        {"factor": 3, "segments": 153, "z_re": 79.67248928036065, "z_im": 46.534933057800025, "route": "plain", "gsolver": null, "hallen_basis": "linear"},
+        {"factor": 9, "segments": 459, "z_re": 79.71068370977348, "z_im": 46.63349119413792, "route": "plain", "gsolver": null, "hallen_basis": "linear"}
       ],
-      "steps": {"r": [0.08063819505453296, 0.041402867599217075], "x": [0.175670575501357, 0.11465243234580669]},
-      "tail": {"r": 0.04369015264089626, "x": 0.21543068279379576},
+      "steps": {"r": [0.07926120088626476, 0.038194429412826025], "x": [0.16865241056082425, 0.09855813633789268]},
+      "tail": {"r": 0.03552298819289666, "x": 0.13858059514967874},
       "tail_kind": {"r": "limit", "x": "limit"},
       "meshes_left": 3,
       "class": "settling",
-      "extrapolated": {"z_re": 79.76144281391537, "z_im": 46.88520324161429},
+      "extrapolated": {"z_re": 79.74620669796637, "z_im": 46.772071789287594},
       "settled": true,
       "notes": []
     }

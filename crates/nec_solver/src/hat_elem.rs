@@ -48,9 +48,10 @@ impl Observer {
     }
 }
 
-/// `cos(α) · ∫_src w(l) · exp(−jkR)/R dl`, with
-/// `R = sqrt(|obs.point − (src.midpoint + l·src.direction)|² + obs.radius²)` and
-/// `l ∈ [−L/2, L/2]`.
+/// `cos(α) · ∫_src w(l) · K(d) dl`, with `d = |obs.point − (src.midpoint +
+/// l·src.direction)|`, `l ∈ [−L/2, L/2]` and `K` the mean of `exp(−jkR)/R` round the wire,
+/// `R² = d² + 4·obs.radius²·sin²(φ/2)` ([`crate::ring`], FND-524; it was the reduced
+/// kernel's `R² = d² + obs.radius²`).
 ///
 /// `w` is the weight at the piece's start, midpoint and end; linear on each half,
 /// kinked at the midpoint. One formula covers the self term, adjacent and tip
@@ -67,7 +68,7 @@ pub(crate) fn hat_elem(obs: &Observer, src: &Segment, k: f64, w: [f64; 3]) -> Co
     // By subtraction, not as rel·rel − ax²: that difference cancels for a far
     // collinear observer.
     let perp = mad3(rel, -ax, src.direction);
-    let b = (dot3(perp, perp) + obs.radius * obs.radius).sqrt();
+    let p2 = dot3(perp, perp);
 
     let mid = w[1];
     let halves = [
@@ -80,9 +81,52 @@ pub(crate) fn hat_elem(obs: &Observer, src: &Segment, k: f64, w: [f64; 3]) -> Co
         if mid == 0.0 && w_end == 0.0 {
             continue;
         }
-        total += half_piece(l0, l1, mid, beta, ax, b, k);
+        total += half_piece_round(l0, l1, mid, beta, ax, p2, obs.radius, k);
     }
     total * dot3(obs.dir, src.direction)
+}
+
+/// The mean round the wire ([`crate::ring`]) of [`half_piece`], `b² = p2 + 4a² sin²(φ/2)`.
+///
+/// Where the observer's foot is on the half piece the integral grows as `−c·ln b`, `c` the
+/// weight at the foot for each side of it the piece extends to: infinite on the axis. That
+/// part's mean is known ([`crate::ring::mean_ln`]), so the angles see the rest.
+#[allow(clippy::too_many_arguments)]
+fn half_piece_round(
+    l0: f64,
+    l1: f64,
+    mid: f64,
+    beta: f64,
+    ax: f64,
+    p2: f64,
+    a: f64,
+    k: f64,
+) -> Complex64 {
+    use crate::ring::{mean, mean_ln, ZERO};
+    // An observer at the piece's end, but for rounding, is at its end.
+    let ax = [l0, l1]
+        .into_iter()
+        .find(|l| (l - ax).abs() < ZERO * a)
+        .unwrap_or(ax);
+    let (u0, u1) = (l0 - ax, l1 - ax);
+    let outside = u0.max(-u1).max(0.0);
+    let sides = [u0, u1].map(|u| if u == 0.0 { 0.0 } else { u.signum() });
+    let log = (mid + beta * ax) * (sides[1] - sides[0]);
+    // The nearest branch point left is a piece end; one at the foot itself has none.
+    let s = [u0, u1]
+        .into_iter()
+        .filter(|u| *u != 0.0)
+        .fold(f64::INFINITY, |m, u| m.min(u.abs()))
+        / a;
+    let d = outside.hypot(p2.sqrt());
+    if d >= a || outside > 0.0 {
+        let s = s.hypot(p2.sqrt() / a);
+        return mean(a, p2, d, s, |b| [half_piece(l0, l1, mid, beta, ax, b, k)])[0];
+    }
+    let [rest] = mean(a, p2, d, s, |b| {
+        [half_piece(l0, l1, mid, beta, ax, b, k) + log * b.ln()]
+    });
+    rest - log * mean_ln(a, p2)
 }
 
 /// `∫_{l0}^{l1} (mid + beta·l) · exp(−jkR)/R dl` with `R = sqrt((l − ax)² + b²)`.
@@ -244,8 +288,8 @@ mod tests {
         (x, wt)
     }
 
-    /// The reference: own projection, own exp, panels cut at the kink and the foot,
-    /// sinh substitution, n points per panel.
+    /// The reference: own projection, the kernel through a complete elliptic integral
+    /// ([`crate::ring::reference`]), panels cut at the kink and the foot, n points per panel.
     fn reference(o: &Observer, src: &Segment, k: f64, w: [f64; 3], n: usize) -> Complex64 {
         let (x, wt) = gauss_legendre(n);
         let h = 0.5 * src.length;
@@ -257,37 +301,19 @@ mod tests {
         let e = src.direction;
         let ax = d[0] * e[0] + d[1] * e[1] + d[2] * e[2];
         let p = [d[0] - ax * e[0], d[1] - ax * e[1], d[2] - ax * e[2]];
-        let b = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2] + o.radius * o.radius).sqrt();
-
-        let mut cuts = vec![-h, 0.0, h];
-        if -h < ax && ax < h {
-            cuts.push(ax);
-        }
-        cuts.sort_by(f64::total_cmp);
-        cuts.dedup();
+        let p2 = p[0] * p[0] + p[1] * p[1] + p[2] * p[2];
+        let b = (p2 + o.radius * o.radius).sqrt();
+        let rule: Vec<(f64, f64)> = x.into_iter().zip(wt).collect();
 
         let mut total = Complex64::new(0.0, 0.0);
-        for pair in cuts.windows(2) {
-            let (l0, l1) = (pair[0], pair[1]);
-            let left = 0.5 * (l0 + l1) < 0.0;
-            let slope = if left {
-                (w[1] - w[0]) / h
-            } else {
-                (w[2] - w[1]) / h
-            };
-            let t0 = ((l0 - ax) / b).asinh();
-            let t1 = ((l1 - ax) / b).asinh();
-            let (tm, th) = (0.5 * (t0 + t1), 0.5 * (t1 - t0));
-            let mut sum = Complex64::new(0.0, 0.0);
-            for (xi, wi) in x.iter().zip(&wt) {
-                let t = tm + xi * th;
-                let l = ax + b * t.sinh();
-                let r = b * t.cosh();
-                // dl / R = dt.
-                let kr = k * r;
-                sum += wi * (w[1] + slope * l) * Complex64::new(kr.cos(), -kr.sin());
-            }
-            total += sum * th;
+        for (half, slope) in [
+            ((-h, 0.0), (w[1] - w[0]) / h),
+            ((0.0, h), (w[2] - w[1]) / h),
+        ] {
+            total += crate::ring::reference::from_the_foot(&rule, half, ax, b, |l, u| {
+                let d = (p2 + u * u).sqrt();
+                (w[1] + slope * l) * crate::ring::reference::green(d, o.radius, k)
+            });
         }
         total * (o.dir[0] * e[0] + o.dir[1] * e[1] + o.dir[2] * e[2])
     }
@@ -386,58 +412,59 @@ mod tests {
         out
     }
 
-    /// QUADPACK on the kernel as written, no substitution (`anchors.out`):
+    /// QUADPACK on the kernel's mean round the wire, no substitution (`anchors.out`):
     /// (observer point, L, radius, w, value). Source along +z at the origin.
     #[allow(clippy::type_complexity)]
+    #[allow(clippy::excessive_precision)] // the script's own digits
     const ANCHORS: [([f64; 3], f64, f64, [f64; 3], (f64, f64)); 7] = [
         (
             [0.0, 0.0, 0.0],
             1.0,
             1e-3,
             [0.0, 1.0, 0.5],
-            (1.231313223648309e+01, -1.832330221481953e-01),
+            (1.231395071152187e+01, -1.832330195180952e-01),
         ),
         (
             [0.0, 0.0, 0.0],
             1.0,
             1e-4,
             [0.2, 1.0, 0.9],
-            (1.751333366468849e+01, -2.271668841863124e-01),
+            (1.751338284625145e+01, -2.271668841537028e-01),
         ),
         (
             [0.0, 0.0, 0.456],
             0.9,
             1e-3,
             [0.2, 1.0, 0.9],
-            (4.417166933127157e+00, -2.040616282300692e-01),
+            (4.411216011113603e+00, -2.040616252985510e-01),
         ),
         (
             [0.0, 0.0, 0.5],
             1.0,
             1e-2,
             [0.5, 1.0, 0.0],
-            (1.504661633784039e+00, -1.824017790865916e-01),
+            (1.499331074977101e+00, -1.824015167931328e-01),
         ),
         (
             [0.0, 0.0, 10.0],
             1.0,
             1e-3,
             [0.0, 0.0, 0.5],
-            (-1.232624535606077e-02, -3.889239278397135e-03),
+            (-1.232624534919581e-02, -3.889239070412198e-03),
         ),
         (
             [0.03, 0.04, 0.2],
             1.0,
             1e-3,
             [0.2, 1.0, 0.9],
-            (5.217171455837081e+00, -2.271265523856403e-01),
+            (5.216791757420850e+00, -2.271265491250259e-01),
         ),
         (
             [0.0, 0.0, 30.0],
             0.012,
             1e-3,
             [0.2, 1.0, 0.9],
-            (-2.518598026425712e-04, -1.807549460621632e-04),
+            (-2.518598033866142e-04, -1.807549447300294e-04),
         ),
     ];
 
@@ -536,6 +563,21 @@ mod tests {
         (seg, o)
     }
 
+    /// Flat weights with the reduced kernel, `R² = d² + a²`: the closed forms under
+    /// [`hat_elem`] without its mean round the wire, which the pulse element has not.
+    fn on_the_axis(o: &Observer, src: &Segment, k: f64) -> Complex64 {
+        let h = 0.5 * src.length;
+        let rel: Vec<f64> = (0..3).map(|i| o.point[i] - src.midpoint[i]).collect();
+        let along = |v: &[f64]| (0..3).map(|i| v[i] * src.direction[i]).sum::<f64>();
+        let ax = along(&rel);
+        let p2 = (0..3)
+            .map(|i| (rel[i] - ax * src.direction[i]).powi(2))
+            .sum::<f64>();
+        let b = (p2 + o.radius * o.radius).sqrt();
+        let half = |l0, l1| half_piece(l0, l1, 1.0, 0.0, ax, b, k);
+        (half(-h, 0.0) + half(0.0, h)) * along(&o.dir)
+    }
+
     #[test]
     fn flat_weights_reproduce_elem_where_elem_is_converged() {
         // At least two source lengths from the source's centre: `elem`'s single
@@ -551,10 +593,7 @@ mod tests {
             for (point, dir, len) in points {
                 let (oseg, o) = observer_pair(point, dir, a);
                 let src = piece([0.0; 3], Z, len, a);
-                let e = rel_err(
-                    hat_elem(&o, &src, k(), [1.0; 3]),
-                    elem(&oseg, &src, k(), false),
-                );
+                let e = rel_err(on_the_axis(&o, &src, k()), elem(&oseg, &src, k(), false));
                 assert!(e <= 1e-12, "{point:?} at a = {a}: rel {e:.2e}");
             }
         }

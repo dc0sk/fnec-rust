@@ -1588,12 +1588,12 @@ mod tests {
         // And the CLI's own digits for the same deck, which the GUI must reproduce.
         assert!(near(
             (r.feeds[0].z_re, r.feeds[0].z_im),
-            (30.292257, -23.978170),
+            (30.297170, -23.986771),
             (5e-3, 5e-3)
         ));
         assert!(near(
             (r.feeds[1].z_re, r.feeds[1].z_im),
-            (-23.419848, -54.751338),
+            (-23.428788, -54.770759),
             (5e-3, 5e-3)
         ));
         // The shown feed is the first, named, and the net power closes against
@@ -1624,7 +1624,7 @@ mod tests {
         assert!(r.z_re < 0.0);
         assert!(near(
             (r.feeds[0].z_re, r.feeds[0].z_im),
-            (-23.419848, -54.751338),
+            (-23.428788, -54.770759),
             (5e-3, 5e-3)
         ));
         assert!(
@@ -1709,7 +1709,7 @@ mod tests {
                    GW 3 21 0.01 0 10 4.34 0 7.5 .001\nGE 0\nEX 0 1 1 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
         let r = solve_deck_str(vee, SolverKind::Hallen).expect("solves");
         assert!(
-            near((r.z_re, r.z_im), (52.092, -44.164), (0.01, 0.01)),
+            near((r.z_re, r.z_im), (52.092, -44.175), (0.01, 0.01)),
             "{r:?}"
         );
         for list in [r.warnings, deck_warnings(vee, SolverKind::Hallen)] {
