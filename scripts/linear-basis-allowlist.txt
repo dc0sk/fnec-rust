@@ -34,6 +34,7 @@ crates/nec_solver/src/hallen_session.rs  # guarded: routed() and try_solve() ask
 crates/nec_worker/src/solve.rs  # decks DIPOLE, let pair, let single, fn square: a half-wave wire in free space with one gap, two equal wires 2 m (0.095 wavelengths) apart, and the wire beside a stub with a 2.5 um piece between two bends, refused by route, and a closed 5 m square at 14 MHz and 10 Hz, in free space and 6 m over a perfect ground
 
 # Integration tests.
+apps/nec-cli/tests/close_parallel_caveat.rs  # unguarded: reads the warnings about close wires on every solver; every registration has its result
 apps/nec-cli/tests/core_flags_contract.rs  # no-solve: usage errors only, refused before the deck is read
 apps/nec-cli/tests/gc_card_nec2c.rs  # guarded: solve() asks first; the caveat check runs the same decks
 apps/nec-cli/tests/hallen_basis_routes.rs  # guarded: every spelling and twin of the route table asks first, and so do the ground refusals, the caveat decks and the sweeps

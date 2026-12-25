@@ -346,8 +346,9 @@ fn a_delta_loop_on_one_tag_is_the_loop() {
     );
 }
 
-/// A folded dipole on one tag is the one on four, and now says what the four-tag
-/// deck says: the two long wires run 0.1 m apart (FND-342). Before: 79.857 +
+/// A folded dipole on one tag is the one on four, and says what the four-tag deck says
+/// (FND-342; here that it is a loop. Its wires 0.1 m apart are no longer cautioned, since
+/// every solver resolves them, FND-533). Before: 79.857 +
 /// j151.704 and one warning fewer, against 345.808 + j195.248. The linear basis (FND-504)
 /// reads 354.764 + j212.151 and is held to nec2c on nine times the pieces,
 /// 354.68 + j211.96; it was nec2c on the deck's own mesh, 345.28 + j221.1, which moves
@@ -360,7 +361,7 @@ fn a_folded_dipole_on_one_tag_is_solved_and_cautioned_as_on_four() {
     assert!(dist(one.z, four.z) < 1e-6, "{:?} vs {:?}", one.z, four.z);
     assert!(dist(zero.z, four.z) < 1e-6, "{:?} vs {:?}", zero.z, four.z);
     assert!(
-        four.stderr.contains("run parallel") || four.stderr.contains("close"),
+        !warnings(&four.stderr).is_empty() && !four.stderr.contains("run parallel"),
         "the four-tag deck's caveat has moved: {}",
         four.stderr
     );

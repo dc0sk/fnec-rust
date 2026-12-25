@@ -358,7 +358,7 @@ pub fn assemble_pocklington_matrix(segs: &[Segment], freq_hz: f64) -> ZMatrix {
 /// near-ground feedpoint impedance the wrong-signed ground effect while the
 /// (separately-correct) far-field path still validated — see
 /// `docs/ph9-chk-006-sommerfeld-ground.md`.
-fn image_segment(seg: &Segment) -> Segment {
+pub(crate) fn image_segment(seg: &Segment) -> Segment {
     Segment {
         tag: seg.tag,
         tag_index: seg.tag_index,

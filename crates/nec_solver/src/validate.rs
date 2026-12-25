@@ -42,47 +42,96 @@ pub fn points_close(a: [f64; 3], b: [f64; 3], eps: f64) -> bool {
     (dx * dx + dy * dy + dz * dz).sqrt() <= eps
 }
 
-/// FND-274: parallel wires close enough that every code here answers them
-/// unreliably (see [`crate::geometry::close_parallel_segments`] for the two
-/// measured clauses). A caveat, not a refusal: the deck is legal and the answer
-/// is usable as a trend. The same text on every solver and frontend — the MPIE
-/// is self-consistent there but unverified, and 20 % in reactance off the one
-/// conductor that touching wires are, so it is not named as a remedy.
-pub fn close_parallel_wire_warning(segs: &[Segment]) -> Option<String> {
-    let p = crate::geometry::close_parallel_segments(segs)?;
-    let mut why = Vec::new();
-    if p.within_radii() {
-        why.push(format!(
-            "that is {:.1} times the sum of their radii, and under {} the thin-wire \
-             kernel every solver here uses is outside its validity (Hallén and the MPIE \
-             part by 4 to 21 % there); wires that touch are better modelled as one \
-             conductor",
-            p.spacing / p.radii,
-            crate::geometry::CLOSE_PARALLEL_RADII,
-        ));
-    }
-    if p.within_segment() {
-        why.push(format!(
-            "their segments ({:.3e} m) are longer than the spacing, where nec2c's own \
-             answer moves by more than 5 % under refinement; refine until the segments \
-             are shorter than the spacing, with their ends aligned",
-            p.segment
-        ));
-    }
+/// Parallel wires, or a level wire over perfect ground, so close that the current
+/// crowds to the facing sides (FND-274, FND-516), which no solver here models
+/// ([`crate::geometry::CROWDING_RADII`]). A caveat, not a refusal: the deck is legal,
+/// and wires that carry like currents are not touched by it. The same text on every
+/// solver and frontend.
+pub fn current_crowding_warning(segs: &[Segment], ground: &GroundModel) -> Option<String> {
+    let pec = matches!(ground, GroundModel::PerfectConductor);
+    let p = crate::geometry::close_parallel_segments(
+        segs,
+        pec,
+        crate::geometry::CloseParallel::crowds,
+    )?;
     Some(format!(
-        "wires tag {} and tag {} run parallel {:.3e} m apart: {}, so the reported \
-         impedance, currents and pattern are unreliable (FND-274)",
-        p.tags.0,
-        p.tags.1,
-        p.spacing,
-        why.join("; and ")
+        "{}, {:.1} times the sum of their radii: opposite currents crowd to the facing sides \
+         of wires this close, which no solver here models; the reactance of such a line reads \
+         24 % high at 1.5 times, 9 % at 2 and 3 % at 3 (FND-274). Wires that touch are better \
+         modelled as one conductor",
+        beside(&p),
+        p.spacing / p.radii,
     ))
+}
+
+/// `wires tag 1 and tag 2 run parallel 5.000e-3 m apart`, or the same of an image.
+fn beside(p: &crate::geometry::CloseParallel) -> String {
+    let (a, b) = p.tags;
+    if !p.image {
+        format!(
+            "wires tag {a} and tag {b} run parallel {:.3e} m apart",
+            p.spacing
+        )
+    } else if a == b {
+        format!(
+            "wire tag {a} and its image in the ground run parallel {:.3e} m apart",
+            p.spacing
+        )
+    } else {
+        format!(
+            "wire tag {a} and the image of tag {b} in the ground run parallel {:.3e} m apart",
+            p.spacing
+        )
+    }
+}
+
+/// What the pulse matrix does not resolve because two wires are close: it sums each
+/// segment as eight points. Parallel wires and wires over perfect ground (FND-274,
+/// FND-516), and wires that cross without meeting (FND-532), one line for each kind.
+/// The linear basis and the MPIE integrate both, and get neither.
+fn close_wires_in_pulse_warnings(
+    deck: &NecDeck,
+    segs: &[Segment],
+    ground: &GroundModel,
+    linear_remedy: Option<&str>,
+) -> Vec<String> {
+    let pec = matches!(ground, GroundModel::PerfectConductor);
+    let remedy = linear_remedy
+        .filter(|_| crate::hallen_session::linear_unimplemented(deck, segs).is_none())
+        .map(|r| format!("; {r}"))
+        .unwrap_or_default();
+    let parallel = crate::geometry::close_parallel_segments(
+        segs,
+        pec,
+        crate::geometry::CloseParallel::under_pulse_rule,
+    )
+    .map(|p| {
+        format!(
+            "{}, {:.3} of a segment ({:.3e} m): the pulse basis sums a segment as eight \
+                 points and can be off by tens of percent or more this close (FND-274){remedy}",
+            beside(&p),
+            p.spacing / p.segment,
+            p.segment
+        )
+    });
+    let crossing = crate::geometry::close_crossing(segs).map(|c| {
+        let [(ta, sa), (tb, sb)] = c.at;
+        format!(
+            "tag {ta} segment {sa} and tag {tb} segment {sb} cross {:.3e} m apart without \
+             meeting, {:.3} of a segment ({:.3e} m): the pulse basis sums a segment as eight \
+             points and can be off by tens of percent or more this close (FND-532){remedy}",
+            c.gap,
+            c.gap / c.segment,
+            c.segment
+        )
+    });
+    parallel.into_iter().chain(crossing).collect()
 }
 
 /// The geometry caveats that hold whatever the solver (FND-274): part of
 /// [`solver_neutral_warnings`], the one list every frontend prints.
-pub fn solver_neutral_geometry_warnings(segs: &[Segment]) -> Vec<String> {
-    close_parallel_wire_warning(segs).into_iter().collect()
+pub fn solver_neutral_geometry_warnings(segs: &[Segment], ground: &GroundModel) -> Vec<String> {
+    current_crowding_warning(segs, ground).into_iter().collect()
 }
 
 /// Every caveat that holds whatever the solver, and the only list of them: the
@@ -110,7 +159,10 @@ pub fn solver_neutral_warnings(
         RunFrequencies::Deck => superseded_frequency_warnings(deck),
         RunFrequencies::Given { .. } => Vec::new(),
     };
-    out.extend(solver_neutral_geometry_warnings(segs));
+    out.extend(solver_neutral_geometry_warnings(
+        segs,
+        &crate::geometry::ground_model_from_deck(deck),
+    ));
     out.extend(overridden_source_warnings(deck, segs));
     out.extend(coarse_mesh_warning(deck, frequencies));
     out
@@ -1694,7 +1746,7 @@ pub fn hallen_geometry_caveats(
     remedies: Remedies<'_>,
     basis: crate::HallenBasis,
 ) -> Vec<String> {
-    let mut out = frequency_independent_caveats(deck, segs, ground, remedies.mpie);
+    let mut out = frequency_independent_caveats(deck, segs, ground, remedies, basis);
     // Two caveats about a row of the pulse basis, which `linear` does not have.
     // FND-278's joined row drops the jump of `A·t̂` at a bend, which the linear basis
     // carries (PR 8 decision D6). FND-505's short-tip caveat would say the conductance
@@ -2469,7 +2521,7 @@ pub fn hallen_geometry_caveats_swept(
     remedies: Remedies<'_>,
     basis: crate::HallenBasis,
 ) -> Vec<String> {
-    let mut out = frequency_independent_caveats(deck, segs, ground, remedies.mpie);
+    let mut out = frequency_independent_caveats(deck, segs, ground, remedies, basis);
     // The gaps are the run's loads at a frequency; a load's step is the same at
     // every swept point short of a load that vanishes at one, so the lowest
     // usable point stands for the sweep, as it does for the ground caveat.
@@ -2514,8 +2566,10 @@ fn frequency_independent_caveats(
     deck: &NecDeck,
     segs: &[Segment],
     ground: &GroundModel,
-    mpie_remedy: Option<&str>,
+    remedies: Remedies<'_>,
+    basis: crate::HallenBasis,
 ) -> Vec<String> {
+    let mpie_remedy = remedies.mpie;
     let mut out = Vec::new();
     if let Some(w) = unsupported_topology_warning(deck, segs, mpie_remedy) {
         out.push(w);
@@ -2530,6 +2584,14 @@ fn frequency_independent_caveats(
     }
     out.extend(feedpoint_at_junction_warnings(deck, segs));
     out.extend(free_end_feed_warnings(deck, segs));
+    if basis == crate::HallenBasis::Pulse {
+        out.extend(close_wires_in_pulse_warnings(
+            deck,
+            segs,
+            ground,
+            remedies.linear,
+        ));
+    }
     out
 }
 
@@ -5118,40 +5180,188 @@ mod tests {
         )
     }
 
+    /// The two lists a deck gets about close wires: every solver's, and the pulse
+    /// matrix's, at one point and swept, which must say the same.
+    fn close_lines(deck: &str, basis: crate::HallenBasis) -> (Vec<String>, Vec<String>) {
+        let (deck, segs) = deck_and_segs(deck);
+        let ground = crate::geometry::ground_model_from_deck(&deck);
+        let remedies = SolverContext::cli_hallen(basis).remedies();
+        let close = |v: Vec<String>| -> Vec<String> {
+            v.into_iter()
+                .filter(|w| w.contains("FND-274") || w.contains("FND-532"))
+                .collect()
+        };
+        let one = close(hallen_geometry_caveats(
+            &deck,
+            &segs,
+            &[],
+            &ground,
+            28.4e6,
+            false,
+            remedies,
+            basis,
+        ));
+        let swept = close(hallen_geometry_caveats_swept(
+            &deck,
+            &segs,
+            &[],
+            &ground,
+            &[28.4e6],
+            false,
+            remedies,
+            basis,
+        ));
+        assert_eq!(one, swept);
+        let neutral = solver_neutral_warnings(&deck, &segs, RunFrequencies::Deck);
+        (close(neutral), one)
+    }
+
+    use crate::HallenBasis::{Linear, Pulse};
+
     #[test]
     fn close_parallel_wires_carry_the_clause_that_holds() {
-        let warn = |d: f64, n1: u32, n2: u32| {
-            let (_, segs) = deck_and_segs(&alongside(d, n1, n2));
-            close_parallel_wire_warning(&segs)
-        };
-        // Touching, and 7.5 radius sums: both clauses (segments ~0.5 m).
-        for d in [0.002, 0.015] {
-            let w = warn(d, 11, 6).expect("caveat");
-            assert!(
-                w.contains("tag 1 and tag 2") && w.contains("FND-274"),
-                "{w}"
+        // Spacing in metres, 1 mm radii, half-metre segments: (crowding, pulse).
+        for (d, crowding, pulse) in [
+            (0.002, true, true),
+            (0.0059, true, true),
+            (0.0061, false, true),
+            (0.015, false, true),
+            (0.1, false, false),
+        ] {
+            let deck = alongside(d, 11, 6);
+            let (all, own) = close_lines(&deck, Pulse);
+            assert_eq!(
+                (all.len(), own.len()),
+                (crowding.into(), pulse.into()),
+                "{d}"
             );
-            assert!(w.contains("thin-wire kernel"), "{d}: {w}");
-            assert!(w.contains("longer than the spacing"), "{d}: {w}");
+            for w in all.iter().chain(&own) {
+                assert!(w.contains("tag 1 and tag 2 run parallel"), "{w}");
+            }
+            assert!(all.iter().all(|w| w.contains("crowd")), "{all:?}");
+            assert!(own.iter().all(|w| w.contains("eight points")), "{own:?}");
+            // The linear basis resolves them: only what no solver models is said.
+            let (all, own) = close_lines(&deck, Linear);
+            assert_eq!((all.len(), own.len()), (crowding.into(), 0), "{d}");
         }
-        // 50 radius sums, segments longer than the spacing: the mesh clause only.
-        let w = warn(0.1, 11, 6).expect("caveat");
-        assert!(!w.contains("thin-wire kernel"), "{w}");
-        assert!(w.contains("longer than the spacing"), "{w}");
-        // The same spacing with segments shorter than it: no caveat.
-        assert_eq!(warn(0.1, 61, 41), None);
-        // 10 radius sums is the boundary: none at 10.5 with fine segments.
-        assert_eq!(warn(0.021, 301, 201), None);
-        assert!(warn(0.019, 301, 201).is_some_and(|w| w.contains("thin-wire kernel")));
+        // Two wires written on one tag are two wires (FND-342).
+        let one_tag = alongside(0.002, 11, 6).replace("GW 2", "GW 1");
+        let (all, own) = close_lines(&one_tag, Pulse);
+        assert_eq!((all.len(), own.len()), (1, 1), "{all:?} {own:?}");
+        // The pulse clause is judged on the longer segment: finely cut, silent.
+        assert_eq!(close_lines(&alongside(0.019, 301, 201), Pulse).1.len(), 0);
+    }
+
+    /// FND-516: a wire over `GN 1` says what the pair drawn with its image says.
+    #[test]
+    fn a_wire_low_over_perfect_ground_is_cautioned_as_its_free_space_twin() {
+        let run = "EX 0 1 6 0 1 0\nFR 0 1 0 0 28.4 0\nEN\n";
+        let wire = |t: u32, z: f64| format!("GW {t} 11 -2.5 0 {z} 2.5 0 {z} .001\n");
+        for (h, crowding, pulse) in [(0.002, 1, 1), (0.02, 0, 1), (0.5, 0, 0)] {
+            let over = format!("{}GE 1\nGN 1\n{run}", wire(1, h));
+            let twin = format!("{}{}GE 0\n{run}", wire(1, h), wire(2, -h));
+            for deck in [&over, &twin] {
+                let (all, own) = close_lines(deck, Pulse);
+                assert_eq!((all.len(), own.len()), (crowding, pulse), "{h}: {deck}");
+            }
+            let (all, own) = close_lines(&over, Pulse);
+            for w in all.iter().chain(&own) {
+                assert!(w.contains("wire tag 1 and its image in the ground"), "{w}");
+            }
+        }
+        // A vertical is in line with its image, not beside it.
+        let quiet = [
+            "GW 1 11 0 0 0 0 0 2.5 .001\nGE 1\nGN 1\n",
+            "GW 1 11 0 0 0.001 0 0 2.5 .001\nGE 1\nGN 1\n",
+        ];
+        for cards in quiet {
+            let (all, own) = close_lines(&format!("{cards}{run}"), Pulse);
+            assert!(all.is_empty() && own.is_empty(), "{all:?} {own:?}");
+        }
+        // Real ground has caveats of its own: no image is judged.
+        let lossy = format!("{}GE 1\nGN 2 0 0 0 13 0.005\n{run}", wire(1, 0.02));
+        assert!(close_lines(&lossy, Pulse).1.is_empty());
+    }
+
+    /// FND-532: a wire that crosses beside another is said in the pulse basis, wherever
+    /// along the segments they are nearest, and nowhere else.
+    #[test]
+    fn a_close_crossing_is_cautioned_in_the_pulse_basis() {
+        // Wire 1 along x in half-metre segments; wire 2 `n2` of them, from `a` to `b`.
+        let deck = |n2: u32, a: [f64; 3], b: [f64; 3], tag: u32| {
+            format!(
+                "GW 1 20 -5 0 0 5 0 0 .001\nGW {tag} {n2} {} {} {} {} {} {} .001\nGE 0\n\
+                 EX 0 1 8 0 1 0\nFR 0 1 0 0 28.4 0\nEN\n",
+                a[0], a[1], a[2], b[0], b[1], b[2]
+            )
+        };
+        let count = |d: &str, basis| {
+            let (all, own) = close_lines(d, basis);
+            assert!(all.is_empty(), "{all:?}");
+            own.iter().filter(|w| w.contains("FND-532")).count()
+        };
+        let g = 0.003;
+        let (s, c) = 5.0_f64.to_radians().sin_cos();
+        for (what, d, want) in [
+            ("inside both", deck(21, [0.2, -5.0, g], [0.2, 5.0, g], 2), 1),
+            (
+                "on a node of 2",
+                deck(20, [0.2, -5.0, g], [0.2, 5.0, g], 2),
+                1,
+            ),
+            (
+                "on nodes of both",
+                deck(20, [0.0, -5.0, g], [0.0, 5.0, g], 2),
+                1,
+            ),
+            ("on one tag", deck(20, [0.0, -5.0, g], [0.0, 5.0, g], 1), 1),
+            (
+                "at 5 degrees",
+                deck(
+                    21,
+                    [0.2 - 5.0 * c, -5.0 * s, g],
+                    [0.2 + 5.0 * c, 5.0 * s, g],
+                    2,
+                ),
+                1,
+            ),
+            (
+                "just inside",
+                deck(20, [0.2, -5.0, 0.024], [0.2, 5.0, 0.024], 2),
+                1,
+            ),
+            (
+                "just outside",
+                deck(20, [0.2, -5.0, 0.026], [0.2, 5.0, 0.026], 2),
+                0,
+            ),
+            // A wire that ends beside the other, and one that ends beside its end.
+            (
+                "a free end over it",
+                deck(10, [0.2, 0.0, g], [0.2, 5.0, g], 2),
+                0,
+            ),
+            ("a free end", deck(10, [0.2, g, 0.0], [0.2, 5.0, 0.0], 2), 0),
+            (
+                "tip to tip",
+                deck(10, [5.0 + g, 0.0, 0.0], [5.0 + g, 5.0, 0.0], 2),
+                0,
+            ),
+            // Joined at the end: a corner, not a crossing.
+            ("a corner", deck(10, [5.0, 0.0, 0.0], [5.0, 5.0, 0.0], 2), 0),
+        ] {
+            assert_eq!(count(&d, Pulse), want, "{what}");
+            assert_eq!(count(&d, Linear), 0, "{what}");
+        }
     }
 
     #[test]
-    fn wires_that_are_not_close_and_parallel_carry_no_caveat() {
+    fn wires_that_are_not_close_carry_no_caveat() {
         for deck in [
             // Two Yagi-like elements 2 m apart.
             "GW 1 21 0 0 -2.64 0 0 2.64 .001\nGW 2 21 2 0 -2.5 2 0 2.5 .001\nGE 0\n\
              EX 0 1 11 0 1 0\nFR 0 1 0 0 28.4 0\nEN\n",
-            // A wire across the dipole's end, 2 cm off it: not parallel.
+            // A wire across the dipole's end, 2 cm off it: 0.08 of a segment.
             "GW 1 21 0 0 -2.64 0 0 2.64 .001\nGW 2 5 -0.5 0.02 2 0.5 0.02 2 .001\nGE 0\n\
              EX 0 1 11 0 1 0\nFR 0 1 0 0 28.4 0\nEN\n",
             // A collinear chain split over GW cards: one conductor, end to end.
@@ -5159,8 +5369,8 @@ mod tests {
              EX 0 1 10 0 1 0\nFR 0 1 0 0 28.4 0\nEN\n",
             CLEAN_DIPOLE,
         ] {
-            let (_, segs) = deck_and_segs(deck);
-            assert_eq!(close_parallel_wire_warning(&segs), None, "{deck}");
+            let (all, own) = close_lines(deck, Pulse);
+            assert!(all.is_empty() && own.is_empty(), "{deck}: {all:?} {own:?}");
         }
     }
 

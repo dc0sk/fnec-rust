@@ -1848,7 +1848,6 @@ struct Overlap {
 /// projection, for the refusal ([`overlapping_segments`]) and the caveat
 /// ([`close_parallel_segments`]).
 fn overlap_along(a: &Segment, b: &Segment) -> Option<Overlap> {
-    let dot = |p: [f64; 3], q: [f64; 3]| p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
     if a.length <= 0.0 {
         return None;
     }
@@ -1886,75 +1885,182 @@ fn overlap_along(a: &Segment, b: &Segment) -> Option<Overlap> {
     })
 }
 
-/// Two parallel segments close enough that no code here answers them reliably,
-/// though not so close that [`overlapping_segments`] refuses them (FND-274).
+/// Two segments that run alongside each other, or one that runs alongside a
+/// segment's image in perfect ground (FND-274, FND-516).
 #[derive(Debug, Clone, PartialEq)]
 pub struct CloseParallel {
-    /// The two wires' tags.
+    /// The two wires' tags; the second is the imaged wire's when `image`.
     pub tags: (u32, u32),
-    /// Their axes' distance, metres.
+    /// Their axes' distance, metres: twice the height for a wire and its own image.
     pub spacing: f64,
     /// The sum of their radii, metres.
     pub radii: f64,
     /// The longer of the two segments, metres.
     pub segment: f64,
+    /// The second is an image in perfect ground.
+    pub image: bool,
 }
 
 impl CloseParallel {
-    /// Inside the thin-wire kernel's reach: spacing under ten radius sums.
-    pub fn within_radii(&self) -> bool {
-        self.spacing < CLOSE_PARALLEL_RADII * self.radii
+    /// So close that the current crowds round the wire, in every solver here.
+    pub fn crowds(&self) -> bool {
+        self.spacing < CROWDING_RADII * self.radii
     }
-    /// Segments longer than the spacing: nec2c's own answer is not converged.
-    pub fn within_segment(&self) -> bool {
-        self.spacing < self.segment
+    /// Too close for the pulse matrix's sum over a segment.
+    pub fn under_pulse_rule(&self) -> bool {
+        self.spacing < PULSE_PARALLEL_SEGMENTS * self.segment
     }
 }
 
-/// The spacing, in sums of the two radii, below which parallel wires get the
-/// FND-274 caveat. Measured on a dipole with a parallel wire along its upper half
-/// (28.4 MHz, 1 mm radii): Hallén and the MPIE agree within 2.5 % from 10 radius
-/// sums apart, part by 4 % at 7.5, 21 % at 5 and 19 % (reactance) at 2.5, while
-/// nec2c moves by more than either under refinement.
-pub const CLOSE_PARALLEL_RADII: f64 = 10.0;
+/// The spacing, in sums of the two radii, under which opposite currents in parallel
+/// wires crowd to the facing sides by more than a thin-wire model can leave out. A
+/// level wire over `GN 1` as an open line, λ/8 each side of the feed, linear basis at
+/// nine times the mesh against the exact −120·acosh(h/a): 24 % at 1.5 radius sums, 9 %
+/// at 2, 3 % at 3, under 1 % at 5; a pair of wires fed in antiphase reads the same, and
+/// one fed in phase has no such effect. The MPIE shares the assumption, so its agreement
+/// with Hallén says nothing about it.
+pub const CROWDING_RADII: f64 = 3.0;
+
+/// The spacing, in lengths of the longer segment, under which the pulse matrix's eight
+/// points a segment do not resolve a parallel wire: a level wire over `GN 1` is 10 % off
+/// at 0.06, 2.6 % at 0.10 and 1.2 % at 0.125; two wires of 1 mm 2.2 cm apart with half
+/// metre segments 25 % at 0.02 (FND-274's deck). The linear basis and the MPIE are within
+/// their ordinary mesh error at every spacing measured.
+pub const PULSE_PARALLEL_SEGMENTS: f64 = 0.1;
+
+/// The gap, in lengths of the longer segment, under which the pulse matrix does not
+/// resolve a wire that crosses beside another (FND-532). Of 1200 random runs 140 were
+/// more than 5 points further off than with the wires moved apart; this catches 125 of
+/// them at 60 degrees and under, and no other rule tried separates better.
+pub const PULSE_CROSSING_SEGMENTS: f64 = 0.05;
 
 /// The first pair of segments of different wires that run parallel (within 1°)
-/// alongside each other closer than [`CLOSE_PARALLEL_RADII`] radius sums or than
-/// the longer segment's length (FND-274). Two clauses, both measured: under ten
-/// radius sums Hallén and the MPIE disagree by 4–21 %; with segments longer
-/// than the spacing nec2c disagrees with its own refinement by more than 5 %
-/// (17 % in reactance at a fifth of a segment), aligned or not. Pairs on one wire
-/// never qualify: a wire's segments do not run alongside each other. A wire is a
-/// generated wire ([`Segment::wire`]), whatever its tag (FND-342).
-pub fn close_parallel_segments(segs: &[Segment]) -> Option<CloseParallel> {
-    let cos_1deg = 1.0_f64.to_radians().cos();
+/// alongside each other and satisfy `close`; with `perfect_ground`, also of a segment
+/// and an image, its own included. Without the ground, pairs on one wire never
+/// qualify: a wire's segments do not run alongside each other. A wire is a generated
+/// wire ([`Segment::wire`]), whatever its tag (FND-342). A vertical wire is collinear
+/// with its image and never beside it.
+pub fn close_parallel_segments(
+    segs: &[Segment],
+    perfect_ground: bool,
+    close: impl Fn(&CloseParallel) -> bool,
+) -> Option<CloseParallel> {
+    let pair = |a: &Segment, b: &Segment, image: bool| {
+        if dot(a.direction, b.direction).abs() < 1.0_f64.to_radians().cos() {
+            return None;
+        }
+        let o = overlap_along(a, b)?;
+        Some(CloseParallel {
+            tags: (a.tag, b.tag),
+            spacing: o.off_lo.min(o.off_hi),
+            radii: a.radius + b.radius,
+            segment: a.length.max(b.length),
+            image,
+        })
+        .filter(&close)
+    };
     for (i, a) in segs.iter().enumerate() {
-        for b in segs.iter().skip(i + 1) {
+        for b in &segs[i + 1..] {
             // One generated wire, not one tag: wires written on one tag are still
             // wires (FND-342, FND-335).
-            if a.wire == b.wire {
-                continue;
+            if a.wire != b.wire {
+                if let Some(p) = pair(a, b, false) {
+                    return Some(p);
+                }
             }
-            let d = a.direction;
-            let e = b.direction;
-            if (d[0] * e[0] + d[1] * e[1] + d[2] * e[2]).abs() < cos_1deg {
-                continue;
-            }
-            let Some(o) = overlap_along(a, b) else {
-                continue;
-            };
-            let pair = CloseParallel {
-                tags: (a.tag, b.tag),
-                spacing: o.off_lo.min(o.off_hi),
-                radii: a.radius + b.radius,
-                segment: a.length.max(b.length),
-            };
-            if pair.within_radii() || pair.within_segment() {
-                return Some(pair);
+        }
+    }
+    if perfect_ground {
+        let mirrored: Vec<Segment> = segs.iter().map(crate::matrix::image_segment).collect();
+        for (i, a) in segs.iter().enumerate() {
+            for b in &mirrored[i..] {
+                if let Some(p) = pair(a, b, true) {
+                    return Some(p);
+                }
             }
         }
     }
     None
+}
+
+/// Two segments of different wires that pass beside each other, not parallel.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CloseCrossing {
+    /// The two segments, as `(tag, segment number)`.
+    pub at: [(u32, u32); 2],
+    /// Their axes' distance where they are nearest, metres.
+    pub gap: f64,
+    /// The longer of the two segments, metres.
+    pub segment: f64,
+}
+
+/// The first pair of segments of different wires that cross within
+/// [`PULSE_CROSSING_SEGMENTS`] of the longer one, at any angle over 1° (under it they are
+/// [`close_parallel_segments`]'s) and without a common end (FND-532).
+///
+/// They cross where the common perpendicular of the two axes meets both segments, ends
+/// included: a crossing drawn on a node of a wire, as in most symmetric decks, is as
+/// wrong as one inside a segment. A wire's free end beside another wire is not a
+/// crossing, and is not wrong either (at most 2.3 points over its control).
+pub fn close_crossing(segs: &[Segment]) -> Option<CloseCrossing> {
+    let meet = |p: [f64; 3], q: [f64; 3]| {
+        let d = [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+        dot(d, d).sqrt() <= crate::hallen_session::JUNCTION_TOL_M
+    };
+    // The foot at `t` along `s` is on the wire, and not at an end nothing joins.
+    let on = |i: usize, t: f64| {
+        let s = &segs[i];
+        let edge = 1e-6 * s.length;
+        if t < -edge || t > s.length + edge {
+            return false;
+        }
+        let end = if t <= edge {
+            s.start
+        } else if t >= s.length - edge {
+            s.end
+        } else {
+            return true;
+        };
+        segs.iter()
+            .enumerate()
+            .any(|(m, o)| m != i && (meet(o.start, end) || meet(o.end, end)))
+    };
+    for (i, a) in segs.iter().enumerate() {
+        for (j, b) in segs.iter().enumerate().skip(i + 1) {
+            let c = dot(a.direction, b.direction);
+            if a.wire == b.wire || c.abs() >= 1.0_f64.to_radians().cos() {
+                continue;
+            }
+            let w = [
+                a.start[0] - b.start[0],
+                a.start[1] - b.start[1],
+                a.start[2] - b.start[2],
+            ];
+            let (d, e) = (dot(a.direction, w), dot(b.direction, w));
+            let s = (c * e - d) / (1.0 - c * c);
+            let t = (e - c * d) / (1.0 - c * c);
+            let r = [0, 1, 2].map(|x| w[x] + s * a.direction[x] - t * b.direction[x]);
+            let (gap, segment) = (dot(r, r).sqrt(), a.length.max(b.length));
+            if gap >= PULSE_CROSSING_SEGMENTS * segment || !on(i, s) || !on(j, t) {
+                continue;
+            }
+            let joined = [a.start, a.end]
+                .iter()
+                .any(|&p| meet(p, b.start) || meet(p, b.end));
+            if !joined {
+                return Some(CloseCrossing {
+                    at: [(a.tag, a.tag_index), (b.tag, b.tag_index)],
+                    gap,
+                    segment,
+                });
+            }
+        }
+    }
+    None
+}
+
+fn dot(p: [f64; 3], q: [f64; 3]) -> f64 {
+    p[0] * q[0] + p[1] * q[1] + p[2] * q[2]
 }
 
 /// Join segment ends as nec2c's `conect` joins them, and move each joined group
