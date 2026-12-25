@@ -746,8 +746,8 @@ impl std::fmt::Display for GeometryError {
                 f,
                 "an end of segment {} of tag {} is {height:.3e} m above the ground: higher than \
                  NEC joins it to the ground (a thousandth of the segment's length) and nearer \
-                 its image than fnec tells two points apart ({:.0e} m), so it would solve it as \
-                 grounded. Put the end at z = 0, or more than {:.0e} m above it",
+                 its image than fnec tells two points apart ({:.0e} m); with another wire on the \
+                 ground it would be solved as grounded too. Put the end at z = 0, or more than {:.0e} m above it",
                 segment.1,
                 segment.0,
                 crate::hallen_session::JUNCTION_TOL_M,
@@ -1835,8 +1835,8 @@ fn build_unnumbered(deck: &NecDeck, tapers_apart: bool) -> Result<Vec<Segment>, 
     if let Some(e) = overlapping_segments(&segments) {
         return Err(e);
     }
-    let over_ground = !matches!(ground_model_from_deck(deck), GroundModel::FreeSpace);
-    if let Some(e) = indistinct_ends(&segments, over_ground) {
+    let perfect = matches!(ground_model_from_deck(deck), GroundModel::PerfectConductor);
+    if let Some(e) = indistinct_ends(&segments, perfect) {
         return Err(e);
     }
     Ok(segments)
@@ -2008,25 +2008,30 @@ impl StraightRuns {
     }
 }
 
-/// Two segment ends that are not one point and that every solver here takes for one: at or
-/// under [`crate::hallen_session::JUNCTION_TOL_M`] apart, an absolute length, yet outside
-/// the join band, a thousandth of a segment (FND-537, FND-543). Only segments under about
-/// 2 mm can have them. The two ends of one segment count, and with `over_ground` an end and
-/// its own image. What came out was the answer of another antenna: an L of 0.3 m legs in
+/// Two segment ends that are not one point and that the solvers take for one: at or under
+/// [`crate::hallen_session::JUNCTION_TOL_M`] apart, an absolute length, yet outside the
+/// join band, a thousandth of a segment (FND-537, FND-543). Only segments under about 2 mm
+/// can have them. [`snap_junctions`] has moved every joined pair onto one point, so any
+/// distance left is two points; the band is not asked again, as the snap changes lengths.
+///
+/// The two ends of one segment count. So do an end and its own image over a `perfect`
+/// ground, but only with a wire standing on it: then wire and image are solved as one
+/// structure, joined where they meet. With none, an end at any height is solved as open. What came out was the answer of another antenna: an L of 0.3 m legs in
 /// 0.5 mm pieces, 0.6 µm open, read 51.9 − j166 Ω against nec2c's 11.2 − j814, and a dipole
 /// in pieces of 0.95 µm 64.7 − j35.5 for 65.0 − j34.4 (`pulse` 61.3 − j50.9 for 64.5 − j39.4).
-fn indistinct_ends(segs: &[Segment], over_ground: bool) -> Option<GeometryError> {
+fn indistinct_ends(segs: &[Segment], perfect: bool) -> Option<GeometryError> {
     let tol = crate::hallen_session::JUNCTION_TOL_M;
     // The band is of the L1 distance, up to √3 times the L2 one the solvers compare.
     let tiny = |s: &Segment| NEC_SMIN * s.length < 3f64.sqrt() * tol;
     if !segs.iter().any(tiny) {
         return None;
     }
+    let imaged = perfect && segs.iter().any(|s| s.start[2] == 0.0 || s.end[2] == 0.0);
     let cell = |p: [f64; 3]| p.map(|x| (x / tol).floor() as i64);
     let mut seen: std::collections::HashMap<[i64; 3], Vec<(usize, [f64; 3])>> = Default::default();
     for (i, s) in segs.iter().enumerate() {
         for p in [s.start, s.end] {
-            if over_ground && p[2] > 0.0 && 2.0 * p[2] <= tol {
+            if imaged && p[2] > 0.0 && 2.0 * p[2] <= tol {
                 return Some(GeometryError::IndistinctFromImage {
                     segment: nec_name(segs, i),
                     height: p[2],
@@ -2037,9 +2042,8 @@ fn indistinct_ends(segs: &[Segment], over_ground: bool) -> Option<GeometryError>
                 let near = [c[0] + k % 3 - 1, c[1] + k / 3 % 3 - 1, c[2] + k / 9 - 1];
                 for &(j, q) in seen.get(&near).into_iter().flatten() {
                     let d = [0, 1, 2].map(|x| p[x] - q[x]);
-                    let band = NEC_SMIN * s.length.min(segs[j].length);
                     let gap = dot(d, d).sqrt();
-                    if gap <= tol && d.iter().map(|x| x.abs()).sum::<f64>() > band {
+                    if gap > 0.0 && gap <= tol {
                         return Some(GeometryError::IndistinctEnds {
                             a: nec_name(segs, j),
                             b: nec_name(segs, i),
@@ -5896,6 +5900,15 @@ mod tests {
                  FR 0 1 0 0 3000 0\n"
             )
         };
+        let mast = |cards: String| format!("GW 2 20 .01 0 0 .01 0 .02 1e-6\n{cards}");
+        // The snap lengthens the first leg by 0.9 µm, and its band with it, past the
+        // 1.0005 µm (as NEC adds it) that kept its corner open.
+        let hairline = "GW 1 10 -.0110009 0 0 -.0010009 0 0 1e-5\n\
+                        GW 2 10 5.0025e-7 .01100140025 0 5.0025e-7 .00100140025 0 1e-5\n\
+                        GW 3 1 -.001 0 0 0 0 0 1e-5\n\
+                        GW 4 1 5.0025e-7 .00100050025 0 5.0025e-7 5.0025e-7 0 1e-5\n\
+                        GE 0\nEX 0 1 5 0 1 0\nFR 0 1 0 0 3000 0\n"
+            .to_string();
         let own = "segment 1 of tag 1 is";
         let image = "an end of segment 1 of tag 1 is";
         let (pec, finite) = ("GN 1", "GN 2 0 0 0 13 .005");
@@ -5910,13 +5923,21 @@ mod tests {
             (wire(9.99e-7), Some(own)),
             (wire(1.001e-6), None),
             (wire(1.4e-6), None),
-            (foot(4e-7, 1, pec), Some(image)),
-            (foot(4e-7, 0, pec), Some(image)),
-            (foot(4e-7, 1, finite), Some(image)),
-            (foot(5e-7, 1, pec), Some(image)),
-            (foot(5.01e-7, 1, pec), None),
-            (foot(1e-7, 1, pec), None),
-            (foot(4e-7, 0, "GN -1"), None),
+            (hairline, Some("have ends 7.07")),
+            (mast(foot(4e-7, 1, pec)), Some(image)),
+            (mast(foot(5e-7, 1, pec)), Some(image)),
+            // The mast drawn from the top down.
+            (
+                format!("GW 2 20 .01 0 .02 .01 0 0 1e-6\n{}", foot(4e-7, 1, pec)),
+                Some(image),
+            ),
+            (mast(foot(5.01e-7, 1, pec)), None),
+            (mast(foot(1e-7, 1, pec)), None),
+            // No wire on the ground: an open end, and solved as one.
+            (foot(4e-7, 1, pec), None),
+            (foot(4e-7, 0, pec), None),
+            (foot(4e-7, 1, finite), None),
+            (mast(foot(4e-7, 0, "GN -1")), None),
         ] {
             let deck = parsed(&format!("CE\n{cards}EN\n"));
             for built in [build_geometry(&deck), build_deck_geometry(&deck)] {

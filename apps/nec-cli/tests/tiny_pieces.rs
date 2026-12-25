@@ -88,18 +88,22 @@ fn a_joint_left_open_by_less_than_a_micrometre_is_refused() {
 /// 0.26 − j1255 Ω, where nec2c reads 0.22 − j41158.
 #[test]
 fn an_end_nearer_its_image_than_a_micrometre_is_refused() {
-    let feet = |z: f64| {
+    let feet = |mast: &str, z: f64| {
         format!(
-            "GW 1 25 0 0 0 0 0 .25 .0001\nGW 2 250 .05 0 {z:e} .05 0 {:e} .00002\nGE 1\nGN 1\n\
+            "{mast}GW 2 250 .05 0 {z:e} .05 0 {:e} .00002\nGE 1\nGN 1\n\
              EX 0 2 3 0 1 0\nFR 0 1 0 0 300 0\n",
             0.05 + z
         )
     };
+    let mast = "GW 1 25 0 0 0 0 0 .25 .0001\n";
     for args in SOLVERS {
-        let said = run(&feet(4e-7), args).unwrap_err();
+        let said = run(&feet(mast, 4e-7), args).unwrap_err();
         assert!(said.contains("is 4.000e-7 m above the ground"), "{said}");
     }
-    near(run(&feet(0.0), &[]).unwrap(), (0.26, -1258.4), 0.01);
-    let up = run(&feet(1e-6), &[]).unwrap();
+    near(run(&feet(mast, 0.0), &[]).unwrap(), (0.26, -1258.4), 0.01);
+    let up = run(&feet(mast, 1e-6), &[]).unwrap();
     assert!(up.1 < -30_000.0, "{up:?}");
+    // Without the mast the end is solved as open, a hair above the ground as further up.
+    let alone = |z: f64| run(&feet("", z), &[]).unwrap();
+    near(alone(4e-7), alone(1e-6), 0.01);
 }
