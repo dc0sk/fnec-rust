@@ -79,7 +79,7 @@ fn a_step_under_a_micrometre_on_thin_wire_reads_as_the_larger_drawing() {
 }
 
 /// On a dipole of 50 µm wire whose last third is thicker, the step counts from 1 % on. Below
-/// it is still read as none, which loses 0.25 Ω at most; the larger drawing has the node.
+/// it is still read as none, which loses 0.25 Ω here and up to 0.5 elsewhere; the larger drawing has the node.
 #[test]
 fn the_step_counts_from_one_per_cent_on() {
     let l = 10.7068736 / 3.0;
