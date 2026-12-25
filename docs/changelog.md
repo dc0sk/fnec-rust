@@ -880,6 +880,13 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A radius step on thin wire is no longer ignored** (FND-517, #840). Two wires whose radii
+  differ by less than a micrometre were solved as one wire of one radius, however thin they
+  are: a corner of 0.5 and 0.05 µm wires read 30.6 − j8.0 Ω for 33.7 − j2.3. A step of more
+  than 1 % now counts too. Wire of 0.1 mm radius and more reads as before to the bit. With
+  `--hallen-basis pulse` such a step can move the answer 1 to 3 Ω the wrong way where a
+  piece stands alone between two of them, as larger steps always have there. A distributed
+  sweep needs workers of the same version.
 - **Points within a micrometre of each other are refused where they are not joined**
   (FND-543, #839). The solvers take two such points for one. NEC joins them only within a
   thousandth of a segment, so in pieces under a millimetre a gap could be solved as a joint:

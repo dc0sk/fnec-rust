@@ -28,7 +28,7 @@ use nec_model::{DiagnosticLevel, ValidationDiagnostic};
 
 use crate::geometry::{
     classify_unsupported_topology, detect_wire_junctions, merge_collinear_wire_endpoints,
-    UnsupportedTopology,
+    UnsupportedTopology, RADIUS_STEP_RATIO,
 };
 use crate::{GroundModel, Segment};
 use num_complex::Complex64;
@@ -788,14 +788,8 @@ pub fn mpie_compatible_deck(deck: &NecDeck) -> bool {
 // Warnings
 // ---------------------------------------------------------------------------
 
-/// The relative radius change along one connected conductor at which
-/// [`radius_step_warning`] speaks: 1 %. Hallén's error grows with the change
-/// itself — about ln(a₁/a₂) — so a 1 % step is already a fifth of an ohm on a
-/// dipole's reactance, where the MPIE and the closed form agree.
-const RADIUS_STEP_RATIO: f64 = 1.01;
-
-/// A radius change along a conductor that the Hallén solve leaves unmodelled
-/// (FND-252): a wire whose own radius changes along it (a `GC` taper), or two
+/// A radius change of more than [`RADIUS_STEP_RATIO`] along a conductor that the Hallén
+/// solve leaves unmodelled (FND-252): a wire whose own radius changes along it (a `GC` taper), or two
 /// wires of different radius joined on a deck the section graph does not take.
 ///
 /// A radius change along a wire adds a series reactance, first order in

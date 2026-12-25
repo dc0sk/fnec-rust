@@ -123,8 +123,8 @@ impl SectionGraph {
         (s.segs[i], s.signs[i])
     }
 
-    /// How far the radii of the pieces that meet at `node` are apart (m).
-    pub(crate) fn radius_spread(&self, node: usize, segs: &[Segment]) -> f64 {
+    /// Whether pieces of different radius ([`crate::geometry::same_radius`]) meet at `node`.
+    pub(crate) fn radii_differ(&self, node: usize, segs: &[Segment]) -> bool {
         let radii = self.nodes[node]
             .ends
             .iter()
@@ -132,7 +132,7 @@ impl SectionGraph {
         let (lo, hi) = radii.fold((f64::INFINITY, 0.0_f64), |(lo, hi), a| {
             (lo.min(a), hi.max(a))
         });
-        hi - lo
+        !crate::geometry::same_radius(lo, hi)
     }
 
     /// Whether two sections meet where the wire's radius changes: a node of
@@ -145,8 +145,7 @@ impl SectionGraph {
     /// current jump instead. The graph's node rows keep the current continuous and
     /// the scalar potential equal.
     pub fn has_radius_step(&self, segs: &[Segment]) -> bool {
-        (0..self.nodes.len())
-            .any(|n| self.nodes[n].ends.len() == 2 && self.radius_spread(n, segs) >= JUNCTION_TOL_M)
+        (0..self.nodes.len()).any(|n| self.nodes[n].ends.len() == 2 && self.radii_differ(n, segs))
     }
 
     /// The nodes where wires of different radius meet, junctions included: the linear basis
@@ -156,7 +155,7 @@ impl SectionGraph {
         segs: &'a [Segment],
     ) -> impl Iterator<Item = [f64; 3]> + 'a {
         (0..self.nodes.len())
-            .filter(|&n| self.radius_spread(n, segs) >= JUNCTION_TOL_M)
+            .filter(|&n| self.radii_differ(n, segs))
             .map(|n| self.nodes[n].point)
     }
 }
@@ -276,7 +275,7 @@ fn walk(
         };
         let (o1, o2) = (out(s1, e1), out(s2, e2));
         let into = [-o1[0], -o1[1], -o1[2]];
-        let straight = !turned(into, o2) && (s1.radius - s2.radius).abs() < JUNCTION_TOL_M;
+        let straight = !turned(into, o2) && crate::geometry::same_radius(s1.radius, s2.radius);
         straight.then_some((w1, e1, w2, e2))
     };
     let is_node: Vec<bool> = (0..points.len())
@@ -681,7 +680,7 @@ fn add_corner_terms(
     let n = at.len();
     let par = n >= par_min;
     // A section takes the running form only when every observer's radius is
-    // the same, exactly: a step within `JUNCTION_TOL_M` is still a step.
+    // the same, exactly: a step too small to be a node is still a step.
     let uniform: Vec<bool> = graph
         .sections
         .iter()
@@ -1123,7 +1122,7 @@ mod corner_parallel_tests {
     ];
 
     /// A junction whose straight run joins two radii 5e-7 m apart, inside
-    /// `JUNCTION_TOL_M`: one section with two radii, which must take the
+    /// [`crate::geometry::same_radius`]: one section with two radii, which must take the
     /// per-row form (FND-456; a larger step is a node, so two sections).
     const STEPPED: [&str; 1] = [
         "CE\nGW 1 11 0 0 0 0 0 4 .001\nGW 2 11 0 0 4 0 0 8 .0010000005\nGW 3 9 0 0 8 3 0 8 .001\nGW 4 9 0 0 8 -3 0 8 .001\nGE\nEX 0 3 1 0 1 0\nFR 0 1 0 0 7.1 0\nEN\n",

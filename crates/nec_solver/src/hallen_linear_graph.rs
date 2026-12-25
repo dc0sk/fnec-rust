@@ -50,7 +50,7 @@ use super::{
 };
 use crate::constants::C0;
 use crate::geometry::{ConductorPath, GroundModel, Segment};
-use crate::hallen_session::{ResidualRow, JUNCTION_TOL_M};
+use crate::hallen_session::ResidualRow;
 use crate::hat_elem::Observer;
 use crate::linear::SolveError;
 use crate::matrix::ZMatrix;
@@ -73,7 +73,7 @@ enum NodeKind {
 fn node_kinds(segs: &[Segment], graph: &SectionGraph) -> Vec<NodeKind> {
     let kind = |node: usize| match graph.nodes[node].ends.len() {
         1 => NodeKind::Tip,
-        2 if graph.radius_spread(node, segs) < JUNCTION_TOL_M => NodeKind::Spanned,
+        2 if !graph.radii_differ(node, segs) => NodeKind::Spanned,
         _ => NodeKind::Closed,
     };
     (0..graph.nodes.len()).map(kind).collect()
