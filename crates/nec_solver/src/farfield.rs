@@ -146,6 +146,7 @@ fn pec_image_farfield(seg: &Segment) -> Segment {
         length: seg.length,
         radius: seg.radius,
         part: seg.part,
+        cut_from: seg.cut_from,
     }
 }
 
@@ -1231,6 +1232,7 @@ mod tests {
             length: 1.0,
             radius: 0.001,
             part: crate::geometry::SegmentPart::Whole,
+            cut_from: 0.0,
         }
     }
 
@@ -1621,6 +1623,7 @@ mod tests {
             length,
             radius: 1e-4,
             part: crate::geometry::SegmentPart::Whole,
+            cut_from: 0.0,
         };
         let i = vec![Complex64::new(1.0, 0.0)];
         (vec![seg], i)
@@ -1713,6 +1716,7 @@ mod tests {
             length: 2.0,
             radius: 1e-4,
             part: crate::geometry::SegmentPart::Whole,
+            cut_from: 0.0,
         };
         let img = pec_image_farfield(&seg);
         // Position reflected about z = 0.
@@ -1738,6 +1742,7 @@ mod tests {
             length: 2.0,
             radius: 1e-4,
             part: crate::geometry::SegmentPart::Whole,
+            cut_from: 0.0,
         };
         let img = pec_image_farfield(&seg);
         // Position reflected: z negated.

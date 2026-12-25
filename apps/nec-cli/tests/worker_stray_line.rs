@@ -145,7 +145,7 @@ fn a_banner_line_does_not_shift_the_sweep() {
 #[cfg(unix)]
 #[test]
 fn a_stale_result_line_does_not_shift_the_sweep() {
-    let stale = r#"{"status":"ok","task_id":"stale","frequency_hz":99000000.0,"impedance":{"re_ohm":1.0,"im_ohm":2.0},"vswr_50":50.0,"feedpoint_current_mag":1.0,"feedpoint_current_phase_deg":0.0,"mesh":"end-and-run-thirds"}"#;
+    let stale = r#"{"status":"ok","task_id":"stale","frequency_hz":99000000.0,"impedance":{"re_ohm":1.0,"im_ohm":2.0},"vswr_50":50.0,"feedpoint_current_mag":1.0,"feedpoint_current_phase_deg":0.0,"mesh":"end-and-run-cuts"}"#;
     let (dir, path) = worker_after(&format!("printf '%s\\n' '{stale}'"));
     let mut pool = spawn_pool_retrying(1, path.to_str().expect("path"));
     let out = pool.dispatch_batch(&sweep());
@@ -254,7 +254,7 @@ fn the_right_id_at_another_frequency_fails_the_task_and_keeps_the_worker() {
         r#"while IFS= read -r line; do
   case "$line" in *shutdown*) exit 0 ;; esac
   id=$(printf '%s' "$line" | sed 's/.*"task_id":"\([^"]*\)".*/\1/')
-  printf '{"status":"ok","task_id":"%s","frequency_hz":1.0,"impedance":{"re_ohm":50.0,"im_ohm":0.0},"vswr_50":1.0,"feedpoint_current_mag":1.0,"feedpoint_current_phase_deg":0.0,"mesh":"end-and-run-thirds"}\n' "$id"
+  printf '{"status":"ok","task_id":"%s","frequency_hz":1.0,"impedance":{"re_ohm":50.0,"im_ohm":0.0},"vswr_50":1.0,"feedpoint_current_mag":1.0,"feedpoint_current_phase_deg":0.0,"mesh":"end-and-run-cuts"}\n' "$id"
 done"#,
     );
     let mut pool = spawn_pool_retrying(1, path.to_str().expect("path"));

@@ -159,6 +159,7 @@ fn segment_between(
         length: 0.0,
         radius,
         part: SegmentPart::Whole,
+        cut_from: 0.0,
     };
     s.rederive_from_ends();
     s
@@ -299,36 +300,39 @@ pub struct Segment {
     pub length: f64,
     /// Wire radius in metres.
     pub radius: f64,
-    /// What this segment is to the deck: a deck segment, or a third of one at a
-    /// free wire end (FND-227).
+    /// What this segment is to the deck: a deck segment, or a piece of one cut in three
+    /// (FND-227).
     pub part: SegmentPart,
+    /// The length in metres of the deck segment a piece was cut from; unused on a
+    /// [`SegmentPart::Whole`] one, which is its own. Read by [`Segment::deck_length`].
+    pub cut_from: f64,
 }
 
 /// What a [`Segment`] is to the deck it was built from.
 ///
-/// [`build_geometry`] splits every segment at a free wire end into three equal
-/// thirds (FND-227): Hallén cannot see a source, load or port on a segment with no
+/// [`build_geometry`] cuts every segment at a free wire end in three (FND-227), at its
+/// thirds unless a cut would fall on another wire ([`cut_points`]): Hallén cannot see a source, load or port on a segment with no
 /// test point between it and the tip, and the coarse end segment costs every
-/// answer accuracy. The deck's numbering is untouched — the middle third carries
+/// answer accuracy. The deck's numbering is untouched — the centre piece carries
 /// the deck segment's tag and number, and its midpoint is the deck segment's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SegmentPart {
     /// A deck segment, as its `GW` card made it.
     #[default]
     Whole,
-    /// The middle third of a deck segment at a free wire end. A deck reference to
+    /// The centre of a deck segment cut in three. A deck reference to
     /// that segment resolves here.
     Centre,
-    /// An outer third of that segment, numbered 0: no deck card can name it
+    /// An outer piece of that segment, numbered 0: no deck card can name it
     /// ([`find_deck_segment`]). `parent` is the deck segment number it belongs to.
     Flank {
-        /// The deck segment number (`tag_index`) of the segment this third is of.
+        /// The deck segment number (`tag_index`) of the segment this piece is of.
         parent: u32,
     },
 }
 
 impl Segment {
-    /// The deck segment number this is, or is a third of: what a message names.
+    /// The deck segment number this is, or is a piece of: what a message names.
     pub fn deck_number(&self) -> u32 {
         match self.part {
             SegmentPart::Flank { parent } => parent,
@@ -360,20 +364,20 @@ impl Segment {
         !matches!(self.part, SegmentPart::Flank { .. })
     }
 
-    /// The length of the deck segment this is, or is any third of: what NEC measures its
+    /// The length of the deck segment this is, or is any piece of: what NEC measures its
     /// ground band by ([`on_ground_plane`]). A load per metre counts a deck segment once, on
     /// its centre, and takes [`Segment::deck_length`].
     pub(crate) fn whole_length(&self) -> f64 {
         match self.part {
             SegmentPart::Whole => self.length,
-            SegmentPart::Centre | SegmentPart::Flank { .. } => 3.0 * self.length,
+            SegmentPart::Centre | SegmentPart::Flank { .. } => self.cut_from,
         }
     }
 
-    /// The length of the deck segment this is (part of): three times a centre's.
+    /// The length of the deck segment this is, or is the centre of; a flank's own.
     pub fn deck_length(&self) -> f64 {
         match self.part {
-            SegmentPart::Centre => 3.0 * self.length,
+            SegmentPart::Centre => self.cut_from,
             _ => self.length,
         }
     }
@@ -532,6 +536,9 @@ pub enum GeometryError {
     /// one-segment sides becomes three times as large. Hallén's alone, since no other
     /// solver splits them; `mpie` says whether the MPIE takes the deck.
     RunSplitExceedsBudget { runs: u64, solved: u64, mpie: bool },
+    /// The Hallén solve cuts this segment in three, and other wires touch it at every place
+    /// it would cut (FND-546). Hallén's alone; `mpie` says whether the MPIE takes the deck.
+    NoFreeCut { segment: (u32, u32), mpie: bool },
     /// A `GM` or `GR` card's tag arithmetic left the `u32` tag-number space.
     ///
     /// Unchecked, this was an `attempt to multiply with overflow` panic in debug
@@ -644,6 +651,14 @@ impl std::fmt::Display for GeometryError {
                 "the deck has {runs} straight runs one segment long, and the Hallén solve \
                  splits each into three: that makes {solved} segments, past the \
                  {MAX_SEGMENTS} this solver will build (the impedance matrix is 16*N^2 bytes)"
+            ),
+            GeometryError::NoFreeCut { segment, .. } => write!(
+                f,
+                "tag {} segment {} is cut in three by the Hallén solve, as a segment at a free \
+                 end or alone between two joints is, and other wires touch it or end on it at \
+                 every place it would be cut, where they would be joined to it by mistake. Give \
+                 that wire more segments",
+                segment.0, segment.1
             ),
             GeometryError::StartTagNotFound { tag, empty: false } => write!(
                 f,
@@ -797,6 +812,7 @@ impl GeometryError {
             GeometryError::CurvedForHallen { .. }
                 | GeometryError::OneSegmentRunTopology { .. }
                 | GeometryError::RunSplitExceedsBudget { .. }
+                | GeometryError::NoFreeCut { .. }
         )
     }
 
@@ -808,6 +824,7 @@ impl GeometryError {
             GeometryError::CurvedForHallen { mpie: true, .. }
                 | GeometryError::OneSegmentRunTopology { mpie: true, .. }
                 | GeometryError::RunSplitExceedsBudget { mpie: true, .. }
+                | GeometryError::NoFreeCut { mpie: true, .. }
         )
     }
 
@@ -1649,7 +1666,16 @@ pub fn build_geometry(deck: &NecDeck) -> Result<Vec<Segment>, GeometryError> {
             mpie: crate::validate::mpie_compatible_deck(deck),
         });
     }
-    let segs = number(refine(segments, &split));
+    let cuts = match cut_points(&segments, &split) {
+        Ok(cuts) => cuts,
+        Err(i) => {
+            return Err(GeometryError::NoFreeCut {
+                segment: nec_name(&segments, i),
+                mpie: crate::validate::mpie_compatible_deck(deck),
+            })
+        }
+    };
+    let segs = number(refine(segments, &cuts));
     // What the split is for, asked as it was before there was one: no run of one segment
     // is left that a loop or a junction cannot be solved with.
     match one_segment_run_topology(deck, &segs) {
@@ -3161,14 +3187,139 @@ pub fn coarse_segments(segs: &[Segment], wavelength_m: f64) -> Option<CoarseMesh
     })
 }
 
-/// Split each segment `split` marks into three equal thirds: flank, centre, flank.
-fn refine(segs: Vec<Segment>, split: &[bool]) -> Vec<Segment> {
-    let mut out = Vec::with_capacity(segs.len() + 2 * split.iter().filter(|&&f| f).count());
-    for (s, &f) in segs.into_iter().zip(split) {
-        if !f {
+/// Where a segment is cut in three: at the fraction `t` of its length from each end.
+/// Symmetric, so that the centre's midpoint is the deck segment's, which every feed, load,
+/// port and report relies on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Cut {
+    /// Equal thirds: every segment no other wire touches there.
+    Thirds,
+    /// `t`, in place of the third.
+    At(f64),
+}
+
+impl Cut {
+    /// In the order they are tried after the thirds: coarse steps first, since a node of
+    /// one wire close beside another's costs the `pulse` basis accuracy.
+    const OTHERS: [f64; 10] = [
+        0.3, 0.36, 0.27, 0.39, 0.24, 0.315, 0.345, 0.285, 0.375, 0.255,
+    ];
+
+    /// Both cuts as fractions of the segment. The thirds are divided as they were before
+    /// there was another cut, so no other deck moves by a bit.
+    fn fractions(self) -> [f64; 2] {
+        match self {
+            Cut::Thirds => [1.0 / 3.0, 2.0 / 3.0],
+            Cut::At(t) => [t, 1.0 - t],
+        }
+    }
+}
+
+/// How near another wire a cut may come: twice the distance at which the solvers take two
+/// nodes for one ([`crate::hallen_session::JUNCTION_TOL_M`]), since they differ in whether
+/// the tolerance itself is within it. An end from 1.1 µm to 1 cm from a cut moves nothing.
+const CUT_CLEARANCE_M: f64 = 2.0 * crate::hallen_session::JUNCTION_TOL_M;
+
+/// Where each segment `split` marks is cut, `None` for the others; or the first with no
+/// place left.
+///
+/// A cut makes two nodes the deck does not have, and wires are joined where their nodes
+/// meet. One that falls on another wire's end, or on its cut or node, would join two wires
+/// that only touch, as NEC does not (FND-546): a stem ending on the third of an end segment
+/// read 8.59 − j1171 Ω for 2.75 − j2099 beside it. So the cut moves until it is clear of
+/// every other wire's axis, on which all of those lie, so that a crossing there is still seen
+/// as one. A wire that runs along this segment closer than that, all the way, blocks every
+/// place, and joins nothing except at its nodes: of such a one only the ends and cuts count. A segment joined to this one is not in the way: two straight
+/// segments that share an end meet nowhere else.
+fn cut_points(segs: &[Segment], split: &[bool]) -> Result<Vec<Option<Cut>>, usize> {
+    let bounds: Vec<[[f64; 3]; 2]> = segs
+        .iter()
+        .map(|s| {
+            [
+                [0, 1, 2].map(|k| s.start[k].min(s.end[k])),
+                [0, 1, 2].map(|k| s.start[k].max(s.end[k])),
+            ]
+        })
+        .collect();
+    let mut cuts: Vec<Option<Cut>> = vec![None; segs.len()];
+    let on = |s: &Segment, t: f64| [0, 1, 2].map(|k| s.start[k] + (s.end[k] - s.start[k]) * t);
+    for (i, s) in segs.iter().enumerate().filter(|&(i, _)| split[i]) {
+        let [lo, hi] = bounds[i];
+        let near: Vec<(usize, &Segment)> = segs
+            .iter()
+            .enumerate()
+            .filter(|&(j, o)| {
+                let [a, b] = bounds[j];
+                j != i
+                    && (0..3)
+                        .all(|k| a[k] <= hi[k] + CUT_CLEARANCE_M && b[k] >= lo[k] - CUT_CLEARANCE_M)
+                    && !crate::validate::segments_share_endpoint(
+                        s,
+                        o,
+                        crate::hallen_session::JUNCTION_TOL_M,
+                    )
+            })
+            .collect();
+        // A piece under the tolerance would itself be a joint: its two ends one node.
+        let long_enough =
+            |t: f64| t.min(1.0 - 2.0 * t) * s.length > crate::hallen_session::JUNCTION_TOL_M;
+        let others = Cut::OTHERS.into_iter().filter(|&t| long_enough(t));
+        let places: Vec<Cut> = std::iter::once(Cut::Thirds)
+            .chain(others.map(Cut::At))
+            .collect();
+        let off_axis = |o: &Segment, cut: Cut| {
+            let near = |t| from_axis(o, on(s, t)) <= CUT_CLEARANCE_M;
+            !cut.fractions().into_iter().any(near)
+        };
+        // The cuts of the segments before this one; those after it will keep clear of this.
+        let off_nodes = |j: usize, o: &Segment, cut: Cut| {
+            let placed = cuts[j].map(|c: Cut| c.fractions().map(|t| on(o, t)));
+            let nodes = [o.start, o.end]
+                .into_iter()
+                .chain(placed.into_iter().flatten());
+            nodes.into_iter().all(|q| {
+                cut.fractions().into_iter().all(|t| {
+                    let p = on(s, t);
+                    let d = [0, 1, 2].map(|k| p[k] - q[k]);
+                    dot(d, d).sqrt() > CUT_CLEARANCE_M
+                })
+            })
+        };
+        let near: Vec<(usize, &Segment, bool)> = near
+            .into_iter()
+            .map(|(j, o)| (j, o, !places.iter().any(|&cut| off_axis(o, cut))))
+            .collect();
+        let cut = places.iter().copied().find(|&cut| {
+            near.iter().all(|&(j, o, alongside)| {
+                if alongside {
+                    off_nodes(j, o, cut)
+                } else {
+                    off_axis(o, cut)
+                }
+            })
+        });
+        cuts[i] = Some(cut.ok_or(i)?);
+    }
+    Ok(cuts)
+}
+
+/// The distance from `p` to the nearest point of the segment.
+fn from_axis(s: &Segment, p: [f64; 3]) -> f64 {
+    let along = [0, 1, 2].map(|k| s.end[k] - s.start[k]);
+    let to = [0, 1, 2].map(|k| p[k] - s.start[k]);
+    let t = (dot(to, along) / dot(along, along)).clamp(0.0, 1.0);
+    let d = [0, 1, 2].map(|k| to[k] - t * along[k]);
+    dot(d, d).sqrt()
+}
+
+/// Cut each segment `cuts` names in three: flank, centre, flank.
+fn refine(segs: Vec<Segment>, cuts: &[Option<Cut>]) -> Vec<Segment> {
+    let mut out = Vec::with_capacity(segs.len() + 2 * cuts.iter().flatten().count());
+    for (s, cut) in segs.into_iter().zip(cuts) {
+        let Some(cut) = *cut else {
             out.push(s);
             continue;
-        }
+        };
         let at = |t: f64| {
             [
                 s.start[0] + (s.end[0] - s.start[0]) * t,
@@ -3176,6 +3327,8 @@ fn refine(segs: Vec<Segment>, split: &[bool]) -> Vec<Segment> {
                 s.start[2] + (s.end[2] - s.start[2]) * t,
             ]
         };
+        let [first, second] = cut.fractions();
+        let nodes = [0.0, first, second, 1.0];
         for (k, part) in [
             SegmentPart::Flank { parent: 0 },
             SegmentPart::Centre,
@@ -3184,7 +3337,11 @@ fn refine(segs: Vec<Segment>, split: &[bool]) -> Vec<Segment> {
         .into_iter()
         .enumerate()
         {
-            let (t0, t1) = (k as f64 / 3.0, (k as f64 + 1.0) / 3.0);
+            let (t0, t1) = (nodes[k], nodes[k + 1]);
+            let (length, cut_from) = match cut {
+                Cut::Thirds => (s.length / 3.0, 3.0 * (s.length / 3.0)),
+                Cut::At(_) => (s.length * (t1 - t0), s.length),
+            };
             out.push(Segment {
                 start: at(t0),
                 end: at(t1),
@@ -3194,7 +3351,8 @@ fn refine(segs: Vec<Segment>, split: &[bool]) -> Vec<Segment> {
                 } else {
                     at(0.5 * (t0 + t1))
                 },
-                length: s.length / 3.0,
+                length,
+                cut_from,
                 part,
                 ..s.clone()
             });
@@ -3364,6 +3522,7 @@ fn expand_wire(gw: &GwCard, out: &mut Vec<Segment>) -> Result<(), GeometryError>
             length: seg_len,
             radius: gw.radius,
             part: SegmentPart::Whole,
+            cut_from: 0.0,
         });
     }
 
@@ -4896,7 +5055,7 @@ mod tests {
         let mut split = free_end_segments(&own, false);
         assert_eq!(split, [true, false, false, false, false, false, true]);
         split[3] = true;
-        let segs = number(refine(own, &split));
+        let segs = number(refine(own.clone(), &cut_points(&own, &split).unwrap()));
         let at = at_free_end(&segs, false);
         let of = |tag, n| at[crate::find_deck_segment(&segs, tag, n).unwrap()];
         assert!(!of(2, 1), "the feed wire's centre");
@@ -4919,6 +5078,220 @@ mod tests {
         .unwrap();
         // GW 2 starts at the midpoint of GW 1's middle segment.
         assert!(free_end_segments(&segs, false)[3]);
+    }
+
+    /// Where each cut segment of a deck is cut, in order.
+    fn cuts_of(text: &str) -> Vec<Cut> {
+        let deck = parsed(text);
+        let own = build_unnumbered(&deck, true).unwrap();
+        let mut split = free_end_segments(&own, ground_joins_wire_ends(&deck));
+        for i in runs_to_split(&own, &split) {
+            split[i] = true;
+        }
+        cut_points(&own, &split)
+            .unwrap()
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    /// A wire of three 3 m segments along x, and wires that touch it.
+    fn touched(others: &str) -> String {
+        format!("CE\nGW 1 3 0 0 10 9 0 10 .001\n{others}GE 0\nEX 0 2 3 0 1 0\nFR 0 1 0 0 7 0\nEN\n")
+    }
+
+    fn stem(tag: u32, x: f64) -> String {
+        format!("GW {tag} 5 {x} 0 {} {x} 0 10 .001\n", tag + 12)
+    }
+
+    /// FND-546: a cut that would fall on another wire moves off it, whichever third it is,
+    /// and looks again; every other stays on its third. The pieces keep the deck segment's
+    /// length and midpoint.
+    #[test]
+    fn a_cut_moves_off_another_wire() {
+        use Cut::{At, Thirds};
+        let first = |others: &str| cuts_of(&touched(others))[0];
+        assert_eq!(first(&stem(2, 1.5)), Thirds);
+        for x in [1.0, 2.0] {
+            assert_eq!(
+                cuts_of(&touched(&stem(2, x))),
+                [At(0.3), Thirds, Thirds, Thirds],
+                "{x}"
+            );
+        }
+        // Within the clearance, and just outside it.
+        assert_eq!(first(&stem(2, 2.0 + 1.9e-6)), At(0.3));
+        assert_eq!(first(&stem(2, 2.0 + 2.1e-6)), Thirds);
+        // A second wire where the first moved cut would go.
+        assert_eq!(first(&(stem(2, 2.0) + &stem(4, 2.1))), At(0.36));
+        assert_eq!(first(&(stem(2, 2.0) + &stem(4, 0.9))), At(0.36));
+        // The wire drawn the other way round is cut in the same places.
+        let turned = touched(&stem(2, 2.0)).replace("0 0 10 9 0 10", "9 0 10 0 0 10");
+        assert_eq!(cuts_of(&turned)[1], At(0.3));
+        // Two wires whose cuts would fall on each other.
+        assert_eq!(
+            cuts_of(&touched("GW 2 3 2 -2 10 2 7 10 .001\n")),
+            [At(0.3), Thirds, At(0.3), Thirds]
+        );
+
+        let deck = parsed(&touched(&stem(2, 2.0)));
+        let own = build_deck_geometry(&deck).unwrap();
+        let segs = build_geometry(&deck).unwrap();
+        assert_eq!(segs[1].part, SegmentPart::Centre);
+        assert_eq!(segs[1].midpoint, own[0].midpoint);
+        for (s, length) in segs.iter().zip([0.9, 1.2, 0.9]) {
+            assert!((s.length - length).abs() < 1e-12, "{}", s.length);
+            assert_eq!(s.whole_length(), own[0].length);
+        }
+        assert_eq!(segs[1].deck_length(), own[0].length);
+        assert_eq!((segs[0].end, segs[1].end), (segs[1].start, segs[2].start));
+    }
+
+    /// A wire that runs along the whole segment within the clearance leaves no cut clear of
+    /// its axis, but joins nothing except at its nodes: solved, as two wires at a third of a
+    /// degree through one point were before there was a clearance.
+    #[test]
+    fn a_wire_along_the_whole_segment_is_no_obstacle_to_its_cuts() {
+        use Cut::{At, Thirds};
+        let seg = |x0: f64, x1: f64, y: f64| Segment {
+            start: [x0, y, 0.0],
+            end: [x1, y, 0.0],
+            length: x1 - x0,
+            ..build_unnumbered(&parsed(&touched(&stem(2, 1.5))), true).unwrap()[0].clone()
+        };
+        let cuts = |other: Segment, split: bool| {
+            cut_points(&[seg(0.0, 3.0, 0.0), other], &[true, split]).unwrap()
+        };
+        assert_eq!(cuts(seg(-3.0, 6.0, 1e-6), false), [Some(Thirds), None]);
+        // Two wires that meet on the third: the first is off 0.36, the second is all along
+        // the far half and has no node there. A cut placed before is a node too.
+        let halves = [
+            seg(-3.0, 1.0, 1e-6),
+            seg(1.0, 6.0, 1e-6),
+            seg(0.0, 3.0, 0.0),
+        ];
+        assert_eq!(
+            cut_points(&halves, &[false, false, true]).unwrap()[2],
+            Some(At(0.36))
+        );
+        assert_eq!(
+            cuts(seg(1e-5, 3.0 + 1e-5, 1e-6), true),
+            [Some(Thirds), Some(Thirds)]
+        );
+        assert_eq!(
+            cuts(seg(5e-7, 3.0 + 5e-7, 1e-6), true),
+            [Some(Thirds), Some(At(0.3))]
+        );
+    }
+
+    /// Wires touching a segment at every place it can be cut: refused by name.
+    #[test]
+    fn a_segment_with_no_free_cut_is_refused_by_name() {
+        let mut stems = stem(2, 1.0);
+        for (n, t) in Cut::OTHERS.into_iter().enumerate() {
+            stems += &stem(n as u32 + 3, 3.0 * t);
+        }
+        let deck = parsed(&touched(&stems));
+        let e = build_geometry(&deck).unwrap_err();
+        assert!(
+            matches!(
+                e,
+                GeometryError::NoFreeCut {
+                    segment: (1, 1),
+                    mpie: true
+                }
+            ),
+            "{e:?}"
+        );
+        assert!(e.is_hallen_only() && e.mpie_solves_it());
+        let said = e.to_string();
+        assert!(
+            said.contains("tag 1 segment 1") && said.contains("more segments"),
+            "{said}"
+        );
+        // What it says to do.
+        build_geometry(&parsed(&touched(&stems).replace("GW 1 3", "GW 1 4"))).unwrap();
+    }
+
+    /// A moved cut leaves no piece under the tolerance, which would be one node.
+    #[test]
+    fn a_moved_cut_leaves_pieces_longer_than_the_tolerance() {
+        let seg = |start: [f64; 3], end: [f64; 3]| {
+            let mut s = build_deck_geometry(&parsed(
+                "CE\nGW 1 1 0 0 0 1 0 0 1e-7\nGE 0\nEX 0 1 1 0 1 0\nFR 0 1 0 0 30 0\nEN\n",
+            ))
+            .unwrap()
+            .remove(0);
+            (s.start, s.end) = (start, end);
+            s.rederive_from_ends();
+            s
+        };
+        let at = |l: f64| {
+            let wire = seg([0.0; 3], [l, 0.0, 0.0]);
+            // Beside the first third by just less than the clearance.
+            let other = seg([l / 3.0, 1.99e-6, 0.0], [l / 3.0, 1.0, 0.0]);
+            cut_points(&[wire, other], &[true, false]).map(|c| c[0])
+        };
+        // 0.3 of 3.2 µm is under a micrometre, 0.36 leaves a centre of 0.9.
+        assert_eq!(at(3.2e-6), Err(0));
+        // Long enough for 0.3 and 0.27; the first is still too near the other wire.
+        assert_eq!(at(4e-6), Ok(Some(Cut::At(0.27))));
+        // A run so short that its cuts are within the clearance of the wire joined to it:
+        // that one is no obstacle, or such runs would refuse themselves.
+        let run = seg([0.0; 3], [4.5e-6, 0.0, 0.0]);
+        let bend = seg([0.0; 3], [0.0, 1.0, 0.0]);
+        assert_eq!(
+            cut_points(&[run, bend], &[true, false]),
+            Ok(vec![Some(Cut::Thirds), None])
+        );
+    }
+
+    /// Where no wire is in the way the thirds are what they always were, to the bit, and no
+    /// deck of this repository has a wire in the way.
+    #[test]
+    fn no_deck_in_the_repository_moves_a_cut() {
+        assert_eq!(
+            Cut::Thirds.fractions().map(f64::to_bits),
+            [1.0f64 / 3.0, 2.0 / 3.0].map(f64::to_bits)
+        );
+        for s in &build_geometry(&parsed(&touched(&stem(2, 1.5)))).unwrap()[..3] {
+            assert_eq!(s.length, 3.0 / 3.0);
+            assert_eq!(s.whole_length(), 3.0 * (3.0 / 3.0));
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut dirs: Vec<_> = ["corpus", "examples", "apps/nec-cli/tests"]
+            .iter()
+            .map(|d| root.join(d))
+            .collect();
+        let mut decks = 0;
+        while let Some(d) = dirs.pop() {
+            for e in std::fs::read_dir(&d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    dirs.push(p);
+                    continue;
+                }
+                if p.extension().map_or(true, |x| x != "nec") {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&p).unwrap();
+                let Ok(deck) = nec_parser::parse(&text) else {
+                    continue; // a family's template
+                };
+                let Ok(own) = build_unnumbered(&deck.deck, true) else {
+                    continue;
+                };
+                let mut split = free_end_segments(&own, ground_joins_wire_ends(&deck.deck));
+                for i in runs_to_split(&own, &split) {
+                    split[i] = true;
+                }
+                for cut in cut_points(&own, &split).unwrap().into_iter().flatten() {
+                    assert_eq!(cut, Cut::Thirds, "{}", p.display());
+                }
+                decks += 1;
+            }
+        }
+        assert!(decks > 300, "{decks} decks read");
     }
 
     /// The deck's numbering survives: deck segments keep their numbers in

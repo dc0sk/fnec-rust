@@ -493,7 +493,7 @@ pub fn buried_wire_geometry_error(segs: &[Segment], ground: &GroundModel) -> Opt
     }
 }
 
-fn segments_share_endpoint(a: &Segment, b: &Segment, eps: f64) -> bool {
+pub(crate) fn segments_share_endpoint(a: &Segment, b: &Segment, eps: f64) -> bool {
     points_close(a.start, b.start, eps)
         || points_close(a.start, b.end, eps)
         || points_close(a.end, b.start, eps)

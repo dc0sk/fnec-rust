@@ -880,6 +880,14 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **Wires that only touch are no longer joined where Hallén cuts a segment** (FND-546, #838).
+  The Hallén solver cuts the segment at a free wire end in three. Another wire that ended
+  exactly on a cut was solved as connected there, or the deck was refused as a junction: a
+  stem ending 2 m along a wire of 3 m segments read 8.59 − j1171 Ω, and 2.75 − j2099 a
+  centimetre to either side. The cut now moves off the other wire, and the "without a joint"
+  warning appears as it does elsewhere. Two wires that cross at a cut are refused as any
+  crossing is; they were solved as one conductor. Other results do not change by a bit. A
+  distributed sweep needs workers of the same version.
 - **`fnec converge` no longer compares two different antennas** (FND-545, #837). NEC joins wire
   ends within a thousandth of their segment, so a finer mesh can let go of a joint or ground
   contact the deck's own mesh makes, or make one it does not. A vertical drawn 0.1 mm above

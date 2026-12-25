@@ -1099,6 +1099,7 @@ pub fn segments_for_farfield(geom: &MpieGeometry) -> Result<Vec<Segment>, MpieEr
             length: s.len,
             radius: s.radius,
             part: crate::geometry::SegmentPart::Whole,
+            cut_from: 0.0,
         })
         .collect())
 }

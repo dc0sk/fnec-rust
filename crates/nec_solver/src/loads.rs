@@ -568,6 +568,7 @@ mod tests {
             length,
             radius,
             part: crate::geometry::SegmentPart::Whole,
+            cut_from: 0.0,
         }
     }
 
@@ -806,6 +807,7 @@ mod tests {
     fn a_per_metre_load_on_a_refined_centre_takes_the_deck_segment() {
         let mut centre = seg(1, 1, 0.1 / 3.0, 0.001);
         centre.part = crate::geometry::SegmentPart::Centre;
+        centre.cut_from = 0.1;
         let whole = seg(1, 1, 0.1, 0.001);
         for load_type in [2, 3] {
             let deck = deck_with_ld(LdCard {

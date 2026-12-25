@@ -1210,6 +1210,7 @@ mod tests {
                 length: l,
                 radius: RADIUS,
                 part: crate::geometry::SegmentPart::Whole,
+                cut_from: 0.0,
             });
             z += l;
         }
