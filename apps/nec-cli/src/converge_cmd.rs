@@ -702,6 +702,15 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
             Ok(r) => r,
             Err(e) => return refuse(&in_converge_words(&e)),
         };
+        // Before the mesh's own refusals, which would name a consequence (FND-545).
+        if let Some(change) = nec_solver::joint_change(deck, &r.deck, factor) {
+            let why = format!("converge: at {factor}x {}", change.what);
+            if change.lets_go && !refined.is_empty() {
+                size_refusal = Some(why);
+                break;
+            }
+            return refuse(&why);
+        }
         // The segment budget (MAX_SEGMENTS) is the geometry builder's refusal.
         let segs = match args.solver_mode.geometry(&r.deck) {
             Ok(s) => s,

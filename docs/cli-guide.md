@@ -175,6 +175,12 @@ not change the feedpoint), and the output says so; so is `EX` I4's
 input-impedance print (FND-309), in a note of its own — the study reports every
 mesh's impedance itself.
 
+**Every mesh must be the same antenna** (FND-545). NEC joins ends within a thousandth of the
+shorter segment, so what is joined can depend on the mesh. A factor whose mesh lets go of a
+joint or ground contact the deck's mesh makes, or makes one it does not (a wire that ends
+against another's segment, on a third of it), is refused with the ends and the place. Draw
+ends that belong together on one point, and grounded ends at z = 0.
+
 **Verdict, per row and axis.** With three meshes or more: the last two steps
 `d1`, `d2`, their ratio `r = d2/d1`, and a tail, priced in one of two ways that
 `TAIL_KIND_R` and `TAIL_KIND_X` name:

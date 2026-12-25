@@ -111,6 +111,11 @@ pub fn on_ground_plane(z: f64, len: f64) -> bool {
     z.abs() <= NEC_SMIN * len
 }
 
+/// Whether NEC puts ends near z = 0 on the ground: `GE 1` over one.
+fn ends_join_ground(deck: &NecDeck) -> bool {
+    ge_flag(deck) == 1 && !matches!(ground_model_from_deck(deck), GroundModel::FreeSpace)
+}
+
 /// Snap every segment end within [`NEC_SMIN`] of its length of z = 0 onto it,
 /// as nec2c does under `GE 1` over a ground: there such an end is joined to its
 /// image, and the solvers' contact handling keys on z = 0 exactly. Not applied
@@ -1764,6 +1769,26 @@ pub fn geometry_for(
 /// answer however it is written. The deck's own segments, which the MPIE solves and the
 /// reports name, keep the one wire (`Segment::wire`).
 fn build_unnumbered(deck: &NecDeck, tapers_apart: bool) -> Result<Vec<Segment>, GeometryError> {
+    let mut segments = expand_cards(deck, tapers_apart)?;
+    if ends_join_ground(deck) {
+        snap_ground_contacts(&mut segments);
+    }
+    // In any environment, and after the ground snap: an end that joins a ground
+    // contact is then already at z = 0 too, so the cluster keeps its contact.
+    snap_junctions(&mut segments)?;
+    // After the snap, so ends that should meet do; before every topology check,
+    // which would otherwise read a duplicate as a junction (FND-250).
+    if let Some(e) = overlapping_segments(&segments) {
+        return Err(e);
+    }
+    if let Some(e) = indistinct_ends(&segments) {
+        return Err(e);
+    }
+    Ok(segments)
+}
+
+/// The deck's segments as its cards draw them, no end moved onto a joint or the ground.
+fn expand_cards(deck: &NecDeck, tapers_apart: bool) -> Result<Vec<Segment>, GeometryError> {
     nec_model::card::taper_pairing(&deck.cards).map_err(GeometryError::TaperPairing)?;
     let mut segments: Vec<Segment> = Vec::new();
     // The segments each GC made, by index: GM, GR and GX only append and GS keeps
@@ -1819,20 +1844,6 @@ fn build_unnumbered(deck: &NecDeck, tapers_apart: bool) -> Result<Vec<Segment>, 
                 radius: s.radius,
             });
         }
-    }
-    if ge_flag(deck) == 1 && !matches!(ground_model_from_deck(deck), GroundModel::FreeSpace) {
-        snap_ground_contacts(&mut segments);
-    }
-    // In any environment, and after the ground snap: an end that joins a ground
-    // contact is then already at z = 0 too, so the cluster keeps its contact.
-    snap_junctions(&mut segments)?;
-    // After the snap, so ends that should meet do; before every topology check,
-    // which would otherwise read a duplicate as a junction (FND-250).
-    if let Some(e) = overlapping_segments(&segments) {
-        return Err(e);
-    }
-    if let Some(e) = indistinct_ends(&segments) {
-        return Err(e);
     }
     Ok(segments)
 }
@@ -2404,6 +2415,199 @@ pub(crate) fn shared_metal(
         })
     };
     at.iter().map(nearest).collect()
+}
+
+/// What a finer mesh joins otherwise than the deck's own mesh ([`joint_change`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JointChange {
+    /// A joint or ground contact of the deck's mesh is gone, and stays gone on every finer
+    /// mesh; otherwise the finer mesh makes one, which another factor may not.
+    pub lets_go: bool,
+    /// What changed, where, and what to draw instead.
+    pub what: String,
+}
+
+/// The first joint or ground contact that `fine`, `deck` meshed `factor` times finer, does
+/// not share with `deck` (FND-545), or `None` where both meshes are the same antenna.
+///
+/// NEC joins ends within a thousandth of the shorter segment, so what is joined depends on
+/// the mesh. A finer one lets go of ends drawn a little apart, and has nodes the deck's mesh
+/// lacks, which join an end drawn against the middle of a segment. A series over such meshes
+/// compares different antennas, and can still settle: a vertical whose base is 0.1 mm above
+/// the ground reads 52.8 + j29.7 Ω at 1x, 24.9 − j712 at 3x and 24.9 − j707 at 9x.
+///
+/// Asked of the ends as drawn, before any is moved onto its joint, and before the finer
+/// deck's own refusals, which would name a consequence instead. Segment `i` of the deck is
+/// `factor * i ..` of `fine`: the cards that copy or move the structure keep the order.
+pub fn joint_change(deck: &NecDeck, fine: &NecDeck, factor: u32) -> Option<JointChange> {
+    let s = factor as usize;
+    let (Ok(mut own), Ok(mut finer)) = (expand_cards(deck, false), expand_cards(fine, false))
+    else {
+        return None; // refused by either mesh's own geometry
+    };
+    if s < 2 || finer.len() != s * own.len() {
+        debug_assert!(s < 2, "not the deck at {factor}x");
+        return None;
+    }
+    // Point p is end p % 2 of segment p / 2, 0 the start.
+    let at = |segs: &[Segment], p: usize| {
+        if p % 2 == 0 {
+            segs[p / 2].start
+        } else {
+            segs[p / 2].end
+        }
+    };
+    // The end of `fine` that a deck end is, and back: `None` for a node inside a segment.
+    let image = |p: usize| 2 * (s * (p / 2) + (p % 2) * (s - 1)) + p % 2;
+    let source = |q: usize| {
+        let p = 2 * (q / 2 / s) + q % 2;
+        (image(p) == q).then_some(p)
+    };
+    let name = |segs: &[Segment], q: usize| {
+        let (tag, n) = nec_name(segs, q / 2 / s);
+        match source(q) {
+            Some(p) => {
+                let end = if p % 2 == 0 { "start" } else { "end" };
+                format!("the {end} of tag {tag} segment {n}")
+            }
+            None => format!("a point inside tag {tag} segment {n}"),
+        }
+    };
+    let point = |p: [f64; 3]| format!("({}, {}, {}) m", p[0], p[1], p[2]);
+
+    if ends_join_ground(deck) {
+        let on = |segs: &[Segment], p: usize| on_ground_plane(at(segs, p)[2], segs[p / 2].length);
+        for p in 0..2 * own.len() {
+            let q = image(p);
+            if on(&own, p) && !on(&finer, q) {
+                let z = at(&own, p)[2];
+                return Some(JointChange {
+                    lets_go: true,
+                    what: format!(
+                        "the mesh lets go of a ground contact the deck's mesh makes: {} is \
+                         {:.3e} m {} z = 0, and NEC puts an end on the ground within a \
+                         thousandth of its segment, {:.3e} m on the deck's mesh and {:.3e} m \
+                         at {factor}x. The finer mesh is a different antenna, not connected to \
+                         the ground there; draw that end at z = 0",
+                        name(&own, q),
+                        z.abs(),
+                        if z > 0.0 { "above" } else { "below" },
+                        NEC_SMIN * own[p / 2].length,
+                        NEC_SMIN * finer[q / 2].length,
+                    ),
+                });
+            }
+        }
+        // A segment with both ends on the ground lies in it, and is refused as that.
+        for q in (0..2 * finer.len()).filter(|&q| source(q).is_none() && on(&finer, q)) {
+            let parent = q / 2 / s;
+            if !(on(&own, 2 * parent) && on(&own, 2 * parent + 1)) {
+                return Some(JointChange {
+                    lets_go: false,
+                    what: format!(
+                        "the mesh makes a ground contact the deck's mesh does not have: {} \
+                         touches the ground at {}, where only the finer mesh has a segment \
+                         end. To ground it on every mesh, end a wire there; to keep it clear, \
+                         raise it",
+                        name(&own, q),
+                        point(at(&finer, q)),
+                    ),
+                });
+            }
+        }
+        snap_ground_contacts(&mut own);
+        snap_ground_contacts(&mut finer);
+    }
+
+    let (own_pairs, own_group) = joined_ends(&own);
+    let (fine_pairs, fine_group) = joined_ends(&finer);
+    for (p, q) in own_pairs {
+        let (fp, fq) = (image(p), image(q));
+        if fine_group[fp] != fine_group[fq] {
+            let (a, b) = (at(&own, p), at(&own, q));
+            let band = |segs: &[Segment], p: usize, q: usize| {
+                NEC_SMIN * segs[p / 2].length.min(segs[q / 2].length)
+            };
+            return Some(JointChange {
+                lets_go: true,
+                what: format!(
+                    "the mesh lets go of a joint the deck's mesh makes: {} and {} are {:.3e} m \
+                     apart, and NEC joins ends within a thousandth of the shorter segment, \
+                     {:.3e} m on the deck's mesh and {:.3e} m at {factor}x. The finer mesh is a \
+                     different antenna, with these ends not connected; draw both on one point, \
+                     {}, where the deck's mesh solves them",
+                    name(&own, fp),
+                    name(&own, fq),
+                    (a[0] - b[0]).abs() + (a[1] - b[1]).abs() + (a[2] - b[2]).abs(),
+                    band(&own, p, q),
+                    band(&finer, fp, fq),
+                    // The snap's anchor: the earliest end of the joint.
+                    point(at(&own, own_group[p])),
+                ),
+            });
+        }
+    }
+    for (p, q) in fine_pairs {
+        let same = match (source(p), source(q)) {
+            (Some(a), Some(b)) => own_group[a] == own_group[b],
+            _ => p / 2 / s == q / 2 / s,
+        };
+        if !same {
+            return Some(JointChange {
+                lets_go: false,
+                what: format!(
+                    "the mesh makes a joint the deck's mesh does not have: {} and {} meet at \
+                     {}, and only the finer mesh has a segment end there on both, which is \
+                     where NEC joins wires. To join them on every mesh, end a wire of each at \
+                     that point; to keep them apart, move one away",
+                    name(&own, p),
+                    name(&own, q),
+                    point(at(&finer, p)),
+                ),
+            });
+        }
+    }
+    None
+}
+
+/// The pairs of segment ends (`2 * segment + end`) the solvers join, in order: within NEC's
+/// band ([`snap_junctions`]) or [`crate::hallen_session::JUNCTION_TOL_M`]; and for each end
+/// the earliest one its joint reaches.
+fn joined_ends(segs: &[Segment]) -> (Vec<(usize, usize)>, Vec<usize>) {
+    let tol = crate::hallen_session::JUNCTION_TOL_M;
+    let ends: Vec<[f64; 3]> = segs.iter().flat_map(|s| [s.start, s.end]).collect();
+    let longest = segs.iter().map(|s| s.length).fold(0.0, f64::max);
+    let cell = (NEC_SMIN * longest).max(tol);
+    let key = |p: [f64; 3]| p.map(|x| (x / cell).floor() as i64);
+    let mut grid: std::collections::HashMap<[i64; 3], Vec<usize>> = Default::default();
+    let mut pairs = Vec::new();
+    for (q, &b) in ends.iter().enumerate() {
+        let k = key(b);
+        for n in 0..27 {
+            let near = [k[0] + n % 3 - 1, k[1] + n / 3 % 3 - 1, k[2] + n / 9 - 1];
+            for &p in grid.get(&near).into_iter().flatten() {
+                let d = [0, 1, 2].map(|x| ends[p][x] - b[x]);
+                let band = NEC_SMIN * segs[p / 2].length.min(segs[q / 2].length);
+                let l1 = d[0].abs() + d[1].abs() + d[2].abs();
+                if p / 2 != q / 2 && (l1 <= band || dot(d, d).sqrt() <= tol) {
+                    pairs.push((p, q));
+                }
+            }
+        }
+        grid.entry(k).or_default().push(q);
+    }
+    pairs.sort_unstable();
+    let mut group: Vec<usize> = (0..ends.len()).collect();
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for &(p, q) in &pairs {
+            let g = group[p].min(group[q]);
+            changed |= group[p] != g || group[q] != g;
+            (group[p], group[q]) = (g, g);
+        }
+    }
+    (pairs, group)
 }
 
 /// Which segment ends meet: the joint of each segment's start and end, and the segments
@@ -3467,6 +3671,90 @@ mod tests {
 
     /// Dipole along Z: 11-segment half-wave dipole at 28 MHz.
     /// Total length = 5.354 m; each segment ≈ 0.4867 m.
+    /// FND-545: every card that makes, copies or moves wires keeps its joints on a finer
+    /// mesh when they are drawn on one point, and is caught when one is drawn a little off.
+    #[test]
+    fn a_finer_mesh_joins_the_same_ends_under_every_geometry_card() {
+        let change = |wires: &str| {
+            let deck = nec_parser::parse(&format!("{wires}EX 0 1 2 0 1 0\nFR 0 1 0 0 14 0\nEN\n"))
+                .unwrap()
+                .deck;
+            build_deck_geometry(&deck).unwrap_or_else(|e| panic!("{wires}: {e}"));
+            let fine = crate::refine::refine_deck(&deck, 3, crate::refine::EndRule::Keep)
+                .unwrap()
+                .deck;
+            joint_change(&deck, &fine, 3)
+        };
+        // `{g}` is the gap: 0.6 thousandths of a 1 m segment, over a third of one at 1x.
+        let cases = [
+            (
+                "GW",
+                "GW 1 5 0 0 0 5 0 0 .001\nGW 2 5 5 0 {g} 5 5 0 .001\nGE 0\n",
+            ),
+            // The copy 5 m on starts on the original's end.
+            (
+                "GM",
+                "GW 1 5 0 0 0 5 0 0 .001\nGM 1 1 0 0 0 5 0 {g} 0\nGE 0\n",
+            ),
+            // A quarter turn about z: each side starts where the last one ends.
+            ("GR", "GW 1 5 5 {g} 0 0 5 0 .001\nGR 1 4\nGE 0\n"),
+            // Mirrored at x = 0, so the gap counts twice.
+            ("GX", "GW 1 5 {g} 0 5 10 0 5 .001\nGX 1 100\nGE 0\n"),
+            (
+                "GS",
+                "GW 1 5 0 0 0 5 0 0 .002\nGW 2 5 5 0 {g} 5 5 0 .002\nGS 0 0 .5\nGE 0\n",
+            ),
+            (
+                "GC",
+                "GW 1 5 0 0 0 5 0 0 0\nGC 0 0 1 .001 .001\nGW 2 5 5 0 {g} 5 5 0 .001\nGE 0\n",
+            ),
+            (
+                "GA",
+                "GA 1 6 4 0 180 .001\nGW 2 8 -4 0 {g} -12 0 0 .001\nGE 0\n",
+            ),
+            (
+                "GH",
+                "GH 1 20 4 8 2 2 2 2 .001\nGW 2 8 2 0 {g} 10 0 0 .001\nGE 0\n",
+            ),
+        ];
+        for (card, wires) in cases {
+            assert_eq!(change(&wires.replace("{g}", "0")), None, "{card}");
+            let off = change(&wires.replace("{g}", "0.0006")).unwrap_or_else(|| panic!("{card}"));
+            assert!(
+                off.lets_go && off.what.contains("lets go of a joint"),
+                "{card}: {}",
+                off.what
+            );
+        }
+
+        // On the ground: a contact is let go, or made where an arc's finer mesh dips to it.
+        let over = |wires: &str, ge: u8| change(&format!("{wires}GE {ge}\nGN 1\n"));
+        let mast = |z: &str| format!("GW 1 5 0 0 {z} 0 0 5 .001\n");
+        assert_eq!(over(&mast("0"), 1), None);
+        let off = over(&mast("0.0006"), 1).unwrap();
+        assert!(
+            off.lets_go && off.what.contains("ground contact"),
+            "{}",
+            off.what
+        );
+        // Two feet on the ground at every mesh, one a hair above it and one below: they meet
+        // on it, though they are drawn further apart than the finer mesh joins.
+        let feet = "GW 1 5 0 0 .0003 3 0 4 .001\nGW 2 5 0 0 -.0003 -3 0 4 .001\n";
+        assert_eq!(over(feet, 1), None);
+        // An arc whose lowest point is on the ground, a third along its middle segment.
+        let made = over("GA 1 3 5 190 370 .001\nGM 0 0 0 0 0 0 0 5 0\n", 1).unwrap();
+        assert!(
+            !made.lets_go
+                && made
+                    .what
+                    .contains("a point inside tag 1 segment 2 touches the ground"),
+            "{}",
+            made.what
+        );
+        // GE 0 connects nothing to the ground, so there is no contact to let go of.
+        assert_eq!(over(&mast("0.0006"), 0), None);
+    }
+
     #[test]
     fn dipole_segment_count_and_length() {
         let deck = deck_with_gw(1, 11, [0.0, 0.0, -2.677], [0.0, 0.0, 2.677], 0.001);
