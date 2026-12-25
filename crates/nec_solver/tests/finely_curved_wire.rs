@@ -267,10 +267,12 @@ fn t5_a_last_piece_before_a_bend_is_not_a_section_of_its_own() {
 /// its first tangent it missed the far bend by 0.13 mm, 7.5 Ω.
 ///
 /// (a) A bend the solve sees: within 2 % of the MPIE's movement; measured 1 %.
-/// (b) One it does not: its difference from the MPIE's movement is proportional to the
-/// turn within 15 %; measured 126, 121 and 110 Ω/rad (131, 130 and 127 with the reduced
-/// kernel, which is even in the offset the bend makes; its mean round the wire is not,
-/// FND-524). FND-514's record, no accuracy claim.
+/// (b) One it does not: FND-514's record, no accuracy claim. The part of its difference
+/// from the MPIE's movement that is odd in the turn is proportional to it, 132.4 Ω/rad with
+/// this kernel and the reduced one alike. The even part is the kernel's: the uncut bend
+/// puts the section's line up to 0.7 radii off the wire's, and the transverse term of the
+/// mean round the wire is steeper there (0.98 mΩ at 4.4e-5 rad, 0.22 with the reduced
+/// kernel, FND-524); measured 5.1 to 6.1e5 Ω/rad².
 #[test]
 fn t6_an_unseen_bend_between_two_real_ones_costs_what_fnd_514_says() {
     let u = |turn: f64| u_shape(2, 24, 1e-4, arc(2, turn), (2, 2));
@@ -285,20 +287,14 @@ fn t6_an_unseen_bend_between_two_real_ones_costs_what_fnd_514_says() {
         );
         assert!(off < 0.02, "turn {turn:e}: linear {l}, MPIE {m}, {off:.4}");
     }
-    let per_rad: Vec<f64> = [1e-5, 2e-5, 4.4e-5]
-        .iter()
-        .map(|&turn| {
-            let (l, m) = moved(turn);
-            (l - m).norm() / turn
-        })
-        .collect();
-    println!(
-        "T6b: {per_rad:.1?} Ω/rad from the MPIE's movement (window: equal within 15 %, near 120)"
-    );
-    let (lo, hi) = per_rad
-        .iter()
-        .fold((f64::INFINITY, 0.0f64), |(l, h), &x| (l.min(x), h.max(x)));
-    assert!(hi - lo <= 0.15 * hi, "{per_rad:?}");
+    for turn in [1e-5, 2e-5, 4.4e-5] {
+        let ((lp, mp), (lm, mm)) = (moved(turn), moved(-turn));
+        let odd = 0.5 * ((lp - mp) - (lm - mm)).norm() / turn;
+        let even = 0.5 * ((lp - mp) + (lm - mm)).norm() / (turn * turn);
+        println!("T6b {turn:.1e}: odd {odd:.2} Ω/rad, even {even:.3e} Ω/rad²");
+        assert!((odd - 132.4).abs() < 0.3, "{turn:e}: odd {odd}");
+        assert!((even - 5.6e5).abs() < 0.8e5, "{turn:e}: even {even}");
+    }
 }
 
 /// T8: the pulse basis on the lone arc and on T2's U, recorded. Every cut brings the

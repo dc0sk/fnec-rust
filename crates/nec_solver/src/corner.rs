@@ -465,8 +465,16 @@ fn running<const N: usize>(
     let mut pairs = [(zero, zero); N];
     let mut out = vec![pairs; targets.len()];
     let mut prev = 0.0;
+    // Two cuts at one point but for rounding (the far node and the end of the piece that
+    // starts there) leave a sliver. The mean round the wire pays hundreds of angles at each
+    // of its nodes, and it holds nothing: it is left to the piece after it.
+    let sliver = if log {
+        crate::ring::ZERO * a + 16.0 * f64::EPSILON * t_far.abs()
+    } else {
+        0.0
+    };
     for &(t, idx) in &cuts {
-        if t > prev {
+        if t - prev > sliver {
             let len = t - prev;
             let parts = (len / h_max).ceil().max(1.0) as usize;
             let step = len / parts as f64;
@@ -923,6 +931,34 @@ mod tests {
             };
             let rows = (0..n).map(|i| (i as f64 + 0.5) * h).collect();
             (frame, rows)
+        }
+
+        /// A target one rounding past the end of the piece that starts at the far node is no
+        /// piece of its own: a closed square of 20 segments took ten times as long for it.
+        #[test]
+        fn a_sliver_between_two_cuts_costs_the_hat_nothing() {
+            let far = 5.3_f64;
+            let src = seg([far, 0.0, 0.0], [far, 1.0, 0.0], 1e-3);
+            let frame = SectionFrame {
+                s_ref: 0.0,
+                pt: [0.0; 3],
+                tan: [1.0, 0.0, 0.0],
+                dir: 1.0,
+                t_far: far,
+                near: 0.1 * far,
+            };
+            let run = |target: f64| {
+                let count = std::cell::Cell::new(0);
+                let out = running(&frame, &src, k(), &[target], true, |r| {
+                    count.set(count.get() + 1);
+                    hat_f_n(r, frame.tan, &src, k(), 1e-3)
+                });
+                (count.get(), out[0][0].0)
+            };
+            let (n, z) = run(far);
+            let (n1, z1) = run(far.next_up());
+            assert_eq!(n, n1);
+            assert!((z - z1).norm() <= 1e-12 * z.norm(), "{z} {z1}");
         }
 
         /// Every source's peaks along the section in `t`: the reference node,

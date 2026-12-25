@@ -66,11 +66,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   - **Coarse pieces of thick wire get worse**, because the old error hid part of another one
     (FND-529): 6 mm wire in 43 pieces 0.55 to 0.97 % off, 5 cm wire in 11 pieces 0.5 to 2.9 %.
   - `the linear system is nearly singular` is no longer printed for pieces shorter than the
-    wire's radius, whose answers are now sound. What still causes it is a loop far smaller
+    wire's radius, whose answers now settle as they are cut finer (the fed segment must still
+    be 2 radii long). What still causes it is a loop far smaller
     than a wavelength, and the warning names that too.
   - It takes longer than before: 1.2 to 1.3 times on one straight wire of 1400 to 1500 pieces,
-    1.5 times on a T of 80 to 480, up to 1.8 times on small antennas, where that is
-    milliseconds.
+    1.4 to 1.7 times on a T of 70 to 480, and on small antennas 1.4 times in the middle and
+    2.3 at most (6 to 15 ms).
 - **`fnec converge` prices a slow drift instead of calling it diverging, so more rows read
   `SETTLED true`** (FND-523, #828). A series whose steps do not shrink had an infinite tail
   whatever their size: a loop moving 0.02 then 0.07 Ω against a 1.7 Ω tolerance read

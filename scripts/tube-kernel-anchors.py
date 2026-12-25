@@ -65,7 +65,7 @@ print("// (piece / a, foot / a, p / a, re, im)")
 for length in (0.003, 0.3, 2.1, 20.0, 160.0, 1000.0):
     K = K0 / 10 if length > 500 else K0
     h = length * A / 2
-    for foot, p in ((0.0, 0.0), (h / A, 0.0), (h / A + 0.4, 0.0), (0.7 * h / A, 0.3), (1.3 * h / A, 2.0), (h / A + 30.0, 5.0)):
+    for foot, p in ((0.0, 0.0), (h / A, 0.0), (h / A + 0.4, 0.0), (0.7 * h / A, 0.3), (0.0, 0.01), (h / A, 0.01), (1.3 * h / A, 2.0), (h / A + 30.0, 5.0)):
         v = integral(lambda l: weight(W, l, h) * kernel(math.hypot(l - foot * A, p * A)), h, foot * A)
         print(f"({length!r}, {foot!r}, {p!r}, {v.real:.12e}, {v.imag:.12e}),")
 

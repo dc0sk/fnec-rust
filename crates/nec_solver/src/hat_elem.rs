@@ -112,15 +112,17 @@ fn half_piece_round(
     let outside = u0.max(-u1).max(0.0);
     let sides = [u0, u1].map(|u| if u == 0.0 { 0.0 } else { u.signum() });
     let log = (mid + beta * ax) * (sides[1] - sides[0]);
-    // The nearest branch point left is a piece end; one at the foot itself has none.
+    let p = p2.sqrt();
+    // The nearest branch point left is a piece end. One at the foot has it at `p`, from the
+    // slope's `r1 − r0`, and none on the piece's line.
     let s = [u0, u1]
         .into_iter()
-        .filter(|u| *u != 0.0)
-        .fold(f64::INFINITY, |m, u| m.min(u.abs()))
+        .map(|u| u.hypot(p))
+        .filter(|r| *r > ZERO * a)
+        .fold(f64::INFINITY, f64::min)
         / a;
-    let d = outside.hypot(p2.sqrt());
+    let d = outside.hypot(p);
     if d >= a || outside > 0.0 {
-        let s = s.hypot(p2.sqrt() / a);
         return mean(a, p2, d, s, |b| [half_piece(l0, l1, mid, beta, ax, b, k)])[0];
     }
     let [rest] = mean(a, p2, d, s, |b| {

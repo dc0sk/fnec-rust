@@ -126,8 +126,8 @@ Recover segment currents by I_seg = T*a after solve.
   wire's surface, so its kernel is the mean round it,
   $$K(d)=\frac{1}{\pi}\int_0^\pi \frac{e^{-jkR}}{R}\,d\varphi,\qquad R^2=d^2+4a^2\sin^2(\varphi/2),$$
   with `d` the distance between the two points on the axes and `a` the observer's radius. It
-  is the exact kernel of a tube for two points on one axis, and one function of `d`
-  everywhere: at bends and junctions, for images and in the transverse term. Far away it is
+  is the exact kernel of a tube for two points on one axis and a model elsewhere, one
+  function of `d`: at bends and junctions, for images and in the transverse term. Far away it is
   the reduced kernel with `2a²` for `a²`. The reduced one has no limit in the mesh: on a 5 m,
   6 mm dipole at 29.9 MHz the conductance passed the exact tube's at ten radii a piece and
   was 1.34 % under it at 2.1, where the mean is 0.12 % over it. The mean grows as `−ln d`
