@@ -111,16 +111,16 @@ pub fn on_ground_plane(z: f64, len: f64) -> bool {
     z.abs() <= NEC_SMIN * len
 }
 
-/// Snap every segment end within [`NEC_SMIN`] of its length of z = 0 onto it,
-/// as nec2c does under `GE 1` over a ground: there such an end is joined to its
-/// image, and the solvers' contact handling keys on z = 0 exactly. Not applied
-/// under `GE 0` / `-1`, where a deck reaching the ground is refused instead
-/// ([`crate::validate::ground_contact_topology_error`]).
 /// Whether NEC puts ends near z = 0 on the ground: `GE 1` over one.
 fn ends_join_ground(deck: &NecDeck) -> bool {
     ge_flag(deck) == 1 && !matches!(ground_model_from_deck(deck), GroundModel::FreeSpace)
 }
 
+/// Snap every segment end within [`NEC_SMIN`] of its length of z = 0 onto it,
+/// as nec2c does under `GE 1` over a ground: there such an end is joined to its
+/// image, and the solvers' contact handling keys on z = 0 exactly. Not applied
+/// under `GE 0` / `-1`, where a deck reaching the ground is refused instead
+/// ([`crate::validate::ground_contact_topology_error`]).
 fn snap_ground_contacts(segments: &mut [Segment]) {
     for s in segments {
         let len = s.length;
