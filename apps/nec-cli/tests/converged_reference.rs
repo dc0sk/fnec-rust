@@ -574,8 +574,8 @@ fn nec2c_breaks_at_a_corner_below_about_nine_radii() {
 }
 
 /// FND-289: `dipole-loaded` and `dipole-loaded-noncollinear-hallen` (one deck, the
-/// dipole whose tip meets the middle of a top-hat loop's bottom side) are not in
-/// `CONVERGED`, and cannot be: nec2c's own series on the deck does not settle
+/// dipole whose tip touches the middle of a loop's bottom side inside a segment, so
+/// that neither code joins them, FND-538) are not in `CONVERGED`, and cannot be: nec2c's own series on the deck does not settle
 /// within a third of the case's 8 Ω External X gate. nec2c 1.3.1 at 1 / 3 / 9 /
 /// 27 ×, `EK 0` (`scripts/nec2c-converged-series.py corpus/dipole-loaded.nec --ek
 /// --to 27`, captured 2026-10-23; no `9x_thin`, the loop is at 6.17 radii a
@@ -588,7 +588,7 @@ fn nec2c_breaks_at_a_corner_below_about_nine_radii() {
 /// for the suite). The corpus reference stays nec2c's 9× point; this test holds
 /// the reason it is not a converged one.
 #[test]
-fn nec2c_has_no_converged_value_on_the_top_hat_dipole() {
+fn nec2c_has_no_converged_value_on_the_dipole_beside_a_loop() {
     let r = [13.463, 13.243, 13.153, 13.13];
     let x = [-896.03, -886.97, -882.45, -879.06];
     let d = corpus();

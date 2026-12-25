@@ -1803,7 +1803,7 @@
     },
     "dipole-loaded": {
       "deck_file": "dipole-loaded.nec",
-      "description": "14.2 MHz dipole driven at 7.1 MHz with top-hat loading loop",
+      "description": "14.2 MHz dipole driven at 7.1 MHz beside a square loop its tip touches in the middle of a segment, so not connected to it, in fnec and nec2c alike (FND-538)",
       "frequency_mhz": 7.1,
       "segments": null,
       "wires": 5,
@@ -1815,7 +1815,7 @@
         "imag_ohm": -882.656733
       },
       "external_reference_candidate": {
-        "source": "nec2c 1.3.1 on a 9x mesh (459 + 4x81 segments, feed on segment 230: the deck's feed point), captured 2026-10-10. The previous reference, NEC2DXS500 via Wine on the deck's own mesh (13.4632 - j896.032), was replaced after FND-227: nec2c converges -896.03 / -886.96 / -882.44 at 1 / 3 / 9 x the mesh, and fnec with refined free ends (-886.74) is nearer that limit than either engine on the deck's own mesh. The 9x point is nec2c's thin kernel below its thin-wire limit (the top-hat loop at 6.17 radii a segment); EK 0 reads -896.03 / -886.97 / -882.45 at 1 / 3 / 9 x, the 9x point 0.001 % apart (FND-260, checked 2026-10-19).",
+        "source": "nec2c 1.3.1 on a 9x mesh (459 + 4x81 segments, feed on segment 230: the deck's feed point), captured 2026-10-10. The previous reference, NEC2DXS500 via Wine on the deck's own mesh (13.4632 - j896.032), was replaced after FND-227: nec2c converges -896.03 / -886.96 / -882.44 at 1 / 3 / 9 x the mesh, and fnec with refined free ends (-886.74) is nearer that limit than either engine on the deck's own mesh. The 9x point is nec2c's thin kernel below its thin-wire limit (the loop at 6.17 radii a segment); EK 0 reads -896.03 / -886.97 / -882.45 at 1 / 3 / 9 x, the 9x point 0.001 % apart (FND-260, checked 2026-10-19).",
         "engine": "nec2c",
         "real_ohm": 13.153,
         "imag_ohm": -882.44,
@@ -1836,7 +1836,7 @@
     },
     "dipole-loaded-noncollinear-hallen": {
       "deck_file": "dipole-loaded.nec",
-      "description": "14.2 MHz dipole driven at 7.1 MHz with top-hat loading loop, using --allow-noncollinear-hallen",
+      "description": "14.2 MHz dipole driven at 7.1 MHz beside a square loop its tip touches in the middle of a segment, so not connected to it, in fnec and nec2c alike (FND-538), using --allow-noncollinear-hallen",
       "cli_args": [
         "--allow-noncollinear-hallen"
       ],
@@ -1852,7 +1852,7 @@
         "imag_ohm": -882.656733
       },
       "external_reference_candidate": {
-        "source": "nec2c 1.3.1 on a 9x mesh (459 + 4x81 segments, feed on segment 230: the deck's feed point), captured 2026-10-10. The previous reference, NEC2DXS500 via Wine on the deck's own mesh (13.4632 - j896.032), was replaced after FND-227: nec2c converges -896.03 / -886.96 / -882.44 at 1 / 3 / 9 x the mesh, and fnec with refined free ends (-886.74) is nearer that limit than either engine on the deck's own mesh. The 9x point is nec2c's thin kernel below its thin-wire limit (the top-hat loop at 6.17 radii a segment); EK 0 reads -896.03 / -886.97 / -882.45 at 1 / 3 / 9 x, the 9x point 0.001 % apart (FND-260, checked 2026-10-19).",
+        "source": "nec2c 1.3.1 on a 9x mesh (459 + 4x81 segments, feed on segment 230: the deck's feed point), captured 2026-10-10. The previous reference, NEC2DXS500 via Wine on the deck's own mesh (13.4632 - j896.032), was replaced after FND-227: nec2c converges -896.03 / -886.96 / -882.44 at 1 / 3 / 9 x the mesh, and fnec with refined free ends (-886.74) is nearer that limit than either engine on the deck's own mesh. The 9x point is nec2c's thin kernel below its thin-wire limit (the loop at 6.17 radii a segment); EK 0 reads -896.03 / -886.97 / -882.45 at 1 / 3 / 9 x, the 9x point 0.001 % apart (FND-260, checked 2026-10-19).",
         "engine": "nec2c",
         "real_ohm": 13.153,
         "imag_ohm": -882.44,
