@@ -459,6 +459,10 @@ or port on an end segment is therefore seen (it was not: ~10¹⁰ Ω, or no effe
 every answer moves toward nec2c. A deck solves two segments more per free end. The MPIE solves the
 deck's own segments.
 
+A cut that would fall on another wire, here or in a run split as below, moves off it, so
+that the two are not joined by mistake (FND-546). The middle piece keeps its number and
+midpoint. A segment that other wires touch wherever it could be cut is refused.
+
 **Straight runs one segment long are split** (FND-504): a run between two bends,
 junctions, changes of radius or the ground that the deck writes as one segment is
 solved in three equal pieces, the middle one keeping the deck segment's tag, number and

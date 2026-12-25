@@ -221,6 +221,7 @@ mod tests {
             length: 2.0 * h,
             radius: A,
             part: SegmentPart::Whole,
+            cut_from: 0.0,
         }
     }
 

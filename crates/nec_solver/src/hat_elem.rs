@@ -250,6 +250,7 @@ mod tests {
             length,
             radius,
             part: SegmentPart::Whole,
+            cut_from: 0.0,
         }
     }
 

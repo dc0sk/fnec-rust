@@ -642,6 +642,7 @@ mod tests {
             length: H,
             radius: A,
             part: crate::geometry::SegmentPart::Whole,
+            cut_from: 0.0,
         }
     }
 
@@ -953,6 +954,7 @@ mod tests {
                 length,
                 radius,
                 part: crate::geometry::SegmentPart::Whole,
+                cut_from: 0.0,
             }
         }
 
