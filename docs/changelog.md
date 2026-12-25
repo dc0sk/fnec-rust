@@ -54,6 +54,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   The entries below that call `linear` experimental, or say it differs from the default,
   describe the steps on the way.
 
+- **A wire crossing close beside another is solved right in `linear`** (FND-531, #830). Where a
+  wire passed close by between the ends of its own segments the integral along the other one
+  stepped over the nearest point: of 400 random crossings 3 to 30 mm apart 23 read more than
+  0.1 % off and 5 more than 1 %, one of them R = −42 Ω for 25; coarse and slanted ones up to
+  37 %. Decks without such a crossing read as before. `pulse` is unchanged, and unreliable there
+  (FND-532).
 - **`linear` is right on thick wire cut into short pieces** (FND-524, #829). Its equations put
   the current on the wire's axis, which has no limit as the pieces get shorter; they now
   average the field round the wire's surface, at bends, junctions and over ground too.

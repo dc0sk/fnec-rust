@@ -866,7 +866,7 @@ fn from_both_ends(to: f64, width: f64, mut f: impl FnMut(f64, f64)) {
         t = if t < 1e-3 * width {
             4.0 * t
         } else {
-            (t * 1.4).min(t + 0.05)
+            (t * 1.8).min(t + 0.05)
         };
     }
     cuts.sort_by(f64::total_cmp);
@@ -906,7 +906,7 @@ fn over_piece(
     let mut t = width / 4.0;
     while t < 2.0 * h + foot.abs() {
         cuts.extend([foot - t, foot + t].into_iter().filter(|c| c.abs() < h));
-        t *= if t < 1e-3 * radius { 4.0 } else { 1.5 };
+        t *= if t < 1e-3 * radius { 4.0 } else { 2.0 };
     }
     cuts.sort_by(f64::total_cmp);
     let mut out = [ZERO; 3];
