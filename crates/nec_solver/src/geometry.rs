@@ -355,6 +355,16 @@ impl Segment {
         !matches!(self.part, SegmentPart::Flank { .. })
     }
 
+    /// The length of the deck segment this is, or is any third of: what NEC measures its
+    /// ground band by ([`on_ground_plane`]). A load per metre counts a deck segment once, on
+    /// its centre, and takes [`Segment::deck_length`].
+    pub(crate) fn whole_length(&self) -> f64 {
+        match self.part {
+            SegmentPart::Whole => self.length,
+            SegmentPart::Centre | SegmentPart::Flank { .. } => 3.0 * self.length,
+        }
+    }
+
     /// The length of the deck segment this is (part of): three times a centre's.
     pub fn deck_length(&self) -> f64 {
         match self.part {
@@ -2298,6 +2308,50 @@ pub fn unjoined_touch(segs: &[Segment]) -> Option<UnjoinedTouch> {
     })
 }
 
+/// The segments with an end above the ground plane and nearer to it than their own radius
+/// that no conductor joins to the ground there (FND-539; an end in [`on_ground_plane`]'s
+/// band is at z = 0 by now, or its deck refused): the test of [`unjoined_touch`] put to a wire and its image. An end is joined
+/// when segments that stay as low (under the largest radius among these) lead from it to a
+/// contact, as on a wire that rises from one at a small angle, however fine its mesh and
+/// curved its path, or on a short stub.
+pub(crate) fn low_ends(segs: &[Segment]) -> Vec<usize> {
+    let low = |p: [f64; 3], s: &Segment| p[2] > 0.0 && p[2] < s.radius;
+    let mut found: Vec<usize> = (0..segs.len())
+        .filter(|&i| low(segs[i].start, &segs[i]) || low(segs[i].end, &segs[i]))
+        .collect();
+    if found.is_empty() {
+        return found;
+    }
+    let joints = Joints::of(segs);
+    let reach = found.iter().map(|&i| segs[i].radius).fold(0.0, f64::max);
+    let mut grounded = vec![false; joints.at.len()];
+    let mut queue = Vec::new();
+    for (s, ends) in segs.iter().zip(&joints.ends) {
+        for (p, q) in [(s.start, ends[0]), (s.end, ends[1])] {
+            if p[2] <= 0.0 && !std::mem::replace(&mut grounded[q], true) {
+                queue.push(q);
+            }
+        }
+    }
+    while let Some(q) = queue.pop() {
+        for &i in &joints.at[q] {
+            let s = &segs[i];
+            if s.start[2].max(s.end[2]) < reach {
+                for e in joints.ends[i] {
+                    if !std::mem::replace(&mut grounded[e], true) {
+                        queue.push(e);
+                    }
+                }
+            }
+        }
+    }
+    found.retain(|&i| {
+        let (s, [a, b]) = (&segs[i], joints.ends[i]);
+        low(s.start, s) && !grounded[a] || low(s.end, s) && !grounded[b]
+    });
+    found
+}
+
 /// The straight wire, or an image, whose metal a segment's middle shares (FND-540).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SharedMetal {
@@ -2313,8 +2367,13 @@ pub(crate) struct SharedMetal {
 
 /// For each segment of `at`, the straight wire of another run than its own that it lies
 /// inside at its middle, or that lies inside it: nearer than the larger radius, the
-/// nearest first. `pec` counts every wire's image in perfect ground too, its own included.
-pub(crate) fn shared_metal(segs: &[Segment], pec: bool, at: &[usize]) -> Vec<Option<SharedMetal>> {
+/// nearest first. Where `imaged`, every wire's image in perfect ground counts too, the
+/// segment's own included.
+pub(crate) fn shared_metal(
+    segs: &[Segment],
+    imaged: impl Fn(usize) -> bool,
+    at: &[usize],
+) -> Vec<Option<SharedMetal>> {
     let StraightRuns { runs, run_of } = StraightRuns::of(segs);
     let up = |p: [f64; 3], image: bool| [p[0], p[1], if image { -p[2] } else { p[2] }];
     let shares = |i: usize, r: usize, image: bool| {
@@ -2329,7 +2388,7 @@ pub(crate) fn shared_metal(segs: &[Segment], pec: bool, at: &[usize]) -> Vec<Opt
         ((image || r != run_of[i]) && beside && depth < w.radius.max(s.radius)).then_some(depth)
     };
     let nearest = |&i: &usize| {
-        let images: &[bool] = if pec { &[false, true] } else { &[false] };
+        let images: &[bool] = if imaged(i) { &[false, true] } else { &[false] };
         let all = images
             .iter()
             .flat_map(|&m| (0..runs.len()).map(move |r| (r, m)));
