@@ -14,9 +14,11 @@ where it was.
 Only the cards listed in KNOWN are accepted; anything else is refused, never
 passed through, because a card this script does not map would silently refer to
 a different segment. A plane wave (EX 1, 2, 3) names no segment and passes, one
-direction of it: a sweep's rows are a pattern, not a reference. Refused too: a lumped load on a segment range (NEC applies it to
-each segment, which one sub-segment each cannot reproduce); a tag-0 reference
-with a segment number (an absolute index); and an S that takes a
+direction of it: a sweep's rows are a pattern, not a reference. A lumped load on
+several segments or a whole wire is one load on each (NEC's rule), so it is written as
+one card a segment, each at that segment's centre. Refused too: such a load on a whole
+wire of a deck with GR or GX, whose copies may share its tag; a tag-0 reference with a
+segment number (an absolute index); and an S that takes a
 wire below NEC's thin-wire limit (segment length / radius > 8 without EK, > 2
 with it).
 """
@@ -50,6 +52,26 @@ def main():
         k = int(k)
         return str(s * k - (s - 1) // 2) if k > 0 else str(k)
 
+    # Segments a tag has, over all its GW cards.
+    count = {}
+    for card, line in cards:
+        if card == "GW":
+            tag, n = map(int, line.split()[1:3])
+            count[tag] = count.get(tag, 0) + n
+
+    def one_card_each(f, line):
+        """The lumped load `f` as one card for each segment it is on."""
+        tag, k1, k2 = map(int, f[2:5])
+        if k1 > 0:
+            on = [(tag, k) for k in range(k1, k2 + 1)]
+        elif any(c in ("GR", "GX") for c, _ in cards):
+            fail(f"a lumped load on a whole wire, in a deck whose copies may share its tag: {line!r}")
+        elif tag and tag not in count:
+            fail(f"no GW has this load's tag: {line!r}")
+        else:
+            on = [(t, k) for t in ([tag] if tag else count) for k in range(1, count[t] + 1)]
+        return [" ".join(["LD", f[1], str(t), seg(k), seg(k), *f[5:]]) for t, k in on]
+
     out = []
     for card, line in cards:
         f = line.split()
@@ -77,17 +99,20 @@ def main():
             fail(f"EX type {f[1]} is not mapped: {line!r}")
         elif card == "LD":
             ld_type, k1, k2 = int(f[1]), int(f[3]), int(f[4])
-            if k1 == 0 and k2 == 0:
-                pass  # the whole tag: unchanged by a finer mesh
-            elif int(f[2]) == 0:
+            if ld_type == -1:
+                pass  # cancels every load; names none
+            elif k1 == 0 and k2 != 0 or 0 < k2 < k1:
+                fail(f"not a segment range: {line!r}")
+            elif k1 > 0 and int(f[2]) == 0:
                 fail(f"a tag-0 load names absolute segments, which this does not map: {line!r}")
-            elif ld_type in (2, 3, 5):
-                # per-metre or conductivity: the whole of each original segment
-                f[3], f[4] = str(s * (k1 - 1) + 1), str(s * k2)
-            elif k1 == k2:
-                f[3] = f[4] = seg(k1)
             else:
-                fail(f"a lumped load over a segment range is not one sub-segment each: {line!r}")
+                f[4] = str(k2 or k1)  # NEC reads a last segment of 0 as the first
+                if ld_type in (0, 1, 4):
+                    out.extend(one_card_each(f, line))
+                    continue
+                if k1 > 0:
+                    # per-metre or conductivity: the whole of each original segment
+                    f[3], f[4] = str(s * (k1 - 1) + 1), str(s * int(f[4]))
         elif card in ("NT", "TL"):
             if int(f[1]) == 0 or int(f[3]) == 0:
                 fail(f"a tag-0 port names an absolute segment, which this does not map: {line!r}")
