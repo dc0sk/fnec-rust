@@ -241,12 +241,12 @@ fn the_worked_example_settles_and_matches_the_main_command() {
     );
     // Hallén's own series on this deck, measured 2026-10-22 on main 39e0fa5
     // (79.3315 + j45.0368, 79.5431 + j45.9348, 79.6473 + j46.3620 in the pulse
-    // basis) and 2026-12-24 in the linear one, the default (FND-504: 79.5957 + j46.3795,
-    // 79.6764 + j46.5551, 79.7178 + j46.6698): a settling series, against nec2c's 27×
+    // basis) and 2026-12-24 in the linear one, the default (FND-504; with FND-524's
+    // kernel, 2026-12-25, 79.7107 + j46.6335 at 9x): a settling series, against nec2c's 27×
     // EK value 79.710 + j46.719.
     same(
         z_at(&v, 0, 9),
-        (79.717753, 46.669773),
+        (79.710684, 46.633491),
         1e-3,
         "9x as measured",
     );
@@ -281,9 +281,9 @@ fn the_worked_example_settles_and_matches_the_main_command() {
             tail(values)
         );
     }
-    // The worked example's numbers: R steps 0.0806, 0.0414 (ratio 0.51), tail
-    // 0.044; X tail 0.215; the tolerance max(0.5, 1 % of |Z| = 0.92) holds both.
-    assert!((tail(&r) - 0.0437).abs() < 1e-3 && (tail(&x) - 0.2154).abs() < 1e-3);
+    // The worked example's numbers: R steps 0.0793, 0.0382 (ratio 0.48), tail
+    // 0.036; X tail 0.139; the tolerance max(0.5, 1 % of |Z| = 0.92) holds both.
+    assert!((tail(&r) - 0.0355).abs() < 1e-3 && (tail(&x) - 0.1386).abs() < 1e-3);
     let sign = |v: &[f64]| (v[2] - v[1]).signum();
     let ex = (
         row["extrapolated"]["z_re"].as_f64().unwrap(),

@@ -401,7 +401,7 @@ fn a_non_finite_sommerfeld_correction_is_refused_on_every_route() {
         .expect("the feedpoint row");
     assert!(
         // 95.069605 + j33.340136 until the linear basis became the default (FND-504).
-        (z[0] - 95.747362).abs() < 1e-5 && (z[1] - 36.160552).abs() < 1e-5,
+        (z[0] - 95.741109).abs() < 1e-5 && (z[1] - 36.136648).abs() < 1e-5,
         "{z:?}"
     );
 }

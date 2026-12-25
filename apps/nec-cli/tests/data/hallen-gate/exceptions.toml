@@ -342,3 +342,27 @@ u_ohm = 0.1470
 reason = "C1-green, no waiver: corner-definite worse than nec2c at all five points of the estimator box; the fix is closer to the limit than main (7.1644)"
 ledger = "FND-505"
 approved = "2026-12-23 user, from PR 9a's derived value (2895de1), the entry and its ceiling; PR 9b's one run (10f6f87) read the same"
+
+[[listed]]
+deck = "F1.T100.n11"
+kind = "worse-than-nec2c"
+nec_ohm = 1.2158
+measured_ohm = 1.2805
+ceiling_ohm = 1.4767
+corner_range_ohm = [0.053, 0.074]
+u_ohm = 0.1962
+reason = "C1-green, no waiver: corner-definite worse than nec2c at all five points of the estimator box. 1.2217 with the reduced kernel, whose error at the short tip pieces hid part of the coarse mesh's; refined, the fix goes on improving where that one turned round"
+ledger = "FND-524"
+approved = "2026-12-25 user, the entry, from the gate's print at d99587f4; ceiling = measured + u, design v2.1 sec. 1.5"
+
+[[listed]]
+deck = "F1.E9.n31"
+kind = "worse-than-main"
+main_ohm = 0.2983
+measured_ohm = 0.3039
+ceiling_ohm = 0.5001
+corner_range_ohm = [0.001, 0.009]
+u_ohm = 0.1962
+reason = "corner-definite worse than main (pulse) at all five points of the estimator box, by 0.006 ohm against u = 0.196 (LOW-POWER row)"
+ledger = "FND-524"
+approved = "2026-12-25 user, the entry, from the gate's print at d99587f4; ceiling = measured + u, design v2.1 sec. 1.5"

@@ -644,7 +644,7 @@ fn the_tilted_branch_reads_the_reactance_nec2c_does_on_a_short_wire() {
 }
 
 /// The same wire in the linear basis, the default (FND-504): pinned, and nearer nec2c on
-/// nine times the pieces (89.215 + j62.574) than the pulse basis is. Its X stays 0.67 Ω
+/// nine times the pieces (89.215 + j62.574) than the pulse basis is. Its X stays 0.63 Ω
 /// above that value on every mesh: the first-order ground correction's error, not the
 /// basis's (FND-526).
 #[test]
@@ -660,8 +660,8 @@ fn the_tilted_wire_in_the_linear_basis_is_nearer_the_refined_nec2c_value() {
     assert!(out.lines().any(|l| l == "HALLEN_BASIS linear"), "{out}");
     let (pulse, _) = z(&["--hallen-basis", "pulse"]);
     assert!(
-        (linear.0 - 87.874).hypot(linear.1 - 63.242) < 0.01,
-        "pinned value 87.874 + j63.242: {linear:?}"
+        (linear.0 - 87.868).hypot(linear.1 - 63.208) < 0.01,
+        "pinned value 87.868 + j63.208: {linear:?}"
     );
     let nec2c = (89.215, 62.574);
     assert!(

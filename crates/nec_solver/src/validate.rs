@@ -1393,8 +1393,11 @@ pub fn residual_caveat(rel: f64) -> Option<String> {
 /// announced), 7.9e-11 at 0.074 mm (0.7, `Z` still plausible). A 0.2 m thick wire beside a
 /// dipole: 6.6e-14 in pieces of a sixteenth of its radius (0.5).
 ///
-/// Known to be announced though sound: a parasitic wire of 5 cm radius and 10 m in 801
-/// pieces reads 7.3e-7 in the linear basis, and its answer is good to 7e-9.
+/// Those are the linear basis's with the reduced kernel. With its kernel averaged round the
+/// wire ([`crate::ring`], FND-524) short pieces no longer make the system singular: that bar
+/// reads 1.2e-2 at 0.12 mm and moves by 1.5e-13, that thick wire 1.1e-3. What is left below
+/// the limit is a closed loop far smaller than a wavelength, in either basis: 5 m square,
+/// 4.6e-7 at 10 Hz.
 ///
 /// The pulse basis is judged by it too (FND-518), and no deck is known to go below it there:
 /// that wire reads 3.1e-6 in the pulse basis, a dipole of 5 cm radius in 801 pieces 3.5e-6
@@ -1434,7 +1437,8 @@ impl PivotRatio {
             Self::Hallen(r) => (
                 r,
                 LINEAR_PIVOT_RATIO_CAVEAT,
-                "some pieces are probably far shorter than their wire's radius",
+                "some pieces are probably far shorter than their wire's radius, or a closed \
+                 loop is far smaller than a wavelength",
             ),
             Self::Sinusoidal(r) => (
                 r,
@@ -2823,8 +2827,8 @@ pub fn ground_contact_topology_error(
         "tag {} seg {} ends on the ground plane but {why}: NEC-2 then solves the base as \
          an open end and its answer does not converge (a quarter-wave vertical on GN 1 reads \
          58 - j7611 ohm at 21 segments, 56 - j15556 at 63); fnec does not model that end. \
-         Set `GE 1` if the wire stands on the ground (nec2c 39.88 + j23.11 ohm, fnec 39.96 + \
-         j23.23 at 21 segments), or raise it strictly above z = 0",
+         Set `GE 1` if the wire stands on the ground (nec2c 39.88 + j23.11 ohm, fnec 39.95 + \
+         j23.22 at 21 segments), or raise it strictly above z = 0",
         s.tag, seg
     ))
 }

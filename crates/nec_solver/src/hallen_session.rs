@@ -4005,8 +4005,8 @@ mod basis_tests {
 
     /// R1 in the linear basis (PR 6): the session replaces the caller's pulse
     /// matrix by the linear one in place, reports the basis from that matrix's
-    /// tag, and answers M′'s number (`~/wt/measM-runs3/P4c.json`, PR 5's element
-    /// through the scratch route), 2.67 Ω from the pulse basis's.
+    /// tag, and answers the number kept for it (79.178763 + j44.968636 before FND-524's
+    /// kernel), 2.67 Ω from the pulse basis's.
     #[test]
     fn the_routed_solve_answers_r1_in_both_bases() {
         let (lin, z_lin, segs, _) = routed(R1, HallenBasis::Linear);
@@ -4017,7 +4017,7 @@ mod basis_tests {
             HallenBasis::Linear,
             "the caller's matrix is the solved one"
         );
-        let m_prime = Complex64::new(79.178_763, 44.968_636);
+        let m_prime = Complex64::new(79.176_919, 44.958_659);
         assert!((z_feed(&lin) - m_prime).norm() < 1e-5, "{}", z_feed(&lin));
         let (pulse, z_pulse, _, _) = routed(R1, HallenBasis::Pulse);
         assert_eq!(pulse.basis, HallenBasis::Pulse);

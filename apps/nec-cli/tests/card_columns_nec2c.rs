@@ -54,7 +54,10 @@ fn a_glued_deck_reports_as_the_spaced_one_as_nec2c() {
         let spaced = run("spaced", SPACED, kernel);
         let glued = run("glued", GLUED, kernel);
         let (s, g) = (report(&spaced), report(&glued));
-        assert!(s.contains("30"), "kernel {kernel}: an empty report:\n{s}");
+        assert!(
+            s.contains("ANTENNA INPUT PARAMETERS") || s.contains("FEEDPOINTS"),
+            "kernel {kernel}: an empty report:\n{s}"
+        );
         assert_eq!(s, g, "kernel {kernel}");
         assert_eq!(
             String::from_utf8_lossy(&spaced.stderr),

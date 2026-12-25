@@ -192,7 +192,7 @@ fn the_reference_tip_of_a_straight_conductor_takes_no_transverse_term() {
     }
 }
 
-/// `∫ φ_j(s′) · exp(−jkR)/R · (dir·ŝ′) ds′` at `obs` for every column, over the ground of
+/// `∫ φ_j(s′) · K(d) · (dir·ŝ′) ds′`, `K` the kernel's mean round the wire, at `obs` for every column, over the ground of
 /// `gamma` ([`path_tests::copies`]), by panels that grow from the point of each piece
 /// nearest the observer.
 fn potential_by_quadrature(
@@ -207,7 +207,7 @@ fn potential_by_quadrature(
         let width = (dot(rel, rel) - foot * foot)
             .max(0.0)
             .sqrt()
-            .hypot(obs.radius);
+            .max(1e-12 * obs.radius);
         let mut cuts = vec![-h, 0.0, h, foot];
         for side in [-1.0, 1.0] {
             let mut reach = width / 2.0;
@@ -224,8 +224,7 @@ fn potential_by_quadrature(
             for (u, w) in crate::matrix::GL_N8.iter().zip(&crate::matrix::GL_W8) {
                 let l = mid + half * u;
                 let r = [0, 1, 2].map(|i| rel[i] - l * src.direction[i]);
-                let r = dot(r, r).sqrt().hypot(obs.radius);
-                let g = Complex64::from_polar(half * w / r, -p.k * r);
+                let g = half * w * crate::ring::reference::green(dot(r, r).sqrt(), obs.radius, p.k);
                 let x = l / h;
                 let hats = [(-x).max(0.0), 1.0 - x.abs(), x.max(0.0)];
                 for (o, hat) in out.iter_mut().zip(hats) {

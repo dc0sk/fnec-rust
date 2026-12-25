@@ -901,32 +901,31 @@ def test_the_linear_hallen_basis_solves_a_receive_deck():
     assert off["linear"] < off["pulse"] < 0.05, off
 
 
-#: Two Y-shaped nodes 4 mm apart on 1 mm wire, the bar between them in 0.11 mm pieces.
-SHORT_BAR = """\
+#: A 5 m square of 1 mm wire at 10 Hz, a loop far smaller than a wavelength.
+SMALL_LOOP = """\
 CE
-GW 1 90 4.63621222 0 -2.67671838 0 0 0 0.001
-GW 2 90 -4.63621222 0 -2.67671838 0 0 0 0.001
-GW 3 36 0 0 0 0 0 0.004 0.001
-GW 4 75 0 0 0.004 3.70896978 0 2.1453747 0.001
-GW 5 75 0 0 0.004 -3.70896978 0 2.1453747 0.001
+GW 1 7 0 0 0 5 0 0 0.001
+GW 2 7 5 0 0 5 0 5 0.001
+GW 3 7 5 0 5 0 0 5 0.001
+GW 4 7 0 0 5 0 0 0 0.001
 GE 0
-EX 0 1 54 0 1 0
-FR 0 1 0 0 14 0
+EX 0 1 4 0 1 0
+FR 0 1 0 0 0.00001 0
 EN
 """
 
 
 def test_a_nearly_singular_linear_solve_warns():
-    """PR 9h: the linear basis says when its system on a junction is nearly singular, where
-    the numbers look plausible; the pulse basis has no such figure."""
+    """PR 9h: a system that is nearly singular is announced, where the numbers look
+    plausible, and the same loop at 14 MHz is not."""
 
-    def said(basis):
+    def said(deck):
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            fnec_py.solve_deck_str(SHORT_BAR, hallen_basis=basis)
+            fnec_py.solve_deck_str(deck, hallen_basis="linear")
         return sum("nearly singular" in str(w.message) for w in caught)
 
-    assert (said("linear"), said("pulse")) == (1, 0)
+    assert (said(SMALL_LOOP), said(SMALL_LOOP.replace("0.00001", "14"))) == (1, 0)
 
 
 #: A square of four wires, 3 m up.
@@ -959,7 +958,8 @@ EN
 
 def test_the_linear_caveats_reach_grounded_and_receiving_decks():
     """PR 9i: the missing reference and the near-singular system are said over the ground,
-    on it and under a plane wave, by both entry points, and in the linear basis alone."""
+    on it and under a plane wave, by both entry points; the first in the linear basis
+    alone."""
 
     def said(solve, deck, text, basis):
         with warnings.catch_warnings(record=True) as caught:
@@ -979,10 +979,10 @@ def test_the_linear_caveats_reach_grounded_and_receiving_decks():
         (currents, wave(RING), closed),
         (z, ARCH, through),
         (currents, wave(ARCH), through),
-        (currents, wave(SHORT_BAR), "nearly singular"),
     ]:
         for basis, want in [("linear", 1), ("pulse", 0)]:
             assert said(solve, deck, text, basis) == want, (text, basis)
+    assert said(currents, wave(SMALL_LOOP), "nearly singular", "linear") == 1
 
 
 def test_an_explicit_linear_basis_is_the_default_exactly():

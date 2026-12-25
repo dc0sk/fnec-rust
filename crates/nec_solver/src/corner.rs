@@ -152,9 +152,26 @@ pub(crate) fn hat_f_n(
         rel[1] - ax * src.direction[1],
         rel[2] - ax * src.direction[2],
     ];
-    let b = (dot(perp, perp) + obs_radius * obs_radius).sqrt();
     let ca = dot(src.direction, tan);
     let sin2 = 1.0 - ca * ca;
+    // `t⊥·(r − r′) = t⊥·perp`: `t⊥` is normal to the piece. `t̂·perp` is the same
+    // number, `perp` being normal to it too.
+    let across = dot(tan, perp);
+    // The kernel's mean round the wire, as the hat element takes it (FND-524).
+    let p2 = dot(perp, perp);
+    let p = p2.sqrt();
+    let outside = (ax.abs() - h).max(0.0);
+    let s = [-h, 0.0, h]
+        .into_iter()
+        .map(|l| (l - ax).hypot(p))
+        .fold(if outside > 0.0 { f64::INFINITY } else { p }, f64::min);
+    crate::ring::mean(obs_radius, p2, outside.hypot(p), s / obs_radius, |b| {
+        hat_f_n_at(h, ax, b, ca, sin2, across, k)
+    })
+}
+
+/// [`hat_f_n`] at one angle round the wire: `R² = (l − ax)² + b²`.
+fn hat_f_n_at(h: f64, ax: f64, b: f64, ca: f64, sin2: f64, across: f64, k: f64) -> [Complex64; 3] {
     let g_start = green((-h - ax).hypot(b), k);
     let g_end = green((h - ax).hypot(b), k);
     // ∫ G over each half, over the half's length: the slope of a unit weight is ±1/h.
@@ -165,9 +182,6 @@ pub(crate) fn hat_f_n(
         sin2 * (int_g[0] - int_g[1]),
         sin2 * (int_g[1] - g_end),
     ];
-    // `t⊥·(r − r′) = t⊥·perp`: `t⊥` is normal to the piece. `t̂·perp` is the same
-    // number, `perp` being normal to it too.
-    let across = dot(tan, perp);
     if ca.abs() > 1e-12 {
         let [(p0, p1), (q0, q1)] =
             [(-h, 0.0), (0.0, h)].map(|(l0, l1)| green_prime_over_r_moments(l0, l1, ax, b, k));
@@ -374,7 +388,7 @@ pub(crate) fn running_cs(
     obs_radius: f64,
     targets: &[f64],
 ) -> Vec<(Complex64, Complex64)> {
-    running(frame, src, k, targets, |r| {
+    running(frame, src, k, targets, false, |r| {
         [f_n(r, frame.tan, src, k, obs_radius)]
     })
     .into_iter()
@@ -392,17 +406,20 @@ pub(crate) fn running_hat_cs(
     obs_radius: f64,
     targets: &[f64],
 ) -> Vec<[(Complex64, Complex64); 3]> {
-    running(frame, src, k, targets, |r| {
+    running(frame, src, k, targets, true, |r| {
         hat_f_n(r, frame.tan, src, k, obs_radius)
     })
 }
 
-/// The pass of [`running_cs`], for `N` integrands taken at the same nodes.
+/// The pass of [`running_cs`], for `N` integrands taken at the same nodes. `log`: they
+/// grow as a logarithm toward a peak, as the kernel's mean round the wire does
+/// ([`crate::ring`]), where the reduced kernel's are smooth within a radius of it.
 fn running<const N: usize>(
     frame: &SectionFrame,
     src: &Segment,
     k: f64,
     targets: &[f64],
+    log: bool,
     f: impl Fn([f64; 3]) -> [Complex64; N],
 ) -> Vec<[(Complex64, Complex64); N]> {
     let zero = Complex64::new(0.0, 0.0);
@@ -448,15 +465,23 @@ fn running<const N: usize>(
     let mut pairs = [(zero, zero); N];
     let mut out = vec![pairs; targets.len()];
     let mut prev = 0.0;
+    // Two cuts at one point but for rounding (the far node and the end of the piece that
+    // starts there) leave a sliver. The mean round the wire pays hundreds of angles at each
+    // of its nodes, and it holds nothing: it is left to the piece after it.
+    let sliver = if log {
+        crate::ring::ZERO * a + 16.0 * f64::EPSILON * t_far.abs()
+    } else {
+        0.0
+    };
     for &(t, idx) in &cuts {
-        if t > prev {
+        if t - prev > sliver {
             let len = t - prev;
             let parts = (len / h_max).ceil().max(1.0) as usize;
             let step = len / parts as f64;
             for q in 0..parts {
                 let lo = prev + q as f64 * step;
                 let hi = if q + 1 == parts { t } else { lo + step };
-                piece(lo, hi, a, &peaks, &mut |x: f64, w: f64| {
+                piece(lo, hi, a, log, &peaks, &mut |x: f64, w: f64| {
                     let (sn, cs) = (k * x).sin_cos();
                     for ((c, s), v) in pairs.iter_mut().zip(g(x)) {
                         let v = v * w;
@@ -476,7 +501,7 @@ fn running<const N: usize>(
 
 /// One piece of [`running_cs`]: graded toward both ends when a peak lies
 /// within `len/12` of it, else uniform panels no wider than half the distance.
-fn piece(lo: f64, hi: f64, a: f64, peaks: &[f64], add: &mut impl FnMut(f64, f64)) {
+fn piece(lo: f64, hi: f64, a: f64, log: bool, peaks: &[f64], add: &mut impl FnMut(f64, f64)) {
     let len = hi - lo;
     let d = peaks
         .iter()
@@ -491,7 +516,7 @@ fn piece(lo: f64, hi: f64, a: f64, peaks: &[f64], add: &mut impl FnMut(f64, f64)
         })
         .fold(f64::INFINITY, f64::min);
     if len > 12.0 * d {
-        graded_nodes(lo, hi, a, add);
+        graded_nodes(lo, hi, a, log, add);
         return;
     }
     let panels = (len / (d / 2.0)).ceil().max(1.0) as usize;
@@ -506,19 +531,29 @@ fn piece(lo: f64, hi: f64, a: f64, peaks: &[f64], add: &mut impl FnMut(f64, f64)
 
 /// The nodes and weights [`graded`] integrates `[lo, hi]` with: each half
 /// mapped by `u = a·sinh t` toward its own end, 12 panels of 8-point
-/// Gauss–Legendre.
-fn graded_nodes(lo: f64, hi: f64, a: f64, add: &mut impl FnMut(f64, f64)) {
+/// Gauss–Legendre. With `log` the panel at each end is taken in `t = dt·y⁵`, `y` in two
+/// halves, which leaves `y⁴ ln y` of a logarithm there.
+fn graded_nodes(lo: f64, hi: f64, a: f64, log: bool, add: &mut impl FnMut(f64, f64)) {
     const PANELS: usize = 12;
     let half_len = (hi - lo) / 2.0;
     let tmax = (half_len / a).asinh();
     let dt = tmax / PANELS as f64;
     for (end, dir) in [(lo, 1.0), (hi, -1.0)] {
+        let mut at = |t: f64, w: f64| add(end + dir * a * t.sinh(), w * a * t.cosh());
         for p in 0..PANELS {
+            if log && p == 0 {
+                for half in [0.0, 0.5] {
+                    for &(x, w) in &GL8 {
+                        let y = half + 0.25 + 0.25 * x;
+                        at(dt * y.powi(5), w * 0.25 * dt * 5.0 * y.powi(4));
+                    }
+                }
+                continue;
+            }
             let (t0, t1) = (p as f64 * dt, (p + 1) as f64 * dt);
             let (mid, hw) = ((t0 + t1) / 2.0, (t1 - t0) / 2.0);
             for &(x, w) in &GL8 {
-                let t = mid + hw * x;
-                add(end + dir * a * t.sinh(), w * hw * a * t.cosh());
+                at(mid + hw * x, w * hw);
             }
         }
     }
@@ -708,34 +743,18 @@ mod tests {
             let m: Vec<f64> = (0..3).map(|i| r[i] - src.midpoint[i]).collect();
             let ax = m[0] * e[0] + m[1] * e[1] + m[2] * e[2];
             let p2: f64 = (0..3).map(|i| (m[i] - ax * e[i]).powi(2)).sum();
-            let b = (p2 + a * a).sqrt();
-            let mut cuts = vec![-h, 0.0, h];
-            if ax > -h && ax < h {
-                cuts.push(ax);
-            }
-            cuts.sort_by(f64::total_cmp);
-            cuts.dedup();
+            let b = p2.sqrt().max(1e-3 * a);
             let mut total = Complex64::new(0.0, 0.0);
-            for c in cuts.windows(2) {
-                let (t0, t1) = (((c[0] - ax) / b).asinh(), ((c[1] - ax) / b).asinh());
-                let (tm, th) = ((t0 + t1) / 2.0, (t1 - t0) / 2.0);
-                let first = c[0] + c[1] < 0.0;
-                for &(x, wt) in rule {
-                    let t = tm + th * x;
-                    let l = ax + b * t.sinh();
-                    let big_r = b * t.cosh();
-                    let weight = if first {
-                        w[1] + (w[1] - w[0]) * l / h
-                    } else {
-                        w[1] + (w[2] - w[1]) * l / h
-                    };
-                    // (v·(r − r′)), G′ = −(1 + jkR)e^{−jkR}/R², dl = R dt.
+            for (half, slope) in [
+                ((-h, 0.0), (w[1] - w[0]) / h),
+                ((0.0, h), (w[2] - w[1]) / h),
+            ] {
+                total += crate::ring::reference::from_the_foot(rule, half, ax, b, |l, u| {
+                    // v·(r − r′), and the slope of the kernel's mean over the distance.
                     let along: f64 = (0..3).map(|i| v[i] * (m[i] - l * e[i])).sum();
-                    let kr = k() * big_r;
-                    let phase = Complex64::new(kr.cos(), -kr.sin());
-                    let g1 = -Complex64::new(1.0, kr) * phase / (big_r * big_r);
-                    total += wt * th * weight * g1 * along;
-                }
+                    let d = (p2 + u * u).sqrt();
+                    (w[1] + slope * l) * along * crate::ring::reference::slope(d, a, k())
+                });
             }
             total
         }
@@ -803,10 +822,16 @@ mod tests {
         /// (FND-513).
         #[test]
         fn flat_weights_are_f_n_where_its_eight_points_are_converged() {
-            let rule = gauss_legendre(400);
             let (mut apart, mut near) = (0.0_f64, 0.0_f64);
             for (what, r, tan, src, a) in cases() {
-                let flat = weighted(&hat_f_n(r, tan, &src, k(), a), [1.0; 3]);
+                // The closed forms with the reduced kernel `f_n` has, `b² = p² + a²`.
+                let m = dist(r, src.midpoint);
+                let (ax, ca) = (dot(m, src.direction), dot(src.direction, tan));
+                let b = (dot(m, m) - ax * ax + a * a).sqrt();
+                let h = src.length / 2.0;
+                let across = dot(tan, m) - ax * ca;
+                let unit = hat_f_n_at(h, ax, b, ca, 1.0 - ca * ca, across, k());
+                let flat = weighted(&unit, [1.0; 3]);
                 let pulse = f_n(r, tan, &src, k(), a);
                 let e = (flat - pulse).norm() / pulse.norm();
                 let d = dot(r, r).sqrt();
@@ -814,11 +839,10 @@ mod tests {
                     apart = apart.max(e);
                     assert!(e <= 1e-12, "{what}: rel {e:.2e}");
                 } else {
-                    let want = reference(&rule, r, tan, &src, a, [1.0; 3]);
-                    near = near.max((pulse - want).norm() / want.norm());
+                    near = near.max(e);
                 }
             }
-            println!("A3 flat weights against f_n: {apart:.2e} at 3 lengths; f_n itself is {near:.2e} off the reference nearer");
+            println!("A3 flat weights against f_n: {apart:.2e} at 3 lengths; {near:.2e} nearer");
         }
 
         #[test]
@@ -909,6 +933,34 @@ mod tests {
             (frame, rows)
         }
 
+        /// A target one rounding past the end of the piece that starts at the far node is no
+        /// piece of its own: a closed square of 20 segments took ten times as long for it.
+        #[test]
+        fn a_sliver_between_two_cuts_costs_the_hat_nothing() {
+            let far = 5.3_f64;
+            let src = seg([far, 0.0, 0.0], [far, 1.0, 0.0], 1e-3);
+            let frame = SectionFrame {
+                s_ref: 0.0,
+                pt: [0.0; 3],
+                tan: [1.0, 0.0, 0.0],
+                dir: 1.0,
+                t_far: far,
+                near: 0.1 * far,
+            };
+            let run = |target: f64| {
+                let count = std::cell::Cell::new(0);
+                let out = running(&frame, &src, k(), &[target], true, |r| {
+                    count.set(count.get() + 1);
+                    hat_f_n(r, frame.tan, &src, k(), 1e-3)
+                });
+                (count.get(), out[0][0].0)
+            };
+            let (n, z) = run(far);
+            let (n1, z1) = run(far.next_up());
+            assert_eq!(n, n1);
+            assert!((z - z1).norm() <= 1e-12 * z.norm(), "{z} {z1}");
+        }
+
         /// Every source's peaks along the section in `t`: the reference node,
         /// the far node, and its endpoints within `near` of the line.
         fn peaks(frame: &SectionFrame, src: &Segment) -> Vec<f64> {
@@ -963,7 +1015,23 @@ mod tests {
                 for q in 0..subs {
                     let lo = w[0] + len * q as f64 / subs as f64;
                     let hi = w[0] + len * (q + 1) as f64 / subs as f64;
-                    total += graded(lo, hi, src.radius, g);
+                    // The hat's integrand grows as a logarithm toward an edge: cut in
+                    // decades of the radius there.
+                    let mut at = vec![lo, hi];
+                    for e in 0..10 {
+                        let u = src.radius * 10f64.powi(-e);
+                        if q == 0 {
+                            at.push(lo + u);
+                        }
+                        if q + 1 == subs {
+                            at.push(hi - u);
+                        }
+                    }
+                    at.retain(|x| (lo..=hi).contains(x));
+                    at.sort_by(f64::total_cmp);
+                    for c in at.windows(2) {
+                        total += graded(c[0], c[1], src.radius, g);
+                    }
                 }
             }
             frame.dir * total
@@ -1128,7 +1196,7 @@ mod tests {
                             }
                             found = found.max(err / peak);
                             assert!(
-                                err < 1e-11 * peak,
+                                err < 2e-10 * peak,
                                 "{name}, {len:.1} m, dir {dir}, w {w:?}: {:e}",
                                 err / peak
                             );

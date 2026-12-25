@@ -177,7 +177,7 @@ fn nec2d_without_the_flag_prints_the_rcm_solve() {
     assert!(out.status.success(), "{stderr}");
     let [_, _, z] = nec2d_feed(&stdout);
     // 30.7018 + j34.1489 until the linear basis became the default (FND-504).
-    assert!(within(z, (30.8426, 36.6827), 1e-4), "Z {z:?}");
+    assert!(within(z, (30.8419, 36.6731), 1e-4), "Z {z:?}");
     assert!(
         stdout.contains("HALLEN/MPIE FORMULATION (LINEAR BASIS)"),
         "{stdout}"

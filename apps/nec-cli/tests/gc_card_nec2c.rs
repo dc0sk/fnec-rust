@@ -161,15 +161,14 @@ const NEC2C_LENGTH: [(f64, f64); 3] = [(146.99, 63.828), (149.15, 64.761), (150.
 /// each step was a node (FND-504); Hallen length 4.09 / 1.94 / 0.98; MPIE length
 /// 2.22 / 0.83 / 0.61.
 const CAPS_RADIUS_HALLEN: [f64; 3] = [4.0, 1.5, 0.3];
-/// The radius taper in the linear basis against [`REFINED_RADIUS`]: the caps above, but
-/// at 189 pieces the 63's 1.5 % in place of 0.3 %. The refined value itself still moves by
-/// 0.2 % from 3 to 9 pieces a section, and the MPIE's is 0.4 % from linear's, so 0.3 % is
-/// tighter than the reference is known. Measured 1.11 / 0.73 / 0.45 %.
-const CAPS_RADIUS_LINEAR: [f64; 3] = [4.0, 1.5, 1.5];
+/// The radius taper in the linear basis against [`REFINED_RADIUS`]: the caps above, measured
+/// 0.77 / 0.41 / 0.19 %. (The last was 1.5 % while the kernel was the reduced one, FND-524:
+/// the refined value then moved by 0.2 % from 3 to 9 pieces a section; now by 0.06 %.)
+const CAPS_RADIUS_LINEAR: [f64; 3] = [4.0, 1.5, 0.3];
 /// The radius taper's 189 sections with 9 pieces each in fnec's OWN linear basis: no
 /// outside reference exists. nec2c has not settled on a radius step (FND-252). At 27 a
 /// section fnec refuses the deck (0.98 radii a piece).
-const REFINED_RADIUS: (f64, f64) = (80.243202, 43.881413);
+const REFINED_RADIUS: (f64, f64) = (80.154181, 43.538974);
 const CAPS_LENGTH_HALLEN: [f64; 3] = [5.5, 2.6, 1.3];
 const CAPS_LENGTH_MPIE: [f64; 3] = [3.0, 1.2, 0.9];
 
@@ -223,7 +222,7 @@ const MESHES: [(u32, f64, u32); 3] = [(21, 1.0, 11), (63, 3.0, 32), (189, 9.0, 9
 /// 0.67 % from a value nec2c has not settled on, and is a regression pin.
 ///
 /// Accuracy is judged in the linear basis, against fnec's own refined value
-/// ([`REFINED_RADIUS`]): 79.905 + j42.922, 80.023 + j43.250, 80.109 + j43.490, each
+/// ([`REFINED_RADIUS`]): 79.898 + j42.887, 80.010 + j43.193, 80.083 + j43.382, each
 /// nearer than the last.
 #[test]
 fn a_radius_taper_is_its_twin_and_approaches_its_refined_value() {
@@ -249,7 +248,7 @@ fn a_radius_taper_is_its_twin_and_approaches_its_refined_value() {
     // No accuracy claim: what each basis prints at 189 segments.
     assert!(dist(pulse[2], (79.955969, 42.771117)) < 1e-4, "{pulse:?}");
     let linear = series(LINEAR);
-    assert!(dist(linear[2], (80.108688, 43.490348)) < 1e-4, "{linear:?}");
+    assert!(dist(linear[2], (80.082794, 43.382207)) < 1e-4, "{linear:?}");
     approaches(
         &linear,
         &[REFINED_RADIUS; 3],
@@ -257,12 +256,12 @@ fn a_radius_taper_is_its_twin_and_approaches_its_refined_value() {
         "radius taper, linear",
     )
     .unwrap();
-    // 21 sections of 27 pieces: the two bases settle on one value, 0.36 Ω apart, and the
-    // MPIE's on the same sections is 79.993 + j43.457, 0.4 % from linear's.
+    // 21 sections of 27 pieces: the two bases settle on one value, 0.18 Ω apart, and the
+    // MPIE's on the same sections is 79.993 + j43.457, 0.2 % from linear's.
     let fine = deck(&sections(21, 1.0, 0.0005, 0.002, 27), 10 * 27 + 14);
     let (p, l) = (solve(&fine, HALLEN), solve(&fine, LINEAR));
     assert!(dist(p, l) < 0.5, "refined: pulse {p:?}, linear {l:?}");
-    assert!(dist(l, (80.169, 43.785)) < 2e-3, "{l:?}");
+    assert!(dist(l, (80.123, 43.576)) < 2e-3, "{l:?}");
     // The two spellings carry the same caveats, and none says the step is not modelled.
     for args in [HALLEN, LINEAR, MPIE] {
         let lines = |g: String| -> Vec<String> {

@@ -262,7 +262,8 @@ pub(super) fn transverse_by_quadrature(
     let copies = copies(&p.segs, gamma);
     // From both ends inwards: at a bend the next section's pieces peak too.
     let mut cuts = vec![0.0, reach];
-    let mut t = 2.5e-4_f64;
+    // From far inside the radius: the integrand grows as a logarithm toward a bend.
+    let mut t = 2.5e-13_f64;
     while t < reach / 2.0 {
         cuts.extend([t, reach - t]);
         t = (t * 1.4).min(t + 0.05);
@@ -356,7 +357,7 @@ fn a_vanishing_bend_is_the_straight_wire() {
         let (l0, p0) = (lin(0.0, false), pulse(0.0));
         if feed == (1, 11) {
             // Known pass: two collinear cards are R1, the route table's recorded value.
-            let r1 = Complex64::new(79.178_763_296_679_24, 44.968_635_845_973_98);
+            let r1 = Complex64::new(79.176_918_573_576_32, 44.958_659_323_251_19);
             println!("theta = 0 against R1: {:.2e} Ω", (l0 - r1).norm());
             assert!((l0 - r1).norm() < 1e-5, "{l0} against R1's {r1}");
         }

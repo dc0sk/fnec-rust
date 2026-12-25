@@ -378,21 +378,26 @@ mod tests {
         }
     }
 
-    /// A linear solve whose system is nearly singular says so among the warnings (PR 9h):
-    /// two Y-shaped nodes 4 mm apart on 1 mm wire, the bar between them in 0.11 mm pieces.
-    /// The pulse basis has no such figure.
+    /// A 5 m square of 1 mm wire from `z0` up.
+    fn square(z0: f64, ge: &str) -> String {
+        let z1 = z0 + 5.0;
+        format!(
+            "CE\nGW 1 7 0 0 {z0} 5 0 {z0} 0.001\nGW 2 7 5 0 {z0} 5 0 {z1} 0.001\n\
+             GW 3 7 5 0 {z1} 0 0 {z1} 0.001\nGW 4 7 0 0 {z1} 0 0 {z0} 0.001\n\
+             {ge}\nEX 0 1 4 0 1 0\nFR 0 1 0 0 14 0\nEN\n"
+        )
+    }
+
+    /// A solve whose system is nearly singular says so among the warnings (PR 9h): a loop at
+    /// 10 Hz, which it is not at 14 MHz. It was a 4 mm bar in 0.11 mm pieces until the linear
+    /// basis averaged its kernel round the wire (FND-524).
     #[test]
     fn a_nearly_singular_linear_solve_is_among_the_warnings() {
-        let bar = "CE\nGW 1 90 4.63621222 0 -2.67671838 0 0 0 0.001\n\
-                   GW 2 90 -4.63621222 0 -2.67671838 0 0 0 0.001\n\
-                   GW 3 36 0 0 0 0 0 0.004 0.001\n\
-                   GW 4 75 0 0 0.004 3.70896978 0 2.1453747 0.001\n\
-                   GW 5 75 0 0 0.004 -3.70896978 0 2.1453747 0.001\n\
-                   GE 0\nEX 0 1 54 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
-        for (basis, want) in [("hallen-linear", 1), ("hallen", 0)] {
-            let r = solve_deck_at_frequency(bar, 14.0e6, basis).expect("solves");
+        for (freq, want) in [(10.0, 1), (14.0e6, 0)] {
+            let r = solve_deck_at_frequency(&square(0.0, "GE 0"), freq, "hallen-linear")
+                .expect("solves");
             let said = r.warnings.iter().filter(|w| w.contains("nearly singular"));
-            assert_eq!(said.count(), want, "{basis}: {:?}", r.warnings);
+            assert_eq!(said.count(), want, "{freq}: {:?}", r.warnings);
         }
     }
 
@@ -401,16 +406,11 @@ mod tests {
     /// (`the_controller_labels_what_has_no_reference` in the CLI).
     #[test]
     fn a_nearly_singular_linear_solve_over_the_ground_is_among_the_warnings() {
-        let bar = "CE\nGW 1 90 4.63621222 0 3.32328162 0 0 6 0.001\n\
-                   GW 2 90 -4.63621222 0 3.32328162 0 0 6 0.001\n\
-                   GW 3 36 0 0 6 0 0 6.004 0.001\n\
-                   GW 4 75 0 0 6.004 3.70896978 0 8.1453747 0.001\n\
-                   GW 5 75 0 0 6.004 -3.70896978 0 8.1453747 0.001\n\
-                   GE 0\nGN 1\nEX 0 1 54 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
-        for (basis, want) in [("hallen-linear", 1), ("hallen", 0)] {
-            let r = solve_deck_at_frequency(bar, 14.0e6, basis).expect("solves");
+        for (freq, want) in [(10.0, 1), (14.0e6, 0)] {
+            let r = solve_deck_at_frequency(&square(6.0, "GE 0\nGN 1"), freq, "hallen-linear")
+                .expect("solves");
             let said = r.warnings.iter().filter(|w| w.contains("nearly singular"));
-            assert_eq!(said.count(), want, "{basis}: {:?}", r.warnings);
+            assert_eq!(said.count(), want, "{freq}: {:?}", r.warnings);
         }
     }
 

@@ -122,6 +122,18 @@ Recover segment currents by I_seg = T*a after solve.
   G(R_eff) = [G(R_eff)-1/R_eff] + 1/R_eff
   $$G(R_{\mathrm{eff}})=\left[G(R_{\mathrm{eff}})-\frac{1}{R_{\mathrm{eff}}}\right]+\frac{1}{R_{\mathrm{eff}}}$$
   with analytic integral for 1/R_eff part.
+- **The linear Hallén basis has no reduced kernel (FND-524).** The current runs on the
+  wire's surface, so its kernel is the mean round it,
+  $$K(d)=\frac{1}{\pi}\int_0^\pi \frac{e^{-jkR}}{R}\,d\varphi,\qquad R^2=d^2+4a^2\sin^2(\varphi/2),$$
+  with `d` the distance between the two points on the axes and `a` the observer's radius. It
+  is the exact kernel of a tube for two points on one axis and a model elsewhere, one
+  function of `d`: at bends and junctions, for images and in the transverse term. Far away it is
+  the reduced kernel with `2a²` for `a²`. The reduced one has no limit in the mesh: on a 5 m,
+  6 mm dipole at 29.9 MHz the conductance passed the exact tube's at ten radii a piece and
+  was 1.34 % under it at 2.1, where the mean is 0.12 % over it. The mean grows as `−ln d`
+  where the reduced kernel stays finite, so the integrals take that part out in closed form
+  (`nec_solver::ring`, `hat_elem`) and the one along a section is graded to it
+  (`corner::running_hat_cs`). `pulse`, `sinusoidal` and the MPIE keep the reduced kernel.
 - **Which radius the Hallén reduced kernel takes (FND-362).** `R_eff = sqrt(|r − r′|² + a²)`
   with `a` the **observer** segment's radius, in the mutual element
   (`nec_solver::matrix::elem`, its GPU copy `zmatrix_fill.wgsl`) and in the corner term
