@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Simon Keimer (DC0SK)
+
+//! FND-537: wires joined at an acute angle are solved on a fine mesh as on a coarse one,
+//! without being called overlapping or unconnected; FND-540: a feed inside the other wire
+//! is named.
+
+mod common;
+
+use std::process::Command;
+
+fn run(name: &str, geometry: &str, feed: u32, args: &[&str]) -> (Option<(f64, f64)>, String) {
+    let text = format!("CE\n{geometry}GE 0\nEX 0 1 {feed} 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n");
+    let deck = common::TempDeck::new(name, &text);
+    let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+        .arg(deck.path())
+        .args(["--exec", "cpu", "--output-format", "json"])
+        .args(args)
+        .output()
+        .expect("fnec runs");
+    let z = out.status.success().then(|| {
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON");
+        let r = v.get(0).unwrap_or(&v).clone();
+        (r["z_re"].as_f64().unwrap(), r["z_im"].as_f64().unwrap())
+    });
+    (z, String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
+fn vee(deg: f64, n: u32) -> String {
+    let (s, c) = f64::to_radians(deg).sin_cos();
+    format!(
+        "GW 1 {n} 0 0 3 2.5 0 3 .0125\nGW 2 {n} 0 0 3 {} 0 {} .0125\n",
+        2.5 * c,
+        3.0 + 2.5 * s
+    )
+}
+
+const SOLVERS: [&[&str]; 3] = [&[], &["--hallen-basis", "pulse"], &["--solver", "mpie"]];
+
+/// 10°, fed halfway along a leg: 99 pieces were refused as an overlap, 33 solved. The
+/// two meshes are within 1.2, 3.1 and 2.6 % of each other (`linear`, `pulse`, MPIE), and
+/// nec2c reads 1.55 − j133.92 Ω on the fine one, within 2 % of each.
+#[test]
+fn a_joined_acute_vee_is_solved_on_a_fine_mesh_without_a_word() {
+    for args in SOLVERS {
+        let (coarse, _) = run("fnd537_coarse.nec", &vee(10.0, 33), 17, args);
+        let (fine, said) = run("fnd537_fine.nec", &vee(10.0, 99), 50, args);
+        let ((_, x1), (_, x3)) = (coarse.unwrap(), fine.expect("solved"));
+        assert!(((x3 - x1) / x1).abs() < 0.04, "{args:?}: {x1} {x3}");
+        assert!((x3 / -133.92 - 1.0).abs() < 0.03, "{args:?}: {x3}");
+        for no in ["overlap", "FND-534", "FND-540"] {
+            assert!(!said.contains(no), "{args:?}: {said}");
+        }
+    }
+}
+
+#[test]
+fn a_feed_inside_the_other_wire_is_named_on_every_solver() {
+    for args in SOLVERS {
+        let (z, said) = run("fnd540_in.nec", &vee(3.0, 99), 1, args);
+        assert!(z.is_some(), "{args:?}: {said}");
+        assert_eq!(said.matches("FND-540").count(), 1, "{args:?}: {said}");
+    }
+}

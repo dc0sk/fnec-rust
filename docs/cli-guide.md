@@ -1482,7 +1482,7 @@ Quick reference:
 
 | Card | Support | Notes |
 |------|---------|-------|
-| GW | Full | Wire segment geometry definition. Wires are joined where segment ends meet (within a thousandth of a segment) and nowhere else, as in NEC-2. Wires nearer than their radii without a joint there, for example one ending on the middle of another's segment, are solved as not connected and named in a warning (FND-534); wires that cross exactly are refused |
+| GW | Full | Wire segment geometry definition. Wires are joined where segment ends meet (within a thousandth of a segment) and nowhere else, as in NEC-2. Wires nearer than their radii without a joint there, for example one ending on the middle of another's segment, are solved as not connected and named in a warning (FND-534); wires that cross exactly are refused, and so is a wire that never leaves another's radii where the two run side by side (FND-250, FND-537). A feed, port or lumped load on a segment inside another wire, or beside its own image in perfect ground, is named in a warning (FND-540) |
 | GE | Full | Geometry end; `GE 1` joins wire ends on the ground plane to their images, `GE 0`/`-1` leaves them open. The ground itself is the last `GN` card's; `GE 1` without one is refused (FND-241), and so is a wire on the ground without `GE 1` (FND-242) — see the card matrix |
 | GM | Full | Geometry move: rotate/translate in place, or append transformed copies |
 | GR | Full | Geometry repeat as NEC-2 reads it: `GR I1 I2` = `I2` occurrences in all, 360°/`I2` apart about z (e.g. `GR 1 4` for four radials from one). A third field other than 0 or 360/`I2` is refused: it is fnec's pre-0.23 reading (FND-247) |
