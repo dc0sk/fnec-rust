@@ -357,6 +357,76 @@ fn the_remesh_maps_a_segment_to_the_same_point_and_refuses_what_it_cannot() {
     assert!(!ok && err.contains("'GM' is not mapped"), "{err}");
 }
 
+/// FND-528: a lumped load on several segments is one load on each, so a finer mesh keeps
+/// one a segment, at its centre, whatever the card's way of naming them. Passed on
+/// unchanged it was S times the load: 978 Ω for 362 at 3x with 50 Ω a segment (nec2c).
+#[test]
+fn the_remesh_keeps_a_lumped_load_on_each_original_segment() {
+    let dir = common::TempDir::new("fine-mesh-loads");
+    let loads = |cards: &str, load: &str| {
+        let path = dir.join("loads.nec");
+        std::fs::write(
+            &path,
+            format!("CE\n{cards}GE\n{load}\nEX 0 1 2 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n"),
+        )
+        .unwrap();
+        let (ok, out, err) = remesh(&path, 3);
+        let ld: Vec<String> = out
+            .lines()
+            .filter(|l| l.starts_with("LD"))
+            .map(str::to_owned)
+            .collect();
+        if ok {
+            Ok(ld)
+        } else {
+            Err(err)
+        }
+    };
+    let one = "GW 1 4 -5 0 0 5 0 0 .001\n";
+    let two = "GW 1 2 -5 0 0 0 0 0 .001\nGW 7 2 0 0 0 5 0 0 .001\n";
+    let each = |t: [u32; 4], k: [u32; 4]| -> Vec<String> {
+        t.iter()
+            .zip(k)
+            .map(|(t, k)| format!("LD 4 {t} {k} {k} 50 20"))
+            .collect()
+    };
+    let all = each([1; 4], [2, 5, 8, 11]);
+    assert_eq!(loads(one, "LD 4 1 0 0 50 20").unwrap(), all);
+    assert_eq!(loads(one, "LD 4 1 1 4 50 20").unwrap(), all);
+    assert_eq!(loads(one, "LD 4 1 2 3 50 20").unwrap(), all[1..3]);
+    // A last segment of 0 is the first (NEC's rule).
+    assert_eq!(loads(one, "LD 4 1 2 0 50 20").unwrap(), all[1..2]);
+    // Tag 0 is every wire; a tag on two cards is counted over both.
+    assert_eq!(
+        loads(two, "LD 4 0 0 0 50 20").unwrap(),
+        each([1, 1, 7, 7], [2, 5, 2, 5])
+    );
+    assert_eq!(
+        loads(&two.replace("GW 7", "GW 1"), "LD 4 1 0 0 50 20").unwrap(),
+        all
+    );
+    // Per metre: the whole of each segment, as before.
+    assert_eq!(
+        loads(one, "LD 2 1 2 3 5 0 0").unwrap(),
+        ["LD 2 1 4 9 5 0 0"]
+    );
+    assert_eq!(loads(one, "LD 5 1 0 0 1e6").unwrap(), ["LD 5 1 0 0 1e6"]);
+    // What it cannot place is refused.
+    for (cards, load, why) in [
+        (
+            format!("{one}GX 1 001\n"),
+            "LD 4 1 0 0 50 20",
+            "share its tag",
+        ),
+        (one.to_string(), "LD 4 9 0 0 50 20", "no GW has"),
+        (one.to_string(), "LD 4 0 2 2 50 20", "absolute segments"),
+        (one.to_string(), "LD 4 1 3 2 50 20", "not a segment range"),
+    ] {
+        let err = loads(&cards, load).expect_err(load);
+        assert!(err.contains(why), "{load}: {err}");
+    }
+}
+
 /// nec2c's own series at the junction decks FND-256 found unsettled, as data:
 /// a later "re-point at nec2c's converged value" on these decks is refused here,
 /// because nec2c has no converged value to give on them. Each at 1 / 3 / 9 / 27 ×
