@@ -64,9 +64,9 @@ pub use frequency::{
 pub use geometry::{
     build_conductor_paths, build_deck_geometry, build_geometry, classify_unsupported_topology,
     deck_segment_in_range, deck_values, detect_wire_junctions, find_deck_segment,
-    free_end_segments, geometry_for, ground_joins_wire_ends, ground_model_from_deck,
+    free_end_segments, geometry_for, ground_joins_wire_ends, ground_model_from_deck, joint_change,
     merge_collinear_wire_endpoints, missing_reference, one_segment_runs, wire_endpoints_from_segs,
-    ConductorPath, GeometryError, GroundModel, Segment, SegmentOrder, SegmentPart,
+    ConductorPath, GeometryError, GroundModel, JointChange, Segment, SegmentOrder, SegmentPart,
     UnsupportedTopology, WireJunction, MAX_SEGMENTS, MERGE_POS_TOL_M,
 };
 // `classify_paths`, `group_paths` and `PathRoute` are deliberately NOT re-exported:

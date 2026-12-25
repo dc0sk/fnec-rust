@@ -307,6 +307,7 @@ jobs:
       # stub nec2c and altered real outputs.
       - name: nec2c limits refit and their self-test
         run: |
+          python3 scripts/test-nec2c-converged-series.py
           python3 scripts/test-nec2c-limit.py
           python3 scripts/nec2c-limit.py check
           python3 scripts/nec2c-limit.py check \

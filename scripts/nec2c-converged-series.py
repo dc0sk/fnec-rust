@@ -16,6 +16,12 @@ Where 9x is itself below the thin-wire limit the thin kernel does not apply ther
 `9x_thin` is left out and the reason goes to stderr (FND-263: it aborted the
 whole capture).
 
+A finer mesh that joins other wire ends than DECK's own is refused (FND-545): NEC
+joins ends within a thousandth of the shorter segment, so a finer mesh lets go of
+ends drawn a little apart, and joins an end drawn against the middle of a segment
+where it puts a node. The series would then compare different antennas. Read from
+nec2c's own connection table, I- and I+ of SEGMENTATION DATA.
+
 The deck is adapted for nec2c the way the corpus captures always were: leading
 `CE` comment lines become `CM` (nec2c ends the comments at the first `CE`), and
 `XQ` is added before `EN` when the deck has no `XQ` or `RP` (nec2c solves nothing
@@ -73,6 +79,53 @@ def impedances(report):
     return rows
 
 
+def connections(report):
+    """nec2c's (I-, I+) of each segment, in order; None when its table cannot be read."""
+    rows, lines = [], iter(report.split("\n"))
+    for line in lines:
+        if "SEGMENTATION DATA" in line:
+            break
+    for line in lines:
+        f = line.split()
+        if len(f) == 12 and f[0] == str(len(rows) + 1) and f[9] == f[0]:
+            rows.append((int(f[8]), int(f[10])))
+        elif rows and not f:
+            return rows
+        elif rows:
+            return None
+    return None
+
+
+def other_joints(base, fine, s):
+    """Where the mesh `s` times finer connects other ends than the deck's own, or None.
+
+    A connection is 0 (none), the segment itself (ground), or a segment number: positive
+    when I+ meets that segment's start or I- its end, negative the other way round."""
+    if len(fine) != s * len(base):
+        return f"{len(fine)} segments, not {s} times {len(base)}"
+
+    def image(v, k, minus):
+        if v == 0:
+            return 0
+        if abs(v) == k:
+            return s * (k - 1) + 1 if minus else s * k
+        # I- > 0 and I+ < 0 name the other segment's end, the others its start.
+        n = s * abs(v) if (v > 0) == minus else s * (abs(v) - 1) + 1
+        return n if v > 0 else -n
+
+    for k, (before, after) in enumerate(base, 1):
+        first, last = s * (k - 1) + 1, s * k
+        for i in range(first, last + 1):
+            want = (image(before, k, True) if i == first else i - 1,
+                    image(after, k, False) if i == last else i + 1)
+            for what, got, wanted in zip(("start", "end"), fine[i - 1], want):
+                if got != wanted:
+                    return (f"the {what} of its segment {i}, in the deck's segment {k}, connects "
+                            f"to {got or 'nothing'}, where the deck's own mesh would give "
+                            f"{wanted or 'nothing'}")
+    return None
+
+
 class BelowThinWireLimit(Exception):
     pass
 
@@ -91,10 +144,14 @@ def run(deck, s, scratch, optional=False):
     r = subprocess.run(["nec2c", "-i", str(inp), "-o", str(out)], capture_output=True, text=True)
     if r.returncode or r.stderr.strip():
         fail(f"nec2c at {s}x: {r.stderr.strip() or r.returncode}")
-    rows = impedances(out.read_text())
+    report = out.read_text()
+    rows = impedances(report)
     if not rows:
         fail(f"nec2c at {s}x printed no feedpoint impedance")
-    return rows
+    joins = connections(report)
+    if joins is None:
+        fail(f"nec2c at {s}x: its SEGMENTATION DATA cannot be read")
+    return rows, joins
 
 
 def main():
@@ -121,10 +178,15 @@ def main():
             deck.write_text(adapt(text, use_ek))
             if variant == "main":
                 for s in multipliers:
-                    series[f"{s}x"] = run(deck, s, scratch)
+                    series[f"{s}x"], joins = run(deck, s, scratch)
+                    if s == 1:
+                        own = joins
+                    if other := other_joints(own, joins, s):
+                        fail(f"at {s}x nec2c joins other ends than on the deck's mesh, so the "
+                             f"series would compare different antennas: {other}")
                 continue
             try:
-                series["9x_thin"] = run(deck, 9, scratch, optional=True)
+                series["9x_thin"], _ = run(deck, 9, scratch, optional=True)
             except BelowThinWireLimit as e:
                 print(f"nec2c-converged-series: no 9x_thin: {e}", file=sys.stderr)
     counts = {len(v) for k, v in series.items() if k != "kernel"}

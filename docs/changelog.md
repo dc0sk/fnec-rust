@@ -880,6 +880,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`fnec converge` no longer compares two different antennas** (FND-545, #837). NEC joins wire
+  ends within a thousandth of their segment, so a finer mesh can let go of a joint or ground
+  contact the deck's own mesh makes, or make one it does not. A vertical drawn 0.1 mm above
+  perfect ground read 52.8 + j29.7 Ω as written, 24.9 − j712 and 24.9 − j707 on the finer
+  meshes, and "settled". The study is now refused, naming the ends, the place and what to
+  draw. `scripts/nec2c-converged-series.py` refuses the same with nec2c.
 - **A wire end just above the ground is named** (FND-539, #836). As in NEC-2 an end is on the
   ground only within a thousandth of its segment. A little higher it is an open end, and
   nothing said so: a vertical fed at a third of its height reads 25.00 − j719 Ω with its base

@@ -224,6 +224,7 @@ run "json-string-interpolation self-test" python3 scripts/test-check-json-string
 run "env-var self-test" python3 scripts/test-check-env-var.py
 run "linear-basis-uses self-test" python3 scripts/test-check-linear-basis-uses.py
 run "gpu-host self-test" python3 scripts/test-gpu-host.py
+run "nec2c-converged-series self-test" python3 scripts/test-nec2c-converged-series.py
 # The Hallén gate's nec2c limits (FND-504): the self-test, then `check`, which
 # refits the committed limits.json from its points; neither needs nec2c.
 run "nec2c-limit self-test" python3 scripts/test-nec2c-limit.py

@@ -616,7 +616,7 @@ fn the_study_refuses_what_it_cannot_do_and_says_why() {
     refused(&ld9, &[], &format!("error: converge: at 1x: {sentence}"));
     // ... on a refined mesh too, before any mesh is solved: a base 0.1 mm below
     // z = 0 is on the ground at 1× (within 1e-3 of the 0.203 m segment) and
-    // buried at 3× (1e-3 of 0.068 m).
+    // buried at 3× (1e-3 of 0.068 m), named as the contact let go (FND-545).
     let buried = temp_deck(
         "c5-buried",
         "CE\nGW 1 26 0 0 -0.0001 0 0 5.282 0.001\nGE 1\nGN 1\nEX 0 1 1 0 1.0 0.0\n\
@@ -631,7 +631,8 @@ fn the_study_refuses_what_it_cannot_do_and_says_why() {
     refused(
         &buried,
         &[],
-        "error: converge: at 3x: tag 1 seg 1 lies below the ground plane",
+        "error: converge: at 3x the mesh lets go of a ground contact the deck's mesh makes: the \
+         start of tag 1 segment 1 is 1.000e-4 m below z = 0",
     );
 
     // Options this command does not take, the pulse bases without the flag, and
@@ -659,6 +660,128 @@ fn the_study_refuses_what_it_cannot_do_and_says_why() {
 // C6: loads and ports — a lumped range becomes points, a per-metre range a
 // length, a port's 0 is resolved before it is mapped.
 // ---------------------------------------------------------------------------
+
+/// FND-545: a finer mesh that joins other wire ends than the deck's is another antenna, and
+/// is refused with the ends, the place and what to draw; one that joins the same is studied.
+#[test]
+fn a_mesh_that_joins_other_ends_than_the_decks_is_refused() {
+    let deck = |name: &str, wires: &str, feed: &str, mhz: &str| {
+        temp_deck(
+            &format!("joints-{name}"),
+            &format!("CE\n{wires}\n{feed}\nFR 0 1 0 0 {mhz} 0\nEN\n"),
+        )
+    };
+    let refused = |d: &common::TempDeck, extra: &[&str], says: &[&str]| {
+        let own = fnec(&[d.path().to_str().unwrap()]);
+        assert!(own.status.success(), "the premise: {}", text(&own).1);
+        let out = converge(d.path(), extra);
+        let (stdout, err) = text(&out);
+        assert!(!out.status.success() && stdout.is_empty(), "{stdout}{err}");
+        for s in says {
+            assert!(err.contains(s), "{s}\nin\n{err}");
+        }
+        err
+    };
+    let studied = |d: &common::TempDeck, extra: &[&str]| {
+        let out = converge(d.path(), extra);
+        assert!(out.status.success(), "{}", text(&out).1);
+    };
+
+    // A vertical whose base is a little above the ground: connected at 1x only.
+    let base = |z: &str| {
+        deck(
+            "base",
+            &format!("GW 1 21 0 0 {z} 0 0 2.5 0.001\nGE 1\nGN 1"),
+            "EX 0 1 8 0 1 0",
+            "29.9",
+        )
+    };
+    refused(
+        &base("0.0001"),
+        &[],
+        &[
+            "error: converge: at 3x the mesh lets go of a ground contact the deck's mesh makes: \
+             the start of tag 1 segment 1 is 1.000e-4 m above z = 0",
+            "1.190e-4 m on the deck's mesh and 3.968e-5 m at 3x",
+            "draw that end at z = 0; only 1x is usable",
+        ],
+    );
+    studied(&base("0"), &[]);
+
+    // Two halves that do not quite meet. Drawn 0.2 mm apart they part at 3x, 50 µm apart
+    // at 27x only, and with unequal segments the new sentence comes before NEC's own
+    // one-sided joint.
+    let halves = |n: u32, gap: &str| {
+        deck(
+            "halves",
+            &format!("GW 1 10 0 0 -5 0 0 0 .001\nGW 2 {n} 0 0 {gap} 0 0 5 .001\nGE 0"),
+            "EX 0 1 5 0 1 0",
+            "14",
+        )
+    };
+    let gone = "the mesh lets go of a joint the deck's mesh makes: the end of tag 1 segment 10 \
+                and the start of tag 2 segment 1 are";
+    refused(
+        &halves(10, "0.0002"),
+        &[],
+        &[
+            &format!("error: converge: at 3x {gone} 2.000e-4 m apart"),
+            "5.000e-4 m on the deck's mesh and 1.667e-4 m at 3x",
+            "draw both on one point, (0, 0, 0) m",
+        ],
+    );
+    let close = halves(10, "0.00005");
+    studied(&close, &["--factors", "1,3,9"]);
+    refused(
+        &close,
+        &["--factors", "1,3,9,27"],
+        &[
+            &format!("error: converge: at 27x {gone} 5.000e-5 m apart"),
+            "the largest usable factor is 9 (`--factors 1,3,9`)",
+        ],
+    );
+    refused(&halves(50, "0.00005"), &[], &[&format!("at 3x {gone}")]);
+    // Without 1x in the list the deck's own mesh is still what the others are held to, and
+    // no other list would do.
+    let err = refused(
+        &halves(10, "0.0002"),
+        &["--factors", "3,9"],
+        &[&format!("at 3x {gone}")],
+    );
+    assert!(!err.contains("usable"), "{err}");
+
+    // A stem that ends against another wire inside a segment: apart at 1x, and on a segment
+    // end at 3x where it stands on the segment's third, on none where on its middle.
+    let stem = |x: &str| {
+        deck(
+            "stem",
+            &format!("GW 1 5 -6 0 10 9 0 10 .001\nGW 2 5 {x} 0 5 {x} 0 10 .001\nGE 0"),
+            "EX 0 2 3 0 1 0",
+            "7",
+        )
+    };
+    let err = refused(
+        &stem("1"),
+        &[],
+        &[
+            "error: converge: at 3x the mesh makes a joint the deck's mesh does not have: a \
+             point inside tag 1 segment 3 and the end of tag 2 segment 5 meet at (1, 0, 10) m",
+        ],
+    );
+    // A factor that is no multiple of 3 would not make it, so none is called the largest.
+    assert!(!err.contains("usable"), "{err}");
+    studied(&stem("1.5"), &[]);
+
+    // Ends under a micrometre apart are one node to the solvers whatever the segment, so
+    // NEC's band going below the gap lets go of nothing.
+    let micro = deck(
+        "micro",
+        "GW 1 5 0 0 -0.01 0 0 -0.00000025 .00005\nGW 2 5 0 0 0.00000025 0 0 0.01 .00005\nGE 0",
+        "EX 0 1 3 0 1 0",
+        "7000",
+    );
+    studied(&micro, &[]);
+}
 
 #[test]
 fn loads_and_ports_map_to_the_hand_written_finer_deck() {
