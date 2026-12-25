@@ -3273,7 +3273,7 @@ fn cut_points(segs: &[Segment], split: &[bool]) -> Result<Vec<Option<Cut>>, usiz
     let on = |s: &Segment, t: f64| [0, 1, 2].map(|k| s.start[k] + (s.end[k] - s.start[k]) * t);
     let tiny = |(s, &cut): (&Segment, &bool)| cut && s.length <= 2.0 * CUT_CLEARANCE_M;
     let runs = (segs.iter().zip(split).any(tiny)).then(|| StraightRuns::of(segs).run_of);
-    let one_run = |i: usize, j: usize| runs.as_ref().map_or(false, |r| r[i] == r[j]);
+    let one_run = |i: usize, j: usize| runs.as_ref().is_some_and(|r| r[i] == r[j]);
     for (i, s) in segs.iter().enumerate().filter(|&(i, _)| split[i]) {
         let [lo, hi] = bounds[i];
         let near: Vec<(usize, &Segment)> = segs
