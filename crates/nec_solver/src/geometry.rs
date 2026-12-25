@@ -576,9 +576,16 @@ pub enum GeometryError {
         gap: f64,
         band: f64,
     },
-    /// Segments `a` and `b` (`(tag, segment)`) lie along each other for `length`
-    /// metres, closer than their radii: one conductor drawn on top of another
-    /// (FND-250). `duplicate` when the overlap is the whole of the shorter one.
+    /// Ends of segments `a` and `b` (`(tag, segment)`) are `gap` metres apart: not
+    /// joined, and nearer than the solvers tell two points apart (FND-537).
+    IndistinctEnds {
+        a: (u32, u32),
+        b: (u32, u32),
+        gap: f64,
+    },
+    /// Segments `a` and `b` (`(tag, segment)`) are on straight wires that lie along each
+    /// other for `length` metres, closer than their radii: one conductor drawn on top of
+    /// another (FND-250). `duplicate` when that is the whole of the shorter wire.
     OverlappingSegments {
         a: (u32, u32),
         b: (u32, u32),
@@ -690,6 +697,18 @@ impl std::fmt::Display for GeometryError {
                  apart",
                 a.1, a.0, b.1, b.0
             ),
+            GeometryError::IndistinctEnds { a, b, gap } => write!(
+                f,
+                "segment {} of tag {} and segment {} of tag {} have ends {gap:.3e} m apart: \
+                 further than NEC joins ends of segments this short (a thousandth of their \
+                 length) and nearer than fnec tells two points apart ({:.0e} m), so it would \
+                 solve them as joined. Use fewer, longer segments there",
+                a.1,
+                a.0,
+                b.1,
+                b.0,
+                crate::hallen_session::JUNCTION_TOL_M
+            ),
             GeometryError::OverlappingSegments {
                 a,
                 b,
@@ -697,14 +716,15 @@ impl std::fmt::Display for GeometryError {
                 duplicate,
             } => {
                 let remedy = if *duplicate {
-                    "remove the duplicate"
+                    "remove the duplicate, or the short wire that lies wholly inside the other"
                 } else {
                     "end the second wire where the first ends, or split the first at that point"
                 };
                 write!(
                     f,
-                    "segments overlap: segment {} of tag {} and segment {} of tag {} lie along \
-                     each other for {length:.3e} m, closer than their radii — one conductor drawn \
+                    "segments overlap: segment {} of tag {} and segment {} of tag {} are on straight \
+                     wires that lie along each other for {length:.3e} m and never leave each \
+                     other's radii there — one conductor drawn \
                      on top of another, which no solver separates (nec2c answered such a deck \
                      650 + j1453 Ω where the antenna meant reads 203.8 + j383.2); {remedy}. A GR, \
                      GX or GM that copies a wire onto itself or onto the axis is the usual cause",
@@ -1801,6 +1821,9 @@ fn build_unnumbered(deck: &NecDeck, tapers_apart: bool) -> Result<Vec<Segment>, 
     if let Some(e) = overlapping_segments(&segments) {
         return Err(e);
     }
+    if let Some(e) = indistinct_ends(&segments) {
+        return Err(e);
+    }
     Ok(segments)
 }
 
@@ -1817,19 +1840,29 @@ fn build_unnumbered(deck: &NecDeck, tapers_apart: bool) -> Result<Vec<Segment>, 
 ///
 /// Judged in the wires' own scale, not in metres (FND-243, FND-246): `b`'s ends are
 /// projected onto `a`'s axis, and where they overlap `a` by more than 1e-6 of the
-/// shorter segment, `b` is within `a.radius + b.radius` of that axis at both ends
-/// of the overlap. A crossing (one point near the axis, the rest far) is
+/// shorter, `b` is within `a.radius + b.radius` of that axis at both ends of the
+/// overlap. Asked of two segments and of the whole [`StraightRuns`] they belong to:
+/// wires joined at an angle θ stay within the radii for (the radius sum) / sin θ, which
+/// holds whole segments once they are short, and segments alone refused every such joint
+/// on a fine enough mesh (FND-537). The runs are the wires as drawn, so the answer does
+/// not depend on the mesh. A crossing (one point near the axis, the rest far) is
 /// `validate::segment_intersection_error`'s; a T onto an interior and the adjacent
 /// segments of a wire meet at a point, overlap 0. Wires whose surfaces touch
 /// (axes two radii apart) are not refused: a thin-wire validity question.
 fn overlapping_segments(segs: &[Segment]) -> Option<GeometryError> {
+    let on_top = |a: &Segment, b: &Segment| {
+        let reach = a.radius + b.radius;
+        overlap_along(a, b).filter(|o| o.off_lo < reach && o.off_hi < reach)
+    };
+    let mut runs: Option<StraightRuns> = None;
     for (i, a) in segs.iter().enumerate() {
         for (j, b) in segs.iter().enumerate().skip(i + 1) {
-            let Some(o) = overlap_along(a, b) else {
+            if on_top(a, b).is_none() {
                 continue;
-            };
-            let reach = a.radius + b.radius;
-            if o.off_lo < reach && o.off_hi < reach {
+            }
+            let runs = runs.get_or_insert_with(|| StraightRuns::of(segs));
+            let (a, b) = (&runs.runs[runs.run_of[i]], &runs.runs[runs.run_of[j]]);
+            if let Some(o) = on_top(a, b) {
                 return Some(GeometryError::OverlappingSegments {
                     a: nec_name(segs, i),
                     b: nec_name(segs, j),
@@ -1837,6 +1870,104 @@ fn overlapping_segments(segs: &[Segment]) -> Option<GeometryError> {
                     duplicate: o.length >= (1.0 - 1e-6) * a.length.min(b.length),
                 });
             }
+        }
+    }
+    None
+}
+
+/// The straight wires a structure is drawn from, whatever their mesh and cards:
+/// consecutive segments that go on straight at one radius ([`continues_straight`]).
+///
+/// Closing a gap at a joint ([`snap_junctions`]) tilts the one segment beside it by up to
+/// [`NEC_SMIN`]; that segment still belongs to the wire it was drawn on, so a deck segment
+/// that is straight with nothing goes with a straight neighbour of two or more within that
+/// tilt. The chords of a curve have no such neighbour and stay runs of one.
+struct StraightRuns {
+    /// Each run as one segment from its first end to its last.
+    runs: Vec<Segment>,
+    /// The run of each segment.
+    run_of: Vec<usize>,
+}
+
+impl StraightRuns {
+    fn of(segs: &[Segment]) -> Self {
+        let mut on: Vec<bool> = (0..segs.len())
+            .map(|i| i > 0 && continues_straight(&segs[i - 1], &segs[i]))
+            .collect();
+        // Whether only one deck segment, whole or in its thirds, is straight around `i`.
+        let one = |i: usize| {
+            let same = |k: usize| {
+                segs[k].tag == segs[i].tag && segs[k].deck_number() == segs[i].deck_number()
+            };
+            let first = (0..=i).rev().find(|&k| !on[k]).unwrap_or(0);
+            let last = (i + 1..segs.len()).find(|&k| !on[k]).unwrap_or(segs.len()) - 1;
+            same(first) && same(last)
+        };
+        let tilted: Vec<usize> = (1..segs.len())
+            .filter(|&i| {
+                let (a, b) = (&segs[i - 1], &segs[i]);
+                !on[i]
+                    && dist2(a.end, b.start) < MERGE_POS_TOL_M * MERGE_POS_TOL_M
+                    && (a.radius - b.radius).abs() < MERGE_POS_TOL_M
+                    && dir_aligned(a.direction, b.direction, 1.1 * NEC_SMIN)
+                    && one(i - 1) != one(i)
+            })
+            .collect();
+        for i in tilted {
+            on[i] = true;
+        }
+        let mut runs: Vec<Segment> = Vec::new();
+        let mut run_of = Vec::with_capacity(segs.len());
+        for (s, on) in segs.iter().zip(on) {
+            match runs.last_mut() {
+                Some(run) if on => run.end = s.end,
+                _ => runs.push(s.clone()),
+            }
+            run_of.push(runs.len() - 1);
+        }
+        for r in &mut runs {
+            r.rederive_from_ends();
+        }
+        StraightRuns { runs, run_of }
+    }
+}
+
+/// Two segment ends that NEC keeps apart and every solver here would take for one
+/// point: nearer than [`crate::hallen_session::JUNCTION_TOL_M`], an absolute length, yet
+/// outside the join band, a thousandth of a segment (FND-537). Only segments under about
+/// 2 mm can have them, as the first nodes beside an acute joint in tiny pieces do. Asked
+/// across [`StraightRuns`] only: a straight wire in pieces that short is another fault
+/// (FND-543), and is right where they are just under the tolerance. The V of 0.3 mm legs at 5° in 33 pieces read
+/// 0.41 − j1131 Ω in the MPIE against nec2c's 0.27 − j795.
+fn indistinct_ends(segs: &[Segment]) -> Option<GeometryError> {
+    let tol = crate::hallen_session::JUNCTION_TOL_M;
+    // The band is of the L1 distance, up to √3 times the L2 one the solvers compare.
+    let tiny = |s: &Segment| NEC_SMIN * s.length < 3f64.sqrt() * tol;
+    if !segs.iter().any(tiny) {
+        return None;
+    }
+    let runs = StraightRuns::of(segs).run_of;
+    let cell = |p: [f64; 3]| p.map(|x| (x / tol).floor() as i64);
+    let mut seen: std::collections::HashMap<[i64; 3], Vec<(usize, [f64; 3])>> = Default::default();
+    for (i, s) in segs.iter().enumerate() {
+        for p in [s.start, s.end] {
+            let c = cell(p);
+            for k in 0..27 {
+                let near = [c[0] + k % 3 - 1, c[1] + k / 3 % 3 - 1, c[2] + k / 9 - 1];
+                for &(j, q) in seen.get(&near).into_iter().flatten() {
+                    let d = [0, 1, 2].map(|x| p[x] - q[x]);
+                    let band = NEC_SMIN * s.length.min(segs[j].length);
+                    let apart = d.iter().map(|x| x.abs()).sum::<f64>() > band;
+                    if apart && runs[i] != runs[j] && dot(d, d).sqrt() <= tol {
+                        return Some(GeometryError::IndistinctEnds {
+                            a: nec_name(segs, j),
+                            b: nec_name(segs, i),
+                            gap: dot(d, d).sqrt(),
+                        });
+                    }
+                }
+            }
+            seen.entry(c).or_default().push((i, p));
         }
     }
     None
@@ -2071,9 +2202,9 @@ pub fn close_crossing(segs: &[Segment]) -> Option<CloseCrossing> {
 }
 
 /// The conductor, in sums of the two radii, by which two segments may be joined and still
-/// lie nearer than their radii without a word. Straight arms of one radius meeting at a
-/// point need at most 1.4 (2122 random hubs that the overlap rule lets through) and a thick
-/// wire in short pieces 1; an arm that thickens away from the joint up to 3.7 at 30°.
+/// lie nearer than their radii without a word, where their straight wires have no node in
+/// common: a thick bent wire in short pieces needs 1, an arm that thickens away from a
+/// joint (each radius a run of its own) up to 3.7 at 30°.
 const JOINED_NEARBY_RADII: f64 = 4.0;
 
 /// Two segments nearer than their radii that nothing joins there.
@@ -2097,13 +2228,15 @@ pub struct UnjoinedTouch {
 /// meet and nowhere else, so such wires are solved as not connected.
 ///
 /// Whether they are joined is read from the conductor, not from tags or wires (FND-342):
-/// neighbours, a sharp bend and thick wire in short pieces are joined within
-/// [`JOINED_NEARBY_RADII`], the two legs of a hairpin are not. An exact crossing is
+/// two straight wires with a node in common only part from it, so near it they are joined
+/// however acute the angle and fine the mesh (FND-537); otherwise neighbours and thick bent
+/// wire in short pieces are joined within [`JOINED_NEARBY_RADII`], and the two legs of a
+/// hairpin are not. An exact crossing is
 /// `validate::segment_intersection_error`'s.
 pub fn unjoined_touch(segs: &[Segment]) -> Option<UnjoinedTouch> {
     let mut found: Option<UnjoinedTouch> = None;
     let mut count = 0;
-    let mut joints: Option<Joints> = None;
+    let mut joints: Option<(Joints, StraightRuns, Vec<std::collections::HashSet<usize>>)> = None;
     for (i, a) in segs.iter().enumerate() {
         for (j, b) in segs.iter().enumerate().skip(i + 1) {
             let radii = a.radius + b.radius;
@@ -2118,7 +2251,18 @@ pub fn unjoined_touch(segs: &[Segment]) -> Option<UnjoinedTouch> {
             if gap >= radii || crate::validate::is_exact_crossing(gap, s, t) {
                 continue;
             }
-            let joints = joints.get_or_insert_with(|| Joints::of(segs));
+            let (joints, runs, nodes) = joints.get_or_insert_with(|| {
+                let (joints, runs) = (Joints::of(segs), StraightRuns::of(segs));
+                let mut nodes = vec![std::collections::HashSet::new(); runs.runs.len()];
+                for (ends, &r) in joints.ends.iter().zip(&runs.run_of) {
+                    nodes[r].extend(ends);
+                }
+                (joints, runs, nodes)
+            });
+            let (a_nodes, b_nodes) = (&nodes[runs.run_of[i]], &nodes[runs.run_of[j]]);
+            if !a_nodes.is_disjoint(b_nodes) {
+                continue;
+            }
             if joints.within(segs, (i, s), (j, t), JOINED_NEARBY_RADII * radii) {
                 continue;
             }
@@ -2145,6 +2289,31 @@ pub fn unjoined_touch(segs: &[Segment]) -> Option<UnjoinedTouch> {
         others: count - 1,
         ..f
     })
+}
+
+/// The straight wire, of another run than segment `i`'s own, inside whose metal that
+/// segment's middle lies, and how far from its axis: the run's first segment as `(tag,
+/// segment number)`, the distance and the run's radius, metres (FND-540).
+pub(crate) fn inside_other_wire(segs: &[Segment], i: usize) -> Option<((u32, u32), f64, f64)> {
+    let StraightRuns { runs, run_of } = StraightRuns::of(segs);
+    let p = segs[i].midpoint;
+    let inside = |(r, w): (usize, &Segment)| {
+        let d = [0, 1, 2].map(|x| p[x] - w.start[x]);
+        let along = dot(d, w.direction);
+        let off = [0, 1, 2].map(|x| d[x] - along * w.direction[x]);
+        let depth = dot(off, off).sqrt();
+        // The end planes count, so a square corner reads the same from either side.
+        let beside = along >= -1e-6 * w.length && along <= (1.0 + 1e-6) * w.length;
+        (r != run_of[i] && beside && depth < w.radius).then(|| {
+            let first = &segs[run_of
+                .iter()
+                .position(|&q| q == r)
+                .expect("a run's segment")];
+            ((first.tag, first.deck_number()), depth, w.radius)
+        })
+    };
+    let found = runs.iter().enumerate().filter_map(inside);
+    found.min_by(|a, b| (a.1 / a.2).total_cmp(&(b.1 / b.2)))
 }
 
 /// Which segment ends meet: the joint of each segment's start and end, and the segments
@@ -4794,6 +4963,135 @@ mod tests {
                 && msg.contains("end the second wire where the first ends"),
             "{msg}"
         );
+    }
+
+    /// FND-537: whether wires overlap is a fact of the wires, not of their mesh.
+    #[test]
+    fn an_overlap_is_judged_alike_at_every_mesh() {
+        let polar = |l: f64, deg: f64| (l * deg.to_radians().cos(), l * deg.to_radians().sin());
+        // `gap`: a joint drawn a little open, which closing tilts the first segment.
+        let vee = |deg: f64, r: f64, n: u32, gap: f64| {
+            let (x, z) = polar(2.5, deg);
+            format!("GW 1 {n} 0 0 0 2.5 0 0 {r}\nGW 2 {n} 0 {gap} 0 {x} 0 {z} {r}\n")
+        };
+        let mut cases: Vec<(String, String, bool)> = Vec::new();
+        for (deg, r, on_top) in [
+            (60.0, 0.0125, false),
+            (10.0, 0.001, false),
+            (1.5, 0.0125, false),
+            (0.5, 0.001, false),
+            // The legs end 22 mm apart, their axes nearer than two radii all the way.
+            (0.5, 0.0125, true),
+        ] {
+            for n in [11, 101, 297] {
+                for gap in [0.0, 5e-6] {
+                    let what = format!("V, {deg} deg, radius {r}, {n} pieces, gap {gap}");
+                    cases.push((what, vee(deg, r, n, gap), on_top));
+                }
+            }
+        }
+        for n in [10, 100, 400] {
+            let guy = format!("GW 1 {n} 0 0 0 0 0 10 .05\nGW 2 {n} 0 0 10 2.5 0 5.67 .001\n");
+            cases.push((format!("a guy from a fat mast, {n}"), guy, false));
+        }
+        for n in [21, 189, 567] {
+            let ((a, b), (c, d)) = (polar(1.03, 5.0), polar(1.31, 5.0));
+            let x = format!(
+                "GW 1 {n} -2.5 0 0 2.5 0 0 .001\n\
+                 GW 2 {} {} {} .001 {} {d} .001 .001\n",
+                n / 2,
+                0.7 - a,
+                -b,
+                0.7 + c
+            );
+            cases.push((format!("an unjoined crossing at 5 deg, {n}"), x, false));
+        }
+        // One straight wire in fifty cards is one straight wire.
+        let cards: String = (0..50)
+            .map(|k| {
+                let x = 0.01 * f64::from(k);
+                format!("GW 1 1 {x:.2} 0 0 {:.2} 0 0 .001\n", x + 0.01)
+            })
+            .collect();
+        let (x, z) = polar(0.5, 3.0);
+        let leg = format!("{cards}GW 2 50 0 0 0 {x} 0 {z} .001\n");
+        cases.push(("a leg at 3 deg from fifty cards".into(), leg, false));
+        for n in [1, 3, 12] {
+            let stub = format!("GW 1 20 0 0 0 0 0 10 .05\nGW 2 {n} 0 0 10 .015 0 9.974 .001\n");
+            cases.push((format!("a stub inside a mast, {n}"), stub, true));
+        }
+        for (what, cards, on_top) in cases {
+            let deck = parsed(&format!(
+                "CE\n{cards}GE 0\nEX 0 1 5 0 1 0\nFR 0 1 0 0 28.4 0\nEN\n"
+            ));
+            for built in [build_geometry(&deck), build_deck_geometry(&deck)] {
+                match built {
+                    Ok(_) => assert!(!on_top, "{what}: solved"),
+                    Err(GeometryError::OverlappingSegments { .. }) => {
+                        assert!(on_top, "{what}: refused")
+                    }
+                    Err(e) => panic!("{what}: {e}"),
+                }
+            }
+        }
+    }
+
+    /// FND-537: a curve drawn twice with two meshes, whose chords are not parallel, is
+    /// still one conductor drawn twice.
+    #[test]
+    fn a_curve_drawn_twice_is_refused_whatever_the_two_meshes() {
+        for (first, second) in [
+            ("GA 1 20 .5 0 180 .01", "GA 2 40 .5 0 180 .01"),
+            ("GA 1 20 .5 0 180 .03", "GA 2 30 .5 0 180 .03"),
+            (
+                "GH 1 40 .2 .6 .3 .3 .3 .3 .01",
+                "GH 2 60 .2 .6 .3 .3 .3 .3 .01",
+            ),
+        ] {
+            let deck = parsed(&format!(
+                "CE\n{first}\n{second}\nGE 0\nEX 0 1 5 0 1 0\nFR 0 1 0 0 28.4 0\nEN\n"
+            ));
+            let built = build_deck_geometry(&deck);
+            assert!(
+                matches!(built, Err(GeometryError::OverlappingSegments { .. })),
+                "{first} / {second}: {built:?}"
+            );
+        }
+    }
+
+    /// FND-537: two nodes that are not joined and that the solvers would take for one are
+    /// refused by name; the same antenna a hundred times larger, and a joint, are not.
+    #[test]
+    fn ends_too_near_to_tell_apart_are_refused_by_name() {
+        let vee = |scale: f64, n: u32| {
+            let l = 3e-4 * scale;
+            let (s, c) = 5.0_f64.to_radians().sin_cos();
+            parsed(&format!(
+                "CE\nGW 1 {n} 0 0 0 {l:e} 0 0 {:e}\nGW 2 {n} 0 0 0 {:e} 0 {:e} {:e}\n\
+                 GE 0\nEX 0 1 2 0 1 0\nFR 0 1 0 0 28.4 0\nEN\n",
+                1e-6 * scale,
+                l * c,
+                l * s,
+                1e-6 * scale
+            ))
+        };
+        for built in [
+            build_geometry(&vee(1.0, 33)),
+            build_deck_geometry(&vee(1.0, 33)),
+        ] {
+            let msg = built.unwrap_err().to_string();
+            assert!(
+                msg.contains("segment 1 of tag 1 and segment 1 of tag 2 have ends 7.931e-7 m"),
+                "{msg}"
+            );
+        }
+        for (scale, n) in [(100.0, 33), (1.0, 11)] {
+            assert!(build_deck_geometry(&vee(scale, n)).is_ok(), "{scale} {n}");
+        }
+        // A straight wire in pieces under the tolerance is one path, not two wires' ends.
+        let wire =
+            "CE\nGW 1 11 0 0 0 5e-6 0 0 1e-8\nGE 0\nEX 0 1 6 0 1 0\nFR 0 1 0 0 2.8e7 0\nEN\n";
+        assert!(build_deck_geometry(&parsed(wire)).is_ok());
     }
 
     #[test]

@@ -66,6 +66,64 @@ pub fn unjoined_touch_warning(segs: &[Segment]) -> Option<String> {
     ))
 }
 
+/// A feedpoint, a network port or a load on one segment whose middle is inside the metal
+/// of another wire, as beside an acute joint cut fine or on a thin wire's first piece off a
+/// thick mast (FND-540). Where in there the gap acts is nothing a thin-wire model knows, and
+/// the solvers part: with the middle within half that wire's radius of its axis by up to
+/// eight times (400 joints of 3 to 90°), nearer its surface by 15 % at most.
+pub fn buried_drive_warning(deck: &NecDeck, segs: &[Segment]) -> Option<String> {
+    let mut on: Vec<(&str, usize)> = driven_feeds(deck, segs)
+        .iter()
+        .map(|d| ("the feedpoint", d.idx))
+        .collect();
+    let ports = crate::network::port_segments(deck, segs).unwrap_or_default();
+    on.extend(
+        ports
+            .iter()
+            .flat_map(|c| [c.seg_a, c.seg_b])
+            .map(|i| ("the network port", i)),
+    );
+    for card in &deck.cards {
+        let nec_model::card::Card::Ld(ld) = card else {
+            continue;
+        };
+        // A load on one segment is a component; over a stretch of wire it is the wire's own.
+        let mut at = (0..segs.len()).filter(|&i| crate::loads::segment_matches(ld, segs, i));
+        if let (true, Some(i), None) = (ld.load_type != 5, at.next(), at.next()) {
+            on.push(("the load", i));
+        }
+    }
+    let mut named: Vec<usize> = Vec::new();
+    let mut first: Option<String> = None;
+    for (what, i) in on {
+        if named.contains(&i) {
+            continue;
+        }
+        let Some(((tag, seg), depth, radius)) = crate::geometry::inside_other_wire(segs, i) else {
+            continue;
+        };
+        named.push(i);
+        let s = &segs[i];
+        first.get_or_insert_with(|| {
+            format!(
+                "{what} on tag {} segment {} lies inside another wire: the segment's middle is \
+                 {depth:.3e} m from the axis of the straight wire that starts at tag {tag} \
+                 segment {seg}, whose radius is {radius:.3e} m. No thin-wire solver can say what \
+                 a gap or component does in there, and the solvers here can differ several \
+                 times over; put it on a segment outside that wire, or use longer segments \
+                 (FND-540)",
+                s.tag,
+                s.deck_number()
+            )
+        });
+    }
+    first.map(|w| match named.len() - 1 {
+        0 => w,
+        1 => w + "; 1 other segment with a feed, port or load lies so",
+        n => format!("{w}; {n} other segments with a feed, port or load lie so"),
+    })
+}
+
 /// Parallel wires, or a level wire over perfect ground, so close that the current
 /// crowds to the facing sides (FND-274, FND-516), which no solver here models
 /// ([`crate::geometry::CROWDING_RADII`]). A caveat, not a refusal: the deck is legal,
@@ -190,6 +248,7 @@ pub fn solver_neutral_warnings(
         segs,
         &crate::geometry::ground_model_from_deck(deck),
     ));
+    out.extend(buried_drive_warning(deck, segs));
     out.extend(overridden_source_warnings(deck, segs));
     out.extend(coarse_mesh_warning(deck, frequencies));
     out
@@ -5359,6 +5418,89 @@ mod tests {
         }
     }
 
+    /// FND-540: a feed, port or lumped load whose segment is inside another wire is named.
+    #[test]
+    fn a_feed_or_load_inside_another_wire_is_named() {
+        let line = |cards: &str| {
+            let (deck, segs) = deck_and_segs(&format!("CE\n{cards}FR 0 1 0 0 28.4 0\nEN\n"));
+            let all = solver_neutral_warnings(&deck, &segs, RunFrequencies::Deck);
+            let mut lines = all.into_iter().filter(|w| w.contains("FND-540"));
+            let line = lines.next();
+            assert_eq!(lines.next(), None, "said once");
+            line
+        };
+        let (s, c) = 3.0_f64.to_radians().sin_cos();
+        let vee = format!(
+            "GW 1 99 0 0 0 2.5 0 0 .0125\nGW 2 99 0 0 0 {} 0 {} .0125\nGE 0\n",
+            2.5 * c,
+            2.5 * s
+        );
+        let off = "GW 1 20 0 0 0 0 0 10 .05\nGW 2 100 0 0 10 2.5 0 10 .001\nGE 0\n";
+        let step = "GW 1 20 0 0 0 0 0 10 .05\nGW 2 100 0 0 10 0 0 12.5 .001\nGE 0\n";
+        let elbow = "GW 1 100 0 0 0 0 0 2 .05\nGW 2 100 0 0 2 2 0 2 .05\nGE 0\n";
+        let feed = |t: u32, k: u32| format!("EX 0 {t} {k} 0 1 0\n");
+        let far = feed(1, 50);
+        for (what, cards, want) in [
+            ("the feed beside the joint", vee.clone() + &feed(1, 1), true),
+            ("a feed outside", vee.clone() + &feed(1, 21), false),
+            ("the last inside", vee.clone() + &feed(1, 9), true),
+            ("the first outside", vee.clone() + &feed(1, 10), false),
+            ("a load", format!("{vee}LD 4 2 1 1 50 0\n{far}"), true),
+            (
+                "a load outside",
+                format!("{vee}LD 4 2 30 30 50 0\n{far}"),
+                false,
+            ),
+            (
+                "the wire's own loss",
+                format!("{vee}LD 5 0 0 0 5.8E7\n{far}"),
+                false,
+            ),
+            (
+                "the loss of one segment",
+                format!("{vee}LD 5 2 1 1 5.8E7\n{far}"),
+                false,
+            ),
+            (
+                "a loss over a stretch",
+                format!("{vee}LD 2 2 1 40 5 0 0\n{far}"),
+                false,
+            ),
+            (
+                "a network port",
+                format!("{vee}{far}TL 1 50 2 1 50 1 0 0 0 0\n"),
+                true,
+            ),
+            (
+                "a thin wire square off a mast",
+                off.to_owned() + &feed(2, 1),
+                true,
+            ),
+            ("the same, clear of it", off.to_owned() + &feed(2, 3), false),
+            // Its own wire, thicker or not, is no other wire; nor is one it goes on from.
+            (
+                "a radius step in line",
+                step.to_owned() + &feed(2, 1),
+                false,
+            ),
+            (
+                "a fat wire in short pieces",
+                elbow.to_owned() + &feed(1, 50),
+                false,
+            ),
+            ("beside its elbow", elbow.to_owned() + &feed(1, 100), true),
+        ] {
+            assert_eq!(line(&cards).is_some(), want, "{what}");
+        }
+        let both = line(&format!("{vee}LD 4 2 1 1 50 0\n{}", feed(1, 2))).unwrap();
+        assert!(
+            both.contains("the feedpoint on tag 1 segment 2 lies inside another wire"),
+            "{both}"
+        );
+        assert!(both.contains("starts at tag 2 segment 1,"), "{both}");
+        assert!(both.ends_with("; 1 other segment with a feed, port or load lies so"));
+    }
+
     /// FND-534: conductors joined close by are nearer than their radii as a matter of
     /// course and carry no such line.
     #[test]
@@ -5397,6 +5539,35 @@ mod tests {
         quiet.push((
             "120 radials".into(),
             format!("GW 1 10 0 0 0 0 0 5 .001\n{radials}"),
+        ));
+        // However acute the joint and fine the mesh (FND-537), drawn exactly or a little open.
+        let arm = |tag: u32, n: u32, deg: f64, gap: f64, r: f64| {
+            let (s, c) = deg.to_radians().sin_cos();
+            format!("GW {tag} {n} 0 {gap} 0 {} 0 {} {r}\n", 2.5 * c, 2.5 * s)
+        };
+        for gap in [0.0, 5e-6] {
+            for (deg, r) in [(20.0, 0.0125), (3.0, 0.0125), (1.0, 0.001)] {
+                let vee = arm(1, 297, 0.0, 0.0, r) + &arm(2, 297, deg, gap, r);
+                quiet.push((format!("a V of {deg} deg, gap {gap}"), vee));
+            }
+            let fan: String = (0..6)
+                .map(|k| {
+                    arm(
+                        k + 1,
+                        300,
+                        5.0 * f64::from(k),
+                        gap * f64::from(k % 2),
+                        0.002,
+                    )
+                })
+                .collect();
+            quiet.push((format!("a fan, gap {gap}"), fan));
+        }
+        quiet.push((
+            "an acute triangle".into(),
+            "GW 1 300 0 0 0 2.5 0 0 .002\nGW 2 26 2.5 0 0 2.49 0 .218 .002\n\
+             GW 3 300 2.49 0 .218 0 0 0 .002\n"
+                .into(),
         ));
         for (what, cards) in quiet {
             assert_eq!(touch_line(&cards), None, "{what}");

@@ -880,6 +880,19 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **Wires joined at an acute angle are solved however finely they are cut** (FND-537, #835).
+  They were refused as "one conductor drawn on top of another" once their segments were
+  shorter than about the sum of the radii over the sine of the angle: a 1 mm guy at 30° from
+  the top of a 50 mm radius mast in 100 pieces, for example. The check now compares whole
+  straight wires, so its answer no longer depends on the mesh. Duplicates and wires laid
+  along each other are refused as before. No result that was given before changes.
+  - Unjoined wires that cross at a small angle, or part from each other, are solved at every
+    mesh, with the warning below.
+  - Segment ends under 1 µm apart that are not joined are refused by name (only in antennas
+    a few millimetres long or smaller); they were refused for a wrong reason or solved as joined.
+- **A feed or load inside another wire is named** (FND-540, #835). On a segment whose middle
+  lies inside the metal of another wire, as beside an acute joint cut fine, the solvers differ
+  several times over and nothing said so. Every solver and frontend now prints one line.
 - **Wires that touch without being joined are named** (FND-534, #834). A wire drawn through
   another a fraction of a millimetre off, or ending on the middle of another's segment, is
   solved as not connected, as in NEC-2, and nothing said so: a dipole crossed by such a wire
