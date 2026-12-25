@@ -5118,7 +5118,7 @@ mod tests {
                 match built {
                     Ok(_) => assert!(!on_top, "{what}: solved"),
                     Err(GeometryError::OverlappingSegments { .. }) => {
-                        assert!(on_top, "{what}: refused")
+                        assert!(on_top, "{what}: refused");
                     }
                     Err(e) => panic!("{what}: {e}"),
                 }
