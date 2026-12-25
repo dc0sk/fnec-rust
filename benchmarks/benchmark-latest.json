@@ -1,14 +1,14 @@
 {
   "schema_version": "1",
-  "generated_at": "2026-12-25T16:19:26Z",
-  "git_sha": "bdc35e9",
+  "generated_at": "2026-12-25T17:15:22Z",
+  "git_sha": "0c1952b",
   "runner_nproc": 4,
   "runs": [
     {
       "deck": "dipole-freesp-51seg",
       "solver": "hallen",
       "exec_mode": "cpu-single",
-      "elapsed_ms": 5
+      "elapsed_ms": 6
     },
     {
       "deck": "dipole-freesp-51seg",
@@ -44,13 +44,13 @@
       "deck": "dipole-freesp-51seg",
       "solver": "hallen",
       "exec_mode": "gpu",
-      "elapsed_ms": 9
+      "elapsed_ms": 22
     },
     {
       "deck": "dipole-freesp-51seg",
       "solver": "hallen",
       "exec_mode": "gpu",
-      "elapsed_ms": 7
+      "elapsed_ms": 6
     },
     {
       "deck": "dipole-freesp-51seg",
@@ -80,25 +80,19 @@
       "deck": "dipole-freesp-51seg",
       "solver": "pulse",
       "exec_mode": "cpu-multi",
+      "elapsed_ms": 5
+    },
+    {
+      "deck": "dipole-freesp-51seg",
+      "solver": "pulse",
+      "exec_mode": "cpu-multi",
       "elapsed_ms": 6
     },
     {
       "deck": "dipole-freesp-51seg",
       "solver": "pulse",
       "exec_mode": "cpu-multi",
-      "elapsed_ms": 5
-    },
-    {
-      "deck": "dipole-freesp-51seg",
-      "solver": "pulse",
-      "exec_mode": "cpu-multi",
-      "elapsed_ms": 5
-    },
-    {
-      "deck": "dipole-freesp-51seg",
-      "solver": "pulse",
-      "exec_mode": "gpu",
-      "elapsed_ms": 5
+      "elapsed_ms": 6
     },
     {
       "deck": "dipole-freesp-51seg",
@@ -110,6 +104,12 @@
       "deck": "dipole-freesp-51seg",
       "solver": "pulse",
       "exec_mode": "gpu",
+      "elapsed_ms": 5
+    },
+    {
+      "deck": "dipole-freesp-51seg",
+      "solver": "pulse",
+      "exec_mode": "gpu",
       "elapsed_ms": 6
     },
     {
@@ -194,7 +194,7 @@
       "deck": "dipole-ground-51seg",
       "solver": "pulse",
       "exec_mode": "cpu-multi",
-      "elapsed_ms": 5
+      "elapsed_ms": 6
     },
     {
       "deck": "dipole-ground-51seg",
@@ -229,7 +229,7 @@
       "n_runs": 3,
       "avg_ms": 5,
       "min_ms": 5,
-      "max_ms": 5
+      "max_ms": 6
     },
     {
       "deck": "dipole-freesp-51seg",
@@ -245,9 +245,9 @@
       "solver": "hallen",
       "exec_mode": "gpu",
       "n_runs": 3,
-      "avg_ms": 7,
+      "avg_ms": 11,
       "min_ms": 6,
-      "max_ms": 9
+      "max_ms": 22
     },
     {
       "deck": "dipole-freesp-51seg",
@@ -319,7 +319,7 @@
       "n_runs": 3,
       "avg_ms": 5,
       "min_ms": 5,
-      "max_ms": 5
+      "max_ms": 6
     },
     {
       "deck": "dipole-ground-51seg",
