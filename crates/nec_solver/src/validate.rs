@@ -66,6 +66,60 @@ pub fn unjoined_touch_warning(segs: &[Segment]) -> Option<String> {
     ))
 }
 
+/// A wire end above an active ground, nearer to it than its radius and not joined to it
+/// (FND-539), as in NEC-2, which joins an end to the ground within a thousandth of its
+/// segment. Nothing jumps at the radius; it tells an end meant to stand on the ground from
+/// one meant to hang over it. A vertical of 2.5 m, 1 mm radius, fed at a third of its
+/// height over `GN 1` reads 52.81 + j29.66 Ω standing on it and 25.00 − j719.42 with its
+/// base half a millimetre up. The remedy is what the program then does: a contact needs
+/// `GE 1`, perfect ground and a Hallén solver.
+pub fn low_end_warning(deck: &NecDeck, segs: &[Segment], ground: &GroundModel) -> Option<String> {
+    if matches!(ground, GroundModel::FreeSpace) {
+        return None;
+    }
+    let low = crate::geometry::low_ends(segs);
+    let height = |i: usize| segs[i].start[2].min(segs[i].end[2]);
+    let first = *low
+        .iter()
+        .min_by(|&&i, &&j| (height(i) / segs[i].radius).total_cmp(&(height(j) / segs[j].radius)))?;
+    let s = &segs[first];
+    let name = |i: usize| (segs[i].tag, segs[i].deck_number());
+    let others: std::collections::BTreeSet<_> = low.iter().map(|&i| name(i)).collect();
+    let others = match others.len() - 1 {
+        0 => String::new(),
+        1 => "; 1 other segment is as low".into(),
+        n => format!("; {n} other segments are as low"),
+    };
+    let ((tag, seg), h, r) = (name(first), height(first), s.radius);
+    let level = s.start[2].max(s.end[2]) < r && s.direction[2].abs() < 0.5;
+    let what = if level { "lies" } else { "ends" };
+    let raise = format!("raise it more than {r:.3e} m above the plane");
+    let remedy = if level {
+        format!("A wire cannot be solved in the plane itself: {raise}")
+    } else if !matches!(ground, GroundModel::PerfectConductor) {
+        format!(
+            "A wire joined to a finite ground is refused here: {raise}, or use `GN 1` with the \
+             ground's loss as a load at the base"
+        )
+    } else {
+        let ge = crate::geometry::ge_flag(deck);
+        let stand = match ge {
+            1 => "put that end at z = 0".to_string(),
+            _ => format!("put that end at z = 0 and set `GE 1` (it is {ge})"),
+        };
+        format!(
+            "If it should stand on the ground, {stand}, which the Hallén solvers take and \
+             `--solver mpie` does not; if not, {raise}"
+        )
+    };
+    Some(format!(
+        "tag {tag} segment {seg} {what} {h:.3e} m above the ground plane, less than its radius \
+         ({r:.3e} m), and is solved as not connected to it: as in NEC-2, only an end within a \
+         thousandth of its segment ({:.3e} m) is on the ground. {remedy} (FND-539){others}",
+        crate::geometry::NEC_SMIN * s.whole_length()
+    ))
+}
+
 /// A feedpoint, a network port or a lumped load on a segment that shares its metal with
 /// another wire or an image, as beside a joint of a few degrees cut fine or on a thin wire's
 /// first piece off a thick mast (FND-540). Where in there the gap acts is nothing a
@@ -101,7 +155,13 @@ pub fn buried_drive_warning(deck: &NecDeck, segs: &[Segment]) -> Option<String> 
         GroundModel::PerfectConductor
     );
     let at: Vec<usize> = on.iter().map(|&(_, i)| i).collect();
-    let shared = crate::geometry::shared_metal(segs, pec, &at);
+    // A wire end named by `low_end_warning` lies on its image as a matter of course.
+    let low = if pec {
+        crate::geometry::low_ends(segs)
+    } else {
+        Vec::new()
+    };
+    let shared = crate::geometry::shared_metal(segs, |i| pec && !low.contains(&i), &at);
     let mut found = on.iter().zip(shared).filter_map(|(o, m)| Some((o, m?)));
     let (&(what, i), m) = found.next()?;
     let others = match found.count() {
@@ -135,11 +195,23 @@ pub fn buried_drive_warning(deck: &NecDeck, segs: &[Segment]) -> Option<String> 
 /// solver and frontend.
 pub fn current_crowding_warning(segs: &[Segment], ground: &GroundModel) -> Option<String> {
     let pec = matches!(ground, GroundModel::PerfectConductor);
-    let p = crate::geometry::close_parallel_segments(
-        segs,
-        pec,
-        crate::geometry::CloseParallel::crowds,
-    )?;
+    let crowded = |segs: &[Segment], image: bool| {
+        crate::geometry::close_parallel_segments(
+            segs,
+            image,
+            crate::geometry::CloseParallel::crowds,
+        )
+    };
+    // Beside its image, a wire named by `low_end_warning` has had its line.
+    let p = crowded(segs, false).or_else(|| {
+        let low = if pec {
+            crate::geometry::low_ends(segs)
+        } else {
+            return None;
+        };
+        let rest = segs.iter().enumerate().filter(|(i, _)| !low.contains(i));
+        crowded(&rest.map(|(_, s)| s.clone()).collect::<Vec<_>>(), true)
+    })?;
     Some(format!(
         "{}, {:.1} times the sum of their radii: opposite currents crowd to the facing sides \
          of wires this close, which no solver here models; the reactance of such a line reads \
@@ -249,6 +321,11 @@ pub fn solver_neutral_warnings(
         RunFrequencies::Given { .. } => Vec::new(),
     };
     out.extend(solver_neutral_geometry_warnings(
+        segs,
+        &crate::geometry::ground_model_from_deck(deck),
+    ));
+    out.extend(low_end_warning(
+        deck,
         segs,
         &crate::geometry::ground_model_from_deck(deck),
     ));
@@ -2961,11 +3038,7 @@ pub fn ground_contact_topology_error(
     // free end, so it is split into thirds here (FND-227), and a third's own
     // length would narrow the band threefold — a base 0.1 mm up on a 0.126 m
     // segment slipped through and solved 29.24 - j5500 ohm.
-    let deck_len = |s: &Segment| match s.part {
-        crate::geometry::SegmentPart::Whole => s.length,
-        _ => 3.0 * s.length,
-    };
-    let on = |z: f64, s: &Segment| crate::geometry::on_ground_plane(z, deck_len(s));
+    let on = |z: f64, s: &Segment| crate::geometry::on_ground_plane(z, s.whole_length());
     let s = segs.iter().find(|s| on(s.start[2], s) || on(s.end[2], s))?;
     let seg = match s.part {
         crate::geometry::SegmentPart::Flank { parent } => parent,
@@ -5420,6 +5493,145 @@ mod tests {
             assert_eq!(said.len(), 1, "{said:?}");
             assert!(said[0].contains(word), "{said:?}");
         }
+    }
+
+    fn neutral_lines(cards: &str) -> Vec<String> {
+        let (deck, segs) = deck_and_segs(&format!("CE\n{cards}FR 0 1 0 0 29.9 0\nEN\n"));
+        solver_neutral_warnings(&deck, &segs, RunFrequencies::Deck)
+    }
+
+    fn low_line(cards: &str) -> Option<String> {
+        let all = neutral_lines(cards);
+        let mut lines = all.into_iter().filter(|w| w.contains("FND-539"));
+        let line = lines.next();
+        assert_eq!(lines.next(), None, "said once");
+        line
+    }
+
+    /// FND-539: an end over a ground, nearer than its radius and not joined to it.
+    #[test]
+    fn a_wire_end_just_above_the_ground_is_named() {
+        let up = |h: f64, tail: &str| {
+            format!(
+                "GW 1 21 0 0 {h} 0 0 {} .001\n{tail}\nEX 0 1 8 0 1 0\n",
+                h + 2.5
+            )
+        };
+        const PEC: &str = "GE 1\nGN 1";
+        // The contact band is 0.119 mm: a thousandth of the deck's segment, not of the
+        // third that a free end is solved in.
+        for (h, want) in [
+            (0.0, false),
+            (1e-4, false),
+            (1.3e-4, true),
+            (5e-4, true),
+            (0.001, false),
+            (0.002, false),
+        ] {
+            assert_eq!(low_line(&up(h, PEC)).is_some(), want, "{h}");
+        }
+        let line = low_line(&up(5e-4, PEC)).unwrap();
+        for part in [
+            "tag 1 segment 1 ends 5.000e-4 m above the ground plane",
+            "less than its radius (1.000e-3 m)",
+            "(1.190e-4 m) is on the ground",
+            "put that end at z = 0, which the Hallén solvers take",
+            "raise it more than 1.000e-3 m",
+        ] {
+            assert!(line.contains(part), "{part}: {line}");
+        }
+        for ge in [0, -1] {
+            let line = low_line(&up(5e-4, &format!("GE {ge}\nGN 1"))).unwrap();
+            assert!(line.contains(&format!("set `GE 1` (it is {ge})")), "{line}");
+        }
+        for gn in ["GN 0 0 0 0 13 .005", "GN 2 0 0 0 13 .005"] {
+            let line = low_line(&up(5e-4, &format!("GE 1\n{gn}"))).unwrap();
+            assert!(
+                line.contains("finite ground is refused here") && !line.contains("z = 0"),
+                "{line}"
+            );
+        }
+        assert_eq!(low_line(&up(5e-4, "GE 0")), None, "no ground");
+
+        // Two wires joined half a millimetre up, and the same corner on the plane.
+        let corner = |h: f64| {
+            format!(
+                "GW 1 21 0 0 {h} 0 0 2.5 .001\nGW 2 21 0 0 {h} 1.5 0 1.5 .001\n{PEC}\nEX 0 1 8 0 1 0\n"
+            )
+        };
+        let line = low_line(&corner(5e-4)).unwrap();
+        assert!(line.ends_with("; 1 other segment is as low"), "{line}");
+        assert_eq!(low_line(&corner(0.0)), None);
+        // Drawn downward: the low end is the wire's last.
+        let down = format!("GW 1 21 0 0 2.5 0 0 5e-4 .001\n{PEC}\nEX 0 1 8 0 1 0\n");
+        let line = low_line(&down).unwrap();
+        assert!(line.starts_with("tag 1 segment 21 ends"), "{line}");
+        // Joined to the ground, but only by way of the top: its far end hangs low.
+        let hoop = format!(
+            "GW 1 21 0 0 0 0 0 2 .001\nGW 2 21 0 0 2 1 0 2 .001\n\
+             GW 3 21 1 0 2 1 0 5e-4 .001\n{PEC}\nEX 0 1 8 0 1 0\n"
+        );
+        let line = low_line(&hoop).unwrap();
+        assert!(line.starts_with("tag 3 segment 21 ends"), "{line}");
+        // The lowest in its own radii comes first, whatever the order of the cards.
+        let two = format!(
+            "GW 1 21 0 0 .0009 0 0 2.5 .001\nGW 2 21 1 0 .002 1 0 2.5 .01\n{PEC}\nEX 0 1 8 0 1 0\n"
+        );
+        let line = low_line(&two).unwrap();
+        assert!(line.starts_with("tag 2 segment 1 ends"), "{line}");
+    }
+
+    /// FND-539: a conductor that leaves a contact and stays low for a while is joined to
+    /// the ground, at every mesh and written in any number of cards.
+    #[test]
+    fn a_wire_that_rises_slowly_from_the_ground_is_not_named_as_low() {
+        const TAIL: &str = "GE 1\nGN 1\nEX 0 1 8 0 1 0\n";
+        for deg in [2.0_f64, 10.0] {
+            let (s, c) = deg.to_radians().sin_cos();
+            for n in [11, 41, 161] {
+                let (x, z) = (2.5 * c, 2.5 * s);
+                let up = format!("GW 1 {n} 0 0 0 {x} 0 {z} .0125\n{TAIL}");
+                assert_eq!(low_line(&up), None, "{deg} {n}");
+                let down = format!("GW 1 {n} {x} 0 {z} 0 0 0 .0125\n{TAIL}");
+                assert_eq!(low_line(&down), None, "{deg} {n}, drawn downward");
+                // The same wire half a millimetre up is on the ground nowhere.
+                let off = format!("GW 1 {n} 0 0 .0005 {x} 0 {} .0125\n{TAIL}", z + 0.0005);
+                let named = low_line(&off).is_some();
+                assert_eq!(named, 0.0005 > 0.001 * 2.5 / f64::from(n), "{deg} {n}, off");
+            }
+            let cards: String = (0..40)
+                .map(|k| {
+                    let at = |k: i32| (0.0625 * f64::from(k) * c, 0.0625 * f64::from(k) * s);
+                    let ((a, b), (d, e)) = (at(k), at(k + 1));
+                    format!("GW 1 1 {a:.4} 0 {b:.4} {d:.4} 0 {e:.4} .0125\n")
+                })
+                .collect();
+            assert_eq!(low_line(&format!("{cards}{TAIL}")), None, "{deg}, 40 cards");
+        }
+    }
+
+    /// FND-539: a level wire inside its radius of the plane gets that line, and not those of
+    /// two wires side by side; joined to the ground elsewhere it keeps theirs.
+    #[test]
+    fn a_level_wire_in_its_radius_of_the_ground_gets_one_line() {
+        let level = "GW 1 21 -2.5 0 .0004 2.5 0 .0004 .001\nGE 0\nGN 1\nEX 0 1 11 0 1 0\n";
+        let said = neutral_lines(level);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(
+            said[0].contains("lies 4.000e-4 m above") && !said[0].contains("z = 0"),
+            "{}",
+            said[0]
+        );
+        assert!(
+            said[0].ends_with("; 20 other segments are as low"),
+            "{}",
+            said[0]
+        );
+        let radial = "GW 1 1 0 0 0 0 0 .0005 .0002\nGW 2 21 0 0 .0005 2.5 0 .0005 .001\n\
+                      GW 3 21 0 0 .0005 0 0 2.5 .001\nGE 1\nGN 1\nEX 0 3 8 0 1 0\n";
+        let said = neutral_lines(radial);
+        assert!(said.iter().any(|w| w.contains("FND-274")), "{said:?}");
+        assert!(!said.iter().any(|w| w.contains("FND-539")), "{said:?}");
     }
 
     /// FND-540: a feed, port or lumped load whose segment is inside another wire is named.

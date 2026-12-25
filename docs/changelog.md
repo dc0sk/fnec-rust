@@ -880,6 +880,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A wire end just above the ground is named** (FND-539, #836). As in NEC-2 an end is on the
+  ground only within a thousandth of its segment. A little higher it is an open end, and
+  nothing said so: a vertical fed at a third of its height reads 25.00 − j719 Ω with its base
+  half a millimetre up and 52.81 + j29.66 standing on perfect ground. Every solver and
+  frontend now prints one line for an end nearer to the ground than its radius, with a way out
+  that fits the deck. No result changes.
 - **Wires joined at an acute angle are solved however finely they are cut** (FND-537, #835).
   They were refused as "one conductor drawn on top of another" once their segments were
   shorter than about the sum of the radii over the sine of the angle: a 1 mm guy at 30° from
