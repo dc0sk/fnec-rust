@@ -2628,13 +2628,12 @@ pub fn joint_change(deck: &NecDeck, fine: &NecDeck, factor: u32) -> Option<Joint
 }
 
 /// The pairs of segment ends (`2 * segment + end`) the solvers join, in order: within NEC's
-/// band ([`snap_junctions`]) or [`crate::hallen_session::JUNCTION_TOL_M`]; and for each end
-/// the earliest one its joint reaches.
+/// band ([`snap_junctions`]); and for each end the earliest one its joint reaches. Ends past
+/// the band and still within a micrometre are refused ([`indistinct_ends`]), not joined.
 fn joined_ends(segs: &[Segment]) -> (Vec<(usize, usize)>, Vec<usize>) {
-    let tol = crate::hallen_session::JUNCTION_TOL_M;
     let ends: Vec<[f64; 3]> = segs.iter().flat_map(|s| [s.start, s.end]).collect();
     let longest = segs.iter().map(|s| s.length).fold(0.0, f64::max);
-    let cell = (NEC_SMIN * longest).max(tol);
+    let cell = NEC_SMIN * longest;
     let key = |p: [f64; 3]| p.map(|x| (x / cell).floor() as i64);
     let mut grid: std::collections::HashMap<[i64; 3], Vec<usize>> = Default::default();
     let mut pairs = Vec::new();
@@ -2646,7 +2645,7 @@ fn joined_ends(segs: &[Segment]) -> (Vec<(usize, usize)>, Vec<usize>) {
                 let d = [0, 1, 2].map(|x| ends[p][x] - b[x]);
                 let band = NEC_SMIN * segs[p / 2].length.min(segs[q / 2].length);
                 let l1 = d[0].abs() + d[1].abs() + d[2].abs();
-                if p / 2 != q / 2 && (l1 <= band || dot(d, d).sqrt() <= tol) {
+                if p / 2 != q / 2 && l1 <= band {
                     pairs.push((p, q));
                 }
             }
