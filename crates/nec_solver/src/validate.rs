@@ -5473,7 +5473,7 @@ mod tests {
             ),
             (
                 "the thick wire beside a thin leg",
-                vee.replace(".0125\nGE", ".001\nGE") + &feed(1, 1),
+                vee.replace(".0125\nGE", ".001\nGE") + &feed(1, 2),
                 true,
             ),
             (
