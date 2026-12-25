@@ -342,6 +342,43 @@ pub(crate) fn source_breaks(
     [at(src.start), at(src.end)]
 }
 
+/// Where along a section the INSIDE of a source segment comes nearest to its line, as an
+/// arc length `s`, if within `near` of it (FND-531): the integrand's peak where a wire
+/// crosses close by with both ends far off. It is `gap/sin` of the crossing angle wide.
+/// With it the foot of the segment's middle, where the hat has its kink: up to
+/// 1e-6 of an impedance at 1 to 3 degrees.
+fn crossing_break(
+    s_ref: f64,
+    pt: [f64; 3],
+    tan: [f64; 3],
+    src: &Segment,
+    near: f64,
+) -> Option<[f64; 2]> {
+    let e = src.direction;
+    let m = [
+        src.midpoint[0] - pt[0],
+        src.midpoint[1] - pt[1],
+        src.midpoint[2] - pt[2],
+    ];
+    let (along_tan, along_e, c) = (dot(m, tan), dot(m, e), dot(tan, e));
+    let sin2 = 1.0 - c * c;
+    if sin2 < 1e-9 {
+        // Parallel: no nearest point, and no transverse term to have a peak.
+        return None;
+    }
+    let l = (c * along_tan - along_e) / sin2;
+    if l.abs() >= 0.5 * src.length * (1.0 - 1e-9) {
+        // Nearest at an end, as at every bend but for rounding: `source_breaks` has it.
+        return None;
+    }
+    let s = along_tan + c * l;
+    let gap = dist(
+        [m[0] + l * e[0], m[1] + l * e[1], m[2] + l * e[2]],
+        [s * tan[0], s * tan[1], s * tan[2]],
+    );
+    (dot(gap, gap) < near * near).then_some([s_ref + s, s_ref + along_tan])
+}
+
 /// Where a section's corner integrals are measured from (FND-456): the
 /// reference node at arc length `s_ref` and point `pt`, the tangent `tan`, the
 /// side `dir` (±1) on which the section lies (`s = s_ref + dir·t`, `t ≥ 0`),
@@ -435,6 +472,14 @@ fn running<const N: usize>(
     let breaks: Vec<f64> = source_breaks(s_ref, pt, tan, src, near)
         .into_iter()
         .flatten()
+        // The pulse basis has no use for it: it sums a piece as eight points, each with a
+        // peak of its own beside a crossing wire.
+        .chain(
+            log.then(|| crossing_break(s_ref, pt, tan, src, near))
+                .flatten()
+                .into_iter()
+                .flatten(),
+        )
         .map(|b| dir * (b - s_ref))
         .collect();
     let mut peaks = vec![0.0, t_far];
@@ -974,6 +1019,100 @@ mod tests {
             p
         }
 
+        /// The point of the section nearest to a source, by bisection of a convex distance
+        /// and not by the formula under test.
+        fn nearest(frame: &SectionFrame, src: &Segment) -> f64 {
+            let away = |t: f64| {
+                let r: [f64; 3] = std::array::from_fn(|i| {
+                    frame.pt[i] + frame.dir * t * frame.tan[i] - src.start[i]
+                });
+                let l = dot(r, src.direction).clamp(0.0, src.length);
+                let q: [f64; 3] = std::array::from_fn(|i| r[i] - l * src.direction[i]);
+                dot(q, q)
+            };
+            let (mut lo, mut hi) = (0.0, frame.t_far);
+            for _ in 0..200 {
+                let (x, y) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
+                if away(x) < away(y) {
+                    hi = y;
+                } else {
+                    lo = x;
+                }
+            }
+            0.5 * (lo + hi)
+        }
+
+        /// `∫₀^tm f(t)·kernel(k(tm − t)) dt` with panels that double away from the nearest point and
+        /// from the feet of the piece's middle, where the hat has its kink, and ends.
+        fn doubling(
+            frame: &SectionFrame,
+            src: &Segment,
+            tm: f64,
+            kernel: impl Fn(f64) -> f64,
+            f: impl Fn([f64; 3]) -> Complex64,
+        ) -> Complex64 {
+            let mid: [f64; 3] = std::array::from_fn(|i| src.midpoint[i] - frame.pt[i]);
+            let mut cuts = vec![0.0, tm];
+            let foot = frame.dir * dot(mid, frame.tan);
+            let end = 0.5 * src.length * dot(src.direction, frame.tan);
+            for c in [nearest(frame, src), foot, foot - end, foot + end] {
+                cuts.push(c);
+                for e in -24..15 {
+                    let u = src.radius * 2f64.powi(e);
+                    cuts.extend([c - u, c + u]);
+                }
+            }
+            cuts.retain(|t| (0.0..=tm).contains(t));
+            cuts.sort_by(f64::total_cmp);
+            let mut total = Complex64::new(0.0, 0.0);
+            for w in cuts.windows(2) {
+                let hw = 0.25 * (w[1] - w[0]);
+                for mid in [w[0] + hw, w[1] - hw] {
+                    for &(x, wt) in &GL8 {
+                        let t = mid + hw * x;
+                        let r = std::array::from_fn(|i| frame.pt[i] + frame.dir * t * frame.tan[i]);
+                        total += wt * hw * kernel(k() * (tm - t)) * f(r);
+                    }
+                }
+            }
+            frame.dir * total
+        }
+
+        /// FND-531: a piece that crosses close beside the section away from its own middle,
+        /// its ends far off, at 90, 60 and 5 degrees, 2 radii away between two rows and 30 at
+        /// one, from both ends of the section.
+        #[test]
+        fn a_piece_crossing_beside_a_section_is_the_reference_integral() {
+            let k = k();
+            let len = 0.33 * 2.0 * std::f64::consts::PI / k;
+            let n = 7;
+            for deg in [90.0_f64, 60.0, 5.0] {
+                for dir in [1.0, -1.0] {
+                    let (frame, mut ts) = section(len, n, dir);
+                    ts.push(frame.t_far);
+                    for (gap, at) in [(2.0 * A, 0.43 * len), (-30.0 * A, 3.5 * len / n as f64)] {
+                        let (sn, cs) = deg.to_radians().sin_cos();
+                        let half = 0.4 * len;
+                        let end = |l: f64| [at + cs * l, sn * l, gap];
+                        // Nearest at 0.6 of the half from its middle.
+                        let src = seg(end(-0.4 * half), end(1.6 * half), A);
+                        let got = running_hat_cs(&frame, &src, k, A, &ts);
+                        let w = [0.2, 1.0, 0.9];
+                        let f = |r| weighted(&hat_f_n(r, frame.tan, &src, k, A), w);
+                        let (mut err, mut peak) = (0.0_f64, 0.0_f64);
+                        for (&t, pair) in ts.iter().zip(&got) {
+                            let want = doubling(&frame, &src, t, f64::cos, f);
+                            let v = weighted(&pair.map(|p| cos_kernel(dir, t, p, k)), w);
+                            err = err.max((v - want).norm());
+                            peak = peak.max(want.norm());
+                        }
+                        println!("{deg} degrees, dir {dir}, gap {gap}: {:.2e}", err / peak);
+                        assert!(err < 1e-10 * peak, "{deg} degrees: {:e}", err / peak);
+                    }
+                }
+            }
+        }
+
         /// The row integral `∫_{s_ref}^{s_m} f_n cos k(s_m − s) ds`, formed
         /// independently of [`running_cs`]: cut at every peak inside, each
         /// piece split into at least 64 sub-pieces no longer than λ/32, each
@@ -1015,23 +1154,7 @@ mod tests {
                 for q in 0..subs {
                     let lo = w[0] + len * q as f64 / subs as f64;
                     let hi = w[0] + len * (q + 1) as f64 / subs as f64;
-                    // The hat's integrand grows as a logarithm toward an edge: cut in
-                    // decades of the radius there.
-                    let mut at = vec![lo, hi];
-                    for e in 0..10 {
-                        let u = src.radius * 10f64.powi(-e);
-                        if q == 0 {
-                            at.push(lo + u);
-                        }
-                        if q + 1 == subs {
-                            at.push(hi - u);
-                        }
-                    }
-                    at.retain(|x| (lo..=hi).contains(x));
-                    at.sort_by(f64::total_cmp);
-                    for c in at.windows(2) {
-                        total += graded(c[0], c[1], src.radius, g);
-                    }
+                    total += graded(lo, hi, src.radius, g);
                 }
             }
             frame.dir * total
@@ -1183,13 +1306,13 @@ mod tests {
                             let f = |r| weighted(&hat_f_n(r, frame.tan, &src, k, A), w);
                             let (mut err, mut peak) = (0.0_f64, 0.0_f64);
                             for (&t, pair) in ts.iter().zip(&got) {
-                                let want = reference_of(&frame, &src, t, f64::cos, f);
+                                let want = doubling(&frame, &src, t, f64::cos, f);
                                 let v = weighted(&pair.map(|p| cos_kernel(dir, t, p, k)), w);
                                 err = err.max((v - want).norm());
                                 peak = peak.max(want.norm());
                                 if t == frame.t_far {
                                     // `dt = dir·ds` and the odd kernel's sign cancel.
-                                    let want = dir * reference_of(&frame, &src, t, f64::sin, f);
+                                    let want = dir * doubling(&frame, &src, t, f64::sin, f);
                                     let v = weighted(&pair.map(|p| sin_kernel(t, p, k)), w);
                                     err = err.max((v - want).norm());
                                 }
