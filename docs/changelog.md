@@ -884,8 +884,10 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   ends up to a thousandth of a segment apart. fnec moved the end and tilted the one segment
   beside it, which then counted as a bend: `pulse` was up to 18 % off the same antenna drawn
   closed, or refused it, `linear` up to 0.5 % and the MPIE 0.03 %. The whole wire is now laid
-  straight, up to the next joint, bend or free end, and reads as the closed drawing. Decks
-  whose ends meet exactly are unchanged. A distributed sweep needs workers of the same
+  straight, up to the next joint, bend or free end, and reads as the closed drawing. Two
+  cases still bend: a short wire drawn to the side of the wires at both its ends, and a wire
+  that would come to cross or to leave a third one. Decks whose ends meet exactly are
+  unchanged. A distributed sweep needs workers of the same
   version.
 - **A radius step on thin wire is no longer ignored** (FND-517, #840). Two wires whose radii
   differ by less than a micrometre were solved as one wire of one radius, however thin they

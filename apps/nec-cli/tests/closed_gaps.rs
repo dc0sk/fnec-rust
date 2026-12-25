@@ -12,6 +12,11 @@ use std::process::Command;
 const BASES: [&[&str]; 3] = [&[], &["--hallen-basis", "pulse"], &["--solver", "mpie"]];
 
 fn solve(name: &str, cards: &str, args: &[&str]) -> Result<(f64, f64), String> {
+    said(name, cards, args).map(|(z, _)| z)
+}
+
+/// The impedance and what the program says of the deck.
+fn said(name: &str, cards: &str, args: &[&str]) -> Result<((f64, f64), String), String> {
     let deck = common::TempDeck::new(name, &format!("CE\n{cards}EN\n"));
     let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
         .arg(deck.path())
@@ -19,12 +24,14 @@ fn solve(name: &str, cards: &str, args: &[&str]) -> Result<(f64, f64), String> {
         .args(args)
         .output()
         .expect("fnec runs");
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
     if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+        return Err(err);
     }
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON");
     let r = v.get(0).unwrap_or(&v).clone();
-    Ok((r["z_re"].as_f64().unwrap(), r["z_im"].as_f64().unwrap()))
+    let z = (r["z_re"].as_f64().unwrap(), r["z_im"].as_f64().unwrap());
+    Ok((z, err))
 }
 
 /// `open` reads as `closed` does, in every solver that solves `closed`.
@@ -152,5 +159,34 @@ fn wires_that_cross_as_drawn_are_refused_though_one_moves() {
                 "{gap} {args:?}: {e}"
             );
         }
+    }
+}
+
+/// What the program says of a third wire is said of the drawing: laid straight, the moved
+/// wire would leave the end drawn on it (thin wire, so by more than the radii), unnamed, or
+/// come to cross a wire that it misses as drawn, refused.
+#[test]
+fn a_third_wire_is_judged_against_the_wires_as_drawn() {
+    let deck = |r: f64, g: f64, third: &str| {
+        format!(
+            "GW 1 11 -3 0 0 0 0 0 {r}\nGW 2 15 0 {g} 0 0 {g} 3 {r}\n{third} {r}\n\
+             GE 0\nEX 0 1 6 0 1 0\nFR 0 1 0 0 21 0\n"
+        )
+    };
+    let on_it = deck(2e-5, 1.8e-4, "GW 3 5 -1 .00018 .9 0 .00018 .9");
+    // Where the second wire would lie at that height: 0.3 of the gap from its first end.
+    let missed = deck(1e-3, 1e-4, "GW 3 5 -.5 .00003 .9 .5 .00003 .9");
+    let undone = deck(2e-5, 1.8e-4, "GW 3 5 -.5 .00018 .9 .5 .00018 .9");
+    let made = deck(2e-5, 1.8e-4, "GW 3 5 -.5 .000054 .9 .5 .000054 .9");
+    for args in BASES {
+        for (name, cards) in [("on it", &on_it), ("missed", &missed)] {
+            let (_, err) = said("third", cards, args).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(err.contains("(FND-534)"), "{name} {args:?}: {err}");
+        }
+        // The same two crossings on the thin wire, where the shift is more than the radii and
+        // no touch tells of them.
+        let e = solve("undone", &undone, args).expect_err("crosses as drawn");
+        assert!(e.contains("intersecting-wire geometry"), "{args:?}: {e}");
+        solve("made", &made, args).unwrap_or_else(|e| panic!("misses as drawn, {args:?}: {e}"));
     }
 }

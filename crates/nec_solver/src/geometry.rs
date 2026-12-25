@@ -1857,10 +1857,12 @@ fn build_unnumbered(deck: &NecDeck, tapers_apart: bool) -> Result<Vec<Segment>, 
     if let Some(e) = indistinct_ends(&segments, perfect) {
         return Err(e);
     }
-    // Wires that cross as drawn are left as they are, to be refused as that later: the
-    // laying would move them past each other, and they would be solved as unconnected.
+    // Not where that would make or undo a crossing, which is refused later, or a touch
+    // without a joint, which is named in a warning: both are judged on the wires as drawn.
     if let Some(laid) = laid_straight(&drawn, &segments) {
-        if crate::validate::segment_intersection_error(&segments).is_none() {
+        let crossing = |s: &[Segment]| crate::validate::segment_intersection_error(s).is_some();
+        let touches = |s: &[Segment]| unjoined_touch(s).map(|t| t.others);
+        if !crossing(&segments) && !crossing(&laid) && touches(&segments) == touches(&laid) {
             segments = laid;
             if let Some(e) = overlapping_segments(&segments) {
                 return Err(e);
