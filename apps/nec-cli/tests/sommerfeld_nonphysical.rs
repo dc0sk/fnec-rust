@@ -20,6 +20,8 @@ const MPIE_REMEDY: &str = "--solver mpie";
 const SOMMERFELD_REMEDY: &str = "--ground-solver sommerfeld`";
 const CONVERGE_REMEDY: &str = "fnec converge";
 const NONPHYSICAL: &str = "gsolver=sommerfeld-declined-nonphysical";
+/// The label of a correction applied but not to be trusted (FND-415).
+const UNCERTAIN: &str = "sommerfeld-applied-uncertain";
 
 /// A horizontal wire of `len` metres `h` metres up, `n` segments, driven on
 /// `feed` by an `EX {ex}` card, over soil at `fr` (an `FR` card's fields after
@@ -53,6 +55,13 @@ fn fnec(name: &str, args: &[&str], deck: &str) -> Output {
 
 fn stderr(o: &Output) -> String {
     String::from_utf8_lossy(&o.stderr).into_owned()
+}
+
+/// FND-415's warning lines.
+fn uncertain_lines(err: &str) -> Vec<&str> {
+    err.lines()
+        .filter(|l| l.starts_with("warning: ") && l.contains("(FND-415)"))
+        .collect()
 }
 
 fn stdout(o: &Output) -> String {
@@ -174,13 +183,15 @@ fn the_advice_names_the_correction_only_where_it_applies() {
         &["--ground-solver", "sommerfeld"],
         &fine,
     ));
-    common::assert_diag_field(&somm, "gsolver", "sommerfeld-applied");
+    // Applied there, but not to be trusted (FND-415), so not advised either.
+    common::assert_diag_field(&somm, "gsolver", UNCERTAIN);
     let advice = low_ground_line(&stderr(&fnec("np-ef189.nec", &[], &fine)));
-    assert!(advice.contains(SOMMERFELD_REMEDY), "{advice}");
+    assert!(!advice.contains(SOMMERFELD_REMEDY), "{advice}");
 }
 
 /// The centre-fed λ/2 keeps both remedies, and a 1 λ wire fed at a quarter
-/// (r ≈ 1) at 0.03 λ is applied: the guard is not keyed on length.
+/// (r ≈ 1) at 0.03 λ is applied, with FND-415's warning: the guard that declines
+/// is not keyed on length.
 #[test]
 fn a_feed_at_a_current_maximum_keeps_the_correction_and_its_advice() {
     let half = wire(5.0135, 0.3, 21, 0, 11, "1 0 0 29.9 0", "");
@@ -195,7 +206,7 @@ fn a_feed_at_a_current_maximum_keeps_the_correction_and_its_advice() {
         &["--ground-solver", "sommerfeld"],
         &quarter,
     ));
-    common::assert_diag_field(&err, "gsolver", "sommerfeld-applied");
+    common::assert_diag_field(&err, "gsolver", UNCERTAIN);
     assert!(nonphysical_lines(&err).is_empty(), "{err}");
 }
 
@@ -217,7 +228,7 @@ fn a_run_with_a_negative_load_is_not_guarded() {
         &["--ground-solver", "sommerfeld"],
         &deck,
     ));
-    common::assert_diag_field(&err, "gsolver", "sommerfeld-applied");
+    common::assert_diag_field(&err, "gsolver", UNCERTAIN);
     assert!(nonphysical_lines(&err).is_empty(), "{err}");
 }
 
@@ -241,12 +252,12 @@ fn a_sweep_names_its_declined_frequencies_once() {
     assert_eq!(
         gsolvers,
         [
-            "sommerfeld-applied",
-            "sommerfeld-applied",
-            "sommerfeld-applied",
+            UNCERTAIN,
+            UNCERTAIN,
+            UNCERTAIN,
             "sommerfeld-declined-nonphysical",
             "sommerfeld-declined-nonphysical",
-            "sommerfeld-applied"
+            UNCERTAIN
         ],
         "{err}"
     );
@@ -257,6 +268,66 @@ fn a_sweep_names_its_declined_frequencies_once() {
         "{}",
         w[0]
     );
+    // And the applied four, one warning for the run (FND-415).
+    let w = uncertain_lines(&err);
+    assert_eq!(w.len(), 1, "{err}");
+    assert!(w[0].contains("the worst of 4 solved points"), "{}", w[0]);
+}
+
+/// FND-415: a correction applied where a first-order one is not to be trusted
+/// says so: 0.6 λ fed a fifth along reads 2751 − j9425 Ω for nec2c's 1350 − j1030.
+/// The λ/2 fed at its centre, a correction of the same size, is silent, and only
+/// it is advised; so is a wire of the first one's length and feed high up.
+#[test]
+fn a_correction_too_large_for_its_feed_warns_and_is_not_advised() {
+    let warned = wire(6.016, 0.2, 73, 0, 15, "1 0 0 29.9 0", "");
+    let half = wire(5.0135, 0.2, 61, 0, 31, "1 0 0 29.9 0", "");
+    let high = wire(6.016, 3.0, 73, 0, 37, "1 0 0 29.9 0", "");
+    for (name, deck, uncertain) in [
+        ("off", &warned, true),
+        ("half", &half, false),
+        ("high", &high, false),
+    ] {
+        let file = format!("np-unc-{name}.nec");
+        let err = stderr(&fnec(&file, &["--ground-solver", "sommerfeld"], deck));
+        let label = if uncertain {
+            UNCERTAIN
+        } else {
+            "sommerfeld-applied"
+        };
+        common::assert_diag_field(&err, "gsolver", label);
+        let w = uncertain_lines(&err);
+        assert_eq!(w.len(), usize::from(uncertain), "{name}: {err}");
+        assert!(w.iter().all(|w| w.contains(MPIE_REMEDY)), "{name}: {err}");
+        let m = fnec(&file, &["match", "--ground-solver", "sommerfeld"], deck);
+        assert_eq!(
+            stdout(&m)
+                .matches("NOTE the Sommerfeld correction is large")
+                .count(),
+            usize::from(uncertain),
+            "{name}: {}",
+            stdout(&m)
+        );
+    }
+    // A sweep says it once, and names its worst point, here the middle one.
+    let sweep = wire(6.016, 0.2, 73, 0, 15, "3 0 0 26 4", "");
+    let err = stderr(&fnec(
+        "np-unc-sweep.nec",
+        &["--ground-solver", "sommerfeld"],
+        &sweep,
+    ));
+    let w = uncertain_lines(&err);
+    assert!(
+        w.len() == 1
+            && w[0].contains("at 30.000000 MHz")
+            && w[0].contains("the worst of 3 solved points"),
+        "{err}"
+    );
+    for (deck, advised) in [(&warned, false), (&half, true)] {
+        let advice = low_ground_line(&stderr(&fnec("np-unc-adv.nec", &[], deck)));
+        assert!(advice.contains(MPIE_REMEDY), "{advice}");
+        assert_eq!(advice.contains(SOMMERFELD_REMEDY), advised, "{advice}");
+    }
 }
 
 /// `fnec converge` on the end-fed λ/2: declined at 63 segments, applied at 189.
@@ -282,7 +353,7 @@ fn converge_calls_a_row_with_mixed_ground_models_not_comparable() {
             && meshes[0].contains("SEGMENTS 63")
             && meshes[0].ends_with("GSOLVER sommerfeld-declined-nonphysical BASIS linear")
             && meshes[1].contains("SEGMENTS 189")
-            && meshes[1].ends_with("GSOLVER sommerfeld-applied BASIS linear"),
+            && meshes[1].ends_with("GSOLVER sommerfeld-applied-uncertain BASIS linear"),
         "{out}"
     );
     assert!(
@@ -306,8 +377,35 @@ fn converge_calls_a_row_with_mixed_ground_models_not_comparable() {
     );
     let v: serde_json::Value = serde_json::from_slice(&json.stdout).expect("json");
     assert_eq!(v["rows"][0]["settled"], "not-comparable");
-    assert_eq!(v["rows"][0]["meshes"][1]["gsolver"], "sommerfeld-applied");
+    assert_eq!(v["rows"][0]["meshes"][1]["gsolver"], UNCERTAIN);
     assert_eq!(v["all_settled"], false);
+}
+
+/// FND-415: two meshes that both applied the correction priced one model, though
+/// only the coarser is warned about: an end-fed λ/2 wire 1.2 m up.
+#[test]
+fn converge_compares_two_meshes_that_both_applied_the_correction() {
+    let deck = wire(5.0135, 1.2, 21, 0, 1, "1 0 0 29.9 0", "");
+    let args = [
+        "converge",
+        "--factors",
+        "1,3",
+        "--ground-solver",
+        "sommerfeld",
+    ];
+    let o = fnec("np-conv-applied.nec", &args, &deck);
+    let (out, err) = (stdout(&o), stderr(&o));
+    assert!(o.status.success(), "{err}");
+    let meshes: Vec<&str> = out.lines().filter(|l| l.starts_with("MESH ")).collect();
+    assert!(
+        meshes.len() == 2
+            && meshes[0].contains("GSOLVER sommerfeld-applied-uncertain ")
+            && meshes[1].contains("GSOLVER sommerfeld-applied "),
+        "{out}"
+    );
+    assert!(out.contains("SETTLED undecided\n"), "{out}");
+    let warned = err.lines().filter(|l| l.contains("(FND-415)")).count();
+    assert_eq!(warned, 1, "{err}");
 }
 
 /// The FND-325 resolution decline mixed with an applied mesh is not comparable
@@ -358,7 +456,7 @@ fn json_names_each_points_ground_solver() {
     );
     let err = stderr(&somm);
     assert!(somm.status.success(), "{err}");
-    let applied = Some("sommerfeld-applied".to_string());
+    let applied = Some(UNCERTAIN.to_string());
     let declined = Some("sommerfeld-declined-nonphysical".to_string());
     assert_eq!(
         common::assert_json_gsolver_matches_diag(&stdout(&somm), &err),
@@ -464,6 +562,13 @@ fn match_prices_the_rcm_impedance_of_a_declined_point() {
         .map(|(f, _)| *f)
         .collect();
     assert_eq!(noted, [29.0, 30.0], "{somm:?}");
+    // Each applied block says that its correction is not to be trusted (FND-415).
+    let noted: Vec<f64> = somm
+        .iter()
+        .filter(|(_, n)| n.iter().any(|n| n.contains(UNCERTAIN)))
+        .map(|(f, _)| *f)
+        .collect();
+    assert_eq!(noted, [26.0, 27.0, 28.0, 31.0], "{somm:?}");
     for (f, n) in &somm {
         assert!(n.len() <= 1, "{f} MHz: {n:?}");
     }
@@ -489,13 +594,13 @@ fn match_prices_the_rcm_impedance_of_a_declined_point() {
     assert_eq!(noted, ["29.000000", "30.000000"], "{out}");
 }
 
-/// The applied control: a 1 λ wire fed at a quarter, where the correction
-/// applies, gets no decline note (FND-488).
+/// The applied control: a λ/2 wire fed at its centre, where the correction
+/// applies, gets no note (FND-488).
 #[test]
 fn match_notes_no_decline_where_the_correction_applies() {
-    let quarter = wire(10.027, 0.3, 37, 0, 10, "1 0 0 29.9 0", "");
+    let half = wire(5.0135, 0.3, 21, 0, 11, "1 0 0 29.9 0", "");
     let o = fnec(
-        "np-match-quarter.nec",
+        "np-match-half.nec",
         &[
             "match",
             "--ground-solver",
@@ -503,7 +608,7 @@ fn match_notes_no_decline_where_the_correction_applies() {
             "--output-format",
             "json",
         ],
-        &quarter,
+        &half,
     );
     let err = stderr(&o);
     assert!(o.status.success(), "{err}");
@@ -512,23 +617,29 @@ fn match_notes_no_decline_where_the_correction_applies() {
     assert_eq!(v["blocks"][0]["notes"], serde_json::json!([]), "{v}");
 }
 
-/// `fnec converge`'s low-ground advice is priced on each mesh's solved currents:
-/// the end-fed λ/2 at 63 segments, where the correction would decline, is not
-/// sent to it; at 189, where it applies, it is (FND-481).
+/// `fnec converge`'s low-ground advice is each mesh's own: a λ/2 wire 0.15 m up
+/// is not sent to the correction on 21 segments, longer than that, and is on 63
+/// (FND-325). It is priced on the mesh's solved currents (FND-481): the end-fed
+/// λ/2 is sent on neither mesh, declined on one and not to be trusted on the
+/// other (FND-415).
 #[test]
 fn converge_names_the_correction_only_on_a_mesh_where_it_applies() {
-    let deck = half_lambda_end_fed(21);
-    let o = fnec("np-conv-adv.nec", &["converge", "--factors", "3,9"], &deck);
-    let err = stderr(&o);
-    assert!(o.status.success(), "{err}");
-    let advice = |prefix: &str| {
-        err.lines()
-            .find(|l| l.starts_with(prefix) && l.contains("above finite ground"))
-            .unwrap_or_else(|| panic!("no `{prefix}` low-ground caveat:\n{err}"))
-            .to_string()
-    };
-    let coarse = advice("mesh 3x: ");
-    let fine = advice("mesh 9x: ");
-    assert!(!coarse.contains(SOMMERFELD_REMEDY), "{coarse}");
-    assert!(fine.contains(SOMMERFELD_REMEDY), "{fine}");
+    let low = wire(5.0, 0.15, 21, 0, 11, "1 0 0 29.9 0", "");
+    for (deck, factors, advised) in [
+        (low, [1, 3], [false, true]),
+        (half_lambda_end_fed(21), [3, 9], [false, false]),
+    ] {
+        let list = format!("{},{}", factors[0], factors[1]);
+        let o = fnec("np-conv-adv.nec", &["converge", "--factors", &list], &deck);
+        let err = stderr(&o);
+        assert!(o.status.success(), "{err}");
+        for (factor, advised) in factors.into_iter().zip(advised) {
+            let prefix = format!("mesh {factor}x: ");
+            let advice = err
+                .lines()
+                .find(|l| l.starts_with(&prefix) && l.contains("above finite ground"))
+                .unwrap_or_else(|| panic!("no `{prefix}` low-ground caveat:\n{err}"));
+            assert_eq!(advice.contains(SOMMERFELD_REMEDY), advised, "{advice}");
+        }
+    }
 }

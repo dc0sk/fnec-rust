@@ -372,7 +372,10 @@ fn judge(row: &mut Row, tol_pct: f64, tol_ohm: f64, thinnest: Option<f64>) {
     row.steps_x = x.windows(2).map(|w| (w[1] - w[0]).abs()).collect();
     // FND-481: a series that changes model between meshes measures the change,
     // not the mesh — no tail, trend or verdict.
-    row.not_comparable = row.meshes.windows(2).any(|w| w[0].5 != w[1].5);
+    row.not_comparable = row
+        .meshes
+        .windows(2)
+        .any(|w| !solve_session::SommerfeldOutcome::same_ground_model(w[0].5, w[1].5));
     let n = r.len();
     if row.not_comparable || n < 3 {
         return;
@@ -1012,6 +1015,12 @@ fn warn_sommerfeld_once(outcomes: &[(u32, f64, solve_session::SommerfeldOutcome)
         solve_session::surface_wave_info_for_run(outcomes.iter().map(|(_, _, o)| *o))
     {
         eprintln!("{info}");
+    }
+    if let Some(w) = solve_session::uncertain_corrections_for_run(
+        outcomes.iter().map(|(_, _, o)| *o),
+        solve_session::DeclineSaidBy::Converge,
+    ) {
+        eprintln!("warning: converge: {w}");
     }
 }
 

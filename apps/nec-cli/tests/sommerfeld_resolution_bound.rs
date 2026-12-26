@@ -383,10 +383,10 @@ const MATCH_BELOW_BAND_NOTE: &str = "the Sommerfeld correction applied below the
 
 /// A sweep that crosses 0.01 λ while applying at both points: the 5 m wire
 /// 0.09 m up on 63 segments (0.079 m, Δ/H 0.88), 29.9 MHz (0.0090 λ) and
-/// 35 MHz (0.0105 λ). Measured 2026-12-17 (this branch): both points apply,
-/// 119.70 + j122.55 below the band and 180.63 + j337.45 inside it.
+/// 33.5 MHz (0.0101 λ). At 35 MHz the feed is past the current's maximum, and the
+/// correction applies with FND-415's warning instead.
 fn crossing_sweep() -> String {
-    horizontal(0.09, 63, 32).replace("FR 0 1 0 0 29.9 0", "FR 0 2 0 0 29.9 5.1")
+    horizontal(0.09, 63, 32).replace("FR 0 1 0 0 29.9 0", "FR 0 2 0 0 29.9 3.6")
 }
 
 /// FND-497: a sweep's records say, point by point, which side of the band the
@@ -465,7 +465,7 @@ fn match_notes_exactly_the_block_below_the_band() {
         blocks,
         [
             (29.9, vec![MATCH_BELOW_BAND_NOTE.to_string()]),
-            (35.0, vec![])
+            (33.5, vec![])
         ]
     );
 }
@@ -560,7 +560,9 @@ fn the_correction_does_not_depend_on_the_mesh_it_is_read_on() {
             );
             let err = stderr(&o);
             assert!(o.status.success(), "{n} segments:\n{err}");
-            common::assert_diag_field(&err, "gsolver", BELOW_BAND);
+            // A 1.5 λ wire: past what the correction is good for (FND-415), which
+            // the label says first; the caveat on the height stays.
+            common::assert_diag_field(&err, "gsolver", "sommerfeld-applied-uncertain");
             assert!(err.contains(BAND_CAVEAT), "{n} segments: caveat:\n{err}");
             feed_z(&o)
         })
@@ -586,7 +588,7 @@ fn a_hundredth_of_a_degree_of_tilt_moves_the_corrected_impedance_by_nothing() {
             &tilted(15.0, 0.6, tilt, 189, 95),
         );
         assert!(o.status.success(), "{}", stderr(&o));
-        common::assert_diag_field(&stderr(&o), "gsolver", "sommerfeld-applied");
+        common::assert_diag_field(&stderr(&o), "gsolver", "sommerfeld-applied-uncertain");
         feed_z(&o)
     };
     let (flat, nudged) = (z(0.0), z(0.01));

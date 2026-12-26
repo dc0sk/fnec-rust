@@ -780,7 +780,7 @@ diag: mode=hallen pulse_rhs=Nec2 exec=cpu freq_mhz=14.200000 abs_res=3.456789e-1
 | `contact` | `yes` when the deck touches PEC and solved as its image problem |
 | `drive` | `voltage`, `current` (an `EX 4` source) or `planewave` |
 | `ground` | `free`, `pec`, `finite` |
-| `gsolver` | Over a finite ground: `rcm`, or `sommerfeld-applied` / `-applied-below-band` (applied below the 0.01 λ it is measured accurate to, where the resistance reads low, FND-497) / `-declined` / `-declined-resolution` (a segment longer than its height, FND-325) / `-declined-receive` / `-declined-nonphysical` (the correction would have made the resistance non-positive, FND-481); `mpie-exact` under `--solver mpie`, which fills the exact Sommerfeld kernels itself; `n/a` otherwise. The values are read by prefix: one beginning `sommerfeld-applied` means the impedance includes the correction (a suffix qualifies it); one beginning `sommerfeld-declined` means it is the `rcm` one. With an applied value only the feedpoint impedance carries the surface-wave correction. The row's V and I, the current table and the pattern come from the reflection-coefficient solve, so I ≠ V/Z, and an `info:` line says so once per run (FND-286). Under `--output-format json` each record of a point the correction was requested for carries this value as `gsolver` (FND-488) |
+| `gsolver` | Over a finite ground: `rcm`, or `sommerfeld-applied` / `-applied-below-band` (applied below the 0.01 λ it is measured accurate to, where the resistance reads low, FND-497) / `-applied-uncertain` (too large for the current the feed carries to be trusted, FND-415) / `-declined` / `-declined-resolution` (a segment longer than its height, FND-325) / `-declined-receive` / `-declined-nonphysical` (the correction would have made the resistance non-positive, FND-481); `mpie-exact` under `--solver mpie`, which fills the exact Sommerfeld kernels itself; `n/a` otherwise. The values are read by prefix: one beginning `sommerfeld-applied` means the impedance includes the correction (a suffix qualifies it); one beginning `sommerfeld-declined` means it is the `rcm` one. With an applied value only the feedpoint impedance carries the surface-wave correction. The row's V and I, the current table and the pattern come from the reflection-coefficient solve, so I ≠ V/Z, and an `info:` line says so once per run (FND-286). Under `--output-format json` each record of a point the correction was requested for carries this value as `gsolver` (FND-488) |
 | `loads` | Where the run's loads came from: `none`, `deck` (`LD` cards), `config` (`--loads-config`), `deck+config` |
 | `fill_exec` | Where the host Z-matrix was filled: always `cpu` (in f64) since FND-307. On a resident point (`solve_exec=gpu`) the device fills its own f32 matrix for its solve, and this f64 one is what its currents are checked against (`rel_res`); a point the device declines — before the solve (a load, a bend, a ground; FND-293) or at run time (no adapter, a lost device, a rejected answer) — is solved from it in f64, as `--exec cpu` and a `--hosts` worker do. It read `gpu` at 128 segments or more until FND-307, when the host matrix was the device's f32 fill. The key stays for the parity sweep and the FND-293 record |
 | `current_basis` | The Hallén basis the point was solved in, last on the line (FND-504): `pulse` or `linear`, checked against the one asked for before anything is printed; `n/a` for a solver with no Hallén basis (`mpie`, `pulse`, `continuity`). A `--hosts` run's `diag: mode=distributed` line carries it after `worker=` |
@@ -987,10 +987,10 @@ the `rcm` impedance, which is no more trustworthy there, and a warning gives the
 corrected value and the feed's share of the peak current (`the feed carries 0.16× the
 peak current`) and names `--solver mpie` where the MPIE takes the deck (not a
 free-end feed or an `EX 4` source) and `fnec converge` always. The guard stands aside
-on a run with a negative-resistance load. A positive answer that is still wrong is not
-caught: through the 1 λ wire's antiresonance the correction read 2.5× and 4.9× the
-MPIE's R at 27 and 28 MHz (FND-415). The low-height warning prices the correction on
-the run's own currents and names it only where it would apply, so an end-fed or `EX 4`
+on a run with a negative-resistance load. A positive answer that is still wrong gets a
+warning instead (below): through the 1 λ wire's antiresonance the correction read 2.5×
+and 4.9× the MPIE's R at 27 and 28 MHz. The low-height warning prices the correction on
+the run's own currents and names it only where it would apply and be trusted, so an end-fed or `EX 4`
 deck is not sent to a correction that then declines; `fnec converge` prints each mesh's
 low-height warning after that mesh is solved, for the same reason, and inside a study the
 decline names a larger `--factors` or `--solver mpie` instead of `fnec converge`. A sweep declines row by row and
@@ -1000,6 +1000,21 @@ declined point and exits 0, the solve's warning on its stderr (as for every decl
 FND-325), and the block carries a `NOTE` naming the decline (`notes[]` in JSON; FND-488),
 also on a sweep, where the per-point warning is held back. `fnec converge` marks a row whose meshes priced different models — one
 applied, another declined, for any reason — `SETTLED not-comparable`.
+
+**A correction too large for its feed** (FND-415). The correction is applied, with a
+warning naming `--solver mpie`, `gsolver=sommerfeld-applied-uncertain` and a `NOTE` in
+`fnec match`, where its size against the impedance it corrects, divided by the square of
+the feed's share of the peak current, is over 0.5. A wire up to 0.6 λ is exempt when it
+is fed in its middle fifth, at its current maximum (0.95 of the peak or more), and is at
+least 30 of its radii up: such wires were within 9 %, and the λ/2 dipole of the table
+above, within 2 %, is one. Measured on straight single wires over soil and dry ground,
+against nec2c (under a wavelength) and fnec's MPIE (1 to 2.5 λ): each of 663 decks more
+than 10 % off is warned about. It says *may*: about one good deck in five under a
+wavelength gets it too, and most long ones. Over sea nec2c is no reference (FND-555);
+there 170 decks were checked against the MPIE only, and its 4 bad ones are warned about. The errors it is about are large: a level 0.6 λ wire
+0.02 λ up, fed a fifth along, reads 2751 − j9425 Ω for nec2c's 1350 − j1030. A wire tilted
+by 15° or more was within about 10 % at every feed measured. A sweep says it once, with
+its worst point.
 
 The correction is a feedpoint-impedance delta only: currents and patterns are
 unchanged, and bent or mixed geometry is declined — with an explicit warning —
