@@ -518,6 +518,14 @@ junction): a segment `h` long whose near end is `d` from the tip trips it when
 each point at its own). The thresholds are empirical — fitted on λ/2 dipoles at
 14 MHz, 0.1–10 mm radii. Give the two comparable lengths, or solve in the default basis.
 
+A **joint of a few degrees** puts the `pulse` basis off (FND-541); the default is right
+there. Under `--hallen-basis pulse` one line names the narrowest joint where two segments
+leave a point within `8° · √(longer/shorter)` of each other: always where their lengths
+differ, and where they are alike when a feed, network port or load is on the segment at the
+joint (under 3°, on one of the five nearest). A wire near perfect ground and its image make
+such a joint too. The limit is empirical; at it the error is
+mostly 5 to 10 %, up to 20 % at a ratio of 5.
+
 A **mesh coarser than λ/20** warns on every solver and in both bases (FND-504): fnec's
 `pulse` basis and its MPIE solver converge slowly on such a mesh — on a λ/2 dipole at 18
 segments per wavelength both read the conductance 8 % high, and 26 to 32 % high at 6
