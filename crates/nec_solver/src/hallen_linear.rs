@@ -949,11 +949,13 @@ struct ConstantColumns {
     rows: Vec<Vec<(usize, Complex64)>>,
 }
 
-/// Under this ratio of the smallest pivot to the largest the constants of a solution are too
-/// far off to tell a drive from none. A square loop of 1 mm sides in a 10 Hz wave has 1e-11:
-/// the wave lies 1.3e-10 of itself off the constants' columns, and its solution's constants
-/// leave 6e-7 of it.
-const TRUSTED_PIVOTS: f64 = 1e-8;
+/// Under this ratio of the smallest pivot to the largest the solution alone does not decide.
+/// What its constants leave of a drive is more than the drive's distance from their columns,
+/// and near the null solution by enough to answer what is none. A square loop of 1 mm sides in
+/// a 10 Hz wave (ratio 1.2e-10): 6e-7 against 1.3e-10. A star of 12 wires at 0.1 Hz and less,
+/// ratios to 2e-7: up to 3.4 times. The ratio falls with the frequency; a 1 m loop of 500
+/// pieces is under this one from some 400 Hz down.
+const TRUSTED_PIVOTS: f64 = 1e-6;
 
 impl ConstantColumns {
     fn of(m: &[Vec<Complex64>], first: usize) -> Self {
@@ -977,7 +979,7 @@ impl ConstantColumns {
     /// The solution has the answer: `y` less its constants' share. What that leaves is never
     /// less than `y`'s distance from the columns' span, which asks for an orthonormal basis of
     /// them, four of six seconds on a taper of 501 pieces (FND-549). It is asked for only
-    /// where the solution is not to be trusted with it.
+    /// under [`TRUSTED_PIVOTS`]; above, a drive that close to none would be answered.
     fn absorb(&self, y: &[Complex64], x: &[Complex64], pivot_ratio: f64) -> bool {
         let total: f64 = y.iter().map(Complex64::norm_sqr).sum();
         // No drive at all, a wave across every wire: no current, and an answer.

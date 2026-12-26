@@ -111,7 +111,7 @@ fn a_source_at_a_free_wire_end_solves_on_every_hallen_route() {
 /// null solution, and the system too close to singular for its solution to say so (it reads
 /// 6·10⁻⁷). The refusal must not rest on the solution alone there (FND-549). At 1 MHz it solves.
 #[test]
-fn a_tiny_loop_in_a_very_low_wave_is_refused_and_not_answered_with_rounding() {
+fn a_drive_next_to_the_null_solution_is_refused_and_not_answered_with_rounding() {
     let at = |mhz: &str| {
         run(
             &["--exec", "cpu"],
@@ -128,6 +128,23 @@ fn a_tiny_loop_in_a_very_low_wave_is_refused_and_not_answered_with_rounding() {
         let (ok, stdout, stderr) = at(mhz);
         assert!(!ok && stderr.contains(REFUSAL), "{mhz}: {stdout}{stderr}");
     }
+    // Twelve wires from one point at 0.29 Hz, with pivots a thousand times sounder (2e-7): the
+    // solution alone gave −j8e11 Ω.
+    let star: String = (0..12)
+        .map(|i| {
+            let (i, turn) = (f64::from(i), 2.1 * f64::from(i));
+            let (r, z) = (1.0 + 0.2 * i, 0.3 * i);
+            format!(
+                "GW {} 2 0 0 0 {:.9} {:.9} {z:.9} 1e-5\n",
+                i + 1.0,
+                r * turn.cos(),
+                r * turn.sin()
+            )
+        })
+        .collect();
+    let deck = format!("CE\n{star}GE 0\nEX 0 1 2 0 1 0\nFR 0 1 0 0 2.88275e-7 0\nEN\n");
+    let (ok, stdout, stderr) = run(&["--exec", "cpu"], &deck);
+    assert!(!ok && stderr.contains(REFUSAL), "{stdout}{stderr}");
 }
 
 /// The refined end is a mesh like any other: the end-fed answer agrees with the
