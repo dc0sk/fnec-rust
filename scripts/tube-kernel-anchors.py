@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Simon Keimer (DC0SK)
-"""Reference values for the kernel averaged round the wire (FND-524).
+"""Reference values for the kernel averaged round the wire (FND-524) and beside it (FND-547).
 
 Prints the tables pinned in `crates/nec_solver/src/ring.rs`'s tests. Needs scipy.
 The kernel is taken in its other form: the static part as a complete elliptic
@@ -19,22 +19,52 @@ K = K0
 A = 6e-3
 
 
-def kernel(d):
-    """(1/pi) int_0^pi exp(-jkR)/R dphi, R^2 = d^2 + 4 a^2 sin^2(phi/2)."""
-    d = max(d, 1e-14 * A)  # log-singular, so the point itself carries nothing
-    q = d * d + 4 * A * A
-    static = 2 / (math.pi * math.sqrt(q)) * ellipkm1(d * d / q)
+def ring(p):
+    """The ring's radius at the distance p from the piece's line: K's line integral there is
+    the mean of ln|p + a e1 - a e2| over both tubes, by QUADPACK over the larger of the two."""
+    x = p / A
+    if x == 0:
+        return A
+    if x >= 2:
+        return 0.0
+    t = 2 * math.asin(x / 2)
+    beyond = quad(lambda u: math.log(2 * math.sin(u / 2)), t, math.pi, epsabs=1e-14, epsrel=1e-13, limit=400)[0]
+    m = math.exp((t * math.log(x) + beyond) / math.pi)
+    return A * math.sqrt(m * (m - x))
+
+
+def kernel(p):
+    """u -> (1/pi) int_0^pi exp(-jkR)/R dphi, R^2 = p^2 + u^2 + 4 r^2 sin^2(phi/2)."""
+    r = ring(p)
     phi = (np.arange(256) + 0.5) * math.pi / 256
-    r = np.sqrt(d * d + 4 * A * A * np.sin(phi / 2) ** 2)
-    return static + np.mean((np.exp(-1j * K * r) - 1) / r)
+
+    def at(u):
+        d = max(math.hypot(p, u), 1e-14 * A)  # log-singular, so the point itself carries nothing
+        q = d * d + 4 * r * r
+        static = 2 / (math.pi * math.sqrt(q)) * ellipkm1(d * d / q)
+        dist = np.sqrt(d * d + 4 * r * r * np.sin(phi / 2) ** 2)
+        return static + np.mean((np.exp(-1j * K * dist) - 1) / dist)
+
+    return at
 
 
-def kernel_slope(d):
-    """K'(d)/d = (1/pi) int_0^pi G'(R)/R dphi, by the midpoint rule: d >= 0.05 a."""
+def kernel_slope(p):
+    """u -> (dK/du)/u and (dK/dp)/p, along the piece's line and away from it, by the midpoint rule, the ring's own slope by differences: p >= 0.01 a."""
     n = 4096
-    phi = (np.arange(n) + 0.5) * math.pi / n
-    r = np.sqrt(d * d + 4 * A * A * np.sin(phi / 2) ** 2)
-    return np.mean(-(1 + 1j * K * r) * np.exp(-1j * K * r) / r**3)
+    s2 = np.sin((np.arange(n) + 0.5) * math.pi / n / 2) ** 2
+    r = ring(p)
+    e = 1e-3 * p
+    # Five points; at two radii the ring is gone on both sides.
+    turn = 0.0
+    if p < 2 * A - 3 * e:
+        turn = (8 * (ring(p + e) ** 2 - ring(p - e) ** 2) - (ring(p + 2 * e) ** 2 - ring(p - 2 * e) ** 2)) / (12 * e)
+
+    def at(u):
+        dist = np.sqrt(p * p + u * u + 4 * r * r * s2)
+        g = -(1 + 1j * K * dist) * np.exp(-1j * K * dist) / dist**3
+        return np.mean(g), np.mean(g * (1 + 2 * s2 * turn / p))
+
+    return at
 
 
 def integral(f, h, foot):
@@ -66,7 +96,8 @@ for length in (0.003, 0.3, 2.1, 20.0, 160.0, 1000.0):
     K = K0 / 10 if length > 500 else K0
     h = length * A / 2
     for foot, p in ((0.0, 0.0), (h / A, 0.0), (h / A + 0.4, 0.0), (0.7 * h / A, 0.3), (0.0, 0.01), (h / A, 0.01), (1.3 * h / A, 2.0), (h / A + 30.0, 5.0)):
-        v = integral(lambda l: weight(W, l, h) * kernel(math.hypot(l - foot * A, p * A)), h, foot * A)
+        near = kernel(p * A)
+        v = integral(lambda l: weight(W, l, h) * near(l - foot * A), h, foot * A)
         print(f"({length!r}, {foot!r}, {p!r}, {v.real:.12e}, {v.imag:.12e}),")
 
 K = K0
@@ -81,9 +112,12 @@ for length in (0.3, 2.1, 20.0):
             r = np.array([0.0, 0.0, h]) + t * A * tan
             e = s - s.dot(tan) * tan
 
+            slope = kernel_slope(math.hypot(r[0], r[1]))
+
             def f(l):
-                d = r - l * s
-                return weight(W, l, h) * kernel_slope(math.sqrt(d.dot(d))) * e.dot(d)
+                along, away = slope(l - r[2])
+                axis = r - np.array([r[0], r[1], l])
+                return weight(W, l, h) * (along * e.dot(axis) + away * e.dot([r[0], r[1], 0.0]))
 
             v = integral(f, h, r[2])
             print(f"({length!r}, {bend!r}, {t!r}, {v.real:.12e}, {v.imag:.12e}),")

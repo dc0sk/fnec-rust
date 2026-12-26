@@ -31,7 +31,8 @@ use crate::HallenBasis;
 const F: f64 = 14e6;
 const ONE: Complex64 = Complex64::new(1.0, 0.0);
 
-/// The path route's floors in G2 to G6, of the largest
+/// The path route's floors in G2 to G6 (G5's is the cross's own since FND-547, whose end
+/// terms at its centre add up from four pieces), of the largest
 /// current (G2, G4, G5), of `|Z|` (G3) and of a row's largest entry (G6: elements, then the
 /// transverse term). The graph's bound is ten times
 /// its floor. Measured in PR 9f's trial and committed there before any junction was solved;
@@ -39,7 +40,7 @@ const ONE: Complex64 = Complex64::new(1.0, 0.0);
 const FLOOR_G2: f64 = 2.481e-14;
 const FLOOR_G3: f64 = 4.028e-13;
 const FLOOR_G4: f64 = 1.208e-16;
-const FLOOR_G5: f64 = 1.561e-15;
+const FLOOR_G5: f64 = 3.0e-15;
 const FLOOR_G6: [f64; 2] = [1.0e-12, 1.2e-11];
 
 fn k0() -> f64 {
@@ -731,24 +732,24 @@ fn the_shipped_path_solve_and_the_graph_route_agree() {
 #[test]
 fn the_product_gives_the_impedances_kept() {
     let want = [
-        (dj_a(), 1, 46.604_123_951_339_844, 24.121_873_645_469_492),
-        (dj_a(), 3, 46.850_362_919_745_24, 24.421_982_626_815_04),
-        (dj_b(), 1, 71.581_870_505_803_78, 35.976_437_674_344_48),
-        (dj_b(), 3, 72.028_721_457_990_78, 36.430_396_934_352_13),
-        (dj_p(), 1, 37.235_589_804_613_625, 17.659_850_969_477_468),
-        (dj_p(), 3, 37.427_830_708_351_2, 17.915_423_837_030_556),
-        (dj_q(), 1, 56.624_642_794_107_075, 26.601_089_518_637_77),
-        (dj_q(), 3, 56.960_903_400_950_336, 26.990_478_622_179_133),
-        (dj_n(), 1, 70.250_256_382_201_41, -49.015_143_959_299_91),
-        (dj_n(), 3, 70.517_560_050_698_69, -48.663_796_579_751_846),
-        (dj_x(), 1, 48.899_764_461_869_96, -45.390_274_810_296_62),
-        (dj_x(), 3, 48.385_251_938_141_84, -45.157_532_348_868_02),
+        (dj_a(), 1, 46.604_136_605_210_584, 24.125_101_293_909_193),
+        (dj_a(), 3, 46.850_381_283_149_95, 24.425_204_667_576_86),
+        (dj_b(), 1, 71.582_303_238_723_68, 35.981_503_133_610_56),
+        (dj_b(), 3, 72.029_164_813_937_03, 36.435_468_037_912_266),
+        (dj_p(), 1, 37.235_591_041_848_74, 17.662_070_178_563_557),
+        (dj_p(), 3, 37.427_837_100_862_49, 17.917_636_710_228_233),
+        (dj_q(), 1, 56.624_851_851_206_15, 26.604_524_170_579_687),
+        (dj_q(), 3, 56.961_119_684_510_56, 26.993_915_233_312_304),
+        (dj_n(), 1, 70.250_433_069_455_85, -49.010_049_017_036_65),
+        (dj_n(), 3, 70.517_751_349_820_47, -48.658_705_684_329_924),
+        (dj_x(), 1, 48.899_796_586_985_12, -45.390_271_440_744_61),
+        (dj_x(), 3, 48.385_253_505_568_436, -45.157_513_093_065_894),
         (ds(), 1, 78.087_093_374_430_18, 26.343_213_697_982_24),
         (ds(), 3, 78.315_370_046_622_46, 26.637_813_010_522_93),
-        (dq_r(), 1, 67.509_475_619_464_44, -35.872_831_591_340_03),
-        (dq_r(), 3, 67.699_944_465_049_44, -36.343_081_140_159_21),
-        (dq(), 1, 109.064_735_310_417_59, -145.523_524_133_147_7),
-        (dq(), 3, 109.156_761_151_331_89, -145.980_685_187_254_72),
+        (dq_r(), 1, 67.508_964_425_809_85, -35.887_277_610_016_45),
+        (dq_r(), 3, 67.699_337_767_354_7, -36.357_462_574_315_925),
+        (dq(), 1, 109.063_397_691_293_18, -145.547_353_231_528_6),
+        (dq(), 3, 109.155_265_501_365_58, -146.004_430_016_539_74),
     ];
     for (d, m, re, im) in want {
         let d = d.refined(m);
@@ -856,9 +857,17 @@ fn g5_the_mirror_symmetry_of_a_cross() {
     none(&red);
 }
 
-/// The integral of `f` over [0, `to`], by panels growing from both ends.
-fn from_both_ends(to: f64, width: f64, mut f: impl FnMut(f64, f64)) {
+/// The integral of `f` over [0, `to`], by panels growing from both ends, cut at `more` too.
+fn from_both_ends(to: f64, width: f64, more: &[f64], mut f: impl FnMut(f64, f64)) {
     let mut cuts = vec![0.0, to, to / 2.0];
+    let mut more: Vec<f64> = more
+        .iter()
+        .copied()
+        .filter(|t| (0.0..to).contains(t))
+        .collect();
+    more.sort_by(f64::total_cmp);
+    more.dedup_by(|b, a| *b - *a < 1e-9 * width);
+    cuts.extend(more);
     let mut t = width * 1e-8;
     while t < to / 2.0 {
         cuts.extend([t, to - t]);
@@ -884,13 +893,14 @@ fn panels(cuts: &[f64], f: &mut impl FnMut(f64, f64)) {
     }
 }
 
-/// `∫ w(l) g(r − r′, |r − r′|) dl` over a piece for its three unit weights, by panels
-/// growing from the foot of the perpendicular. Shares nothing with the product.
+/// `∫ w(l) g(r − r′, u, K) dl` over a piece for its three unit weights, `u` along the piece
+/// from the foot of the perpendicular and `K` the kernel beside its line, by panels growing
+/// from there. Shares nothing with the product.
 fn over_piece(
     r: [f64; 3],
     src: &Segment,
     radius: f64,
-    g: impl Fn([f64; 3], f64) -> Complex64,
+    g: impl Fn([f64; 3], f64, &crate::ring::reference::Beside) -> Complex64,
 ) -> [Complex64; 3] {
     let h = src.length / 2.0;
     let rel = [0, 1, 2].map(|i| r[i] - src.midpoint[i]);
@@ -899,6 +909,7 @@ fn over_piece(
         .map(|i| (rel[i] - foot * src.direction[i]).powi(2))
         .sum::<f64>();
     let width = off.sqrt().max(1e-12 * radius);
+    let kernel = crate::ring::reference::Beside::new(radius, off.sqrt());
     let mut cuts = vec![-h, 0.0, h];
     if foot.abs() < h {
         cuts.push(foot);
@@ -912,8 +923,7 @@ fn over_piece(
     let mut out = [ZERO; 3];
     panels(&cuts, &mut |l, w| {
         let d = [0, 1, 2].map(|i| rel[i] - l * src.direction[i]);
-        let dist = d.iter().map(|x| x * x).sum::<f64>().sqrt();
-        let v = g(d, dist) * w;
+        let v = g(d, foot - l, &kernel) * w;
         let end = l.abs() / h;
         out[1] += v * (1.0 - end);
         out[if l < 0.0 { 0 } else { 2 }] += v * end;
@@ -957,10 +967,8 @@ fn g6_section(
             .iter()
             .map(|s| {
                 let c = dot(obs.dir, s.direction);
-                over_piece(obs.point, s, obs.radius, |_, r| {
-                    crate::ring::reference::green(r, obs.radius, k)
-                })
-                .map(|v| v * c)
+                over_piece(obs.point, s, obs.radius, |_, u, kernel| kernel.green(u, k))
+                    .map(|v| v * c)
             })
             .collect();
         judge(0, &row_at(obs, &sources, cols, k), &gather(&units));
@@ -970,18 +978,23 @@ fn g6_section(
     };
     for (i, (&(reach, radius), row)) in targets.iter().zip(&rows).enumerate() {
         let mut units = [vec![[ZERO; 3]; segs.len()], vec![[ZERO; 3]; segs.len()]];
-        from_both_ends(reach, radius, |t, w| {
+        let along = frame.tan.map(|x| frame.dir * x);
+        let rings = |s: &Segment| crate::ring::reference::ring_cuts(frame.pt, along, s, radius);
+        let more: Vec<f64> = segs.iter().flat_map(rings).collect();
+        from_both_ends(reach, radius, &more, |t, w| {
             let at = [0, 1, 2].map(|i| frame.pt[i] + frame.dir * t * frame.tan[i]);
             let (sin, cos) = (k * (reach - t)).sin_cos();
             for (p, s) in segs.iter().enumerate() {
                 let c = dot(frame.tan, s.direction);
-                if own.contains(&p) || c.abs() > 1.0 - 1e-9 {
-                    continue;
+                // At every end of every piece: they cancel where a wire runs straight on.
+                let mut f = crate::ring::reference::end_terms(at, s, radius, k);
+                if !own.contains(&p) && c.abs() < 1.0 - 1e-9 {
+                    let across = [0, 1, 2].map(|i| s.direction[i] - c * frame.tan[i]);
+                    let more = over_piece(at, s, radius, |d, _, kernel| {
+                        kernel.slope(d, s.direction, across, k)
+                    });
+                    (0..3).for_each(|j| f[j] += more[j]);
                 }
-                let across = [0, 1, 2].map(|i| s.direction[i] - c * frame.tan[i]);
-                let f = over_piece(at, s, radius, |d, r| {
-                    crate::ring::reference::slope(r, radius, k) * dot(across, d)
-                });
                 for j in 0..3 {
                     units[0][p][j] += f[j] * (w * cos * frame.dir);
                     units[1][p][j] += f[j] * (w * sin);

@@ -2873,13 +2873,13 @@ fn joined_ends(segs: &[Segment]) -> (Vec<(usize, usize)>, Vec<usize>) {
 
 /// Which segment ends meet: the joint of each segment's start and end, and the segments
 /// at each joint.
-struct Joints {
-    ends: Vec<[usize; 2]>,
-    at: Vec<Vec<usize>>,
+pub(crate) struct Joints {
+    pub(crate) ends: Vec<[usize; 2]>,
+    pub(crate) at: Vec<Vec<usize>>,
 }
 
 impl Joints {
-    fn of(segs: &[Segment]) -> Self {
+    pub(crate) fn of<'s>(segs: impl IntoIterator<Item = &'s Segment>) -> Self {
         let tol = crate::hallen_session::JUNCTION_TOL_M;
         let cell = |p: [f64; 3]| p.map(|x| (x / (2.0 * tol)).floor() as i64);
         let mut cells: std::collections::HashMap<[i64; 3], Vec<usize>> = Default::default();
@@ -2904,7 +2904,7 @@ impl Joints {
             q
         };
         let ends = segs
-            .iter()
+            .into_iter()
             .enumerate()
             .map(|(i, s)| [joint(s.start, i), joint(s.end, i)])
             .collect();

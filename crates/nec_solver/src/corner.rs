@@ -165,9 +165,50 @@ pub(crate) fn hat_f_n(
         .into_iter()
         .map(|l| (l - ax).hypot(p))
         .fold(if outside > 0.0 { f64::INFINITY } else { p }, f64::min);
-    crate::ring::mean(obs_radius, p2, outside.hypot(p), s / obs_radius, |b| {
-        hat_f_n_at(h, ax, b, ca, sin2, across, k)
-    })
+    let ring = crate::ring::Ring::beside(obs_radius, p);
+    crate::ring::mean(
+        ring.radius,
+        p2,
+        outside.hypot(p),
+        s / ring.radius,
+        |b, c| hat_f_n_at(h, ax, b, ca, sin2, across * (1.0 + c * ring.shrink), k),
+    )
+}
+
+/// `[w K]` over the ends of a piece that `at` marks, for unit weights at its start, midpoint
+/// and end (FND-547), at the observation point `r`.
+///
+/// [`hat_f_n`] is a share of the divergence of the vector potential. That is the potential
+/// of the charge, `∫ w′ K`, less `[w K]` of every piece: nothing where the pieces that meet
+/// have one kernel, by Kirchhoff's law, and `I·(K₁ − K₂)` at a bend, whose two lines have
+/// one each ([`crate::ring::Ring`]). Added at every node but a free end and one that runs
+/// straight on ([`crate::hallen_session::CornerSource::ends`]), for every section, those
+/// parallel to the piece too.
+pub(crate) fn run_end_terms(
+    r: [f64; 3],
+    src: &Segment,
+    at: [bool; 2],
+    k: f64,
+    obs_radius: f64,
+) -> [Complex64; 3] {
+    let h = 0.5 * src.length;
+    let rel = dist(r, src.midpoint);
+    let ax = dot(rel, src.direction);
+    let perp = [0, 1, 2].map(|i| rel[i] - ax * src.direction[i]);
+    let p2 = dot(perp, perp);
+    let ring = crate::ring::Ring::beside(obs_radius, p2.sqrt()).radius;
+    let end = |z: f64| {
+        let d = z.hypot(p2.sqrt());
+        crate::ring::mean(ring, p2, d, d / ring, |b, _| [green(z.hypot(b), k)])[0]
+    };
+    let mut out = [Complex64::new(0.0, 0.0); 3];
+    if at[0] {
+        out[0] = -end(ax + h);
+    }
+    if at[1] {
+        out[2] = end(ax - h);
+    }
+    out
 }
 
 /// [`hat_f_n`] at one angle round the wire: `R² = (l − ax)² + b²`.
@@ -425,7 +466,7 @@ pub(crate) fn running_cs(
     obs_radius: f64,
     targets: &[f64],
 ) -> Vec<(Complex64, Complex64)> {
-    running(frame, src, k, targets, false, |r| {
+    running(frame, src, k, targets, None, |r| {
         [f_n(r, frame.tan, src, k, obs_radius)]
     })
     .into_iter()
@@ -433,32 +474,66 @@ pub(crate) fn running_cs(
     .collect()
 }
 
-/// [`running_cs`] of [`hat_f_n`]: at every target the pair of a unit weight at the
-/// source piece's start, midpoint and end (FND-504/505, PR 8), so one pass per source
-/// piece serves the two or three columns that cover it.
+/// [`running_cs`] of [`hat_f_n`], where `acts`, and of [`run_end_terms`] at the ends `at`:
+/// at every target the pair of a unit weight at the source piece's start, midpoint and end
+/// (FND-504/505, PR 8), so one pass per source piece serves the two or three columns that
+/// cover it.
 pub(crate) fn running_hat_cs(
     frame: &SectionFrame,
     src: &Segment,
     k: f64,
     obs_radius: f64,
     targets: &[f64],
+    (acts, at): (bool, [bool; 2]),
 ) -> Vec<[(Complex64, Complex64); 3]> {
-    running(frame, src, k, targets, true, |r| {
-        hat_f_n(r, frame.tan, src, k, obs_radius)
+    running(frame, src, k, targets, Some(obs_radius), |r| {
+        let mut unit = [Complex64::new(0.0, 0.0); 3];
+        if acts {
+            unit = hat_f_n(r, frame.tan, src, k, obs_radius);
+        }
+        if at != [false; 2] {
+            for (u, e) in unit
+                .iter_mut()
+                .zip(run_end_terms(r, src, at, k, obs_radius))
+            {
+                *u += e;
+            }
+        }
+        unit
     })
 }
 
-/// The pass of [`running_cs`], for `N` integrands taken at the same nodes. `log`: they
-/// grow as a logarithm toward a peak, as the kernel's mean round the wire does
+/// Where along the section, as `t`, the line of `src` is two radii `a` off: the ring ends
+/// there ([`crate::ring::Ring`]) as `(2 − x)^(3/2)`, which moved a current by 6e-9 between
+/// two spellings of one loop while no panel ended at it.
+fn ring_ends(frame: &SectionFrame, src: &Segment, a: f64) -> [Option<f64>; 2] {
+    let u = frame.tan.map(|x| frame.dir * x);
+    let m = dist(frame.pt, src.midpoint);
+    let (c, l) = (dot(u, src.direction), dot(m, src.direction));
+    // The distance's square is `|q + t·v|²`.
+    let v = [0, 1, 2].map(|i| u[i] - c * src.direction[i]);
+    let q = [0, 1, 2].map(|i| m[i] - l * src.direction[i]);
+    let (vv, qv) = (dot(v, v), dot(q, v));
+    let square = qv * qv - vv * (dot(q, q) - 4.0 * a * a);
+    // Parallel, or never as near.
+    if vv < 1e-18 || square <= 0.0 {
+        return [None; 2];
+    }
+    [-1.0, 1.0].map(|side| Some((side * square.sqrt() - qv) / vv))
+}
+
+/// The pass of [`running_cs`], for `N` integrands taken at the same nodes. `ring`: they are
+/// means round a wire of that radius, which grow as a logarithm toward a peak
 /// ([`crate::ring`]), where the reduced kernel's are smooth within a radius of it.
 fn running<const N: usize>(
     frame: &SectionFrame,
     src: &Segment,
     k: f64,
     targets: &[f64],
-    log: bool,
+    ring: Option<f64>,
     f: impl Fn([f64; 3]) -> [Complex64; N],
 ) -> Vec<[(Complex64, Complex64); N]> {
+    let log = ring.is_some();
     let zero = Complex64::new(0.0, 0.0);
     let a = src.radius;
     let SectionFrame {
@@ -481,6 +556,11 @@ fn running<const N: usize>(
                 .flatten(),
         )
         .map(|b| dir * (b - s_ref))
+        .chain(
+            ring.into_iter()
+                .flat_map(|a| ring_ends(frame, src, a))
+                .flatten(),
+        )
         .collect();
     let mut peaks = vec![0.0, t_far];
     peaks.extend(&breaks);
@@ -791,16 +871,17 @@ mod tests {
             let ax = m[0] * e[0] + m[1] * e[1] + m[2] * e[2];
             let p2: f64 = (0..3).map(|i| (m[i] - ax * e[i]).powi(2)).sum();
             let b = p2.sqrt().max(1e-3 * a);
+            let kernel = crate::ring::reference::Beside::new(a, p2.sqrt());
             let mut total = Complex64::new(0.0, 0.0);
             for (half, slope) in [
                 ((-h, 0.0), (w[1] - w[0]) / h),
                 ((0.0, h), (w[2] - w[1]) / h),
             ] {
                 total += crate::ring::reference::from_the_foot(rule, half, ax, b, |l, u| {
-                    // v·(r − r′), and the slope of the kernel's mean over the distance.
-                    let along: f64 = (0..3).map(|i| v[i] * (m[i] - l * e[i])).sum();
-                    let d = (p2 + u * u).sqrt();
-                    (w[1] + slope * l) * along * crate::ring::reference::slope(d, a, k())
+                    // v·∇K, with r − r′ by the foot, which `l` rounds away.
+                    let side = if l < ax { u } else { -u };
+                    let d = [0, 1, 2].map(|i| m[i] - ax * e[i] + side * e[i]);
+                    (w[1] + slope * l) * kernel.slope(d, e, v, k())
                 });
             }
             total
@@ -902,7 +983,8 @@ mod tests {
             }
         }
 
-        /// FND-281's test, for the hat: the term vanishes as sin α.
+        /// FND-281's test, for the hat: the term vanishes as sin α. The ring's shrinking
+        /// is `(1 − 2/π)/2 = 0.18` of it on the line, twenty times the rest here.
         #[test]
         fn the_hat_corner_term_vanishes_with_the_bend() {
             let src = source();
@@ -914,7 +996,7 @@ mod tests {
                     for w in WEIGHTS {
                         let got = weighted(&unit, w);
                         assert!(
-                            got.norm() < 1e-2 * theta * (1.0 / A),
+                            got.norm() < 4e-2 * theta * (1.0 / A),
                             "θ = {theta}, {dist_out} m out, w {w:?}: {got}"
                         );
                     }
@@ -998,7 +1080,7 @@ mod tests {
             };
             let run = |target: f64| {
                 let count = std::cell::Cell::new(0);
-                let out = running(&frame, &src, k(), &[target], true, |r| {
+                let out = running(&frame, &src, k(), &[target], Some(src.radius), |r| {
                     count.set(count.get() + 1);
                     hat_f_n(r, frame.tan, &src, k(), 1e-3)
                 });
@@ -1066,6 +1148,10 @@ mod tests {
                     cuts.extend([c - u, c + u]);
                 }
             }
+            let along = frame.tan.map(|x| frame.dir * x);
+            cuts.extend(crate::ring::reference::ring_cuts(
+                frame.pt, along, src, src.radius,
+            ));
             cuts.retain(|t| (0.0..=tm).contains(t));
             cuts.sort_by(f64::total_cmp);
             let mut total = Complex64::new(0.0, 0.0);
@@ -1100,7 +1186,7 @@ mod tests {
                         let end = |l: f64| [at + cs * l, sn * l, gap];
                         // Nearest at 0.6 of the half from its middle.
                         let src = seg(end(-0.4 * half), end(1.6 * half), A);
-                        let got = running_hat_cs(&frame, &src, k, A, &ts);
+                        let got = running_hat_cs(&frame, &src, k, A, &ts, (true, [false; 2]));
                         let w = [0.2, 1.0, 0.9];
                         let f = |r| weighted(&hat_f_n(r, frame.tan, &src, k, A), w);
                         let (mut err, mut peak) = (0.0_f64, 0.0_f64);
@@ -1305,7 +1391,7 @@ mod tests {
                         } else {
                             src
                         };
-                        let got = running_hat_cs(&frame, &src, k, A, &ts);
+                        let got = running_hat_cs(&frame, &src, k, A, &ts, (true, [false; 2]));
                         for w in [[0.2, 1.0, 0.9], [0.0, 0.0, 0.5], [0.5, 0.0, 0.0]] {
                             let f = |r| weighted(&hat_f_n(r, frame.tan, &src, k, A), w);
                             let (mut err, mut peak) = (0.0_f64, 0.0_f64);

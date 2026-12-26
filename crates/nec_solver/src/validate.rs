@@ -222,7 +222,8 @@ pub fn current_crowding_warning(segs: &[Segment], ground: &GroundModel) -> Optio
     Some(format!(
         "{}, {:.1} times the sum of their radii: opposite currents crowd to the facing sides \
          of wires this close, which no solver here models; the reactance of such a line reads \
-         24 % high at 1.5 times, 9 % at 2 and 3 % at 3 (FND-274). Wires that touch are better \
+         14 % high at 1.5 times, 5 % at 2 and 2 % at 3 in the default basis, and 20, 8 and \
+         2 % in the other solvers (FND-274). Wires that touch are better \
          modelled as one conductor",
         beside(&p),
         p.spacing / p.radii,

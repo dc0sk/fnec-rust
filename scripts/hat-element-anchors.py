@@ -51,6 +51,9 @@ def anchor(obs, L, a, w):
     ax = obs[2]
     p2 = obs[0] ** 2 + obs[1] ** 2
     b = math.sqrt(p2 + a * a)
+    # No ring from two radii off the piece's line (FND-547); no anchor lies between.
+    assert p2 == 0 or p2 >= 4 * a * a
+    a = a if p2 == 0 else 0.0
     cuts = sorted({-h, 0.0, h} | ({ax} if -h < ax < h else set()))
     re = im = 0.0
     for l0, l1 in zip(cuts[:-1], cuts[1:]):

@@ -396,9 +396,10 @@ fn ends_of(
 ///
 /// The sources are [`row_at`]'s. `own` are the section's own pieces, which are straight by
 /// its definition and so no sources of its term, though their images are
-/// ([`CornerSource::acts_on`], FND-515). `None` where every other source is parallel to
-/// the section: a straight path in free space, or level or upright over a ground, has no
-/// such term. One pass per source serves every target of one radius
+/// ([`CornerSource::acts_on`], FND-515). Beside it the end terms of the pieces at every
+/// bend and branch, the section's own and parallel ones too ([`CornerSource::run_ends`],
+/// FND-547). `None` where there are neither: a straight path in free space, or level or
+/// upright over a ground, has no such term. One pass per source serves every target of one radius
 /// ([`crate::corner::running_hat_cs`]); which other targets are in the list does not
 /// enter a value's bits. The passes run across the rayon pool from
 /// [`crate::section_graph::CORNER_PARALLEL_MIN_ROWS`] pieces.
@@ -423,13 +424,14 @@ fn section_corner(
     // last target's with the sin kernel, times the weight its current carries.
     type Units = (Vec<[Complex64; 3]>, [Complex64; 3]);
     let pass = |src: &CornerSource| -> Option<Units> {
-        if !src.acts_on(frame.tan, own) {
+        let share = (src.acts_on(frame.tan, own), src.run_ends(sources, own));
+        if share == (false, [false; 2]) {
             return None;
         }
         let mut cos = vec![[zero; 3]; targets.len()];
         let mut sin = [zero; 3];
         for &a in &radii {
-            let pairs = crate::corner::running_hat_cs(frame, &src.seg, k, a, &ts);
+            let pairs = crate::corner::running_hat_cs(frame, &src.seg, k, a, &ts, share);
             for (i, (&(t, radius), pair)) in targets.iter().zip(pairs).enumerate() {
                 if radius == a {
                     cos[i] =

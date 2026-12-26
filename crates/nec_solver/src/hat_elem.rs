@@ -50,8 +50,8 @@ impl Observer {
 
 /// `cos(α) · ∫_src w(l) · K(d) dl`, with `d = |obs.point − (src.midpoint +
 /// l·src.direction)|`, `l ∈ [−L/2, L/2]` and `K` the mean of `exp(−jkR)/R` round the wire,
-/// `R² = d² + 4·obs.radius²·sin²(φ/2)` ([`crate::ring`], FND-524; it was the reduced
-/// kernel's `R² = d² + obs.radius²`).
+/// `R² = d² + 4r²·sin²(φ/2)` ([`crate::ring`], FND-524), `r` the observer's radius on the
+/// piece's line and less beside it ([`crate::ring::Ring`], FND-547).
 ///
 /// `w` is the weight at the piece's start, midpoint and end; linear on each half,
 /// kinked at the midpoint. One formula covers the self term, adjacent and tip
@@ -86,7 +86,7 @@ pub(crate) fn hat_elem(obs: &Observer, src: &Segment, k: f64, w: [f64; 3]) -> Co
     total * dot3(obs.dir, src.direction)
 }
 
-/// The mean round the wire ([`crate::ring`]) of [`half_piece`], `b² = p2 + 4a² sin²(φ/2)`.
+/// The mean round the wire ([`crate::ring`]) of [`half_piece`], for wire radius `a`.
 ///
 /// Where the observer's foot is on the half piece the integral grows as `−c·ln b`, `c` the
 /// weight at the foot for each side of it the piece extends to: infinite on the axis. That
@@ -102,7 +102,7 @@ fn half_piece_round(
     a: f64,
     k: f64,
 ) -> Complex64 {
-    use crate::ring::{mean, mean_ln, ZERO};
+    use crate::ring::{mean, mean_ln, Ring, ZERO};
     // An observer at the piece's end, but for rounding, is at its end.
     let ax = [l0, l1]
         .into_iter()
@@ -113,6 +113,7 @@ fn half_piece_round(
     let sides = [u0, u1].map(|u| if u == 0.0 { 0.0 } else { u.signum() });
     let log = (mid + beta * ax) * (sides[1] - sides[0]);
     let p = p2.sqrt();
+    let a = Ring::beside(a, p).radius;
     // The nearest branch point left is a piece end. One at the foot has it at `p`, from the
     // slope's `r1 − r0`, and none on the piece's line.
     let s = [u0, u1]
@@ -123,9 +124,11 @@ fn half_piece_round(
         / a;
     let d = outside.hypot(p);
     if d >= a || outside > 0.0 {
-        return mean(a, p2, d, s, |b| [half_piece(l0, l1, mid, beta, ax, b, k)])[0];
+        return mean(a, p2, d, s, |b, _| {
+            [half_piece(l0, l1, mid, beta, ax, b, k)]
+        })[0];
     }
-    let [rest] = mean(a, p2, d, s, |b| {
+    let [rest] = mean(a, p2, d, s, |b, _| {
         [half_piece(l0, l1, mid, beta, ax, b, k) + log * b.ln()]
     });
     rest - log * mean_ln(a, p2)
@@ -307,6 +310,7 @@ mod tests {
         let p = [d[0] - ax * e[0], d[1] - ax * e[1], d[2] - ax * e[2]];
         let p2 = p[0] * p[0] + p[1] * p[1] + p[2] * p[2];
         let b = (p2 + o.radius * o.radius).sqrt();
+        let kernel = crate::ring::reference::Beside::new(o.radius, p2.sqrt());
         let rule: Vec<(f64, f64)> = x.into_iter().zip(wt).collect();
 
         let mut total = Complex64::new(0.0, 0.0);
@@ -315,8 +319,7 @@ mod tests {
             ((0.0, h), (w[2] - w[1]) / h),
         ] {
             total += crate::ring::reference::from_the_foot(&rule, half, ax, b, |l, u| {
-                let d = (p2 + u * u).sqrt();
-                (w[1] + slope * l) * crate::ring::reference::green(d, o.radius, k)
+                (w[1] + slope * l) * kernel.green(u, k)
             });
         }
         total * (o.dir[0] * e[0] + o.dir[1] * e[1] + o.dir[2] * e[2])
@@ -461,7 +464,7 @@ mod tests {
             1.0,
             1e-3,
             [0.2, 1.0, 0.9],
-            (5.216791757420850e+00, -2.271265491250259e-01),
+            (5.217551461036340e+00, -2.271265556462548e-01),
         ),
         (
             [0.0, 0.0, 30.0],

@@ -45,11 +45,11 @@ fn near(a: (f64, f64), b: (f64, f64), rel: f64) {
 
 /// Fed at the foot, `linear` and `pulse` agree over the ground, and the MPIE, which refuses
 /// that deck, on the image drawn as wire. nec2c reads 39.40 − j93.80 Ω here, for `linear`'s
-/// 30.05 − j85.72; do not tune toward it.
+/// 30.11 − j85.85; do not tune toward it.
 #[test]
 fn a_feed_at_the_foot_of_a_mast_with_a_sloping_wire_agrees_across_the_solvers() {
     let linear = z(33, 1, false, &[]);
-    near(linear, (30.05, -85.72), 0.001);
+    near(linear, (30.11, -85.85), 0.001);
     near(linear, z(33, 1, true, &[]), 1e-6);
     near(z(33, 1, true, &["--solver", "mpie"]), linear, 0.03);
     near(z(33, 1, false, &["--hallen-basis", "pulse"]), linear, 0.03);
