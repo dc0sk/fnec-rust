@@ -268,8 +268,10 @@ fn routes_without_a_residual_print_not_computed() {
 /// The bench records carry the same rule: `n/a` in CSV, `null` in JSON.
 #[test]
 fn bench_records_say_not_computed_rather_than_zero() {
-    let deck = root().join("corpus/monopole-pec-26seg.nec");
-    let json = stderr(&fnec(&["--bench", "--bench-format", "json"], &deck));
+    // A receiving antenna, for which no basis computes one.
+    let deck = root().join("corpus/dipole-ex1-freesp-51seg.nec");
+    let bench = |format| stderr(&fnec(&["--bench", "--bench-format", format], &deck));
+    let json = bench("json");
     let line = json
         .lines()
         .find(|l| l.starts_with("bench_json:"))
@@ -280,7 +282,7 @@ fn bench_records_say_not_computed_rather_than_zero() {
             "{key} null in {line}"
         );
     }
-    let csv = stderr(&fnec(&["--bench", "--bench-format", "csv"], &deck));
+    let csv = bench("csv");
     let row = csv
         .lines()
         .filter(|l| l.starts_with("bench_csv:"))

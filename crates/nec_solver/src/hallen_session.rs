@@ -282,6 +282,21 @@ pub(crate) fn graph_of(
     needed.then_some(graph)
 }
 
+/// The graph the linear basis solves `segs` on: [`graph_of`]'s, and that of any structure
+/// touching perfect ground, which it does not double (FND-551).
+pub(crate) fn linear_graph(
+    segs: &[Segment],
+    ground: &crate::GroundModel,
+) -> Option<crate::section_graph::SectionGraph> {
+    if matches!(ground, crate::GroundModel::PerfectConductor)
+        && crate::ground_contact::touches_ground(segs)
+    {
+        crate::section_graph::build_section_graph(segs)
+    } else {
+        graph_of(segs, ground)
+    }
+}
+
 /// The currents of `graph`'s system driven by a 1 V gap at segment `src`, with
 /// the deck's lumped loads as columns: what a current source scales to its
 /// impressed current (`current_source::scale_to_impressed_current`).
@@ -315,7 +330,9 @@ pub(crate) fn solve_graph_unit_gap(
 
 /// Whether the solve that runs for this deck is a section-graph solve: the deck's
 /// own graph, or — touching PEC ground — its doubled image problem's, which is
-/// what `solve_hallen_routed` solves (FND-162 stage 5). The one answer for the
+/// what `solve_hallen_routed` solves in the pulse basis (FND-162 stage 5); the linear one
+/// solves every deck standing on the ground on its graph ([`linear_graph`]) and the labels
+/// stay those of the deck's topology (FND-551). The one answer for the
 /// route flags and the topology caveat, so neither calls a correct image-graph
 /// answer unsupported.
 pub(crate) fn takes_graph(deck: &NecDeck, segs: &[Segment]) -> bool {
@@ -465,13 +482,14 @@ fn linear_geometry_unimplemented(
     ground: &crate::GroundModel,
 ) -> Option<&'static str> {
     // What the route is built on ([`LinearRoute::new`]) and over.
-    let on_route = |segs: &[Segment], ground: &crate::GroundModel| match graph_of(segs, ground) {
+    let on_route = |segs: &[Segment], ground: &crate::GroundModel| match linear_graph(segs, ground)
+    {
         Some(graph) => crate::hallen_linear::has_tapered_section(segs, &graph)
             .then_some(crate::hallen_linear::TAPERED_WIRE),
         None => crate::hallen_linear::linear_paths(segs).err(),
     };
     match crate::ground_contact::doubled_segments(segs, ground) {
-        Ok(Some((doubled, _))) => {
+        Ok(Some(_)) => {
             let one_segment = matches!(
                 crate::section_graph::section_graph(segs),
                 Err(crate::section_graph::GraphRefusal::OneSegmentRun { .. })
@@ -479,7 +497,7 @@ fn linear_geometry_unimplemented(
             if one_segment || crate::hallen_linear::has_single_piece_section(segs) {
                 Some("one-segment-section")
             } else {
-                on_route(&doubled, &crate::GroundModel::FreeSpace)
+                on_route(segs, ground)
             }
         }
         _ => on_route(segs, ground),
@@ -1497,8 +1515,8 @@ pub fn solve_hallen_planewave_routed(
 /// One answer of a receive plan.
 struct Received {
     currents: Vec<Complex64>,
-    /// [`HallenRouted::pivot_ratio`] of the system solved, the doubled one's for wires on
-    /// the ground: it is the matrix's, so every direction's is the same.
+    /// [`HallenRouted::pivot_ratio`] of the system solved, in the pulse basis the doubled
+    /// one's for wires on the ground: it is the matrix's, so every direction's is the same.
     pivot_ratio: Option<f64>,
 }
 
@@ -1558,7 +1576,8 @@ pub struct PlaneWavePlan {
     /// off PEC — keep the two apart; unified, the image half would see the direct
     /// wave alone, which is FND-170's defect over again.
     incident_ground: crate::GroundModel,
-    /// Wires touching PEC ground: the solve runs on the doubled structure.
+    /// Wires touching PEC ground, in the pulse basis: the solve runs on the doubled
+    /// structure.
     image: Option<Box<ImagePlan>>,
     /// The per-segment series loads (deck `LD` and CLI Laplace loads), or empty
     /// for none. The graph takes them as columns of its own system; the other
@@ -1574,9 +1593,8 @@ pub struct PlaneWavePlan {
     /// fills itself, and, in the pulse basis, the one the caller's matrix must carry
     /// (FND-504).
     basis: HallenBasis,
-    /// The linear basis's route with its own matrix, loads stamped, on the segments the
-    /// plan solves (the doubled ones in an image plan's). Set exactly where `basis` is
-    /// `Linear` and there is no `image`; the pulse fields above are then empty and no
+    /// The linear basis's route with its own matrix, loads stamped, on the deck's own
+    /// segments. Set exactly where `basis` is `Linear`, which has no `image`; the pulse fields above are then empty and no
     /// caller's matrix is read (PR 9e).
     linear: Option<std::sync::Arc<FactoredRoute<'static>>>,
 }
@@ -1589,7 +1607,8 @@ impl PlaneWavePlan {
     }
 }
 
-/// The doubled, free-space receive problem of wires touching PEC ground: the
+/// The doubled, free-space receive problem of wires touching PEC ground, which the pulse
+/// basis solves (the linear one does not double them, FND-551): the
 /// original segments followed by their mirror images, the free-space matrix of
 /// all of them (built once per frequency, not per incidence direction), and the
 /// plan for it — matrix ground free space, incident ground PEC.
@@ -1597,8 +1616,7 @@ impl PlaneWavePlan {
 struct ImagePlan {
     segs: Vec<Segment>,
     n_orig: usize,
-    /// `None` in the linear basis, whose inner plan holds its own.
-    z: Option<std::sync::Arc<ZMatrix>>,
+    z: std::sync::Arc<ZMatrix>,
     inner: PlaneWavePlan,
 }
 
@@ -1726,15 +1744,17 @@ fn plan_checked(
     }
     // Wires touching PEC ground solve on the doubled structure in free space.
     // A contact that cannot be doubled is refused by the guard before any solve.
-    if let Ok(Some((doubled, n_orig))) = crate::ground_contact::doubled_segments(segs, ground) {
+    // Not in the linear basis, which solves them as they stand (FND-551).
+    let doubled = match basis {
+        HallenBasis::Pulse => crate::ground_contact::doubled_segments(segs, ground),
+        HallenBasis::Linear => Ok(None),
+    };
+    if let Ok(Some((doubled, n_orig))) = doubled {
         let free = crate::GroundModel::FreeSpace;
-        // The doubled problem is solved on its own matrix; in the linear basis on the
-        // inner plan's.
-        let z = (basis == HallenBasis::Pulse).then(|| {
-            std::sync::Arc::new(crate::assemble_z_matrix_with_ground(
-                &doubled, freq_hz, &free,
-            ))
-        });
+        // The doubled problem is solved on its own matrix.
+        let z = std::sync::Arc::new(crate::assemble_z_matrix_with_ground(
+            &doubled, freq_hz, &free,
+        ));
         // The image of a series load is the same load (FND-082).
         let image_loads: Vec<Complex64> = if loads.is_empty() {
             Vec::new()
@@ -1893,8 +1913,7 @@ fn receive_on_plan(
     if let Some(img) = &plan.image {
         // `deck` carries this call's wave; the doubled segments and matrix are the
         // plan's. `z_mat` (the deck's own matrix) is not used.
-        let z = img.z.as_deref().unwrap_or(z_mat);
-        let mut received = solve_planewave_on_plan(deck, &img.segs, z, freq_hz, &img.inner)?;
+        let mut received = solve_planewave_on_plan(deck, &img.segs, &img.z, freq_hz, &img.inner)?;
         received.currents.truncate(img.n_orig);
         return Ok(received);
     }
@@ -2138,8 +2157,8 @@ pub struct HallenRouted {
     /// The smallest pivot of the elimination over its largest, for
     /// [`crate::validate::pivot_ratio_caveat`], which every frontend prints beside the
     /// residual's caveat. The linear basis has one on every route, driven or receiving
-    /// (PR 10a), the doubled structure's for wires on the ground, and so has the pulse basis
-    /// (FND-518): every system the session builds is square. `None` where one was not
+    /// (PR 10a), and so has the pulse basis (FND-518), there the doubled structure's for
+    /// wires on the ground: every system the session builds is square. `None` where one was not
     /// ([`crate::HallenSolution::pivot_ratio`]).
     pub pivot_ratio: Option<f64>,
     /// `(segment, current)` into a `TL`/`NT` network at each driven segment that
@@ -2246,8 +2265,11 @@ pub fn solve_hallen_routed(
         }
     }
     let mut routed = match image_problem(deck, segs)? {
-        Some(img) => solve_ground_contact(deck, segs, &img, z_mat, freq_hz, loads, basis)?,
-        None => solve_hallen_routed_inner(deck, segs, z_mat, freq_hz, loads, basis)?,
+        // The linear basis has the images as sources and the feet as nodes (FND-551).
+        Some(img) if basis == HallenBasis::Pulse => {
+            solve_ground_contact(deck, segs, &img, z_mat, freq_hz, loads)?
+        }
+        _ => solve_hallen_routed_inner(deck, segs, z_mat, freq_hz, loads, basis)?,
     };
     // One exit, guarded once. The inner function returns from three arms, and a
     // check per arm is three chances to add a fourth arm without one (FND-126).
@@ -2264,6 +2286,18 @@ pub fn solve_hallen_routed(
         .transpose()
         .map_err(HallenSessionError::Solve)?;
     Ok(routed)
+}
+
+/// The refusal of a `TL`/`NT` network under a drive other than a voltage source (FND-123).
+fn networks_need_a_gap(drive: HallenDrive) -> HallenSessionError {
+    HallenSessionError::Network(format!(
+        "TL/NT networks are supported with voltage (delta-gap) sources only; \
+         this deck is driven by a {}",
+        match drive {
+            HallenDrive::PlaneWave => "plane wave",
+            _ => "current source",
+        }
+    ))
 }
 
 /// The image problem when the deck has wires touching PEC ground (FND-082).
@@ -2286,8 +2320,8 @@ pub(crate) fn image_loads(loads: &[Complex64]) -> Vec<Complex64> {
     image
 }
 
-/// A PEC-ground deck with ground contact, solved as its doubled free-space image
-/// problem (FND-082). The caller's PEC-kernel matrix is not used: the image is in
+/// A PEC-ground deck with ground contact, solved in the pulse basis as its doubled
+/// free-space image problem (FND-082). The caller's PEC-kernel matrix is not used: the image is in
 /// the geometry now, so the matrix is the free-space one of the doubled segments.
 /// Returns the original segments' currents only; everything downstream (patterns
 /// with the PEC ground model, the current table, the feedpoint) works on those.
@@ -2298,16 +2332,15 @@ fn solve_ground_contact(
     z_mat: &ZMatrix,
     freq_hz: f64,
     loads: &[Complex64],
-    basis: HallenBasis,
 ) -> Result<HallenRouted, HallenSessionError> {
+    let basis = HallenBasis::Pulse;
     let route = hallen_route(deck, segs);
     // A plane wave goes through the one receive seam, on the deck's own segments:
     // its plan doubles them itself. Solved here through `img.deck` instead, the
     // wave would take the image deck's ground — free space, its GN card stripped
     // — and the image half would see the direct wave alone (FND-170).
-    if route.drive == HallenDrive::PlaneWave {
-        return planewave_routed(deck, segs, z_mat, freq_hz, loads, basis);
-    }
+    // Not with a network, which that seam knows nothing of: it is refused as off the
+    // ground, not left out in silence (FND-553).
     let has_networks = deck.cards.iter().any(|c| {
         matches!(
             c,
@@ -2319,15 +2352,12 @@ fn solve_ground_contact(
         // The image deck carries it as a gap pair (`pec_ground_contact`); scaled
         // below. With networks it is refused, as everywhere (FND-123).
         HallenDrive::CurrentSource if !has_networks => {}
-        HallenDrive::CurrentSource => {
-            return Err(HallenSessionError::Network(
-                "TL/NT networks are supported with voltage (delta-gap) sources only; this deck \
-                 is driven by a current source"
-                    .to_string(),
-            ))
+        HallenDrive::PlaneWave if !has_networks => {
+            return planewave_routed(deck, segs, z_mat, freq_hz, loads, basis);
         }
-        // Returned through the receive seam above.
-        HallenDrive::PlaneWave => {}
+        HallenDrive::CurrentSource | HallenDrive::PlaneWave => {
+            return Err(networks_need_a_gap(route.drive));
+        }
     }
     let image_loads = image_loads(loads);
     let mut z = crate::assemble_z_matrix_with_ground(
@@ -2566,14 +2596,7 @@ fn solve_hallen_routed_inner(
         // least-squares system from the unit-gap solves, and superposing across
         // two systems is not exact. A current source would need its rescaling
         // redone through the network.
-        return Err(HallenSessionError::Network(format!(
-            "TL/NT networks are supported with voltage (delta-gap) sources only; \
-             this deck is driven by a {}",
-            match route.drive {
-                HallenDrive::PlaneWave => "plane wave",
-                _ => "current source",
-            }
-        )));
+        return Err(networks_need_a_gap(route.drive));
     }
 
     // Once, for every drive below, and after the loads are stamped: the factors are the
@@ -4297,6 +4320,44 @@ mod basis_tests {
             ),
             "{e:?}"
         );
+    }
+
+    /// FND-551: only the pulse basis doubles a grounded structure to receive on.
+    /// FND-553: and a network under a wave is refused there in both, as off the ground,
+    /// not left out.
+    #[test]
+    fn a_grounded_deck_receives_undoubled_in_linear_and_never_with_a_network() {
+        let text = |cards: &str| {
+            format!(
+                "CE\nGW 1 11 0 0 0 0 0 5 .001\nGW 2 9 2 0 0 2 0 4 .001\nGE 1\nGN 1\n\
+                 {cards}EX 1 1 1 0 50 30 20\nFR 0 1 0 0 14 0\nEN\n"
+            )
+        };
+        let build = |text: &str| {
+            let deck = nec_parser::parse(text).expect("parses").deck;
+            let segs = crate::geometry::build_geometry(&deck).expect("geometry");
+            let ground = crate::ground_model_from_deck(&deck);
+            (deck, segs, ground)
+        };
+        for basis in [HallenBasis::Pulse, HallenBasis::Linear] {
+            let (_, segs, ground) = build(&text(""));
+            let plan = plan_hallen_planewave(&segs, F, &ground, &[], basis).expect("plans");
+            assert_eq!(plan.image.is_some(), basis == HallenBasis::Pulse);
+            for network in ["TL 1 1 2 1 50 3\n", "NT 1 1 2 1 0 .02 0 0 0 .02\n"] {
+                let solve = |cards: &str| {
+                    let (deck, segs, ground) = build(&text(cards));
+                    let mut z = assemble_z_matrix_with_ground(&segs, F, &ground);
+                    let loads = crate::stamps::build_deck_stamps(&deck, &segs, F).diagonal;
+                    solve_hallen_routed(&deck, &segs, &mut z, F, &loads, basis)
+                };
+                solve("").expect("solves without");
+                let e = solve(network).expect_err("a network under a wave");
+                assert!(
+                    matches!(&e, HallenSessionError::Network(m) if m.contains("plane wave")),
+                    "{e:?}"
+                );
+            }
+        }
     }
 
     /// §7.3: a residual over a matrix of another basis than the one the route

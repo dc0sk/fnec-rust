@@ -68,9 +68,8 @@
 //!
 //! # On perfect ground
 //!
-//! A conductor standing on perfect ground is solved as the one free-space path of itself
-//! and its image (`crate::ground_contact`, PR 9b). The ground point is an interior node
-//! of that path like any other piece boundary: no row and no term here knows of it.
+//! A structure standing on perfect ground is solved on the graph, its images as sources and
+//! its foot a node where the scalar potential is zero ([`GraphLinear`], FND-551).
 //!
 //! # A junction, a closed loop, a radius step
 //!
@@ -227,8 +226,8 @@ pub(crate) struct ExtraRow {
 /// node of the section graph, so one arrives here only where that graph does not take the
 /// wires, because a straight run between nodes has one segment (`one-segment-section`), or
 /// where no wire ends at the step, inside a `GC` taper (`tapered-wire`). Every path route is
-/// built from this list, driven or receiving, over a ground or of a grounded deck's doubled
-/// wires.
+/// built from this list, driven or receiving, over a ground or in free
+/// space.
 pub(crate) fn linear_paths(segs: &[Segment]) -> Result<Vec<ConductorPath>, &'static str> {
     let paths = crate::geometry::build_conductor_paths(segs).unwrap_or_default();
     if paths.is_empty() {
@@ -260,8 +259,7 @@ pub(crate) fn has_tapered_section(segs: &[Segment], graph: &SectionGraph) -> boo
 }
 
 /// Whether a conductor path of `segs` has a straight section of a single piece. Asked of
-/// a grounded deck's own segments, where [`linear_paths`] sees the doubled structure's: a
-/// one-piece riser and its image are one section of two pieces there (PR 9 spec §15.9).
+/// a grounded deck, which is solved on the graph, where [`linear_paths`] is not asked.
 pub(crate) fn has_single_piece_section(segs: &[Segment]) -> bool {
     !single_piece_sections(segs).is_empty()
 }
@@ -1117,8 +1115,8 @@ pub(crate) struct LinearResponse {
 /// The linear route of a deck, driven or receiving: one of two over one set of row
 /// functions (FND-504/505, PR 9h).
 ///
-/// Which one is [`crate::hallen_session::graph_of`]'s answer, as in the pulse basis: a
-/// junction, a closed loop or a radius step sends the whole deck to the graph.
+/// Which one is [`crate::hallen_session::linear_graph`]'s answer: a junction, a closed loop,
+/// a radius step or a wire on perfect ground sends the whole deck to the graph.
 pub(crate) enum LinearRoute<'a> {
     Path(PathLinear<'a>),
     Graph(GraphLinear<'a>),
@@ -1126,16 +1124,22 @@ pub(crate) enum LinearRoute<'a> {
 
 impl<'a> LinearRoute<'a> {
     /// The route for `segs` over `ground` with the series impedances `loads`, or the slug
-    /// of what it does not solve. Wires standing on perfect ground come here as the doubled
-    /// structure in free space, which cannot show a riser of one segment: that is asked of
-    /// the deck's own ([`crate::hallen_session::linear_unimplemented`]).
+    /// of what it does not solve. A riser of one segment on perfect ground is asked for
+    /// before ([`crate::hallen_session::linear_unimplemented`]).
     pub(crate) fn new(
         segs: &'a [Segment],
         ground: &GroundModel,
         freq_hz: f64,
         loads: &[Complex64],
     ) -> Result<Self, &'static str> {
-        match crate::hallen_session::graph_of(segs, ground) {
+        match crate::hallen_session::linear_graph(segs, ground) {
+            // On the ground its foot would be a free tip: a wire there without a graph has a
+            // run of one segment, which the session refuses before.
+            None if matches!(ground, GroundModel::PerfectConductor)
+                && crate::ground_contact::touches_ground(segs) =>
+            {
+                Err("one-segment-section")
+            }
             None => PathLinear::new(segs, ground, freq_hz, loads).map(Self::Path),
             Some(graph) if has_tapered_section(segs, &graph) => Err(TAPERED_WIRE),
             Some(graph) => Ok(Self::Graph(GraphLinear::new(

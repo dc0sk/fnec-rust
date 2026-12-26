@@ -59,6 +59,17 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   projection on one core took most of the time. A taper of 501 pieces, each of its own
   radius, takes 2.0 s instead of 5.9 on 8 threads. 1338 decks print the same. Where the
   equations are close to singular, at very low frequencies, the projection still decides.
+- **`linear` solves antennas standing on perfect ground two to four times faster**
+  (FND-551). They were solved together with their mirror image, twice the wire; now the image
+  is only a source. A mast of 501 pieces, each of its own radius, takes 3.3 s instead of 12.5
+  on 8 threads, one of 251 pieces 0.7 instead of 2.2; plain wires of about 1500 segments take
+  half as long. The impedances are the same to 2 parts in 10¹¹ on 16 shapes and the 28
+  repository decks over `GN 1`, and to 3 in 10⁸ where a wire leaves the ground a hair off
+  upright. The `diag:` line of such a solve now has a residual (`abs_res`, `rel_res`), which
+  read `n/a`, and another `diag_spread`. The caveat on nearly singular equations can come or
+  go below about 10 Hz.
+- **A `TL` or `NT` card on a grounded antenna lit by a plane wave is refused** (FND-553), in
+  both bases, as it is clear of the ground. It was left out without a word.
 - **A wire crossing close beside another is solved right in `linear`** (FND-531, #830). Where a
   wire passed close by between the ends of its own segments the integral along the other one
   stepped over the nearest point: of 400 random crossings 3 to 30 mm apart 23 read more than

@@ -19,7 +19,7 @@
 # `pulse_gap` (R1: [min, max] ohm from the pulse Z of the same deck) or a `ref` with
 # `max_ohm`: "R1" (R1's linear Z), "shunt" (it in parallel with 0.002 S), "twin" (the
 # twin's linear Z) or an earlier row's id (its linear Z). `rel_res = "n/a"` replaces the
-# number on a grounded row, whose residual would be the doubled system's, and on R8, whose
+# number on R8, whose
 # drive has none in either basis. R8 has `max_rel` for `max_ohm`: its twin's current. `feeds_ohm` (R6's twin) bounds
 # the distance between its two feeds' Z. `limit_ohm` holds
 # the linear Z to the row's `limit`. `r1_gap` (R10, R3b, R3t, R2p, R9w, R4) is a bracket on abs(Z - Z_R1), both linear. `twin_linear`, where present, is the twin's own outcome. The slugs
@@ -171,7 +171,7 @@ limit = [26.149279531532052, 1.9004954987432416]
 diag = { route = "paths", contact = "yes" }
 twin_diag = { route = "paths" }
 pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 3.4e-9, limit_ohm = 0.777, recorded_limit_ohm = 0.6938, recorded_z = [25.93207042861297, 1.2415637698152089] }
-linear = { outcome = "solve", ref = "twin", max_ohm = 2.6e-8, limit_ohm = 0.777, recorded_ohm = 2.0e-11, recorded_limit_ohm = 0.3173, rel_res = "n/a", diag = { route = "paths", contact = "yes" } }
+linear = { outcome = "solve", ref = "twin", max_ohm = 2.6e-8, limit_ohm = 0.777, recorded_ohm = 2.0e-11, recorded_limit_ohm = 0.3173, diag = { route = "paths", contact = "yes" } }
 twin_linear = { outcome = "solve", diag = { route = "paths", contact = "no" } }
 
 # R5s, R5p, R5j, R5v (PR 9b): what else can stand on perfect ground. The linear basis asks
@@ -184,7 +184,7 @@ ref = "twin"
 diag = { route = "paths", contact = "yes" }
 twin_diag = { route = "paths", contact = "yes" }
 pulse = { outcome = "agree", max_ohm = 1e-5 }
-linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, rel_res = "n/a", diag = { route = "paths", contact = "yes" } }
+linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, diag = { route = "paths", contact = "yes" } }
 
 [[route]]
 id = "R5p"
@@ -193,7 +193,7 @@ ref = "twin"
 diag = { contact = "yes" }
 twin_diag = { route = "plain", contact = "no" }
 pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 5.3e-11 }
-linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, recorded_ohm = 5.2e-12, rel_res = "n/a", diag = { contact = "yes" } }
+linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, recorded_ohm = 5.2e-12, diag = { contact = "yes" } }
 twin_linear = { outcome = "solve", diag = { contact = "no" } }
 
 [[route]]
@@ -203,7 +203,7 @@ ref = "twin"
 diag = { contact = "yes" }
 twin_diag = { route = "paths", contact = "no" }
 pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 1.2e-10 }
-linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, recorded_ohm = 5e-12, rel_res = "n/a", diag = { contact = "yes" } }
+linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, recorded_ohm = 5e-12, diag = { contact = "yes" } }
 twin_linear = { outcome = "solve", diag = { contact = "no" } }
 
 [[route]]
@@ -213,7 +213,7 @@ ref = "twin"
 diag = { route = "graph", contact = "yes" }
 twin_diag = { route = "graph", contact = "no" }
 pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 2.8e-9 }
-linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, recorded_ohm = 2.7e-12, rel_res = "n/a", diag = { route = "graph", contact = "yes" } }
+linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, recorded_ohm = 2.7e-12, diag = { route = "graph", contact = "yes" } }
 twin_linear = { outcome = "solve", diag = { route = "graph", contact = "no" } }
 
 # A sloped grounded wire and its image are one path bent at the ground, two sections, so it
@@ -225,7 +225,7 @@ ref = "twin"
 diag = { contact = "yes" }
 twin_diag = { route = "paths", contact = "no" }
 pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 5.9e-11, recorded_z = [5.821775065001954, -328.5965549618508] }
-linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, recorded_ohm = 2.8e-13, rel_res = "n/a", diag = { contact = "yes" } }
+linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, recorded_ohm = 2.8e-13, diag = { contact = "yes" } }
 twin_linear = { outcome = "solve", diag = { route = "paths", contact = "no" } }
 
 [[route]]

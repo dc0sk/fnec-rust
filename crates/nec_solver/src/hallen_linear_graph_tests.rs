@@ -485,7 +485,7 @@ impl Graph {
     fn loaded(d: &Deck, loads: &[(usize, Complex64)]) -> Self {
         let segs = kept(d.segments());
         let graph = section_graph(segs).expect("sections of two pieces");
-        let kinds = node_kinds(segs, &graph);
+        let kinds = node_kinds(segs, &graph, &d.model());
         let mut diagonal = vec![ZERO; segs.len()];
         loads.iter().for_each(|&(p, z)| diagonal[p] = z);
         Self {
@@ -509,7 +509,7 @@ impl Graph {
                 .position(|n| n.ends.len() == 2)
                 .expect("a bend"),
         };
-        let mut kinds = node_kinds(segs, &graph);
+        let mut kinds = node_kinds(segs, &graph, &d.model());
         kinds[node] = NodeKind::Closed;
         Self {
             segs,
@@ -1389,11 +1389,9 @@ fn labelled(what: &str, d: &Deck) -> String {
     format!("{what} {} {:?}", d.name, d.ground)
 }
 
-/// The residual of a solve that reports one: not of a wire on the ground, whose system is
-/// the doubled structure's.
+/// The residual every solve reports, one on the ground too (FND-551).
 fn small_residual(d: &Deck, r: &crate::HallenRouted) {
-    assert_eq!(r.residual.is_none(), d.ground == CONTACT, "{}", d.name);
-    assert!(r.residual.is_none_or(|(_, rel)| rel < 1e-6));
+    assert!(r.residual.is_some_and(|(_, rel)| rel < 1e-6), "{}", d.name);
 }
 
 /// The port voltage per ampere of an `EX 4` source is the impedance of the voltage source
@@ -1729,7 +1727,7 @@ fn doubled(d: &Deck) -> (Graph, usize) {
     let both = crate::ground_contact::doubled_segments(&own, &d.model());
     let segs = kept(both.expect("representable").expect("on the ground").0);
     let graph = section_graph(segs).expect("sections of two pieces");
-    let kinds = node_kinds(segs, &graph);
+    let kinds = node_kinds(segs, &graph, &GroundModel::FreeSpace);
     let route = GraphLinear::new(segs, &graph, &GroundModel::FreeSpace, F, &[]);
     let g = Graph {
         segs,
@@ -1792,12 +1790,152 @@ fn a_graph_on_the_ground_is_its_hand_doubled_deck() {
     none(&red);
 }
 
-/// The sum of two waves on a free-space twin, ten times what the path route leaves of it on
-/// DC-L through the session (2.35e-14).
-const TWO_WAVES_BOUND: f64 = 2.4e-13;
+/// Real ground.
+const FINITE_GROUND: GroundModel = GroundModel::SimpleFiniteGround {
+    eps_r: 13.0,
+    sigma: 0.005,
+};
+
+/// What a structure on the ground and its doubled deck may differ by, of the largest
+/// current: the transverse terms of an upright run from another end, 2e-11 on DC-L.
+const FOOT_BOUND: f64 = 1e-10;
+
+/// FND-551: the structure on perfect ground, its images sources and its feet nodes, has the
+/// currents of the doubled structure in free space, which knows of no ground: gap-fed on the
+/// piece at the foot and elsewhere, and under a wave.
+#[test]
+fn a_foot_is_the_joint_of_the_wire_and_its_image() {
+    let up = |n: u32, h: f64, a: f64| format!("GW 1 {n} 0 0 0 0 0 {h} {a}\n");
+    // 20 wires, each turned by 4e-5 rad: bends the solve does not see, but their sum.
+    let curve: String = (0..20)
+        .map(|i| {
+            let at = |j: i32| {
+                (0..j).fold((0.0, 0.0), |(x, z), q| {
+                    let (s, c) = (4e-5 * f64::from(q)).sin_cos();
+                    (x + 0.25 * s, z + 0.25 * c)
+                })
+            };
+            let ((x, z), (u, w)) = (at(i), at(i + 1));
+            format!("GW 1 2 {x} 0 {z} {u} 0 {w} .001\n")
+        })
+        .collect();
+    let shapes = [
+        ("half wave", up(41, 10.7, 1e-3), FOOT_BOUND),
+        (
+            "drawn down",
+            "GW 1 21 0 0 4.9 0 0 0 .001\n".into(),
+            FOOT_BOUND,
+        ),
+        (
+            "half-wave slope",
+            "GW 1 41 0 0 0 6 0 8.86 .001\n".into(),
+            FOOT_BOUND,
+        ),
+        (
+            "two slopes of one radius",
+            "GW 1 21 0 0 0 2 0 4 .001\nGW 2 15 0 0 0 -2 1 3 .001\n".into(),
+            FOOT_BOUND,
+        ),
+        (
+            "three radii",
+            up(21, 4.9, 3e-3) + "GW 2 15 0 0 0 -2 1 3 .001\nGW 3 15 0 0 0 2 1 3 .002\n",
+            FOOT_BOUND,
+        ),
+        (
+            "T on a half-wave mast",
+            up(41, 10.7, 1e-3)
+                + "GW 2 15 0 0 10.7 4 0 10.7 .001\nGW 3 11 0 0 10.7 -3 0 10.7 .001\n",
+            FOOT_BOUND,
+        ),
+        (
+            "arch",
+            "GW 1 21 0 0 0 2 0 4 .001\nGW 2 21 2 0 4 4 0 0 .002\n".into(),
+            FOOT_BOUND,
+        ),
+        (
+            "mast beside a level wire",
+            up(21, 4.9, 1e-3) + "GW 2 21 1 -3 4 1 4.2 4 .001\n",
+            FOOT_BOUND,
+        ),
+        // The doubled one is cut into straight runs from the image's end, this from the
+        // wire's: other sections, 1.4e-9 to 7e-6 between two spellings of one drawing.
+        // Leaving the ground 1e-5 rad off upright: the wire and its image turn there by an
+        // angle no solve sees, and only the doubled one drops it: ten times the 1.4e-8 it leaves.
+        (
+            "unseen lean",
+            "GW 1 21 0 0 0 4.9e-5 0 4.9 .001\n".into(),
+            1.4e-7,
+        ),
+        ("unseen turns", curve, 4e-6),
+        // Within the contact's tolerance, the image 2e-9 m off.
+        (
+            "foot at 1 nm",
+            "GW 1 21 0 0 1e-9 0 0 4.9 .001\n".into(),
+            FOOT_BOUND,
+        ),
+    ];
+    let mut red = Vec::new();
+    for (name, wires, bound) in shapes {
+        let deck = nec_parser::parse(&format!(
+            "CE\n{wires}GE 1\nGN 1\nEX 0 1 1 0 1 0\nFR 0 1 0 0 14 0\nEN\n"
+        ))
+        .expect("parses")
+        .deck;
+        let own = kept(crate::build_geometry(&deck).expect("geometry"));
+        let n = own.len();
+        let of = |segs: &'static [Segment], ground: GroundModel| {
+            let graph = section_graph(segs).expect("sections of two pieces");
+            Graph {
+                segs,
+                route: GraphLinear::new(segs, &graph, &ground, F, &[]),
+                kinds: node_kinds(segs, &graph, &ground),
+                graph,
+            }
+        };
+        let g = of(own, GroundModel::PerfectConductor);
+        assert!(g.kinds.contains(&NodeKind::Foot), "{name}");
+        let finite = node_kinds(own, &g.graph, &FINITE_GROUND);
+        assert!(
+            !finite.contains(&NodeKind::Foot),
+            "{name}: only perfect ground"
+        );
+        let both = crate::ground_contact::doubled_segments(own, &GroundModel::PerfectConductor);
+        let two = kept(both.expect("representable").expect("on the ground").0);
+        let twin = of(two, GroundModel::FreeSpace);
+        assert!(!twin.kinds.contains(&NodeKind::Foot), "{name}");
+        // Half the unknowns, but for the constant an upright has more.
+        let (half, whole) = (g.system().m.len(), twin.system().m.len());
+        assert!(
+            (whole / 2..=whole / 2 + 1).contains(&half),
+            "{name}: {half} of {whole}"
+        );
+        let field = wave(&GroundModel::PerfectConductor);
+        let mut drives = vec![(
+            "wave",
+            answer(&g, Excitation::Wave(&field)),
+            answer(&twin, Excitation::Wave(&field)),
+        )];
+        for f in [0, n / 3] {
+            drives.push((
+                "gap",
+                answer(&g, &[(f, ONE)]),
+                answer(&twin, &[(f, ONE), (f + n, -ONE)]),
+            ));
+        }
+        for (drive, got, want) in drives {
+            hold(
+                &mut red,
+                &format!("foot {name} {drive}"),
+                apart(&got, &want[..n]),
+                bound,
+            );
+        }
+    }
+    none(&red);
+}
 
 /// The same identity through the session: a grounded deck and its hand-doubled deck in the
-/// solver's order are one answer, bit for bit, bare, loaded and with a line; and under a
+/// solver's order are one answer, bare, loaded and with a line; and under a
 /// wave the grounded deck is the sum of the wave and its reflection on the twin.
 #[test]
 fn a_grounded_deck_is_its_hand_doubled_deck_through_the_session() {
@@ -1827,7 +1965,13 @@ fn a_grounded_deck_is_its_hand_doubled_deck_through_the_session() {
             };
             let h = routed(&twin, &cards_twice, Some(&pair)).r;
             let n = g.currents.len();
-            assert_eq!(g.currents, h.currents[..n], "{} {cards:?}", d.name);
+            let what = format!("twin {} {cards:?}", d.name);
+            hold(
+                &mut red,
+                &what,
+                apart(&g.currents, &h.currents[..n]),
+                FOOT_BOUND,
+            );
             assert_eq!(2 * n, h.currents.len());
             let moved = apart(&g.currents, &bare.currents);
             assert_eq!(moved > 1e-3, !cards.is_empty(), "{} {cards:?}", d.name);
@@ -1835,7 +1979,7 @@ fn a_grounded_deck_is_its_hand_doubled_deck_through_the_session() {
         for cards in ["", load] {
             let ex = |theta: f64, eta: f64| format!("EX 1 1 1 0 {theta} 25 {eta}\n");
             let g = routed(&d, cards, Some(&ex(55.0, 30.0))).r;
-            assert!(g.pivot_ratio.is_some(), "the doubled system's");
+            assert!(g.pivot_ratio.is_some());
             let cards_twice = if cards.is_empty() {
                 String::new()
             } else {
@@ -1847,12 +1991,7 @@ fn a_grounded_deck_is_its_hand_doubled_deck_through_the_session() {
             let n = g.currents.len();
             assert!(apart(&a[..n], &g.currents) > 0.05, "the reflection counts");
             let what = format!("two waves {} {cards:?}", d.name);
-            hold(
-                &mut red,
-                &what,
-                apart(&sum[..n], &g.currents),
-                TWO_WAVES_BOUND,
-            );
+            hold(&mut red, &what, apart(&sum[..n], &g.currents), FOOT_BOUND);
         }
     }
     none(&red);

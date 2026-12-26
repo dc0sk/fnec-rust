@@ -63,10 +63,13 @@ fn a_wire_in_pieces_under_a_micrometre_is_refused_and_the_larger_one_is_right() 
     }
 }
 
+/// An antenna's cards for a length of its pieces.
+type Drawn<'a> = &'a dyn Fn(f64) -> String;
+
 /// The end segments are solved in thirds, which are under a micrometre in pieces under three:
 /// the thirds' own ends are no joint, so the antenna reads as its larger twin on both sides
-/// of every length at which something changes. In `linear` a wire in 2 µm pieces was once
-/// up to 118 % off, silently (FND-547's end terms, found before they were released).
+/// of every length at which something changes. In `linear` antennas in pieces of 1.2 to 3.3 µm
+/// were once up to 150 % off, silently (FND-547's end terms, found before their release).
 #[test]
 fn an_antenna_in_pieces_of_a_few_micrometres_is_its_larger_twin() {
     let bent = |piece: f64, ground: bool| {
@@ -83,11 +86,36 @@ fn an_antenna_in_pieces_of_a_few_micrometres_is_its_larger_twin() {
             )
         }
     };
-    let decks: [&dyn Fn(f64) -> String; 3] = [&dipole, &|p| bent(p, false), &|p| bent(p, true)];
+    // Three wires at one point, at right angles, so that no two ends come within 1 µm.
+    let tee = |piece: f64| {
+        let (l, a) = (11.0 * piece, 11.0 * piece / 400.0);
+        format!(
+            "GW 1 11 0 0 0 {l:e} 0 0 {a:e}\nGW 2 11 0 0 0 0 {l:e} 0 {a:e}\n\
+             GW 3 11 0 0 0 0 0 {l:e} {a:e}\nGE 0\nEX 0 1 6 0 1 0\nFR 0 1 0 0 {:e} 0\n",
+            28.0 * 2.5 / l
+        )
+    };
+    let few: &[f64] = &[1.45, 1.55, 2.0, 2.95, 3.05, 3.3, 3.95, 4.05];
+    // A riser of one segment, solved in thirds whatever its length.
+    let riser = |piece: f64| {
+        let (h, x, a) = (piece, 7.0 * piece, piece / 40.0);
+        format!(
+            "GW 1 1 0 0 0 0 0 {h:e} {a:e}\nGW 2 9 0 0 {h:e} {x:e} 0 {x:e} {a:e}\n\
+             GE 1\nGN 1\nEX 0 1 1 0 1 0\nFR 0 1 0 0 {:e} 0\n",
+            28.0 * 2.5 / (10.0 * piece)
+        )
+    };
+    let decks: [(Drawn, &[f64]); 5] = [
+        (&dipole, few),
+        (&|p| bent(p, false), few),
+        (&|p| bent(p, true), few),
+        (&tee, &[1.2, 1.55, 2.0, 2.95, 3.05, 3.3]),
+        (&riser, &[3.05, 3.3, 3.95]),
+    ];
     for args in [SOLVERS[0], SOLVERS[1]] {
-        for deck in decks {
+        for (deck, sizes) in decks {
             let want = run(&deck(1e-2), args).unwrap();
-            for um in [1.45, 1.55, 2.0, 2.95, 3.05, 3.95, 4.05] {
+            for um in sizes {
                 near(run(&deck(um * 1e-6), args).unwrap(), want, 1e-6);
             }
         }
