@@ -69,7 +69,7 @@ fn tiny_source_segment_fails_fast_with_actionable_error() {
     // Very short source segment (length/radius < 2) is currently deferred and
     // should fail early with an actionable source-risk geometry diagnostic.
     let deck =
-        "GW 1 1 0.0 0.0 0.0 0.000001 0.0 0.0 0.001\nEX 0 1 1 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";
+        "GW 1 1 0.0 0.0 0.0 0.001 0.0 0.0 0.001\nEX 0 1 1 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";
     let deck_path = common::TempDeck::new("geometry-tiny-source.nec", deck);
 
     let output = Command::new(env!("CARGO_BIN_EXE_fnec"))

@@ -118,7 +118,11 @@ fn a_deck_the_mpie_refuses_by_its_geometry_names_no_remedy() {
             ARC.replace("EX 0 1 2", "EX 0 1 1"),
             "a segment at a free wire end",
         ),
-        ("bar", h_bar.to_string(), "no interior (degree-2) node"),
+        (
+            "bar",
+            h_bar.to_string(),
+            "EX on tag 3 segment 1, which has a junction of three or more",
+        ),
         ("ground", grounded, "above the ground plane"),
     ] {
         let (code, err) = stderr_of(&[], &deck, &format!("fnec-remedy-{name}.nec"));

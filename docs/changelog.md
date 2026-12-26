@@ -880,6 +880,17 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **Points within a micrometre of each other are refused where they are not joined**
+  (FND-543, #839). The solvers take two such points for one. NEC joins them only within a
+  thousandth of a segment, so in pieces under a millimetre a gap could be solved as a joint:
+  an L in 0.5 mm pieces, 0.6 µm open, read 51.9 − j166 Ω for 11.2 − j814. A wire in pieces
+  under a micrometre was wrong as well. Both are now refused with what to draw instead, and
+  so is a wire end up to half a micrometre above perfect ground when another wire stands
+  on it.
+- **`--solver mpie` says which segment it cannot feed, and what to do** (FND-542, #839). A
+  feed on a wire of one segment between two junctions was refused with "no interior
+  (degree-2) node to drive". The message now names the tag and segment, and the way out:
+  three pieces there, fed in the middle.
 - **Wires that only touch are no longer joined where Hallén cuts a segment** (FND-546, #838).
   The Hallén solver cuts the segment at a free wire end in three. Another wire that ended
   exactly on a cut was solved as connected there, or the deck was refused as a junction: a

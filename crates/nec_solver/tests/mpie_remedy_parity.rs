@@ -50,7 +50,12 @@ fn the_remedy_check_agrees_with_the_mpie_solve() {
         (
             "bar between junctions",
             deck(h_bar, "GE 0", "EX 0 3 1 0 1 0"),
-            Some(|e| matches!(e, MpieSessionError::NoInteriorNode)),
+            Some(|e| matches!(e, MpieSessionError::NoInteriorNode { tag: 3, segment: 1 })),
+        ),
+        (
+            "the bar in three, fed in the middle, as that refusal says",
+            deck(&h_bar.replace("GW 3 1", "GW 3 3"), "GE 0", "EX 0 3 2 0 1 0"),
+            None,
         ),
         (
             "arc on perfect ground",

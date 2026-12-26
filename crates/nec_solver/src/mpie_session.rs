@@ -82,9 +82,9 @@ pub enum MpieSessionError {
     NoVoltageSource,
     /// The `EX` card names a segment the geometry does not contain.
     DrivenSegmentNotFound { tag: u32, segment: u32 },
-    /// The feed segment has no interior (degree-2) node; only such a node can
-    /// host the MPIE's delta gap.
-    NoInteriorNode,
+    /// Neither end of the feed segment joins exactly one other segment; only such a
+    /// node can host the MPIE's delta gap.
+    NoInteriorNode { tag: u32, segment: u32 },
     /// The feed is on a segment at a free wire end, where the MPIE has no basis
     /// to drive (FND-228).
     EndSegmentFeed { tag: u32, segment: u32 },
@@ -111,9 +111,11 @@ impl std::fmt::Display for MpieSessionError {
             Self::DrivenSegmentNotFound { tag, segment } => {
                 write!(f, "EX: driven segment {tag}/{segment} not found")
             }
-            Self::NoInteriorNode => write!(
+            Self::NoInteriorNode { tag, segment } => write!(
                 f,
-                "the feed segment has no interior (degree-2) node to drive"
+                "EX on tag {tag} segment {segment}, which has a junction of three or more \
+                 segments at each end, and the MPIE drives a node where two meet; cut that \
+                 stretch of wire into three segments or more and feed the middle one"
             ),
             Self::EndSegmentFeed { tag, segment } => write!(
                 f,
@@ -326,7 +328,10 @@ pub(crate) fn mpie_plan(
         // node, as before — first-order there (measured on a T arm fed at the
         // junction: 0.59 / 0.23 / 0.78 % from nec2c at 21 / 41 / 81).
         let feed_node =
-            feed_node_for_segment(&geom, driven_idx).ok_or(MpieSessionError::NoInteriorNode)?;
+            feed_node_for_segment(&geom, driven_idx).ok_or(MpieSessionError::NoInteriorNode {
+                tag: seg_tag,
+                segment: seg_index,
+            })?;
         // The source is applied along the *basis's* reference direction, set by
         // the incidence order of the fed node's two arms. `EX` instead applies it
         // along the driven segment's own `p0 → p1` tangent, and for a

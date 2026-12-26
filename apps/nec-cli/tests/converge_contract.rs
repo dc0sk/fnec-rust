@@ -772,15 +772,23 @@ fn a_mesh_that_joins_other_ends_than_the_decks_is_refused() {
     assert!(!err.contains("usable"), "{err}");
     studied(&stem("1.5"), &[]);
 
-    // Ends under a micrometre apart are one node to the solvers whatever the segment, so
-    // NEC's band going below the gap lets go of nothing.
+    // Ends under a micrometre apart are let go of like any others once NEC's band is below
+    // the gap: no solver takes them for a joint there (FND-543).
     let micro = deck(
         "micro",
         "GW 1 5 0 0 -0.01 0 0 -0.00000025 .00005\nGW 2 5 0 0 0.00000025 0 0 0.01 .00005\nGE 0",
         "EX 0 1 3 0 1 0",
         "7000",
     );
-    studied(&micro, &[]);
+    studied(&micro, &["--factors", "1,3"]);
+    refused(
+        &micro,
+        &[],
+        &[
+            "error: converge: at 9x the mesh lets go of a joint the deck's mesh makes",
+            "the largest usable factor is 3 (`--factors 1,3`)",
+        ],
+    );
 }
 
 #[test]

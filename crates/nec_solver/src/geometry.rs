@@ -599,12 +599,16 @@ pub enum GeometryError {
         band: f64,
     },
     /// Ends of segments `a` and `b` (`(tag, segment)`) are `gap` metres apart: not
-    /// joined, and nearer than the solvers tell two points apart (FND-537).
+    /// joined, and nearer than the solvers tell two points apart (FND-537). The two ends
+    /// of one segment where `a` is `b` (FND-543).
     IndistinctEnds {
         a: (u32, u32),
         b: (u32, u32),
         gap: f64,
     },
+    /// An end of segment `segment` is `height` metres above the ground: not joined to it,
+    /// and nearer its image than the solvers tell two points apart (FND-543).
+    IndistinctFromImage { segment: (u32, u32), height: f64 },
     /// Segments `a` and `b` (`(tag, segment)`) are on straight wires that lie along each
     /// other for `length` metres, closer than their radii: one conductor drawn on top of
     /// another (FND-250). `duplicate` when that is the whole of the shorter wire.
@@ -727,12 +731,36 @@ impl std::fmt::Display for GeometryError {
                  apart",
                 a.1, a.0, b.1, b.0
             ),
+            GeometryError::IndistinctEnds { a, b, gap } if a == b => write!(
+                f,
+                "segment {} of tag {} is {gap:.3e} m long, and fnec takes two points within \
+                 {:.0e} m for one. Use fewer, longer segments there; or, for wires without \
+                 loss or loads in free space or over perfect ground, draw the whole antenna \
+                 a thousand times larger (radii too) and divide the frequencies by a thousand, \
+                 which has the same impedance",
+                a.1,
+                a.0,
+                crate::hallen_session::JUNCTION_TOL_M
+            ),
+            GeometryError::IndistinctFromImage { segment, height } => write!(
+                f,
+                "an end of segment {} of tag {} is {height:.3e} m above the ground: higher than \
+                 NEC joins it to the ground (a thousandth of the segment's length) and nearer \
+                 its image than fnec tells two points apart ({:.0e} m); with another wire on the \
+                 ground it would be solved as grounded too. Put the end at z = 0, or more than {:.0e} m above it",
+                segment.1,
+                segment.0,
+                crate::hallen_session::JUNCTION_TOL_M,
+                0.5 * crate::hallen_session::JUNCTION_TOL_M
+            ),
             GeometryError::IndistinctEnds { a, b, gap } => write!(
                 f,
                 "segment {} of tag {} and segment {} of tag {} have ends {gap:.3e} m apart: \
                  further than NEC joins ends of segments this short (a thousandth of their \
                  length) and nearer than fnec tells two points apart ({:.0e} m), so it would \
-                 solve them as joined. Use fewer, longer segments there",
+                 solve them as joined. If they are meant to be joined, give both ends the same \
+                 coordinates; if not, move them further apart, or use fewer, longer segments \
+                 there",
                 a.1,
                 a.0,
                 b.1,
@@ -1807,7 +1835,8 @@ fn build_unnumbered(deck: &NecDeck, tapers_apart: bool) -> Result<Vec<Segment>, 
     if let Some(e) = overlapping_segments(&segments) {
         return Err(e);
     }
-    if let Some(e) = indistinct_ends(&segments) {
+    let perfect = matches!(ground_model_from_deck(deck), GroundModel::PerfectConductor);
+    if let Some(e) = indistinct_ends(&segments, perfect) {
         return Err(e);
     }
     Ok(segments)
@@ -1979,52 +2008,54 @@ impl StraightRuns {
     }
 }
 
-/// Two segment ends that NEC keeps apart and every solver here would take for one
-/// point: nearer than [`crate::hallen_session::JUNCTION_TOL_M`], an absolute length, yet
-/// outside the join band, a thousandth of a segment (FND-537). Only segments under about
-/// 2 mm can have them, as the first nodes beside an acute joint in tiny pieces do. Asked
-/// only of two [`StraightRuns`] with a joint in common, whose other nodes are certainly
-/// not meant as one. Ends of two wires with none are solved as joined, which a joint left
-/// open means and NEC does not do, and a straight wire in pieces that short is right just
-/// under the tolerance (FND-543 has both). The V of 0.3 mm legs at 5° in 33 pieces read
-/// 0.41 − j1131 Ω in the MPIE against nec2c's 0.27 − j795.
-fn indistinct_ends(segs: &[Segment]) -> Option<GeometryError> {
+/// Two segment ends that are not one point and that the solvers take for one: at or under
+/// [`crate::hallen_session::JUNCTION_TOL_M`] apart, an absolute length, yet outside the
+/// join band, a thousandth of a segment (FND-537, FND-543). Only segments under about 2 mm
+/// can have them. [`snap_junctions`] has moved every joined pair onto one point, so any
+/// distance left is two points; the band is not asked again, as the snap changes lengths.
+///
+/// The two ends of one segment count. So do an end and its own image over a `perfect`
+/// ground, but only with a wire standing on it: then wire and image are solved as one
+/// structure, joined where they meet. With none, an end at any height is solved as open. What came out was the answer of another antenna: an L of 0.3 m legs in
+/// 0.5 mm pieces, 0.6 µm open, read 51.9 − j166 Ω against nec2c's 11.2 − j814, and a dipole
+/// in pieces of 0.95 µm 64.7 − j35.5 for 65.0 − j34.4 (`pulse` 61.3 − j50.9 for 64.5 − j39.4).
+fn indistinct_ends(segs: &[Segment], perfect: bool) -> Option<GeometryError> {
     let tol = crate::hallen_session::JUNCTION_TOL_M;
     // The band is of the L1 distance, up to √3 times the L2 one the solvers compare.
     let tiny = |s: &Segment| NEC_SMIN * s.length < 3f64.sqrt() * tol;
     if !segs.iter().any(tiny) {
         return None;
     }
-    let runs = StraightRuns::of(segs).run_of;
+    let imaged = perfect && segs.iter().any(|s| s.start[2] == 0.0 || s.end[2] == 0.0);
     let cell = |p: [f64; 3]| p.map(|x| (x / tol).floor() as i64);
     let mut seen: std::collections::HashMap<[i64; 3], Vec<(usize, [f64; 3])>> = Default::default();
-    let mut joined = std::collections::HashSet::new();
-    let mut near_misses = Vec::new();
     for (i, s) in segs.iter().enumerate() {
         for p in [s.start, s.end] {
+            if imaged && p[2] > 0.0 && 2.0 * p[2] <= tol {
+                return Some(GeometryError::IndistinctFromImage {
+                    segment: nec_name(segs, i),
+                    height: p[2],
+                });
+            }
             let c = cell(p);
             for k in 0..27 {
                 let near = [c[0] + k % 3 - 1, c[1] + k / 3 % 3 - 1, c[2] + k / 9 - 1];
                 for &(j, q) in seen.get(&near).into_iter().flatten() {
                     let d = [0, 1, 2].map(|x| p[x] - q[x]);
-                    let band = NEC_SMIN * s.length.min(segs[j].length);
-                    let pair = (runs[j], runs[i]);
-                    if d.iter().map(|x| x.abs()).sum::<f64>() <= band {
-                        joined.insert(pair);
-                    } else if pair.0 != pair.1 && dot(d, d).sqrt() <= tol {
-                        near_misses.push((pair, j, i, dot(d, d).sqrt()));
+                    let gap = dot(d, d).sqrt();
+                    if gap > 0.0 && gap <= tol {
+                        return Some(GeometryError::IndistinctEnds {
+                            a: nec_name(segs, j),
+                            b: nec_name(segs, i),
+                            gap,
+                        });
                     }
                 }
             }
             seen.entry(c).or_default().push((i, p));
         }
     }
-    let (_, a, b, gap) = near_misses.into_iter().find(|m| joined.contains(&m.0))?;
-    Some(GeometryError::IndistinctEnds {
-        a: nec_name(segs, a),
-        b: nec_name(segs, b),
-        gap,
-    })
+    None
 }
 
 /// Where segment `b` runs alongside segment `a`: the length of `a`'s axis that
@@ -2597,13 +2628,12 @@ pub fn joint_change(deck: &NecDeck, fine: &NecDeck, factor: u32) -> Option<Joint
 }
 
 /// The pairs of segment ends (`2 * segment + end`) the solvers join, in order: within NEC's
-/// band ([`snap_junctions`]) or [`crate::hallen_session::JUNCTION_TOL_M`]; and for each end
-/// the earliest one its joint reaches.
+/// band ([`snap_junctions`]); and for each end the earliest one its joint reaches. Ends past
+/// the band and still within a micrometre are refused ([`indistinct_ends`]), not joined.
 fn joined_ends(segs: &[Segment]) -> (Vec<(usize, usize)>, Vec<usize>) {
-    let tol = crate::hallen_session::JUNCTION_TOL_M;
     let ends: Vec<[f64; 3]> = segs.iter().flat_map(|s| [s.start, s.end]).collect();
     let longest = segs.iter().map(|s| s.length).fold(0.0, f64::max);
-    let cell = (NEC_SMIN * longest).max(tol);
+    let cell = NEC_SMIN * longest;
     let key = |p: [f64; 3]| p.map(|x| (x / cell).floor() as i64);
     let mut grid: std::collections::HashMap<[i64; 3], Vec<usize>> = Default::default();
     let mut pairs = Vec::new();
@@ -2615,7 +2645,7 @@ fn joined_ends(segs: &[Segment]) -> (Vec<(usize, usize)>, Vec<usize>) {
                 let d = [0, 1, 2].map(|x| ends[p][x] - b[x]);
                 let band = NEC_SMIN * segs[p / 2].length.min(segs[q / 2].length);
                 let l1 = d[0].abs() + d[1].abs() + d[2].abs();
-                if p / 2 != q / 2 && (l1 <= band || dot(d, d).sqrt() <= tol) {
+                if p / 2 != q / 2 && l1 <= band {
                     pairs.push((p, q));
                 }
             }
@@ -3230,7 +3260,8 @@ const CUT_CLEARANCE_M: f64 = 2.0 * crate::hallen_session::JUNCTION_TOL_M;
 /// every other wire's axis, on which all of those lie, so that a crossing there is still seen
 /// as one. A wire that runs along this segment closer than that, all the way, blocks every
 /// place, and joins nothing except at its nodes: of such a one only the ends and cuts count. A segment joined to this one is not in the way: two straight
-/// segments that share an end meet nowhere else.
+/// segments that share an end meet nowhere else. Nor is one further along the same
+/// straight run, which comes that near only in pieces under two micrometres (FND-543).
 fn cut_points(segs: &[Segment], split: &[bool]) -> Result<Vec<Option<Cut>>, usize> {
     let bounds: Vec<[[f64; 3]; 2]> = segs
         .iter()
@@ -3243,6 +3274,9 @@ fn cut_points(segs: &[Segment], split: &[bool]) -> Result<Vec<Option<Cut>>, usiz
         .collect();
     let mut cuts: Vec<Option<Cut>> = vec![None; segs.len()];
     let on = |s: &Segment, t: f64| [0, 1, 2].map(|k| s.start[k] + (s.end[k] - s.start[k]) * t);
+    let tiny = |(s, &cut): (&Segment, &bool)| cut && s.length <= 2.0 * CUT_CLEARANCE_M;
+    let runs = (segs.iter().zip(split).any(tiny)).then(|| StraightRuns::of(segs).run_of);
+    let one_run = |i: usize, j: usize| runs.as_ref().is_some_and(|r| r[i] == r[j]);
     for (i, s) in segs.iter().enumerate().filter(|&(i, _)| split[i]) {
         let [lo, hi] = bounds[i];
         let near: Vec<(usize, &Segment)> = segs
@@ -3251,6 +3285,7 @@ fn cut_points(segs: &[Segment], split: &[bool]) -> Result<Vec<Option<Cut>>, usiz
             .filter(|&(j, o)| {
                 let [a, b] = bounds[j];
                 j != i
+                    && !one_run(i, j)
                     && (0..3)
                         .all(|k| a[k] <= hi[k] + CUT_CLEARANCE_M && b[k] >= lo[k] - CUT_CLEARANCE_M)
                     && !crate::validate::segments_share_endpoint(
@@ -5839,19 +5874,90 @@ mod tests {
         for (scale, n) in [(100.0, 33), (1.0, 11)] {
             assert!(build_deck_geometry(&vee(scale, n)).is_ok(), "{scale} {n}");
         }
-        // A joint left 0.4 µm open, past the band of 0.5 mm segments, is solved as joined on
-        // a fine mesh as on a coarse one: not refused.
-        for n in [60, 600] {
-            let bend = format!(
-                "CE\nGW 1 {n} 0 0 0 .3 0 0 1e-4\nGW 2 {n} 0 3e-7 3e-7 0 .3 3e-7 1e-4\nGE 0\n\
-                 EX 0 1 5 0 1 0\nFR 0 1 0 0 250 0\nEN\n"
-            );
-            assert!(build_deck_geometry(&parsed(&bend)).is_ok(), "{n}");
+    }
+
+    /// FND-543: every two ends at or under the tolerance that are not joined are refused,
+    /// by both geometries: a joint left open, one segment's own ends, an end and its image.
+    /// Just over the tolerance, and where NEC joins, nothing is.
+    #[test]
+    fn no_two_points_the_solvers_take_for_one_are_solved() {
+        let bend = |n: u32, gap: f64| {
+            format!(
+                "GW 1 {n} .3 0 0 0 0 0 1e-4\nGW 2 {n} 0 {gap:e} 0 0 .3 0 1e-4\nGE 0\n\
+                 EX 0 1 5 0 1 0\nFR 0 1 0 0 250 0\n"
+            )
+        };
+        let wire = |piece: f64| {
+            format!(
+                "GW 1 11 0 0 0 {:e} 0 0 1e-9\nGE 0\nEX 0 1 6 0 1 0\nFR 0 1 0 0 1e6 0\n",
+                11.0 * piece
+            )
+        };
+        let foot = |z: f64, ge: i32, gn: &str| {
+            format!(
+                "GW 1 100 0 0 {z:e} 0 0 .02 1e-6\nGE {ge}\n{gn}\nEX 0 1 50 0 1 0\n\
+                 FR 0 1 0 0 3000 0\n"
+            )
+        };
+        let mast = |cards: String| format!("GW 2 20 .01 0 0 .01 0 .02 1e-6\n{cards}");
+        // The snap lengthens the first leg by 0.9 µm, and its band with it, past the
+        // 1.0005 µm (as NEC adds it) that kept its corner open.
+        let hairline = "GW 1 10 -.0110009 0 0 -.0010009 0 0 1e-5\n\
+                        GW 2 10 5.0025e-7 .01100140025 0 5.0025e-7 .00100140025 0 1e-5\n\
+                        GW 3 1 -.001 0 0 0 0 0 1e-5\n\
+                        GW 4 1 5.0025e-7 .00100050025 0 5.0025e-7 5.0025e-7 0 1e-5\n\
+                        GE 0\nEX 0 1 5 0 1 0\nFR 0 1 0 0 3000 0\n"
+            .to_string();
+        let own = "segment 1 of tag 1 is";
+        let image = "an end of segment 1 of tag 1 is";
+        let (pec, finite) = ("GN 1", "GN 2 0 0 0 13 .005");
+        for (cards, said) in [
+            (bend(600, 6e-7), Some("have ends 6.000e-7 m apart")),
+            (bend(600, 1e-6), Some("have ends 1.000e-6 m apart")),
+            (bend(600, 1.001e-6), None),
+            // Within a thousandth of the segment: one point, as in NEC.
+            (bend(600, 4e-7), None),
+            (bend(60, 6e-7), None),
+            (wire(1e-7), Some(own)),
+            (wire(9.99e-7), Some(own)),
+            (wire(1.001e-6), None),
+            (wire(1.4e-6), None),
+            (hairline, Some("have ends 7.07")),
+            (mast(foot(4e-7, 1, pec)), Some(image)),
+            (mast(foot(5e-7, 1, pec)), Some(image)),
+            // The mast drawn from the top down.
+            (
+                format!("GW 2 20 .01 0 .02 .01 0 0 1e-6\n{}", foot(4e-7, 1, pec)),
+                Some(image),
+            ),
+            (mast(foot(5.01e-7, 1, pec)), None),
+            (mast(foot(1e-7, 1, pec)), None),
+            // No wire on the ground: an open end, and solved as one.
+            (foot(4e-7, 1, pec), None),
+            (foot(4e-7, 0, pec), None),
+            (foot(4e-7, 1, finite), None),
+            (mast(foot(4e-7, 0, "GN -1")), None),
+        ] {
+            let deck = parsed(&format!("CE\n{cards}EN\n"));
+            for built in [build_geometry(&deck), build_deck_geometry(&deck)] {
+                match (said, built) {
+                    (None, Ok(_)) => {}
+                    (Some(said), Err(e)) => {
+                        let e = e.to_string();
+                        assert!(e.contains(said), "{cards}: {e}");
+                    }
+                    (_, built) => panic!("{cards}: {built:?}"),
+                }
+            }
         }
-        // A straight wire in pieces under the tolerance is one path, not two wires' ends.
-        let wire =
-            "CE\nGW 1 11 0 0 0 5e-6 0 0 1e-8\nGE 0\nEX 0 1 6 0 1 0\nFR 0 1 0 0 2.8e7 0\nEN\n";
-        assert!(build_deck_geometry(&parsed(wire)).is_ok());
+        // Both ends of one segment exactly the tolerance apart, whatever a card rounds to.
+        let mut one = build_deck_geometry(&parsed(&format!("CE\n{}EN\n", wire(1.4e-6)))).unwrap();
+        one.truncate(1);
+        for (length, refused) in [(1e-6, true), (1.0000001e-6, false)] {
+            (one[0].start, one[0].end) = ([0.0; 3], [length, 0.0, 0.0]);
+            one[0].rederive_from_ends();
+            assert_eq!(indistinct_ends(&one, false).is_some(), refused, "{length}");
+        }
     }
 
     #[test]
