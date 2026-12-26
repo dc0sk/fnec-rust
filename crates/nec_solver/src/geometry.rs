@@ -2879,8 +2879,13 @@ pub(crate) struct Joints {
 }
 
 impl Joints {
+    /// Ends within the junction tolerance meet, or within a quarter of the shortest segment
+    /// where that is less: the thirds of an end segment are let down to half the tolerance
+    /// (FND-543), and the two ends of one must not be one joint.
     pub(crate) fn of<'s>(segs: impl IntoIterator<Item = &'s Segment>) -> Self {
-        let tol = crate::hallen_session::JUNCTION_TOL_M;
+        let segs: Vec<&Segment> = segs.into_iter().collect();
+        let shortest = segs.iter().map(|s| s.length).fold(f64::INFINITY, f64::min);
+        let tol = crate::hallen_session::JUNCTION_TOL_M.min(0.25 * shortest);
         let cell = |p: [f64; 3]| p.map(|x| (x / (2.0 * tol)).floor() as i64);
         let mut cells: std::collections::HashMap<[i64; 3], Vec<usize>> = Default::default();
         let mut points: Vec<[f64; 3]> = Vec::new();
