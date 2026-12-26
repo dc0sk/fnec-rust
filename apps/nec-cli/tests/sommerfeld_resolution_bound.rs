@@ -687,3 +687,63 @@ fn the_json_record_names_the_resolution_decline() {
         [Some("sommerfeld-declined-resolution".to_string())]
     );
 }
+
+/// FND-556: a λ/2 wire 0.015 λ up written as three cards, each forwards or
+/// backwards, is one antenna. With the middle card backwards the correction read
+/// 95.40 + j192.51 Ω for 108.07 + j93.92 (the MPIE 111.32 + j92.27), and said
+/// nothing. Every other way over a ground is held to the same: none was wrong.
+#[test]
+fn a_card_written_backwards_changes_no_impedance() {
+    let deck = |back: [bool; 3], ground: &str| {
+        let x = [-2.506627, -1.520414, 1.520414, 2.506627];
+        let cards: String = [12, 37, 12]
+            .iter()
+            .enumerate()
+            .map(|(i, n)| {
+                let (a, b) = if back[i] {
+                    (x[i + 1], x[i])
+                } else {
+                    (x[i], x[i + 1])
+                };
+                format!("GW {} {n} {a} 0 0.1504 {b} 0 0.1504 0.001\n", i + 1)
+            })
+            .collect();
+        format!("CE\n{cards}GE 0\nEX 0 2 19 0 1 0\n{ground}\nFR 0 1 0 0 29.9 0\nXQ\nEN\n")
+    };
+    const SOIL: &str = "GN 2 0 0 0 13 0.005";
+    let ways: [(&[&str], &str); 6] = [
+        (&["--ground-solver", "sommerfeld"], SOIL),
+        (
+            &["--ground-solver", "sommerfeld", "--hallen-basis", "pulse"],
+            SOIL,
+        ),
+        (&[], SOIL),
+        (&["--solver", "mpie"], SOIL),
+        (&[], "GN 1"),
+        (&["--solver", "mpie"], "GN 1"),
+    ];
+    for (args, ground) in ways {
+        let z = |back: [bool; 3]| {
+            let o = fnec(args, &deck(back, ground));
+            let err = stderr(&o);
+            assert!(o.status.success(), "{args:?} {ground}: {err}");
+            if args.contains(&"sommerfeld") {
+                common::assert_diag_field(&err, "gsolver", "sommerfeld-applied");
+            }
+            feed_z(&o)
+        };
+        let plain = z([false; 3]);
+        for back in [
+            [false, true, false],
+            [true, false, false],
+            [true, false, true],
+            [true, true, true],
+        ] {
+            let turned = z(back);
+            assert!(
+                rel(turned, plain) < 1e-6,
+                "{args:?} {ground}, {back:?} backwards: {turned:?} for {plain:?}"
+            );
+        }
+    }
+}

@@ -201,7 +201,7 @@ pub fn horizontal_ground_z_correction(
     }
 
     reaction_correction(
-        midpoints, axis, lengths, currents, feed_idx, freq_hz, eps_r, sigma,
+        midpoints, directions, lengths, currents, feed_idx, freq_hz, eps_r, sigma,
     )
 }
 
@@ -441,7 +441,7 @@ pub fn ground_z_correction(
     }
 
     reaction_correction(
-        midpoints, axis, lengths, currents, feed_idx, freq_hz, eps_r, sigma,
+        midpoints, directions, lengths, currents, feed_idx, freq_hz, eps_r, sigma,
     )
 }
 
@@ -660,10 +660,14 @@ fn is_passive(z: Complex64) -> bool {
 /// The table spans the *midpoint* heights (`d = z_m + z_k`), not the segment ends
 /// the MPIE fill uses: the sum only ever evaluates midpoint pairs, and a wire whose
 /// end touches the plane has midpoints above it.
+///
+/// A current is given along its own segment, and a card may be written towards the
+/// one before it, so each is turned to run along the wire's axis first (FND-556).
+/// The feed's sign cancels: its current enters squared.
 #[allow(clippy::too_many_arguments)]
 fn reaction_correction(
     midpoints: &[[f64; 3]],
-    axis: [f64; 3],
+    directions: &[[f64; 3]],
     lengths: &[f64],
     currents: &[Complex64],
     feed_idx: usize,
@@ -672,6 +676,15 @@ fn reaction_correction(
     sigma: f64,
 ) -> Result<Option<Complex64>, NonFiniteCorrection> {
     let n = midpoints.len();
+    let axis = directions[0];
+    let moments: Vec<Complex64> = directions
+        .iter()
+        .zip(currents.iter().zip(lengths))
+        .map(|(d, (i, len))| {
+            let along = d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2];
+            i * len * along.signum()
+        })
+        .collect();
     let i_feed = currents[feed_idx];
     if i_feed.norm() < 1e-60 {
         return Ok(None);
@@ -704,7 +717,6 @@ fn reaction_correction(
 
     let mut acc = Complex64::new(0.0, 0.0);
     for m in 0..n {
-        let mom_m = currents[m] * lengths[m];
         for k in 0..n {
             let dx = midpoints[m][0] - midpoints[k][0];
             let dy = midpoints[m][1] - midpoints[k][1];
@@ -717,7 +729,7 @@ fn reaction_correction(
                         e[0] * axis[0] + e[1] * axis[1] + e[2] * axis[2]
                     });
             let kernel = weight * image + table.kernel(axis, axis, dx, dy, d);
-            acc += kernel * mom_m * (currents[k] * lengths[k]);
+            acc += kernel * moments[m] * moments[k];
         }
     }
     // FND-416: past the range of f64 the spectral table overflows (`R_TM`'s
@@ -1965,6 +1977,44 @@ mod tests {
             "tilted ΔR should recover the surface-wave gap ~+9.6; got {:.2}",
             dz.re
         );
+    }
+
+    /// FND-556: a segment written the other way carries its current the other way, and
+    /// that is the same wire. Level and at 3°, with any part turned, the first segment
+    /// (whose direction is the axis) and the feed among them.
+    #[test]
+    fn a_segment_written_backwards_does_not_change_the_correction() {
+        let n = 21usize;
+        for tilt in [0.0f64, 3.0] {
+            let (dc, ds) = (tilt.to_radians().cos(), tilt.to_radians().sin());
+            let step = 0.5 * LAM / n as f64;
+            let at = |i: usize| (i as f64 - 10.0) * step;
+            let mids: Vec<[f64; 3]> = (0..n)
+                .map(|i| [at(i) * dc, 0.0, 0.5 + at(i) * ds])
+                .collect();
+            let lens = vec![step; n];
+            let curr: Vec<Complex64> = (0..n)
+                .map(|i| Complex64::new((k0() * at(i)).cos(), -0.02 * i as f64))
+                .collect();
+            let dz = |turned: std::ops::Range<usize>| {
+                let sign = |i: usize| if turned.contains(&i) { -1.0 } else { 1.0 };
+                let dirs: Vec<[f64; 3]> =
+                    (0..n).map(|i| [sign(i) * dc, 0.0, sign(i) * ds]).collect();
+                let i_seg: Vec<Complex64> = (0..n).map(|i| curr[i] * sign(i)).collect();
+                ground_z_correction(&mids, &dirs, &lens, &i_seg, 10, FREQ, 13.0, 0.005)
+                    .expect("a finite correction")
+                    .expect("one straight wire")
+            };
+            let plain = dz(0..0);
+            assert!(plain.norm() > 1.0, "{tilt}°: nothing to compare: {plain}");
+            for turned in [0..1, 0..8, 8..13, 13..21, 0..21] {
+                let z = dz(turned.clone());
+                assert!(
+                    (z - plain).norm() < 1e-9 * plain.norm(),
+                    "{tilt}°, {turned:?} turned: {z} for {plain}"
+                );
+            }
+        }
     }
 
     /// Non-horizontal / vertical geometry must be declined (returns None).
