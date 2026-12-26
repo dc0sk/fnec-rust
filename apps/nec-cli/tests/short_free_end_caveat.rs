@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Simon Keimer (DC0SK)
 
-//! FND-505 — Hallén's pulse basis reads the conductance low where a free wire end
-//! is a short piece beside a much longer segment: on λ/2 dipoles G is 2.4–20 %
-//! low, where nec2c and the MPIE stay within a few percent. Until the basis is
+//! FND-505 — Hallén's pulse basis is off where a free wire end is a short piece
+//! beside a much longer segment: on λ/2 dipoles G is 2.4–20 % low, on shorter ones
+//! it is high (FND-552), where nec2c and the MPIE stay within a few percent. Until the basis is
 //! redesigned, such a deck carries a caveat. The rule is empirical (λ/2 dipoles,
 //! 14 MHz, 0.1–10 mm): walking in from the tip along the straight conductor, some
 //! segment is r = h/d ≥ 7 times longer than its distance d from the tip, and
@@ -107,9 +107,63 @@ fn a_tip_piece_eight_times_shorter_is_caveated_once_per_free_end() {
     );
     for l in &lines {
         assert!(
-            l.contains("give the two comparable lengths, or re-run with `--solver mpie`"),
+            l.ends_with(
+                "on such a mesh the pulse basis can be off by several percent, and by tens of \
+                 percent where the end piece is a hundred times shorter or more (FND-505) — give \
+                 the two comparable lengths, or re-run with `--hallen-basis linear`, or re-run \
+                 with `--solver mpie`"
+            ),
             "{l}"
         );
+    }
+}
+
+/// FND-552: the caveat said the conductance "reads low". On a 0.45 λ dipole of 5 mm wire
+/// with end pieces 30 times shorter it reads a quarter high, and the remedy the caveat now
+/// names, the linear basis, is right: both against the same wire in 201 even pieces, where
+/// nec2c 1.3.1 reads 6.602 mS.
+#[test]
+fn a_short_tip_can_read_high_and_the_linear_basis_named_is_right() {
+    let g = |basis: &str, deck: &str| {
+        let dir = common::TempDir::new("short-free-end-high");
+        let path = dir.join("deck.nec");
+        std::fs::write(&path, deck).expect("write deck");
+        let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+            .args(["--exec", "cpu", "--hallen-basis", basis])
+            .arg(&path)
+            .output()
+            .expect("run fnec");
+        assert!(out.status.success(), "{out:?}");
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        let row = text
+            .lines()
+            .map(|l| l.split_whitespace().collect::<Vec<_>>())
+            .find(|f| f.len() >= 8 && f[2].starts_with("1.0") && f[3].starts_with("0.0"))
+            .unwrap_or_else(|| panic!("no feedpoint row in:\n{text}"));
+        let (r, x): (f64, f64) = (row[6].parse().unwrap(), row[7].parse().unwrap());
+        1e3 * r / (r * r + x * x)
+    };
+    let deck = t_deck(0.005, 19, 30.0, Some(0.45 * LAM14 / 19.0), FR14);
+    let want = 6.602;
+    let (pulse, linear) = (g("pulse", &deck), g("linear", &deck));
+    assert!(pulse > 1.15 * want, "pulse G = {pulse} mS, nec2c {want}");
+    assert!(
+        (linear / want - 1.0).abs() < 0.03,
+        "linear G = {linear} mS, nec2c {want}"
+    );
+    assert_eq!(solve(&[], &deck).len(), 2);
+}
+
+/// The remedy is one the command takes: `--hallen-basis linear` goes with `--solver
+/// hallen` alone, so the sinusoidal solver is sent there.
+#[test]
+fn the_linear_remedy_is_one_the_command_takes() {
+    let deck = t_deck(0.001, 11, 9.0, None, FR14);
+    let lines = solve(&["--solver", "sinusoidal"], &deck);
+    assert_eq!(lines.len(), 2, "{lines:#?}");
+    for l in &lines {
+        assert!(l.contains(", or re-run with `--solver hallen`"), "{l}");
+        assert!(!l.contains("--hallen-basis"), "{l}");
     }
 }
 

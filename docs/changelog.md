@@ -894,6 +894,10 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   that would come to cross or to leave a third one. Decks whose ends meet exactly are
   unchanged. A distributed sweep needs workers of the same
   version.
+- **The warning on a short piece at a wire's end no longer says the conductance reads low**
+  (FND-552, #844). It reads high on a dipole shorter than about 0.48 λ. The warning, given
+  with `--hallen-basis pulse` only, now says how far off the answer can be and names the
+  default basis as a remedy. When it is given is unchanged, and so is every result.
 - **A taper in many small steps is no longer solved as one radius** (FND-549, #843). Steps of
   under a micrometre and 1 % were ignored one by one, whatever they added up to, and a finer
   mesh made every taper such a one: `linear` was up to 15 % off, `pulse` up to 17 %, and on
