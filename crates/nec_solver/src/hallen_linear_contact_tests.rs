@@ -162,10 +162,10 @@ fn a_grounded_wire_and_its_image_are_one_path() {
 }
 
 /// The grounded solve's result is the linear basis's own (sabotage S4: the pulse matrix
-/// of the doubled structure left in place), on the deck's segments, and carries no
-/// residual, which would be the doubled system's (PR 9 spec §15.9).
+/// of the doubled structure left in place), on the deck's segments, with the residual of
+/// the system it solves (FND-551). The pulse basis's would be the doubled system's: none.
 #[test]
-fn the_grounded_solve_answers_in_the_linear_basis_and_has_no_residual() {
+fn the_grounded_solve_answers_in_the_linear_basis_with_its_residual() {
     for m in MESHES {
         let text = m.grounded("", &format!("EX 0 1 {} 0 1 0\n", m.feed));
         let (l, p) = (
@@ -174,8 +174,9 @@ fn the_grounded_solve_answers_in_the_linear_basis_and_has_no_residual() {
         );
         for s in [&l, &p] {
             assert_eq!(s.r.currents.len(), s.segs.len());
-            assert!(s.r.residual_inputs.is_none() && s.r.residual.is_none());
         }
+        assert!(p.r.residual_inputs.is_none() && p.r.residual.is_none());
+        assert!(l.r.residual.is_some_and(|(_, rel)| rel < 1e-10));
         let apart = (l.z(m) - p.z(m)).norm();
         println!("DC-L: linear {}, pulse {}", l.z(m), p.z(m));
         assert!(

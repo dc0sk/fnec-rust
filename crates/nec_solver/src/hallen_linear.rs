@@ -226,8 +226,8 @@ pub(crate) struct ExtraRow {
 /// node of the section graph, so one arrives here only where that graph does not take the
 /// wires, because a straight run between nodes has one segment (`one-segment-section`), or
 /// where no wire ends at the step, inside a `GC` taper (`tapered-wire`). Every path route is
-/// built from this list, driven or receiving, over a ground or of a grounded deck's doubled
-/// wires.
+/// built from this list, driven or receiving, over a ground or in free
+/// space.
 pub(crate) fn linear_paths(segs: &[Segment]) -> Result<Vec<ConductorPath>, &'static str> {
     let paths = crate::geometry::build_conductor_paths(segs).unwrap_or_default();
     if paths.is_empty() {
@@ -259,8 +259,7 @@ pub(crate) fn has_tapered_section(segs: &[Segment], graph: &SectionGraph) -> boo
 }
 
 /// Whether a conductor path of `segs` has a straight section of a single piece. Asked of
-/// a grounded deck's own segments, where [`linear_paths`] sees the doubled structure's: a
-/// one-piece riser and its image are one section of two pieces there (PR 9 spec §15.9).
+/// a grounded deck, which is solved on the graph, where [`linear_paths`] is not asked.
 pub(crate) fn has_single_piece_section(segs: &[Segment]) -> bool {
     !single_piece_sections(segs).is_empty()
 }

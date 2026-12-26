@@ -269,7 +269,18 @@ fn routes_without_a_residual_print_not_computed() {
 #[test]
 fn bench_records_say_not_computed_rather_than_zero() {
     let deck = root().join("corpus/monopole-pec-26seg.nec");
-    let json = stderr(&fnec(&["--bench", "--bench-format", "json"], &deck));
+    // The pulse basis has none for a wire on the ground.
+    let bench = |format| {
+        let args = [
+            "--hallen-basis",
+            "pulse",
+            "--bench",
+            "--bench-format",
+            format,
+        ];
+        stderr(&fnec(&args, &deck))
+    };
+    let json = bench("json");
     let line = json
         .lines()
         .find(|l| l.starts_with("bench_json:"))
@@ -280,7 +291,7 @@ fn bench_records_say_not_computed_rather_than_zero() {
             "{key} null in {line}"
         );
     }
-    let csv = stderr(&fnec(&["--bench", "--bench-format", "csv"], &deck));
+    let csv = bench("csv");
     let row = csv
         .lines()
         .filter(|l| l.starts_with("bench_csv:"))

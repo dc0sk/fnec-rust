@@ -24,8 +24,7 @@
 //!    and the session's refusal naming exactly the route slug
 //!    `routes.toml` gives (a usage row: exit 2 and its usage text); on a `solve` row
 //!    (PR 6) exit 0, `current_basis=linear`, a `rel_res` number
-//!    (`rel_res=n/a` on a grounded row, R5 and R5v: its residual would be the doubled
-//!    system's, PR 9 spec §15.9) and the basis in the record, and the Z pinned: R1's at a distance from its pulse Z,
+//!    (on a grounded row too, since FND-551) and the basis in the record, and the Z pinned: R1's at a distance from its pulse Z,
 //!    the others within `max_ohm` of R1's linear Z, of it shunted (R9), of the
 //!    twin's (R9u, R10, R3b) or of an earlier row's (R3e), and R10's load and R3b's
 //!    bend at a distance from R1.
@@ -916,8 +915,8 @@ fn check_flag_outcome(id: &str, which: &str, want: &toml::Value, o: &Out) -> Res
             basis_label(id, which, o, "linear")?;
             // The residual covers the tip rows and is printed (PR 6 spec §4.5 test 3).
             // `converge` prints no diag line, and `--hosts` prints the controller's,
-            // which carries no residual. A row that says `rel_res = "n/a"` stands on
-            // perfect ground or receives a plane wave: asserted absent, so a change that fills it is seen.
+            // which carries no residual. A row that says `rel_res = "n/a"` receives a
+            // plane wave: asserted absent, so a change that fills it is seen.
             let rel_res = common::diag_field(&o.stderr, "rel_res");
             if let Some(v) = want.get("rel_res") {
                 assert_eq!(v.as_str(), Some("n/a"), "{id}: the one value it takes");
