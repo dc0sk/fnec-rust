@@ -392,8 +392,8 @@ fn solve_deck_feedpoints(
             if r.gsolver.as_deref() == Some(SommerfeldOutcome::APPLIED_UNCERTAIN_LABEL) {
                 notes.push(format!(
                     "the Sommerfeld correction is large for the current this feed carries \
-                     ({}): the matched impedance may be far off; --solver mpie solves the \
-                     surface wave itself",
+                     ({}): the matched impedance may be far off (the solve's warning names \
+                     the remedy, FND-415)",
                     SommerfeldOutcome::APPLIED_UNCERTAIN_LABEL
                 ));
             }

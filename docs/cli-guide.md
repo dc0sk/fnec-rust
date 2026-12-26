@@ -1004,16 +1004,17 @@ applied, another declined, for any reason — `SETTLED not-comparable`.
 **A correction too large for its feed** (FND-415). The correction is applied, with a
 warning naming `--solver mpie`, `gsolver=sommerfeld-applied-uncertain` and a `NOTE` in
 `fnec match`, where its size against the impedance it corrects, divided by the square of
-the feed's share of the peak current, is over 0.5. A wire up to 0.6 λ fed at its current
-maximum (0.95 of the peak or more) is exempt: it was within 8.4 % on every deck measured,
-and the λ/2 dipole of the table above is one. Measured on straight single wires from level
-to upright, 0.01 to 0.2 λ over three grounds, against nec2c (wires under a wavelength) and
-fnec's MPIE (1 to 2.5 λ): of 267 decks more than 10 % off the warning misses two, both over
-sea. It says *may*: about one good deck in six under a wavelength gets it too, and most
-long ones. The errors it is about are large: a level 0.6 λ wire 0.02 λ up, fed a fifth
-along, reads 2751 − j9425 Ω for nec2c's 1350 − j1030. A wire tilted by 15° or more was
-right within a few percent at nearly every feed. A sweep says it once, with its worst
-point.
+the feed's share of the peak current, is over 0.5. A wire up to 0.6 λ is exempt when it
+is fed in its middle fifth, at its current maximum (0.95 of the peak or more), and is at
+least 30 of its radii up: such wires were within 9 %, and the λ/2 dipole of the table
+above, within 2 %, is one. Measured on straight single wires over soil and dry ground,
+against nec2c (under a wavelength) and fnec's MPIE (1 to 2.5 λ): each of 663 decks more
+than 10 % off is warned about. It says *may*: about one good deck in five under a
+wavelength gets it too, and most long ones. Over sea nec2c is no reference (FND-555),
+so the rule is not checked there. The errors it is about are large: a level 0.6 λ wire
+0.02 λ up, fed a fifth along, reads 2751 − j9425 Ω for nec2c's 1350 − j1030. A wire tilted
+by 15° or more was within about 10 % at every feed measured. A sweep says it once, with
+its worst point.
 
 The correction is a feedpoint-impedance delta only: currents and patterns are
 unchanged, and bent or mixed geometry is declined — with an explicit warning —

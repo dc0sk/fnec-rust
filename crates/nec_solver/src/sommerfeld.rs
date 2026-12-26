@@ -448,27 +448,68 @@ pub fn ground_z_correction(
 /// The [`first_order_strain`] above which an applied correction is not to be
 /// trusted (FND-415).
 ///
-/// Measured 2026-12-26 on straight single wires, level to upright, over three
-/// grounds, 0.01 to 0.2 λ up. "Off" is over 10 % and over twice what the
-/// reference itself moves with its mesh. Against nec2c `GN 2` on wires under a
-/// wavelength, 2 of 138 decks that were off are under it (10.1 %; and 21.9 % on
-/// sea, where fnec's MPIE sides with the correction). Against fnec's MPIE on 1 to
-/// 2.5 λ, none of 129. The other way it is loose: a quarter of the decks within
-/// 5 % under a wavelength are above it, and most of those of a wavelength or more.
-/// No rule in length, feed place, tilt or height did as well: thicker wire, loads
-/// and tilts just past any limit broke them. [`correction_is_uncertain`] adds the
-/// one exemption.
+/// Measured 2026-12-26 on straight single wires. "Off" is over 10 % and over twice
+/// what the reference itself moves with its mesh. Over soil and dry ground, wires
+/// under a wavelength against nec2c `GN 2` (level to 20°, 0.005 to 0.2 λ up): all of
+/// 534 decks that were off are over the limit and not exempt
+/// ([`correction_is_uncertain`]). Over sea nec2c is not a reference (FND-555). On 1
+/// to 2.5 λ against fnec's MPIE: all of 129. The other way it is loose: a fifth of
+/// the decks within 5 % under a wavelength are warned about, and most of the long
+/// ones. No rule in length, feed place, tilt or height did as well: thicker wire,
+/// loads and tilts just past any limit broke them.
 pub const FIRST_ORDER_STRAIN_LIMIT: f64 = 0.5;
 
-/// The longest wire in wavelengths, and the least [`PricedCorrection::Apply`]
-/// `feed_ratio`, that [`correction_is_uncertain`] exempts: a wire of about half a
-/// wave or less fed at its current maximum, whose current keeps its shape however
-/// large the correction is. Its impedance was within 8.4 % on every such deck above
-/// [`FIRST_ORDER_STRAIN_LIMIT`] (thick wire 0.01 λ up; the λ/2 dipole of
-/// `docs/cli-guide.md` is within 2 %). Any length from 0.5 to 0.7 λ and ratio from
-/// 0.95 to 0.98 misses the same two decks; a ratio of 0.9 misses more.
-const ONE_SHAPE_WAVELENGTHS: f64 = 0.6;
-const ONE_SHAPE_FEED_RATIO: f64 = 0.95;
+/// Where on its wire, and how high, the feed of a straight wire sits: what
+/// [`correction_is_uncertain`] exempts a deck on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FeedPlace {
+    /// The wire's length from end to end, in wavelengths.
+    pub wavelengths: f64,
+    /// The feed's distance from the nearer end, as a share of that length.
+    pub from_end: f64,
+    /// The lowest height of any segment, in that segment's radii.
+    pub clearance_radii: f64,
+}
+
+impl FeedPlace {
+    /// Of a wire whose segments lie on one line, fed on segment `feed_idx`.
+    pub fn of(segs: &[crate::Segment], feed_idx: usize, freq_hz: f64) -> Self {
+        let axis = segs[feed_idx].direction;
+        let along = |p: [f64; 3]| p[0] * axis[0] + p[1] * axis[1] + p[2] * axis[2];
+        let (mut lo, mut hi, mut clearance_radii) =
+            (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY);
+        for s in segs {
+            for p in [s.start, s.end] {
+                lo = lo.min(along(p));
+                hi = hi.max(along(p));
+                clearance_radii = clearance_radii.min(p[2] / s.radius);
+            }
+        }
+        let feed = along(segs[feed_idx].midpoint);
+        Self {
+            wavelengths: (hi - lo) * freq_hz / C0,
+            from_end: (feed - lo).min(hi - feed) / (hi - lo),
+            clearance_radii,
+        }
+    }
+
+    /// Whether the wire's current keeps its shape under a large correction: about
+    /// half a wave or less, fed in its middle fifth, and not a thick wire close to
+    /// the ground.
+    ///
+    /// Drawn on fresh decks (level, 0.01 to 0.035 λ up, soil and dry ground, five
+    /// frequencies, 8 to 250 radii up): of 243 that were off, none is exempt. Any
+    /// weaker form hides some: without the height limit 18 % on 10 mm wire at 12
+    /// radii, without the feed's place 11 % at 80 radii. The worst exempt deck is
+    /// 9.0 % off; the λ/2 dipole of `docs/cli-guide.md` is within 2 %.
+    fn keeps_its_shape(self) -> bool {
+        self.wavelengths <= 0.6 && self.from_end >= 0.4 && self.clearance_radii >= 30.0
+    }
+}
+
+/// The least `feed_ratio` ([`PricedCorrection::Apply`]) of an exempt deck: the feed
+/// is at the current's maximum, as a load can keep it from being.
+const EXEMPT_FEED_RATIO: f64 = 0.95;
 
 /// How far a correction is from the small change a first-order one assumes:
 /// `|dz| / |z_rcm| / feed_ratio²`, `feed_ratio` as in [`PricedCorrection::Apply`].
@@ -482,16 +523,15 @@ pub fn first_order_strain(dz: Complex64, z_rcm: Complex64, feed_ratio: f64) -> f
 
 /// Whether an applied correction is past what a first-order one is good for
 /// (FND-415): its [`first_order_strain`] is over [`FIRST_ORDER_STRAIN_LIMIT`], and
-/// the wire is not a short one fed at its current maximum. `wire_wavelengths` is
-/// the whole wire's length.
+/// the wire is not a short one fed at its current maximum near its middle.
 pub fn correction_is_uncertain(
     dz: Complex64,
     z_rcm: Complex64,
     feed_ratio: f64,
-    wire_wavelengths: f64,
+    place: FeedPlace,
 ) -> bool {
-    let one_shape = wire_wavelengths <= ONE_SHAPE_WAVELENGTHS && feed_ratio >= ONE_SHAPE_FEED_RATIO;
-    !one_shape && first_order_strain(dz, z_rcm, feed_ratio) > FIRST_ORDER_STRAIN_LIMIT
+    let exempt = place.keeps_its_shape() && feed_ratio >= EXEMPT_FEED_RATIO;
+    !exempt && first_order_strain(dz, z_rcm, feed_ratio) > FIRST_ORDER_STRAIN_LIMIT
 }
 
 /// What [`price_correction`] makes of the correction at one feedpoint, once the
@@ -2679,18 +2719,59 @@ mod price_correction_tests {
         assert!(first_order_strain(dz, z, 0.0) > FIRST_ORDER_STRAIN_LIMIT);
     }
 
-    /// FND-415: a short wire fed at its current maximum keeps its correction
-    /// however large; a longer one, or one fed off the maximum, does not.
+    /// FND-415: a short wire fed at its current maximum in its middle keeps its
+    /// correction however large; each condition of the exemption is needed.
     #[test]
     fn only_a_short_wire_fed_at_its_current_maximum_is_exempt() {
-        use super::correction_is_uncertain;
+        use super::{correction_is_uncertain, FeedPlace};
         let (dz, z) = (c(60.0, 80.0), c(60.0, -80.0));
-        assert!(!correction_is_uncertain(dz, z, 1.0, 0.5));
-        assert!(correction_is_uncertain(dz, z, 1.0, 1.5));
-        assert!(correction_is_uncertain(dz, z, 0.9, 0.4));
+        let dipole = FeedPlace {
+            wavelengths: 0.5,
+            from_end: 0.5,
+            clearance_radii: 200.0,
+        };
+        assert!(!correction_is_uncertain(dz, z, 1.0, dipole));
+        assert!(correction_is_uncertain(dz, z, 0.9, dipole));
+        let long = FeedPlace {
+            wavelengths: 1.5,
+            ..dipole
+        };
+        for place in [
+            long,
+            FeedPlace {
+                from_end: 0.3,
+                ..dipole
+            },
+            FeedPlace {
+                clearance_radii: 20.0,
+                ..dipole
+            },
+        ] {
+            assert!(correction_is_uncertain(dz, z, 1.0, place), "{place:?}");
+        }
         let small = dz * 0.1;
-        assert!(!correction_is_uncertain(small, z, 1.0, 1.5));
-        assert!(correction_is_uncertain(small, z, 0.3, 0.5));
+        assert!(!correction_is_uncertain(small, z, 1.0, long));
+        assert!(correction_is_uncertain(small, z, 0.3, dipole));
+    }
+
+    /// The feed's place on a wire of two cards of unequal length and radius, the
+    /// second written towards the first: the whole wire counts, not one card.
+    #[test]
+    fn the_feed_place_is_measured_on_the_whole_wire() {
+        use super::FeedPlace;
+        let deck = "GW 1 4 0 0 2 4 0 2 0.01\nGW 2 6 10 0 2 4 0 2 0.02\nGE 0\nEN\n";
+        let segs = crate::build_geometry(&nec_parser::parse(deck).unwrap().deck).unwrap();
+        // The second segment of each card: x = 1.5 and 8.5 on a wire from 0 to 10.
+        for tag in [1, 2] {
+            let feed = segs
+                .iter()
+                .position(|s| (s.tag, s.tag_index) == (tag, 2))
+                .unwrap();
+            let p = FeedPlace::of(&segs, feed, crate::constants::C0 / 20.0);
+            assert!((p.wavelengths - 0.5).abs() < 1e-12, "{p:?}");
+            assert!((p.from_end - 0.15).abs() < 1e-12, "{p:?}");
+            assert!((p.clearance_radii - 100.0).abs() < 1e-9, "{p:?}");
+        }
     }
 
     #[test]

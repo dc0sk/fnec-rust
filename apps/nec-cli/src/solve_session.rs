@@ -1449,7 +1449,7 @@ fn correction_would_apply(
                 dz,
                 row.z_in,
                 feed_ratio,
-                lengths.iter().sum::<f64>() * freq_hz / C0,
+                nec_solver::sommerfeld::FeedPlace::of(segs, feed.idx, freq_hz),
             )
         }
         _ => false,
@@ -1579,12 +1579,11 @@ pub(super) fn build_feedpoint_rows(
                         ) => Some(height_wavelengths),
                         _ => None,
                     };
-                    let wavelengths = lengths.iter().sum::<f64>() * freq_hz / C0;
                     sommerfeld_outcome = if nec_solver::sommerfeld::correction_is_uncertain(
                         dz,
                         z_in,
                         feed_ratio,
-                        wavelengths,
+                        nec_solver::sommerfeld::FeedPlace::of(segs, idx, freq_hz),
                     ) {
                         SommerfeldOutcome::AppliedUncertain {
                             freq_hz,
