@@ -896,6 +896,10 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`--ground-solver sommerfeld` is right for a straight wire with a card written backwards**
+  (FND-556). A half-wave wire close to soil, written as three cards with the middle one turned
+  round, read 95.40 + j192.51 Ω for 108.07 + j93.92, with no warning. Wires written as one
+  card, or as cards end to end, do not change.
 - **`--ground-solver sommerfeld` warns where its correction is not to be trusted** (FND-415).
   The correction assumes a small change. On a nearly level wire close to the ground, longer
   than half a wave or fed away from its middle, it could be several times off, and only a
