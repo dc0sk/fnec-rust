@@ -63,6 +63,37 @@ fn a_wire_in_pieces_under_a_micrometre_is_refused_and_the_larger_one_is_right() 
     }
 }
 
+/// The end segments are solved in thirds, which are under a micrometre in pieces under three:
+/// the thirds' own ends are no joint, so the antenna reads as its larger twin on both sides
+/// of every length at which something changes. In `linear` a wire in 2 µm pieces was once
+/// up to 118 % off, silently (FND-547's end terms, found before they were released).
+#[test]
+fn an_antenna_in_pieces_of_a_few_micrometres_is_its_larger_twin() {
+    let bent = |piece: f64, ground: bool| {
+        let (l, a) = (11.0 * piece, 11.0 * piece / 200.0);
+        let feed = "EX 0 1 6 0 1 0\nFR 0 1 0 0";
+        let f = 28.0 * 2.5 / l;
+        if ground {
+            format!("GW 1 11 0 0 0 0 0 {l:e} {a:e}\nGE 1\nGN 1\n{feed} {f:e} 0\n")
+        } else {
+            let (x, z) = (0.6 * l, 0.8 * l);
+            format!(
+                "GW 1 11 {x:e} 0 {z:e} 0 0 0 {a:e}\nGW 2 11 0 0 0 {l:e} 0 0 {a:e}\n\
+                 GE 0\n{feed} {f:e} 0\n"
+            )
+        }
+    };
+    let decks: [&dyn Fn(f64) -> String; 3] = [&dipole, &|p| bent(p, false), &|p| bent(p, true)];
+    for args in [SOLVERS[0], SOLVERS[1]] {
+        for deck in decks {
+            let want = run(&deck(1e-2), args).unwrap();
+            for um in [1.45, 1.55, 2.0, 2.95, 3.05, 3.95, 4.05] {
+                near(run(&deck(um * 1e-6), args).unwrap(), want, 1e-6);
+            }
+        }
+    }
+}
+
 /// An L in 0.5 mm pieces, 0.6 µm open: 51.9 − j166 Ω, as if closed, where nec2c reads
 /// 11.18 − j813.7. Closed, and open further than the solvers' tolerance, each is solved.
 #[test]

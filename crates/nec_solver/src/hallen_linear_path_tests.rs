@@ -250,8 +250,9 @@ pub(super) fn weights_on(w: [f64; 3], exchanged: bool) -> [f64; 3] {
 /// The transverse term of the section of `frame` at `reach` from its reference node, for
 /// every column, over the ground of `gamma` ([`copies`]): `∫ F(s″) cos k(s − s″) ds″`, and
 /// the same with the sine, by panels growing from both ends: the term peaks within a
-/// radius or so of a bend. Shares only the integrand (`hat_f_n`) with the product; at reach 0 there
-/// is nothing to integrate.
+/// radius or so of a bend. Shares only the integrand (`hat_f_n`) with the product, and not
+/// the end terms, here at every end of every piece, which cancel where a wire runs straight
+/// on (FND-547); at reach 0 there is nothing to integrate.
 pub(super) fn transverse_by_quadrature(
     p: &PathLinear,
     gamma: Option<Complex64>,
@@ -268,7 +269,16 @@ pub(super) fn transverse_by_quadrature(
         cuts.extend([t, reach - t]);
         t = (t * 1.4).min(t + 0.05);
     }
+    let along = frame.tan.map(|x| frame.dir * x);
+    for s in copies.iter().flat_map(|c| &c.0) {
+        cuts.extend(crate::ring::reference::ring_cuts(
+            frame.pt, along, s, radius,
+        ));
+    }
+    cuts.retain(|t| (0.0..=reach).contains(t));
     cuts.sort_by(f64::total_cmp);
+    // The pieces of one wire have one line.
+    cuts.dedup_by(|b, a| *b - *a < 1e-13);
     let zero = vec![Complex64::new(0.0, 0.0); p.segs.len()];
     let mut want = [zero.clone(), zero];
     for c in cuts.windows(2) {
@@ -282,10 +292,11 @@ pub(super) fn transverse_by_quadrature(
             for (segs, exchanged, g) in &copies {
                 for (j, col) in p.cols.iter().enumerate() {
                     for &(q, weights) in col {
-                        if crate::corner::parallel(frame.tan, &segs[q]) {
-                            continue;
+                        let mut unit = crate::ring::reference::end_terms(at, &segs[q], radius, p.k);
+                        if !crate::corner::parallel(frame.tan, &segs[q]) {
+                            let f = crate::corner::hat_f_n(at, frame.tan, &segs[q], p.k, radius);
+                            (0..3).for_each(|i| unit[i] += f[i]);
                         }
-                        let unit = crate::corner::hat_f_n(at, frame.tan, &segs[q], p.k, radius);
                         let f = crate::corner::weighted(&unit, weights_on(weights, *exchanged)) * g;
                         want[0][j] += f * kernels[0];
                         want[1][j] += f * kernels[1];

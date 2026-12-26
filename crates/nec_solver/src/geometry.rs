@@ -2873,14 +2873,19 @@ fn joined_ends(segs: &[Segment]) -> (Vec<(usize, usize)>, Vec<usize>) {
 
 /// Which segment ends meet: the joint of each segment's start and end, and the segments
 /// at each joint.
-struct Joints {
-    ends: Vec<[usize; 2]>,
-    at: Vec<Vec<usize>>,
+pub(crate) struct Joints {
+    pub(crate) ends: Vec<[usize; 2]>,
+    pub(crate) at: Vec<Vec<usize>>,
 }
 
 impl Joints {
-    fn of(segs: &[Segment]) -> Self {
-        let tol = crate::hallen_session::JUNCTION_TOL_M;
+    /// Ends within the junction tolerance meet, or within a quarter of the shortest segment
+    /// where that is less: the thirds of an end segment are let down to half the tolerance
+    /// (FND-543), and the two ends of one must not be one joint.
+    pub(crate) fn of<'s>(segs: impl IntoIterator<Item = &'s Segment>) -> Self {
+        let segs: Vec<&Segment> = segs.into_iter().collect();
+        let shortest = segs.iter().map(|s| s.length).fold(f64::INFINITY, f64::min);
+        let tol = crate::hallen_session::JUNCTION_TOL_M.min(0.25 * shortest);
         let cell = |p: [f64; 3]| p.map(|x| (x / (2.0 * tol)).floor() as i64);
         let mut cells: std::collections::HashMap<[i64; 3], Vec<usize>> = Default::default();
         let mut points: Vec<[f64; 3]> = Vec::new();
@@ -2904,7 +2909,7 @@ impl Joints {
             q
         };
         let ends = segs
-            .iter()
+            .into_iter()
             .enumerate()
             .map(|(i, s)| [joint(s.start, i), joint(s.end, i)])
             .collect();

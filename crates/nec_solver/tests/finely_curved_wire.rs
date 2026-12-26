@@ -272,7 +272,9 @@ fn t5_a_last_piece_before_a_bend_is_not_a_section_of_its_own() {
 /// this kernel and the reduced one alike. The even part is the kernel's: the uncut bend
 /// puts the section's line up to 0.7 radii off the wire's, and the transverse term of the
 /// mean round the wire is steeper there (0.98 mΩ at 4.4e-5 rad, 0.22 with the reduced
-/// kernel, FND-524); measured 5.1 to 6.1e5 Ω/rad².
+/// kernel, FND-524); measured 5.0 to 6.1e5 Ω/rad². The end terms at the two
+/// real bends take the section's own pieces on its line; taken off it, where the unseen bend
+/// puts them, they add 3.51 Ω per radian of the turn's size (FND-547).
 #[test]
 fn t6_an_unseen_bend_between_two_real_ones_costs_what_fnd_514_says() {
     let u = |turn: f64| u_shape(2, 24, 1e-4, arc(2, turn), (2, 2));

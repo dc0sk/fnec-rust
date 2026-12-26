@@ -204,10 +204,10 @@ fn potential_by_quadrature(
     let unit = |src: &Segment| -> [Complex64; 3] {
         let rel = [0, 1, 2].map(|i| obs.point[i] - src.midpoint[i]);
         let (foot, h) = (dot(rel, src.direction), src.length / 2.0);
-        let width = (dot(rel, rel) - foot * foot)
-            .max(0.0)
-            .sqrt()
-            .max(1e-12 * obs.radius);
+        // By vectors: the squares' difference leaves 3e-9 m off a line the observer is on.
+        let perp = [0, 1, 2].map(|i| rel[i] - foot * src.direction[i]);
+        let width = dot(perp, perp).sqrt().max(1e-12 * obs.radius);
+        let kernel = crate::ring::reference::Beside::new(obs.radius, width);
         let mut cuts = vec![-h, 0.0, h, foot];
         for side in [-1.0, 1.0] {
             let mut reach = width / 2.0;
@@ -223,8 +223,7 @@ fn potential_by_quadrature(
             let (mid, half) = ((c[0] + c[1]) / 2.0, (c[1] - c[0]) / 2.0);
             for (u, w) in crate::matrix::GL_N8.iter().zip(&crate::matrix::GL_W8) {
                 let l = mid + half * u;
-                let r = [0, 1, 2].map(|i| rel[i] - l * src.direction[i]);
-                let g = half * w * crate::ring::reference::green(dot(r, r).sqrt(), obs.radius, p.k);
+                let g = half * w * kernel.green(foot - l, p.k);
                 let x = l / h;
                 let hats = [(-x).max(0.0), 1.0 - x.abs(), x.max(0.0)];
                 for (o, hat) in out.iter_mut().zip(hats) {
@@ -351,6 +350,21 @@ fn a_row_is_the_quadrature_of_every_conductors_potential_and_transverse_term() {
              row's largest entry (tol 1e-9)"
         );
         assert!(worst.iter().all(|w| *w < 1e-9), "{worst:?}");
+    }
+}
+
+/// FND-531's and FND-547's cases: rows of a wire that another crosses a few radii off,
+/// inside and outside the two radii at which the other's ring ends.
+#[test]
+fn a_row_beside_a_crossing_wire_is_its_quadrature() {
+    for gap in [2.2e-4, 5e-4, 1.5e-3] {
+        let segs = segments(&format!(
+            "GW 1 5 -2 0 0 2 0 0 0.0001\nGW 2 7 -1.1 -0.31 {gap} 1.9 0.45 {gap} 0.0002\n"
+        ));
+        let worst = rows_off_quadrature(&segs, &GroundModel::FreeSpace, None, 1);
+        let shown = worst.map(|w| format!("{w:.1e}"));
+        println!("crossed {gap:e} m apart: {shown:?} (tol 1e-9)");
+        assert!(worst.iter().all(|w| *w < 1e-9), "{gap}: {worst:?}");
     }
 }
 

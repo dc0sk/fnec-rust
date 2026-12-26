@@ -986,6 +986,51 @@ pub(crate) struct CornerSource {
     pub(crate) weight: Complex64,
     /// A ground image: never one of the observing section's own pieces.
     pub(crate) image: bool,
+    /// What its start and end meet.
+    pub(crate) ends: [RunEnd; 2],
+}
+
+/// What a source's end meets, for the end terms of the transverse term
+/// ([`crate::corner::run_end_terms`], FND-547).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RunEnd {
+    /// Nothing, or one piece on the same line: no current, or no other kernel.
+    Quiet,
+    /// One piece at an angle, this one of the sources.
+    Bend(usize),
+    /// Two or more pieces.
+    Branch,
+}
+
+/// Every source's [`CornerSource::ends`]. A bend is told from none far below the angle at
+/// which the solve cuts a section (FND-514); inside a section it has no terms either way. An
+/// image over finite ground carries `−Γ`, so that its end and its wire's would not add up to
+/// a node at a foot; every foot on finite ground is refused before this.
+fn mark_run_ends(sources: &mut [CornerSource]) {
+    let joints = crate::geometry::Joints::of(sources.iter().map(|s| &s.seg));
+    for i in 0..sources.len() {
+        sources[i].ends = joints.ends[i].map(|q| {
+            let mut others = joints.at[q].iter().copied().filter(|&o| o != i);
+            match (others.next(), others.next()) {
+                (None, _) => RunEnd::Quiet,
+                (Some(_), Some(_)) => RunEnd::Branch,
+                (Some(o), None) => {
+                    let (a, b) = (sources[i].seg.direction, sources[o].seg.direction);
+                    // The sine: the cosine cannot tell a microradian from none.
+                    let across = [
+                        a[1] * b[2] - a[2] * b[1],
+                        a[2] * b[0] - a[0] * b[2],
+                        a[0] * b[1] - a[1] * b[0],
+                    ];
+                    if across.iter().all(|x| x.abs() < 1e-9) {
+                        RunEnd::Quiet
+                    } else {
+                        RunEnd::Bend(o)
+                    }
+                }
+            }
+        });
+    }
 }
 
 impl CornerSource {
@@ -994,7 +1039,36 @@ impl CornerSource {
     /// not where it is one of the section's own pieces, which are straight by the
     /// section's definition however the frame lies between them (FND-515).
     pub(crate) fn acts_on(&self, tan: [f64; 3], own: &[usize]) -> bool {
-        !crate::corner::parallel(tan, &self.seg) && (self.image || !own.contains(&self.col))
+        !crate::corner::parallel(tan, &self.seg) && !self.is_own(own)
+    }
+
+    /// What this source gives to the section with the direction `tan` and the pieces `own`.
+    pub(crate) fn share(
+        &self,
+        sources: &[CornerSource],
+        tan: [f64; 3],
+        own: &[usize],
+    ) -> crate::corner::Share {
+        crate::corner::Share {
+            acts: self.acts_on(tan, own),
+            ends: self.run_ends(sources, own),
+            own: self.is_own(own),
+        }
+    }
+
+    fn is_own(&self, own: &[usize]) -> bool {
+        !self.image && own.contains(&self.col)
+    }
+
+    /// The ends whose terms `[w K]` the section of the pieces `own` takes from this source,
+    /// one of `sources`: every bend and branch but a bend inside the section, which is
+    /// straight by its definition.
+    fn run_ends(&self, sources: &[CornerSource], own: &[usize]) -> [bool; 2] {
+        self.ends.map(|end| match end {
+            RunEnd::Quiet => false,
+            RunEnd::Bend(o) => !(self.is_own(own) && sources[o].is_own(own)),
+            RunEnd::Branch => true,
+        })
     }
 }
 
@@ -1021,10 +1095,14 @@ pub(crate) fn corner_sources(
             col: j,
             weight: one,
             image: false,
+            ends: [RunEnd::Quiet; 2],
         })
         .collect();
     let gamma = match ground {
-        crate::GroundModel::FreeSpace => return out,
+        crate::GroundModel::FreeSpace => {
+            mark_run_ends(&mut out);
+            return out;
+        }
         crate::GroundModel::PerfectConductor => one,
         crate::GroundModel::SimpleFiniteGround { eps_r, sigma } => {
             crate::matrix::fresnel_reflection_scalar(freq_hz, *eps_r, *sigma)
@@ -1042,8 +1120,10 @@ pub(crate) fn corner_sources(
             col: j,
             weight: -gamma,
             image: true,
+            ends: [RunEnd::Quiet; 2],
         });
     }
+    mark_run_ends(&mut out);
     out
 }
 

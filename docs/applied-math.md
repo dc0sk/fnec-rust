@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/applied-math.md
 status: living
-last_updated: 2026-12-07
+last_updated: 2026-12-26
 ---
 
 # Applied Math Reference
@@ -126,14 +126,29 @@ Recover segment currents by I_seg = T*a after solve.
   wire's surface, so its kernel is the mean round it,
   $$K(d)=\frac{1}{\pi}\int_0^\pi \frac{e^{-jkR}}{R}\,d\varphi,\qquad R^2=d^2+4a^2\sin^2(\varphi/2),$$
   with `d` the distance between the two points on the axes and `a` the observer's radius. It
-  is the exact kernel of a tube for two points on one axis and a model elsewhere, one
-  function of `d`: at bends and junctions, for images and in the transverse term. Far away it is
-  the reduced kernel with `2a²` for `a²`. The reduced one has no limit in the mesh: on a 5 m,
+  is the exact kernel of a tube for two points on one axis, and is used as it stands there. The reduced one has no limit in the mesh: on a 5 m,
   6 mm dipole at 29.9 MHz the conductance passed the exact tube's at ten radii a piece and
   was 1.34 % under it at 2.1, where the mean is 0.12 % over it. The mean grows as `−ln d`
   where the reduced kernel stays finite, so the integrals take that part out in closed form
   (`nec_solver::ring`, `hat_elem`) and the one along a section is graded to it
   (`corner::running_hat_cs`). `pulse`, `sinusoidal` and the MPIE keep the reduced kernel.
+- **Beside a wire the ring narrows (FND-547).** Uniform current round a tube acts outside it as
+  a line does, so two parallel wires `p` apart have `ln(p/a)` per length, and the mean above
+  would add `a²/p²` to it (the reduced kernel adds half that). For an observer at the distance
+  `p` from the line of the source piece the ring's radius is therefore `r`, `4a²` becoming
+  `4r²` above, with `x = p/a`:
+  $$\frac{r^2}{a^2}=m\,(m-x),\qquad \ln m=\frac{t\ln x+\mathrm{Cl}_2(t)}{\pi},\qquad t=2\arcsin(x/2),$$
+  and `r = 0`, the plain `1/R`, from `x = 2` on. `m` is chosen so that a long straight source
+  gives the mean of its logarithm over the observer's surface. It is derived for parallel
+  wires and a model at an angle. As `K` now depends on `p` too, the
+  transverse term's part across the source has the factor `1 + 2 sin²(φ/2)·(r²/a²)′/x`.
+- **End terms (FND-547).** The transverse term replaces the divergence of the vector potential
+  by the integral of `w′K` over the hats. The two differ by `[w K]` at the ends of each piece,
+  which cancel at a node only where both pieces have one kernel. At every bend and branch the
+  linear basis therefore adds `[w K]` for each piece that ends there
+  (`corner::run_end_terms`). Without them the current dips by up to 8 % beside a bend. A bend
+  too small to be seen (FND-514) is inside a straight section and has none, and the
+  section's own pieces take the whole ring in the terms at its ends.
 - **Which radius the Hallén reduced kernel takes (FND-362).** `R_eff = sqrt(|r − r′|² + a²)`
   with `a` the **observer** segment's radius, in the mutual element
   (`nec_solver::matrix::elem`, its GPU copy `zmatrix_fill.wgsl`) and in the corner term

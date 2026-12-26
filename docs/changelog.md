@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-12-25
+last_updated: 2026-12-26
 ---
 
 # Changelog
@@ -894,6 +894,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   that would come to cross or to leave a third one. Decks whose ends meet exactly are
   unchanged. A distributed sweep needs workers of the same
   version.
+- **`linear` is right between close parallel wires** (FND-547, #846). It read the inductance
+  between two wires too high where they run a few radii apart: by 8.8 % at 3 radii, 2.35 % at
+  5 and 0.43 % at 10. From 2.2 radii on it is now within 0.02 % of `ln(p/a)`, the value for
+  currents spread evenly round each wire; `pulse` and the MPIE keep about half the old
+  excess. That currents crowd to the facing sides is still in no solver here, and the warning
+  on close wires gives new figures for it. **Antennas with wires that close move by percents**,
+  in reactance: a level wire 1.5 radii above perfect ground by 8 %, a hairpin 2.5 radii wide
+  by 12 %, a 10° V of 12.5 mm wire by 3 %, a wire rising at 5° from perfect ground by 2 %.
+  Others hardly move: 119 of the repository's 393 decks, by 0.03 % at most. `pulse`, the MPIE and the sinusoidal solver are unchanged to the bit. A
+  distributed sweep needs workers of the same version.
 - **`--hallen-basis pulse` now says that it is off at a narrow joint** (FND-541, #845). Where
   two wires meet at a few degrees it was wrong without a word: by 100 % at 3° with the feed
   beside the joint, and wherever the feed is when the pieces at the joint differ in length.
@@ -982,8 +992,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 - **The warning about close wires says what is true of the solver that ran** (FND-532,
   FND-533, FND-516, #831). It was measured on `pulse` and printed on every solver.
   - **Every solver:** parallel wires under 3 times the sum of their radii apart, where
-    opposite currents crowd to the facing sides (3 % in reactance at that spacing, 24 % at half
-    of it). Between 3 and 10 times, and for segments longer than the spacing, `linear`, the
+    opposite currents crowd to the facing sides (2 % in reactance at that spacing, 14 % at half
+    of it, in the default basis). Between 3 and 10 times, and for segments longer than the spacing, `linear`, the
     default, and the MPIE no longer warn: they are right there.
   - **`--hallen-basis pulse` and the solvers that use its matrix:** parallel wires under 0.1
     of a segment apart, and, new, wires that cross without meeting under 0.05 of a segment
