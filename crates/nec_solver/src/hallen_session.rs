@@ -1002,7 +1002,10 @@ pub(crate) enum RunEnd {
     Branch,
 }
 
-/// Every source's [`CornerSource::ends`].
+/// Every source's [`CornerSource::ends`]. A bend is told from none far below the angle at
+/// which the solve cuts a section (FND-514); inside a section it has no terms either way. An
+/// image over finite ground carries `−Γ`, so that its end and its wire's would not add up to
+/// a node at a foot; every foot on finite ground is refused before this.
 fn mark_run_ends(sources: &mut [CornerSource]) {
     let joints = crate::geometry::Joints::of(sources.iter().map(|s| &s.seg));
     for i in 0..sources.len() {
@@ -1039,6 +1042,20 @@ impl CornerSource {
         !crate::corner::parallel(tan, &self.seg) && !self.is_own(own)
     }
 
+    /// What this source gives to the section with the direction `tan` and the pieces `own`.
+    pub(crate) fn share(
+        &self,
+        sources: &[CornerSource],
+        tan: [f64; 3],
+        own: &[usize],
+    ) -> crate::corner::Share {
+        crate::corner::Share {
+            acts: self.acts_on(tan, own),
+            ends: self.run_ends(sources, own),
+            own: self.is_own(own),
+        }
+    }
+
     fn is_own(&self, own: &[usize]) -> bool {
         !self.image && own.contains(&self.col)
     }
@@ -1046,7 +1063,7 @@ impl CornerSource {
     /// The ends whose terms `[w K]` the section of the pieces `own` takes from this source,
     /// one of `sources`: every bend and branch but a bend inside the section, which is
     /// straight by its definition.
-    pub(crate) fn run_ends(&self, sources: &[CornerSource], own: &[usize]) -> [bool; 2] {
+    fn run_ends(&self, sources: &[CornerSource], own: &[usize]) -> [bool; 2] {
         self.ends.map(|end| match end {
             RunEnd::Quiet => false,
             RunEnd::Bend(o) => !(self.is_own(own) && sources[o].is_own(own)),

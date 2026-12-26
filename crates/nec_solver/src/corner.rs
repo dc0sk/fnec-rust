@@ -183,11 +183,13 @@ pub(crate) fn hat_f_n(
 /// have one kernel, by Kirchhoff's law, and `I·(K₁ − K₂)` at a bend, whose two lines have
 /// one each ([`crate::ring::Ring`]). Added at every node but a free end and one that runs
 /// straight on ([`crate::hallen_session::CornerSource::ends`]), for every section, those
-/// parallel to the piece too.
+/// parallel to the piece too. An observer on the piece's own section is on its line: a bend
+/// too small to be seen puts it a fraction of a radius off, and the ring is whole there as it
+/// is in the section's own elements.
 pub(crate) fn run_end_terms(
     r: [f64; 3],
     src: &Segment,
-    at: [bool; 2],
+    Share { ends, own, .. }: Share,
     k: f64,
     obs_radius: f64,
 ) -> [Complex64; 3] {
@@ -196,16 +198,17 @@ pub(crate) fn run_end_terms(
     let ax = dot(rel, src.direction);
     let perp = [0, 1, 2].map(|i| rel[i] - ax * src.direction[i]);
     let p2 = dot(perp, perp);
-    let ring = crate::ring::Ring::beside(obs_radius, p2.sqrt()).radius;
+    let beside = if own { 0.0 } else { p2.sqrt() };
+    let ring = crate::ring::Ring::beside(obs_radius, beside).radius;
     let end = |z: f64| {
         let d = z.hypot(p2.sqrt());
         crate::ring::mean(ring, p2, d, d / ring, |b, _| [green(z.hypot(b), k)])[0]
     };
     let mut out = [Complex64::new(0.0, 0.0); 3];
-    if at[0] {
+    if ends[0] {
         out[0] = -end(ax + h);
     }
-    if at[1] {
+    if ends[1] {
         out[2] = end(ax - h);
     }
     out
@@ -474,7 +477,18 @@ pub(crate) fn running_cs(
     .collect()
 }
 
-/// [`running_cs`] of [`hat_f_n`], where `acts`, and of [`run_end_terms`] at the ends `at`:
+/// What a source piece gives to a section's transverse term.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Share {
+    /// [`hat_f_n`]: it lies at an angle to the section.
+    pub(crate) acts: bool,
+    /// [`run_end_terms`] at its start and its end.
+    pub(crate) ends: [bool; 2],
+    /// It is one of the section's own pieces.
+    pub(crate) own: bool,
+}
+
+/// [`running_cs`] of [`hat_f_n`] and of [`run_end_terms`], as `share` says:
 /// at every target the pair of a unit weight at the source piece's start, midpoint and end
 /// (FND-504/505, PR 8), so one pass per source piece serves the two or three columns that
 /// cover it.
@@ -484,17 +498,17 @@ pub(crate) fn running_hat_cs(
     k: f64,
     obs_radius: f64,
     targets: &[f64],
-    (acts, at): (bool, [bool; 2]),
+    share: Share,
 ) -> Vec<[(Complex64, Complex64); 3]> {
     running(frame, src, k, targets, Some(obs_radius), |r| {
         let mut unit = [Complex64::new(0.0, 0.0); 3];
-        if acts {
+        if share.acts {
             unit = hat_f_n(r, frame.tan, src, k, obs_radius);
         }
-        if at != [false; 2] {
+        if share.ends != [false; 2] {
             for (u, e) in unit
                 .iter_mut()
-                .zip(run_end_terms(r, src, at, k, obs_radius))
+                .zip(run_end_terms(r, src, share, k, obs_radius))
             {
                 *u += e;
             }
@@ -703,6 +717,12 @@ pub(crate) fn sin_kernel(t: f64, (c, s): (Complex64, Complex64), k: f64) -> Comp
 mod tests {
     use super::*;
 
+    /// A piece at an angle, neither the section's own nor at a bend.
+    const ACTS: Share = Share {
+        acts: true,
+        ends: [false; 2],
+        own: false,
+    };
     const K: f64 = 2.0 * std::f64::consts::PI * 28.4e6 / crate::constants::C0;
     const A: f64 = 0.001;
     const H: f64 = 0.264;
@@ -984,7 +1004,7 @@ mod tests {
         }
 
         /// FND-281's test, for the hat: the term vanishes as sin α. The ring's shrinking
-        /// is `(1 − 2/π)/2 = 0.18` of it on the line, twenty times the rest here.
+        /// adds `(1 − 2/π)/2 · sin α/a` on the line; the most here is 0.030 `θ/a`, two radii out.
         #[test]
         fn the_hat_corner_term_vanishes_with_the_bend() {
             let src = source();
@@ -1186,7 +1206,7 @@ mod tests {
                         let end = |l: f64| [at + cs * l, sn * l, gap];
                         // Nearest at 0.6 of the half from its middle.
                         let src = seg(end(-0.4 * half), end(1.6 * half), A);
-                        let got = running_hat_cs(&frame, &src, k, A, &ts, (true, [false; 2]));
+                        let got = running_hat_cs(&frame, &src, k, A, &ts, ACTS);
                         let w = [0.2, 1.0, 0.9];
                         let f = |r| weighted(&hat_f_n(r, frame.tan, &src, k, A), w);
                         let (mut err, mut peak) = (0.0_f64, 0.0_f64);
@@ -1391,7 +1411,7 @@ mod tests {
                         } else {
                             src
                         };
-                        let got = running_hat_cs(&frame, &src, k, A, &ts, (true, [false; 2]));
+                        let got = running_hat_cs(&frame, &src, k, A, &ts, ACTS);
                         for w in [[0.2, 1.0, 0.9], [0.0, 0.0, 0.5], [0.5, 0.0, 0.0]] {
                             let f = |r| weighted(&hat_f_n(r, frame.tan, &src, k, A), w);
                             let (mut err, mut peak) = (0.0_f64, 0.0_f64);

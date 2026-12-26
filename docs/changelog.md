@@ -899,8 +899,10 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   5 and 0.43 % at 10. From 2.2 radii on it is now within 0.02 % of `ln(p/a)`, the value for
   currents spread evenly round each wire; `pulse` and the MPIE keep about half the old
   excess. That currents crowd to the facing sides is still in no solver here, and the warning
-  on close wires gives new figures for it. Of the 393 decks of the repository 119 move, by
-  0.03 % at most; `pulse`, the MPIE and the sinusoidal solver are unchanged to the bit. A
+  on close wires gives new figures for it. **Antennas with wires that close move by percents**,
+  in reactance: a level wire 1.5 radii above perfect ground by 8 %, a hairpin 2.5 radii wide
+  by 12 %, a 10° V of 12.5 mm wire by 3 %, a wire rising at 5° from perfect ground by 2 %.
+  Others hardly move: 119 of the repository's 393 decks, by 0.03 % at most. `pulse`, the MPIE and the sinusoidal solver are unchanged to the bit. A
   distributed sweep needs workers of the same version.
 - **`--hallen-basis pulse` now says that it is off at a narrow joint** (FND-541, #845). Where
   two wires meet at a few degrees it was wrong without a word: by 100 % at 3° with the feed

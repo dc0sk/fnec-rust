@@ -31,8 +31,8 @@ use crate::HallenBasis;
 const F: f64 = 14e6;
 const ONE: Complex64 = Complex64::new(1.0, 0.0);
 
-/// The path route's floors in G2 to G6 (G5's is the cross's own since FND-547, whose end
-/// terms at its centre add up from four pieces), of the largest
+/// The path route's floors in G2 to G6 (G5's is set for the cross itself, 2.7e-14 since
+/// FND-547, whose end terms at its centre add up from four pieces; the path's was 1.6e-15), of the largest
 /// current (G2, G4, G5), of `|Z|` (G3) and of a row's largest entry (G6: elements, then the
 /// transverse term). The graph's bound is ten times
 /// its floor. Measured in PR 9f's trial and committed there before any junction was solved;
@@ -40,7 +40,7 @@ const ONE: Complex64 = Complex64::new(1.0, 0.0);
 const FLOOR_G2: f64 = 2.481e-14;
 const FLOOR_G3: f64 = 4.028e-13;
 const FLOOR_G4: f64 = 1.208e-16;
-const FLOOR_G5: f64 = 3.0e-15;
+const FLOOR_G5: f64 = 1.0e-14;
 const FLOOR_G6: [f64; 2] = [1.0e-12, 1.2e-11];
 
 fn k0() -> f64 {

@@ -424,8 +424,8 @@ fn section_corner(
     // last target's with the sin kernel, times the weight its current carries.
     type Units = (Vec<[Complex64; 3]>, [Complex64; 3]);
     let pass = |src: &CornerSource| -> Option<Units> {
-        let share = (src.acts_on(frame.tan, own), src.run_ends(sources, own));
-        if share == (false, [false; 2]) {
+        let share = src.share(sources, frame.tan, own);
+        if !share.acts && share.ends == [false; 2] {
             return None;
         }
         let mut cos = vec![[zero; 3]; targets.len()];

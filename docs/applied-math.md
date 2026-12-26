@@ -147,7 +147,8 @@ Recover segment currents by I_seg = T*a after solve.
   which cancel at a node only where both pieces have one kernel. At every bend and branch the
   linear basis therefore adds `[w K]` for each piece that ends there
   (`corner::run_end_terms`). Without them the current dips by up to 8 % beside a bend. A bend
-  too small to be seen (FND-514) is inside a straight section and has none.
+  too small to be seen (FND-514) is inside a straight section and has none, and the
+  section's own pieces take the whole ring in the terms at its ends.
 - **Which radius the Hallén reduced kernel takes (FND-362).** `R_eff = sqrt(|r − r′|² + a²)`
   with `a` the **observer** segment's radius, in the mutual element
   (`nec_solver::matrix::elem`, its GPU copy `zmatrix_fill.wgsl`) and in the corner term
