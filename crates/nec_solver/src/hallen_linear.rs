@@ -245,12 +245,11 @@ pub(crate) fn linear_paths(segs: &[Segment]) -> Result<Vec<ConductorPath>, &'sta
     }
 }
 
-/// Whether two neighbours of the pieces `run`, in walk order, differ in radius by the
-/// junction tolerance or more. A smaller step is none, as on the section graph (FND-517).
-fn radius_changes(segs: &[Segment], run: &[usize]) -> bool {
-    run.windows(2).any(|w| {
-        (segs[w[0]].radius - segs[w[1]].radius).abs() >= crate::hallen_session::JUNCTION_TOL_M
-    })
+/// Whether two neighbours of the pieces `run`, in walk order, differ in radius
+/// ([`crate::geometry::same_radius`]). A smaller step is none, as on the section graph.
+pub(crate) fn radius_changes(segs: &[Segment], run: &[usize]) -> bool {
+    run.windows(2)
+        .any(|w| !crate::geometry::same_radius(segs[w[0]].radius, segs[w[1]].radius))
 }
 
 /// Whether a section of `graph` changes radius along itself: a `GC` taper on a deck that is

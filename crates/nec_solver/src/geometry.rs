@@ -969,6 +969,23 @@ const _: () = assert!(
      endpoint lists would differ on geometry the plane-wave builder still accepts"
 );
 
+/// From which ratio two radii that meet are a step whatever their difference: 1 %.
+/// Hallén's error at a step it does not model grows with the change itself, about
+/// ln(a₁/a₂), and is a fifth of an ohm on a dipole's reactance at 1 %.
+pub(crate) const RADIUS_STEP_RATIO: f64 = 1.01;
+
+/// Whether two pieces of wire are one conductor's by their radii: apart by less than
+/// [`MERGE_POS_TOL_M`] and by no more than [`RADIUS_STEP_RATIO`] (FND-517).
+///
+/// The ONE rule. Who is merged into one straight wire ([`continues_straight`]), who gets a
+/// node on the section graph, which solve a deck takes and what the linear basis does at the
+/// node must agree: a step for one and none for the other is a wire solved unmerged. The
+/// micrometre alone read every step on thin wire as none, wires of 0.1 and 0.5 µm radius
+/// too, 42 % off. From 0.1 mm radius up it is the narrower of the two.
+pub(crate) fn same_radius(a: f64, b: f64) -> bool {
+    (a - b).abs() < MERGE_POS_TOL_M && a.max(b) <= RADIUS_STEP_RATIO * a.min(b)
+}
+
 /// Merge tag-based wire chains that are **collinear continuations** of one another
 /// into single logical wires, for the Hallén homogeneous solution (PH9-CHK-002).
 ///
@@ -1029,7 +1046,7 @@ pub(crate) fn continues_straight(a: &Segment, b: &Segment) -> bool {
     const DIR_TOL: f64 = 1e-6;
     dist2(a.end, b.start) < MERGE_POS_TOL_M * MERGE_POS_TOL_M
         && dir_aligned(a.direction, b.direction, DIR_TOL)
-        && (a.radius - b.radius).abs() < MERGE_POS_TOL_M
+        && same_radius(a.radius, b.radius)
 }
 
 fn dist2(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -1984,7 +2001,7 @@ impl StraightRuns {
                 let (a, b) = (&segs[i - 1], &segs[i]);
                 !on[i]
                     && dist2(a.end, b.start) < MERGE_POS_TOL_M * MERGE_POS_TOL_M
-                    && (a.radius - b.radius).abs() < MERGE_POS_TOL_M
+                    && same_radius(a.radius, b.radius)
                     && dir_aligned(a.direction, b.direction, 1.1 * NEC_SMIN)
                     && one(i - 1) != one(i)
             })
@@ -5873,6 +5890,59 @@ mod tests {
         }
         for (scale, n) in [(100.0, 33), (1.0, 11)] {
             assert!(build_deck_geometry(&vee(scale, n)).is_ok(), "{scale} {n}");
+        }
+    }
+
+    /// FND-517: one radius is within a micrometre and within 1 %, either way round. From
+    /// 0.1 mm up the micrometre decides, as it always did.
+    #[test]
+    fn one_radius_is_within_a_micrometre_and_within_one_per_cent() {
+        for (a, b, same) in [
+            (1e-3, 1e-3, true),
+            (1e-3, 1.000999e-3, true),
+            (1e-3, 1.001001e-3, false),
+            (1e-4, 1.00999e-4, true),
+            (1e-4, 1.01001e-4, false),
+            (5e-5, 5.0499e-5, true),
+            (5e-5, 5.0501e-5, false),
+            (1e-7, 5e-7, false),
+        ] {
+            assert_eq!(
+                (same_radius(a, b), same_radius(b, a)),
+                (same, same),
+                "{a} {b}"
+            );
+        }
+    }
+
+    /// Every question whether a wire goes on past a radius step has [`same_radius`]'s answer:
+    /// the merge, the straight runs (also where a closed gap tilts the segment beside it)
+    /// and the linear basis's path. A deck is solved unmerged where two of them differ.
+    #[test]
+    fn a_step_on_thin_wire_ends_the_straight_wire_for_every_rule() {
+        let wire = |second: f64, gap: f64| {
+            build_deck_geometry(&parsed(&format!(
+                "CE\nGW 1 5 0 0 0 0 0 .005 1e-7\nGW 2 5 0 {gap:e} .005 0 {gap:e} .01 {second:e}\n\
+                 GE 0\nEX 0 1 3 0 1 0\nFR 0 1 0 0 3000 0\nEN\n"
+            )))
+            .unwrap()
+        };
+        for (second, one) in [
+            (1e-7, true),
+            (1.005e-7, true),
+            (1.02e-7, false),
+            (5e-7, false),
+        ] {
+            let segs = wire(second, 0.0);
+            assert_eq!(continues_straight(&segs[4], &segs[5]), one, "{second}");
+            // 0.8 µm off line is closed at the joint, which tilts the second wire's first piece.
+            for gap in [0.0, 8e-7] {
+                let segs = wire(second, gap);
+                let runs = StraightRuns::of(&segs).runs.len();
+                assert_eq!(runs == 1, one, "{second} {gap}: {runs}");
+            }
+            let changes = crate::hallen_linear::radius_changes(&segs, &(0..10).collect::<Vec<_>>());
+            assert_eq!(!changes, one, "{second}");
         }
     }
 
