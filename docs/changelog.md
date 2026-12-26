@@ -15,6 +15,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ## [Unreleased]
 
+## [0.27.0] — 2026-12-26 — Linear by default
+
 ### Changed
 
 - **BREAKING: `linear` is the default Hallén basis, so most impedances change** (FND-504,
@@ -23,7 +25,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   79.39 + j46.12 Ω where it read 78.96 + j43.48; nec2c, refined until it settles, reads
   79.71 + j46.74. Coarse, bent and joined antennas move more, finely cut straight ones less.
   - **For the old numbers** pass `--hallen-basis pulse` (`converge`, `match` and the main
-    command) or `hallen_basis="pulse"` in Python; those results are unchanged to the bit. The
+    command) or `hallen_basis="pulse"` in Python; #827 left those results unchanged to the
+    bit; `pulse` itself was repaired in this release too (#818, #825, #826 and others). The
     GUI and `fnec sweep --resonance` have no such option.
   - **No fallback.** A deck `linear` cannot solve is refused, with the command that solves it
     in `pulse`; the basis never changes silently. One kind is left: a straight run shorter
@@ -44,8 +47,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
     version there, or to use `--hallen-basis pulse`.
   - **The 4nec2 kernel** solves in `linear` too and has no option for it. For the old numbers
     run `fnec --hallen-basis pulse --output-format nec2d` on the deck.
-  - **Speed.** Against `pulse` on the processor a run takes 1.2 to 1.3 times as long on one
-    dipole, 2.3 times on a 21-point sweep, 4.9 times on a ground plane of 5 x 21 segments (6.5
+  - **Speed.** Against `pulse` on the processor a run takes 1.6 to 1.8 times as long on one
+    dipole of 151 to 1001 segments (2.7 times, 4 ms for 2, at 51), 2.3 times on a 21-point sweep, 4.9 times on a ground plane of 5 x 21 segments (6.5
     over a ground) and 1.7 to 2.0 times at 5 x 251.
   - **Less certain than the rest:** wires that change thickness have no reference value; loops
     and junctions over real ground were checked by identities only; a tilted wire with
@@ -2103,8 +2106,20 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   byte-identical whatever the batch size or thread count. A NEC-2D run moves its
   point reports instead of cloning each one beside the original.
 
+- **`scripts/nec2c-fine-mesh.py` keeps the size of a lumped load on several segments** (FND-528,
+  #833). A load on a whole wire was repeated on every finer piece, which multiplied it. No
+  reference value in the repository came from such a deck.
+- **The findings-ledger checker keeps a merged row's PR numbers and judges a cited commit
+  against the base** (FND-421, #728; FND-425, #730), **and two tests no longer read an
+  unrelated log line as a result** (FND-426, #729; FND-508, #806).
+
 ### Docs
 
+- **Ledger-only changes: findings filed, measured again or rejected:** FND-461 rejected,
+  FND-475 and FND-476 filed (#771); FND-492 and FND-504 measured, FND-493 not reproduced
+  (#795); FND-490 (#798); FND-511, FND-522, FND-525 and FND-548 (#848).
+- **nec2c's `GN 2` is recorded as no reference low over well conducting ground**, sea water
+  among it, nor at a step in radius (FND-555, #849).
 - **Eleven test-catalog rows show their requirement ids and full text again**
   (FND-510, #811). They had a missing cell, a pipe inside a code span, or text after
   the closing pipe, which GitHub renders blank or not at all; the catalog checker
@@ -6575,7 +6590,8 @@ Hallén path is unchanged, so the validated corpus is untouched.
      v0.8.0 and v0.9.0 were released without tags, so there is no ref to compare
      against and inventing one would be worse than the gap (FND-043). -->
 
-[Unreleased]: https://github.com/dc0sk/fnec-rust/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/dc0sk/fnec-rust/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/dc0sk/fnec-rust/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/dc0sk/fnec-rust/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/dc0sk/fnec-rust/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/dc0sk/fnec-rust/compare/v0.23.0...v0.24.0
