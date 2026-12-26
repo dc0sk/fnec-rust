@@ -894,7 +894,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   that would come to cross or to leave a third one. Decks whose ends meet exactly are
   unchanged. A distributed sweep needs workers of the same
   version.
-- **A taper in many small steps is no longer solved as one radius** (FND-549). Steps of
+- **A taper in many small steps is no longer solved as one radius** (FND-549, #843). Steps of
   under a micrometre and 1 % were ignored one by one, whatever they added up to, and a finer
   mesh made every taper such a one: `linear` was up to 15 % off, `pulse` up to 17 %, and on
   slanted wires with rounded coordinates 26 and 33 %. Most of these decks had a warning;
