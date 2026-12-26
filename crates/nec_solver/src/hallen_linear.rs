@@ -68,9 +68,8 @@
 //!
 //! # On perfect ground
 //!
-//! A conductor standing on perfect ground is solved as the one free-space path of itself
-//! and its image (`crate::ground_contact`, PR 9b). The ground point is an interior node
-//! of that path like any other piece boundary: no row and no term here knows of it.
+//! A structure standing on perfect ground is solved on the graph, its images as sources and
+//! its foot a node where the scalar potential is zero ([`GraphLinear`], FND-551).
 //!
 //! # A junction, a closed loop, a radius step
 //!
@@ -1117,8 +1116,8 @@ pub(crate) struct LinearResponse {
 /// The linear route of a deck, driven or receiving: one of two over one set of row
 /// functions (FND-504/505, PR 9h).
 ///
-/// Which one is [`crate::hallen_session::graph_of`]'s answer, as in the pulse basis: a
-/// junction, a closed loop or a radius step sends the whole deck to the graph.
+/// Which one is [`crate::hallen_session::linear_graph`]'s answer: a junction, a closed loop,
+/// a radius step or a wire on perfect ground sends the whole deck to the graph.
 pub(crate) enum LinearRoute<'a> {
     Path(PathLinear<'a>),
     Graph(GraphLinear<'a>),
@@ -1126,16 +1125,15 @@ pub(crate) enum LinearRoute<'a> {
 
 impl<'a> LinearRoute<'a> {
     /// The route for `segs` over `ground` with the series impedances `loads`, or the slug
-    /// of what it does not solve. Wires standing on perfect ground come here as the doubled
-    /// structure in free space, which cannot show a riser of one segment: that is asked of
-    /// the deck's own ([`crate::hallen_session::linear_unimplemented`]).
+    /// of what it does not solve. A riser of one segment on perfect ground is asked for
+    /// before ([`crate::hallen_session::linear_unimplemented`]).
     pub(crate) fn new(
         segs: &'a [Segment],
         ground: &GroundModel,
         freq_hz: f64,
         loads: &[Complex64],
     ) -> Result<Self, &'static str> {
-        match crate::hallen_session::graph_of(segs, ground) {
+        match crate::hallen_session::linear_graph(segs, ground) {
             None => PathLinear::new(segs, ground, freq_hz, loads).map(Self::Path),
             Some(graph) if has_tapered_section(segs, &graph) => Err(TAPERED_WIRE),
             Some(graph) => Ok(Self::Graph(GraphLinear::new(

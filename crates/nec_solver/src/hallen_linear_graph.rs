@@ -21,6 +21,12 @@
 //!   written at the node along every end, with that end's radius; then the currents into
 //!   the node add up to zero, and the scalar potential is the same at every end.
 //!
+//! - **A foot**, on perfect ground: the image makes the scalar potential zero there, one
+//!   row for each end, and the currents into the node add up with their images' whatever
+//!   they are. The current of a single end is level between the last midpoint and the
+//!   ground, as the image's piece carries the same; of several, each has its own `J` and
+//!   its own Hallén's equation.
+//!
 //! So a node of `d` ends has `d` rows, or `2d` with `d` more unknowns: the system is
 //! square, and it is solved by elimination ([`crate::factored::FactoredSquare`]).
 //!
@@ -34,8 +40,8 @@
 //!
 //! The images are sources of every row, as on the path route: they have no nodes, no
 //! currents of their own and no rows. An end current's half hat has an image like a piece's
-//! hat. A structure standing on perfect ground is solved as itself and its mirror in free
-//! space, where a node on the ground has twice its ends.
+//! hat. So it is for a structure standing on perfect ground, whose foot is a node (FND-551);
+//! the pulse basis solves it as itself and its mirror in free space.
 //!
 //! # The unknowns
 //!
@@ -67,11 +73,27 @@ enum NodeKind {
     Tip,
     Spanned,
     Closed,
+    /// On perfect ground, whatever the number of its ends.
+    Foot,
 }
 
-/// The kind of each node of `graph`.
-fn node_kinds(segs: &[Segment], graph: &SectionGraph) -> Vec<NodeKind> {
+/// The kind of each node of `graph` over `ground`.
+fn node_kinds(segs: &[Segment], graph: &SectionGraph, ground: &GroundModel) -> Vec<NodeKind> {
+    let contact = matches!(ground, GroundModel::PerfectConductor);
+    let height = |node: usize| {
+        let e = graph.nodes[node].ends[0];
+        let (p, sign) = graph.end_piece(e);
+        let at = if e.1 == (sign > 0.0) {
+            segs[p].end
+        } else {
+            segs[p].start
+        };
+        at[2]
+    };
     let kind = |node: usize| match graph.nodes[node].ends.len() {
+        _ if contact && height(node) <= crate::ground_contact::GROUND_CONTACT_EPS_M => {
+            NodeKind::Foot
+        }
         1 => NodeKind::Tip,
         2 if !graph.radii_differ(node, segs) => NodeKind::Spanned,
         _ => NodeKind::Closed,
@@ -130,7 +152,7 @@ fn inflow(at_end: bool) -> f64 {
 
 /// The current at the start and the end of each section, and the number of columns: the
 /// `n` pieces' and one `J` for each end at a closed node, in the order of the nodes and of
-/// the ends at each.
+/// the ends at each; so has a foot of several ends.
 fn end_currents(
     segs: &[Segment],
     graph: &SectionGraph,
@@ -141,6 +163,11 @@ fn end_currents(
     for (node, kind) in graph.nodes.iter().zip(kinds) {
         match kind {
             NodeKind::Tip => {}
+            // Level from the last midpoint to the ground: the image's piece has the same.
+            NodeKind::Foot if node.ends.len() == 1 => {
+                let (x, at_end) = node.ends[0];
+                ends[x][usize::from(at_end)] = vec![graph.end_piece((x, at_end))];
+            }
             NodeKind::Spanned => {
                 // The current through the node, from the first end to the second: the path
                 // route's `v(a, b)` of the two pieces at it.
@@ -156,7 +183,7 @@ fn end_currents(
                         through.iter().map(|&(c, v)| (c, v * along)).collect();
                 }
             }
-            NodeKind::Closed => {
+            NodeKind::Closed | NodeKind::Foot => {
                 for &(x, at_end) in &node.ends {
                     ends[x][usize::from(at_end)] = vec![(count, 1.0)];
                     count += 1;
@@ -245,8 +272,8 @@ pub(crate) struct GraphLinear<'a> {
 }
 
 impl<'a> GraphLinear<'a> {
-    /// The route on `graph`, the section graph of `segs`, over `ground`, which none of them
-    /// touches, with the per-segment series impedances `loads`.
+    /// The route on `graph`, the section graph of `segs`, over `ground`, which
+    /// they may touch where it is perfect, with the per-segment series impedances `loads`.
     ///
     /// A load is a gap of `−Z_p·I_p` at piece `p`'s midpoint, as on the path route. The
     /// midpoint rows take it from the matrix stamp, given the sections as its paths; every
@@ -258,7 +285,7 @@ impl<'a> GraphLinear<'a> {
         freq_hz: f64,
         loads: &[Complex64],
     ) -> Self {
-        let kinds = node_kinds(segs, graph);
+        let kinds = node_kinds(segs, graph, ground);
         Self::with_kinds(segs, graph, &kinds, ground, freq_hz, loads)
     }
 
@@ -495,6 +522,13 @@ impl<'a> GraphLinear<'a> {
                         }
                     }
                     rows.push(law);
+                }
+                NodeKind::Foot => {
+                    if node.ends.len() > 1 {
+                        rows.extend(node.ends.iter().map(|&e| hallen(e, radius(e))));
+                    }
+                    rows.extend(node.ends.iter().map(|&e| potential(e)));
+                    return rows;
                 }
             }
             if let Some((&a, others)) = node.ends.split_first() {

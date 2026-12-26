@@ -282,6 +282,21 @@ pub(crate) fn graph_of(
     needed.then_some(graph)
 }
 
+/// The graph the linear basis solves `segs` on: [`graph_of`]'s, and that of any structure
+/// touching perfect ground, which it does not double (FND-551).
+pub(crate) fn linear_graph(
+    segs: &[Segment],
+    ground: &crate::GroundModel,
+) -> Option<crate::section_graph::SectionGraph> {
+    if matches!(ground, crate::GroundModel::PerfectConductor)
+        && crate::ground_contact::touches_ground(segs)
+    {
+        crate::section_graph::build_section_graph(segs)
+    } else {
+        graph_of(segs, ground)
+    }
+}
+
 /// The currents of `graph`'s system driven by a 1 V gap at segment `src`, with
 /// the deck's lumped loads as columns: what a current source scales to its
 /// impressed current (`current_source::scale_to_impressed_current`).
@@ -465,13 +480,14 @@ fn linear_geometry_unimplemented(
     ground: &crate::GroundModel,
 ) -> Option<&'static str> {
     // What the route is built on ([`LinearRoute::new`]) and over.
-    let on_route = |segs: &[Segment], ground: &crate::GroundModel| match graph_of(segs, ground) {
+    let on_route = |segs: &[Segment], ground: &crate::GroundModel| match linear_graph(segs, ground)
+    {
         Some(graph) => crate::hallen_linear::has_tapered_section(segs, &graph)
             .then_some(crate::hallen_linear::TAPERED_WIRE),
         None => crate::hallen_linear::linear_paths(segs).err(),
     };
     match crate::ground_contact::doubled_segments(segs, ground) {
-        Ok(Some((doubled, _))) => {
+        Ok(Some(_)) => {
             let one_segment = matches!(
                 crate::section_graph::section_graph(segs),
                 Err(crate::section_graph::GraphRefusal::OneSegmentRun { .. })
@@ -479,7 +495,7 @@ fn linear_geometry_unimplemented(
             if one_segment || crate::hallen_linear::has_single_piece_section(segs) {
                 Some("one-segment-section")
             } else {
-                on_route(&doubled, &crate::GroundModel::FreeSpace)
+                on_route(segs, ground)
             }
         }
         _ => on_route(segs, ground),
@@ -1726,7 +1742,12 @@ fn plan_checked(
     }
     // Wires touching PEC ground solve on the doubled structure in free space.
     // A contact that cannot be doubled is refused by the guard before any solve.
-    if let Ok(Some((doubled, n_orig))) = crate::ground_contact::doubled_segments(segs, ground) {
+    // Not in the linear basis, which solves them as they stand (FND-551).
+    let doubled = match basis {
+        HallenBasis::Pulse => crate::ground_contact::doubled_segments(segs, ground),
+        HallenBasis::Linear => Ok(None),
+    };
+    if let Ok(Some((doubled, n_orig))) = doubled {
         let free = crate::GroundModel::FreeSpace;
         // The doubled problem is solved on its own matrix; in the linear basis on the
         // inner plan's.
@@ -2246,8 +2267,11 @@ pub fn solve_hallen_routed(
         }
     }
     let mut routed = match image_problem(deck, segs)? {
-        Some(img) => solve_ground_contact(deck, segs, &img, z_mat, freq_hz, loads, basis)?,
-        None => solve_hallen_routed_inner(deck, segs, z_mat, freq_hz, loads, basis)?,
+        // The linear basis has the images as sources and the feet as nodes (FND-551).
+        Some(img) if basis == HallenBasis::Pulse => {
+            solve_ground_contact(deck, segs, &img, z_mat, freq_hz, loads, basis)?
+        }
+        _ => solve_hallen_routed_inner(deck, segs, z_mat, freq_hz, loads, basis)?,
     };
     // One exit, guarded once. The inner function returns from three arms, and a
     // check per arm is three chances to add a fourth arm without one (FND-126).
