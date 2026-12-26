@@ -99,7 +99,7 @@ use crate::factored::FactoredSquare;
 use crate::geometry::{ConductorPath, GroundModel, Segment};
 use crate::hallen_session::{CornerSource, HallenSessionError, ResidualRow};
 use crate::hat_elem::{hat_elem, Observer};
-use crate::linear::{HomogeneousSpan, SolveError};
+use crate::linear::{HomogeneousSpan, SolveError, HOMOGENEOUS_SPAN_REL};
 use crate::matrix::ZMatrix;
 use crate::planewave::IncidentField;
 use crate::section_graph::{GraphRefusal, SectionGraph};
@@ -880,9 +880,9 @@ pub(crate) trait LinearSystem {
     /// The system over `z`, factored.
     fn factors(&self, z: &ZMatrix) -> Result<Factors, HallenSessionError> {
         let m = self.system(z).map_err(HallenSessionError::Solve)?;
-        let span = HomogeneousSpan::of_augmented(&m, self.first_constant());
+        let constants = ConstantColumns::of(&m, self.first_constant());
         let lu = FactoredSquare::new(m).map_err(HallenSessionError::Solve)?;
-        Ok(Factors { lu, span })
+        Ok(Factors { lu, constants })
     }
 
     /// The response to `drive` of the system `factors` are of.
@@ -911,13 +911,14 @@ pub(crate) trait LinearSystem {
         factors: &Factors,
         y: &[Complex64],
     ) -> Result<LinearResponse, HallenSessionError> {
-        if factors.span.absorbs(y) {
+        let x = factors.lu.solve(y).map_err(HallenSessionError::Solve)?;
+        let pivot_ratio = factors.lu.pivot_ratio();
+        if factors.constants.absorb(y, &x, pivot_ratio) {
             return Err(HallenSessionError::Solve(
                 SolveError::ExcitationInHomogeneousSpan,
             ));
         }
-        let x = factors.lu.solve(y).map_err(HallenSessionError::Solve)?;
-        Ok(self.response(&x, y, factors.lu.pivot_ratio()))
+        Ok(self.response(&x, y, pivot_ratio))
     }
 
     /// One factorisation for one drive: the tests' short way.
@@ -934,10 +935,79 @@ pub(crate) trait LinearSystem {
     }
 }
 
-/// A linear route's system, factored, with the span its constants absorb.
+/// A linear route's system, factored, with its constants' columns.
 pub(crate) struct Factors {
     lu: FactoredSquare,
-    span: HomogeneousSpan,
+    constants: ConstantColumns,
+}
+
+/// The columns of a system's homogeneous constants, by rows: a row has a few of them, those
+/// of the sections it samples.
+struct ConstantColumns {
+    first: usize,
+    width: usize,
+    rows: Vec<Vec<(usize, Complex64)>>,
+}
+
+/// Under this ratio of the smallest pivot to the largest the solution alone does not decide.
+/// What its constants leave of a drive is more than the drive's distance from their columns,
+/// and near the null solution by enough to answer what is none. A square loop of 1 mm sides in
+/// a 10 Hz wave (ratio 1.2e-10): 6e-7 against 1.3e-10. A star of 12 wires at 0.1 Hz and less,
+/// ratios to 2e-7: up to 3.4 times. The ratio falls with the frequency; a 1 m loop of 500
+/// pieces is under this one from some 400 Hz down.
+const TRUSTED_PIVOTS: f64 = 1e-6;
+
+impl ConstantColumns {
+    fn of(m: &[Vec<Complex64>], first: usize) -> Self {
+        let entries = |row: &Vec<Complex64>| {
+            (first..row.len())
+                .filter(|&c| row[c] != Complex64::new(0.0, 0.0))
+                .map(|c| (c, row[c]))
+                .collect()
+        };
+        Self {
+            first,
+            width: m.first().map_or(0, Vec::len),
+            rows: m.iter().map(entries).collect(),
+        }
+    }
+
+    /// Whether the constants take up the whole right side `y`, `x` being the solution for it:
+    /// the system has full rank, so the currents are then zero but for rounding, and what is
+    /// left of them reads as 10¹⁰ Ω or more (FND-227, [`HomogeneousSpan::absorbs`]).
+    ///
+    /// The solution has the answer: `y` less its constants' share. What that leaves is never
+    /// less than `y`'s distance from the columns' span, which asks for an orthonormal basis of
+    /// them, four of six seconds on a taper of 501 pieces (FND-549). It is asked for only
+    /// under [`TRUSTED_PIVOTS`]; above, a drive that close to none would be answered.
+    fn absorb(&self, y: &[Complex64], x: &[Complex64], pivot_ratio: f64) -> bool {
+        let total: f64 = y.iter().map(Complex64::norm_sqr).sum();
+        // No drive at all, a wave across every wire: no current, and an answer.
+        if total == 0.0 {
+            return false;
+        }
+        let left: f64 = (self.rows.iter().zip(y))
+            .map(|(row, y)| {
+                let share: Complex64 = row.iter().map(|&(c, v)| v * x[c]).sum();
+                (y - share).norm_sqr()
+            })
+            .sum();
+        if (left / total).sqrt() < HOMOGENEOUS_SPAN_REL {
+            return true;
+        }
+        pivot_ratio < TRUSTED_PIVOTS && HomogeneousSpan::new(self.columns()).absorbs(y)
+    }
+
+    fn columns(&self) -> Vec<Vec<Complex64>> {
+        let mut columns =
+            vec![vec![Complex64::new(0.0, 0.0); self.rows.len()]; self.width - self.first];
+        for (r, row) in self.rows.iter().enumerate() {
+            for &(c, v) in row {
+                columns[c - self.first][r] = v;
+            }
+        }
+        columns
+    }
 }
 
 /// The source term of a gap of `volts` across piece `f`'s midpoint, in its own sense,
@@ -1561,6 +1631,35 @@ mod tests {
             "{:?}",
             err.map(|s| s.currents)
         );
+    }
+
+    /// The constants of the solution decide where its pivots are sound, and only there: the
+    /// projection on their columns, slow on a wire of many sections, is asked for only where
+    /// they are not (FND-549). No drive at all is an answer, not a refusal.
+    #[test]
+    fn the_span_check_reads_the_solution_and_doubts_it_only_on_poor_pivots() {
+        let c = |re: f64| Complex64::new(re, 0.0);
+        // One current, two constants, three rows.
+        let m = vec![
+            vec![c(1.0), c(1.0), c(0.0)],
+            vec![c(0.0), c(1.0), c(1.0)],
+            vec![c(0.5), c(0.0), c(2.0)],
+        ];
+        let constants = ConstantColumns::of(&m, 1);
+        let y = [c(3.0), c(5.0), c(4.0)];
+        let (right, wrong) = ([c(0.0), c(3.0), c(2.0)], [c(0.1), c(2.9), c(2.0)]);
+        assert!(constants.absorb(&y, &right, 1.0));
+        assert!(
+            !constants.absorb(&y, &wrong, 1.0),
+            "the solution is believed"
+        );
+        assert!(
+            constants.absorb(&y, &wrong, 1e-10),
+            "and not on such pivots"
+        );
+        let drive = [c(3.0), c(5.0), c(4.1)];
+        assert!(!constants.absorb(&drive, &right, 1e-10));
+        assert!(!constants.absorb(&[c(0.0); 3], &[c(0.0); 3], 1e-10));
     }
 
     trait Bits {

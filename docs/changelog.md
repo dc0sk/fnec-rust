@@ -54,6 +54,11 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   The entries below that call `linear` experimental, or say it differs from the default,
   describe the steps on the way.
 
+- **`linear` solves a wire of many joints two to four times faster** (FND-549). Whether a
+  source can drive the antenna at all is now read off the solution; before, a separate
+  projection on one core took most of the time. A taper of 501 pieces, each of its own
+  radius, takes 2.0 s instead of 5.9 on 8 threads. 1338 decks print the same. Where the
+  equations are close to singular, at very low frequencies, the projection still decides.
 - **A wire crossing close beside another is solved right in `linear`** (FND-531, #830). Where a
   wire passed close by between the ends of its own segments the integral along the other one
   stepped over the nearest point: of 400 random crossings 3 to 30 mm apart 23 read more than
