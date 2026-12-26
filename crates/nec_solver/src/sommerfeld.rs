@@ -452,7 +452,8 @@ pub fn ground_z_correction(
 /// what the reference itself moves with its mesh. Over soil and dry ground, wires
 /// under a wavelength against nec2c `GN 2` (level to 20°, 0.005 to 0.2 λ up): all of
 /// 534 decks that were off are over the limit and not exempt
-/// ([`correction_is_uncertain`]). Over sea nec2c is not a reference (FND-555). On 1
+/// ([`correction_is_uncertain`]). Over sea nec2c is not a reference (FND-555);
+/// against the MPIE there, 4 of 4. On 1
 /// to 2.5 λ against fnec's MPIE: all of 129. The other way it is loose: a fifth of
 /// the decks within 5 % under a wavelength are warned about, and most of the long
 /// ones. No rule in length, feed place, tilt or height did as well: thicker wire,
