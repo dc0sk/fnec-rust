@@ -894,6 +894,10 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   that would come to cross or to leave a third one. Decks whose ends meet exactly are
   unchanged. A distributed sweep needs workers of the same
   version.
+- **`--hallen-basis pulse` now says that it is off at a narrow joint** (FND-541, #845). Where
+  two wires meet at a few degrees it was wrong without a word: by 100 % at 3° with the feed
+  beside the joint, and wherever the feed is when the pieces at the joint differ in length.
+  The default basis is right there. No result changes.
 - **The warning on a short piece at a wire's end no longer says the conductance reads low**
   (FND-552, #844). It reads high on a dipole shorter than about 0.48 λ. The warning, given
   with `--hallen-basis pulse` only, now says how far off the answer can be and names the

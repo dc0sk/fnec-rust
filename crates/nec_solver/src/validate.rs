@@ -120,13 +120,10 @@ pub fn low_end_warning(deck: &NecDeck, segs: &[Segment], ground: &GroundModel) -
     ))
 }
 
-/// A feedpoint, a network port or a lumped load on a segment that shares its metal with
-/// another wire or an image, as beside a joint of a few degrees cut fine or on a thin wire's
-/// first piece off a thick mast (FND-540). Where in there the gap acts is nothing a
-/// thin-wire model knows. On 400 joints the solvers part by up to eight times at 3 and 10°
-/// and agree within 7 % from 30°.
-pub fn buried_drive_warning(deck: &NecDeck, segs: &[Segment]) -> Option<String> {
-    let mut on: Vec<(&str, usize)> = driven_feeds(deck, segs)
+/// The segments with a feedpoint, a network port or a lumped load, each once, with what it
+/// has.
+fn gap_segments(deck: &NecDeck, segs: &[Segment]) -> Vec<(&'static str, usize)> {
+    let mut on: Vec<(&'static str, usize)> = driven_feeds(deck, segs)
         .iter()
         .map(|d| ("the feedpoint", d.idx))
         .collect();
@@ -150,6 +147,16 @@ pub fn buried_drive_warning(deck: &NecDeck, segs: &[Segment]) -> Option<String> 
     }
     let mut seen = std::collections::HashSet::new();
     on.retain(|&(_, i)| seen.insert(i));
+    on
+}
+
+/// A feedpoint, a network port or a lumped load on a segment that shares its metal with
+/// another wire or an image, as beside a joint of a few degrees cut fine or on a thin wire's
+/// first piece off a thick mast (FND-540). Where in there the gap acts is nothing a
+/// thin-wire model knows. On 400 joints the solvers part by up to eight times at 3 and 10°
+/// and agree within 7 % from 30°.
+pub fn buried_drive_warning(deck: &NecDeck, segs: &[Segment]) -> Option<String> {
+    let on = gap_segments(deck, segs);
     let pec = matches!(
         crate::geometry::ground_model_from_deck(deck),
         GroundModel::PerfectConductor
@@ -284,6 +291,61 @@ fn close_wires_in_pulse_warnings(
         )
     });
     parallel.into_iter().chain(crossing).collect()
+}
+
+/// The narrowest joint at which the pulse basis is off ([`crate::geometry::narrow_joints`],
+/// FND-541), on perfect ground of a wire with its image too. The linear basis is within 2 %
+/// of the MPIE at such joints.
+fn narrow_joint_in_pulse_warning(
+    deck: &NecDeck,
+    segs: &[Segment],
+    ground: &GroundModel,
+    linear_remedy: Option<&str>,
+) -> Option<String> {
+    let on = gap_segments(deck, segs);
+    let driven: Vec<usize> = on.iter().map(|&(_, i)| i).collect();
+    let doubled = crate::ground_contact::doubled_segments(segs, ground);
+    let all = match &doubled {
+        Ok(Some((both, _))) => both,
+        _ => segs,
+    };
+    let n = segs.len();
+    // Each joint once: not the image of one, nor `b` beside the image of `a` as well.
+    let mut found = crate::geometry::narrow_joints(all, &driven)
+        .into_iter()
+        .filter(|j| {
+            let (a, b) = (j.at[0].min(j.at[1]), j.at[0].max(j.at[1]));
+            a < n && (b < n || b - n >= a)
+        });
+    let joint = found.next()?;
+    let more = match found.count() {
+        0 => String::new(),
+        1 => " (1 other joint is as narrow)".into(),
+        k => format!(" ({k} other joints are as narrow)"),
+    };
+    let name = |i: usize| {
+        let s = &segs[i % n];
+        let of = if i < n { "" } else { "the image of " };
+        format!("{of}tag {} segment {}", s.tag, s.deck_number())
+    };
+    let why = match joint.driven {
+        None => format!(" and differ {:.1} times in length", joint.ratio),
+        Some(d) => {
+            let what = on.iter().find(|o| o.1 == d).map_or("a gap", |o| o.0);
+            format!(", with {what} on {} beside the joint", name(d))
+        }
+    };
+    let remedy = linear_where_it_solves(deck, segs, linear_remedy)
+        .map(|r| format!("; {r}"))
+        .unwrap_or_default();
+    Some(format!(
+        "{} and {} meet at {:.1} degrees{why}{more}: the pulse basis can be off by several \
+         percent at such a joint, and by tens of percent or more where the angle is a few \
+         degrees (FND-541){remedy}",
+        name(joint.at[0]),
+        name(joint.at[1]),
+        joint.angle,
+    ))
 }
 
 /// The geometry caveats that hold whatever the solver (FND-274): part of
@@ -2767,6 +2829,12 @@ fn frequency_independent_caveats(
     out.extend(free_end_feed_warnings(deck, segs));
     if basis == crate::HallenBasis::Pulse {
         out.extend(close_wires_in_pulse_warnings(
+            deck,
+            segs,
+            ground,
+            remedies.linear,
+        ));
+        out.extend(narrow_joint_in_pulse_warning(
             deck,
             segs,
             ground,
@@ -6033,6 +6101,118 @@ mod tests {
             assert_eq!(count(&d, Pulse), want, "{what}");
             assert_eq!(count(&d, Linear), 0, "{what}");
         }
+    }
+
+    /// The narrow-joint line of a deck in a basis, at one point and swept alike.
+    fn narrow_line(cards: &str, basis: crate::HallenBasis) -> Option<String> {
+        let (deck, segs) = deck_and_segs(&format!("CE\n{cards}FR 0 1 0 0 29.9 0\nEN\n"));
+        let ground = crate::geometry::ground_model_from_deck(&deck);
+        let remedies = SolverContext::cli_hallen(basis).remedies();
+        let own = |v: Vec<String>| {
+            let mut v = v.into_iter().filter(|w| w.contains("FND-541"));
+            let line = v.next();
+            assert_eq!(v.next(), None, "said once");
+            line
+        };
+        let f = 29.9e6;
+        let one = own(hallen_geometry_caveats(
+            &deck,
+            &segs,
+            &[],
+            &ground,
+            f,
+            false,
+            remedies,
+            basis,
+        ));
+        let swept = own(hallen_geometry_caveats_swept(
+            &deck,
+            &segs,
+            &[],
+            &ground,
+            &[f],
+            false,
+            remedies,
+            basis,
+        ));
+        assert_eq!(one, swept);
+        one
+    }
+
+    /// FND-541: a V of 2.5 m legs at `angle`, the legs in `n1` and `n2` pieces, with `ex`.
+    fn vee(angle: f64, n1: u32, n2: u32, ex: &str) -> String {
+        let (s, c) = angle.to_radians().sin_cos();
+        format!(
+            "GW 1 {n1} 0 0 2.5 0 0 0 .001\nGW 2 {n2} 0 0 0 {:.9} 0 {:.9} .001\nGE 0\n{ex}\n",
+            2.5 * s,
+            2.5 * c
+        )
+    }
+
+    /// FND-541: legs in equal pieces are named with a feed, port or load at the joint only,
+    /// legs in unequal pieces wherever it is, up to an angle that grows with the ratio.
+    #[test]
+    fn a_narrow_joint_is_named_in_the_pulse_basis() {
+        let fed = |k: u32| format!("EX 0 2 {k} 0 1 0");
+        let load = "LD 0 1 33 33 50 0 0\nEX 0 2 17 0 1 0";
+        let port = "NT 1 33 2 25 0 0 0 .02 0 0\nEX 0 2 25 0 1 0";
+        for (what, deck, want) in [
+            ("3 degrees, fed at it", vee(3.0, 33, 33, &fed(1)), true),
+            ("fed on the second", vee(3.1, 33, 33, &fed(2)), false),
+            ("under 3, on the fifth", vee(2.9, 33, 33, &fed(5)), true),
+            ("under 3, on the sixth", vee(2.9, 33, 33, &fed(6)), false),
+            ("just inside", vee(7.9, 33, 33, &fed(1)), true),
+            ("just outside", vee(8.1, 33, 33, &fed(1)), false),
+            ("a load at it", vee(5.0, 33, 33, load), true),
+            ("a port at it", vee(5.0, 33, 33, port), true),
+            ("unequal, fed far off", vee(5.0, 20, 100, &fed(60)), true),
+            ("unequal, just inside", vee(17.7, 20, 100, &fed(3)), true),
+            ("unequal, just outside", vee(18.1, 20, 100, &fed(3)), false),
+        ] {
+            assert_eq!(narrow_line(&deck, Pulse).is_some(), want, "{what}");
+            assert_eq!(narrow_line(&deck, Linear), None, "{what}");
+        }
+        assert_eq!(
+            narrow_line(&vee(3.0, 33, 33, &fed(1)), Pulse).unwrap(),
+            "tag 1 segment 33 and tag 2 segment 1 meet at 3.0 degrees, with the feedpoint on \
+             tag 2 segment 1 beside the joint: the pulse basis can be off by several percent \
+             at such a joint, and by tens of percent or more where the angle is a few degrees \
+             (FND-541); re-run with `--hallen-basis linear`"
+        );
+        assert!(narrow_line(&vee(5.0, 20, 100, &fed(60)), Pulse)
+            .unwrap()
+            .starts_with(
+                "tag 1 segment 20 and tag 2 segment 1 meet at 5.0 degrees and differ 5.0 \
+                 times in length: the pulse"
+            ));
+    }
+
+    /// FND-541: a wire sloping up from perfect ground makes a joint of twice its slope with
+    /// its image; a joint above the ground is not counted again in the image.
+    #[test]
+    fn a_narrow_joint_with_the_ground_image_is_named_once() {
+        let slope = |deg: f64| {
+            let (s, c) = deg.to_radians().sin_cos();
+            format!(
+                "GW 1 33 0 0 0 {:.9} 0 {:.9} .001\nGE 1\nGN 1\nEX 0 1 1 0 1 0\n",
+                2.5 * c,
+                2.5 * s
+            )
+        };
+        let line = narrow_line(&slope(3.0), Pulse).unwrap();
+        assert!(
+            line.starts_with(
+                "tag 1 segment 1 and the image of tag 1 segment 1 meet at 6.0 degrees, with \
+                 the feedpoint on tag 1 segment 1 beside the joint: "
+            ),
+            "{line}"
+        );
+        assert_eq!(narrow_line(&slope(4.1), Pulse), None);
+        let above = "GW 1 11 0 0 0 0 0 1 .001\nGW 2 11 0 0 1 2 0 1 .001\n\
+                     GW 3 33 0 0 1 2 0 1.1 .001\nGE 1\nGN 1\nEX 0 1 1 0 1 0\n";
+        let line = narrow_line(above, Pulse).unwrap();
+        assert!(!line.contains("other joint"), "{line}");
+        assert!(!line.contains("image"), "{line}");
     }
 
     #[test]

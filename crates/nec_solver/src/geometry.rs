@@ -2544,6 +2544,87 @@ pub(crate) fn low_ends(segs: &[Segment]) -> Vec<usize> {
     found
 }
 
+/// Two segments that leave a node nearly side by side ([`narrow_joints`], FND-541).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct NarrowJoint {
+    /// The two segments.
+    pub at: [usize; 2],
+    /// The angle between them, degrees.
+    pub angle: f64,
+    /// The longer of the two over the shorter.
+    pub ratio: f64,
+    /// The first of the driven segments beside the joint, where the two are of one length:
+    /// it is wrong only with one there.
+    pub driven: Option<usize>,
+}
+
+/// The largest angle of a narrow joint of two segments of one length, degrees; it grows
+/// with the square root of their ratio.
+const NARROW_JOINT_DEGREES: f64 = 8.0;
+
+/// The joints at which the pulse basis is off by more than it is at any bend (FND-541), the
+/// narrowest first: two segments leaving a node within 8° · √(longer / shorter).
+///
+/// Where the two differ in length it is off wherever the feed is, by up to 173 % at 3° with
+/// the feed on the third segment from the joint and pieces in the ratio 5. Where they are
+/// alike, only with a feed, port or load (`driven`) on the segment at the joint, and under
+/// 3° on one of the five nearest. EMPIRICAL: on 1039 random joints of 1 to 60° four of the
+/// decks left out read more than 10 points worse than at 60°, and a quarter of those named
+/// are within 3 %. The lengths are the solved segments'. On the doubled structure of a
+/// wire on perfect ground, the wire and its image make a joint too.
+pub(crate) fn narrow_joints(segs: &[Segment], driven: &[usize]) -> Vec<NarrowJoint> {
+    let joints = Joints::of(segs);
+    let StraightRuns { run_of, .. } = StraightRuns::of(segs);
+    let mut found = Vec::new();
+    for (q, at) in joints.at.iter().enumerate() {
+        // The node, and the direction in which segment `i` leaves it.
+        let leaves = |i: usize| {
+            let s = &segs[i];
+            if joints.ends[i][0] == q {
+                (s.start, s.direction)
+            } else {
+                (s.end, s.direction.map(|x| -x))
+            }
+        };
+        for (n, &i) in at.iter().enumerate() {
+            for &j in &at[n + 1..] {
+                let ((node, u), (_, v)) = (leaves(i), leaves(j));
+                let cross = [
+                    u[1] * v[2] - u[2] * v[1],
+                    u[2] * v[0] - u[0] * v[2],
+                    u[0] * v[1] - u[1] * v[0],
+                ];
+                let angle = dot(cross, cross).sqrt().atan2(dot(u, v)).to_degrees();
+                let (a, b) = (segs[i].length, segs[j].length);
+                let ratio = a.max(b) / a.min(b);
+                if i == j || angle >= NARROW_JOINT_DEGREES * ratio.sqrt() {
+                    continue;
+                }
+                let reach = if angle < 3.0 { 5.0 } else { 1.0 };
+                let beside = |&&d: &&usize| {
+                    [i, j].iter().any(|&k| {
+                        run_of[d] == run_of[k]
+                            && dist2(segs[d].midpoint, node).sqrt() < reach * segs[k].whole_length()
+                    })
+                };
+                let driven = driven.iter().find(beside).copied();
+                let alike = ratio <= 1.02;
+                if alike && driven.is_none() {
+                    continue;
+                }
+                found.push(NarrowJoint {
+                    at: [i, j],
+                    angle,
+                    ratio,
+                    driven: driven.filter(|_| alike),
+                });
+            }
+        }
+    }
+    found.sort_by(|a, b| a.angle.total_cmp(&b.angle));
+    found
+}
+
 /// The straight wire, or an image, whose metal a segment's middle shares (FND-540).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SharedMetal {
