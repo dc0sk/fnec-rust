@@ -160,6 +160,7 @@ fn segment_between(
         radius,
         part: SegmentPart::Whole,
         cut_from: 0.0,
+        tapered: false,
     };
     s.rederive_from_ends();
     s
@@ -306,6 +307,10 @@ pub struct Segment {
     /// The length in metres of the deck segment a piece was cut from; unused on a
     /// [`SegmentPart::Whole`] one, which is its own. Read by [`Segment::deck_length`].
     pub cut_from: f64,
+    /// The wire it is on is a taper: its radii, from one junction or free end to the next, spread over more than
+    /// [`same_radius`] allows, so each of its steps counts, however small (FND-549). Read by
+    /// [`one_radius`].
+    pub tapered: bool,
 }
 
 /// What a [`Segment`] is to the deck it was built from.
@@ -986,6 +991,76 @@ pub(crate) fn same_radius(a: f64, b: f64) -> bool {
     (a - b).abs() < MERGE_POS_TOL_M && a.max(b) <= RADIUS_STEP_RATIO * a.min(b)
 }
 
+/// Whether two segments that meet are one conductor's by their radii: [`same_radius`], and
+/// on a taper equal but for a rounding (FND-549).
+///
+/// A taper in many steps, each too small to count, was solved as one radius, and a finer mesh
+/// made it so: up to 15 % off. Counting a step only each time the radius has moved by 1 % keeps
+/// a tenth of the effect at five pieces a step, as each node models the step at it alone. And
+/// counting every step on every wire moves one whose radii are nearly alike by up to 0.8 %,
+/// what the two routes are apart.
+///
+/// So a rounding is no step on a taper either, which may be a plain wire with one step at its
+/// far end. The mesh has 10 000 pieces at most and a taper three to a segment, so what is
+/// passed over never adds up to 1 %.
+pub(crate) fn one_radius(a: &Segment, b: &Segment) -> bool {
+    const ROUNDING: f64 = 1e-6;
+    let (lo, hi) = (a.radius.min(b.radius), a.radius.max(b.radius));
+    same_radius(lo, hi) && (!(a.tapered || b.tapered) || hi - lo <= ROUNDING * hi)
+}
+
+/// Mark the segments of every wire whose radii spread over more than [`same_radius`] allows
+/// ([`Segment::tapered`]).
+///
+/// The wire goes on through each point where two segments end, whatever their radii, cards,
+/// order and sense, so one antenna has one answer however it is written. Round a bend too: a
+/// slanted taper drawn a wire a piece has a kink at every joint where its coordinates are
+/// rounded, and where a kink ended the taper such masts were up to 26 % off.
+fn mark_tapers(segments: &mut [Segment]) {
+    fn root(of: &mut [usize], mut i: usize) -> usize {
+        while of[i] != i {
+            of[i] = of[of[i]];
+            i = of[i];
+        }
+        i
+    }
+    let spread = |r: [f64; 2], s: &Segment| [r[0].min(s.radius), r[1].max(s.radius)];
+    let none = [f64::INFINITY, 0.0];
+    let all = segments.iter().fold(none, spread);
+    if segments.is_empty() || same_radius(all[0], all[1]) {
+        return;
+    }
+    // Every end with its segment, in the order of a coordinate along no axis and no common
+    // slope; two ends at one point are no further apart in it than `reach`.
+    let along = |p: [f64; 3]| 0.36 * p[0] + 0.52 * p[1] + 0.77 * p[2];
+    let reach = 1.01 * MERGE_POS_TOL_M;
+    let mut ends: Vec<(f64, [f64; 3], usize)> = (segments.iter().enumerate())
+        .flat_map(|(i, s)| [s.start, s.end].map(|p| (along(p), p, i)))
+        .collect();
+    ends.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut wire: Vec<usize> = (0..segments.len()).collect();
+    for (e, &(u, p, i)) in ends.iter().enumerate() {
+        let after = ends[e + 1..].iter().take_while(|o| o.0 - u < reach);
+        let before = ends[..e].iter().rev().take_while(|o| u - o.0 < reach);
+        let mut others = after
+            .chain(before)
+            .filter(|o| dist2(o.1, p) < MERGE_POS_TOL_M * MERGE_POS_TOL_M);
+        // Two ends at the point; more are a junction, where every wire ends.
+        if let (Some(other), None) = (others.next(), others.next()) {
+            let (a, b) = (root(&mut wire, i), root(&mut wire, other.2));
+            wire[a] = b;
+        }
+    }
+    let wire: Vec<usize> = (0..wire.len()).map(|i| root(&mut wire, i)).collect();
+    let mut radii = vec![none; segments.len()];
+    for (s, &w) in segments.iter().zip(&wire) {
+        radii[w] = spread(radii[w], s);
+    }
+    for (s, w) in segments.iter_mut().zip(wire) {
+        s.tapered = !same_radius(radii[w][0], radii[w][1]);
+    }
+}
+
 /// Merge tag-based wire chains that are **collinear continuations** of one another
 /// into single logical wires, for the Hallén homogeneous solution (PH9-CHK-002).
 ///
@@ -1000,6 +1075,11 @@ pub(crate) fn same_radius(a: f64, b: f64) -> bool {
 /// bends, T/Y junctions) this returns exactly [`wire_endpoints_from_segs`] — the
 /// merge is a strict no-op there.
 pub fn merge_collinear_wire_endpoints(segs: &[Segment]) -> Vec<(usize, usize)> {
+    merge_wires(segs, continues_straight)
+}
+
+/// [`merge_collinear_wire_endpoints`] by the rule `goes_on` for two segments that meet.
+fn merge_wires(segs: &[Segment], goes_on: fn(&Segment, &Segment) -> bool) -> Vec<(usize, usize)> {
     let base = wire_endpoints_from_segs(segs);
     if base.len() < 2 {
         return base;
@@ -1019,7 +1099,7 @@ pub fn merge_collinear_wire_endpoints(segs: &[Segment]) -> Vec<(usize, usize)> {
     for &next in &base[1..] {
         // last segment of the current (possibly merged) block, first of the candidate
         if cur.1 + 1 == next.0
-            && continues_straight(&segs[cur.1], &segs[next.0])
+            && goes_on(&segs[cur.1], &segs[next.0])
             && ends_at(segs[cur.1].end) == 2
         {
             cur = (cur.0, next.1); // extend the merged chain
@@ -1042,7 +1122,16 @@ pub fn merge_collinear_wire_endpoints(segs: &[Segment]) -> Vec<(usize, usize)> {
 /// 4.5e-5 rad, which 4-decimal coordinates produce, or a stepped radius — was
 /// called trivial, then not merged, and took the plain basis's pairwise junction
 /// row: 0.32 − j930 Ω on a kinked 10 m wire where nec2c gives 119.8 − j71.1.
+///
+/// By [`one_radius`], as the solve reads it; [`drawn_straight`] is the wire as drawn.
 pub(crate) fn continues_straight(a: &Segment, b: &Segment) -> bool {
+    drawn_straight(a, b) && one_radius(a, b)
+}
+
+/// [`continues_straight`] for the wire as drawn: a taper in small steps is one wire
+/// ([`same_radius`]). What judges the drawing asks this one: which wires overlap or touch
+/// ([`StraightRuns`]) and what lies beside a free end ([`short_free_ends`]).
+fn drawn_straight(a: &Segment, b: &Segment) -> bool {
     const DIR_TOL: f64 = 1e-6;
     dist2(a.end, b.start) < MERGE_POS_TOL_M * MERGE_POS_TOL_M
         && dir_aligned(a.direction, b.direction, DIR_TOL)
@@ -1859,6 +1948,7 @@ fn build_unnumbered(deck: &NecDeck, tapers_apart: bool) -> Result<Vec<Segment>, 
     }
     // Not where that would make or undo a crossing, which is refused later, or a touch
     // without a joint, which is named in a warning: both are judged on the wires as drawn.
+    // The touches are counted: one lost and one gained at once would go unseen.
     if let Some(laid) = laid_straight(&drawn, &segments) {
         let crossing = |s: &[Segment]| crate::validate::segment_intersection_error(s).is_some();
         let touches = |s: &[Segment]| unjoined_touch(s).map(|t| t.others);
@@ -1872,6 +1962,7 @@ fn build_unnumbered(deck: &NecDeck, tapers_apart: bool) -> Result<Vec<Segment>, 
             }
         }
     }
+    mark_tapers(&mut segments);
     Ok(segments)
 }
 
@@ -1985,7 +2076,7 @@ fn overlapping_segments(segs: &[Segment]) -> Option<GeometryError> {
 }
 
 /// The straight wires a structure is drawn from, whatever their mesh and cards:
-/// consecutive segments that go on straight at one radius ([`continues_straight`]).
+/// consecutive segments that go on straight at one radius ([`drawn_straight`]).
 ///
 /// Closing a gap at a joint ([`snap_junctions`]) tilts the one segment beside it by up to
 /// [`NEC_SMIN`]; that segment still belongs to the wire it was drawn on, so a deck segment
@@ -2001,7 +2092,7 @@ struct StraightRuns {
 impl StraightRuns {
     fn of(segs: &[Segment]) -> Self {
         let mut on: Vec<bool> = (0..segs.len())
-            .map(|i| i > 0 && continues_straight(&segs[i - 1], &segs[i]))
+            .map(|i| i > 0 && drawn_straight(&segs[i - 1], &segs[i]))
             .collect();
         // Whether only one deck segment, whole or in its thirds, is straight around `i`.
         let one = |i: usize| {
@@ -3232,7 +3323,7 @@ pub struct ShortFreeEnd {
 /// Hallén geometry: its free-end thirds are the refinement, not the deck's mesh.
 /// From each free end the walk goes inward along the merged straight conductor
 /// ([`merge_collinear_wire_endpoints`], which may span several `GW` cards joined
-/// end to end) and stops at a bend ([`continues_straight`]) or at a junction,
+/// end to end) and stops at a bend ([`drawn_straight`]) or at a junction,
 /// where a third wire ends. For each segment `j` on the walk, `d` is
 /// the distance from the tip to its near end and `h` its length; the end segment
 /// itself (`d = 0`) is skipped. An end is returned when some `j` has
@@ -3262,7 +3353,7 @@ pub fn short_free_ends(segs: &[Segment], grounded: bool, wavelength_m: f64) -> V
                 != 2
     };
     let mut out = Vec::new();
-    for (first, last) in merge_collinear_wire_endpoints(segs) {
+    for (first, last) in merge_wires(segs, drawn_straight) {
         if last <= first {
             continue; // one segment: nothing straight beside the end
         }
@@ -3279,7 +3370,7 @@ pub fn short_free_ends(segs: &[Segment], grounded: bool, wavelength_m: f64) -> V
             while let Some(j) = p.checked_add_signed(step).filter(|&j| j < segs.len()) {
                 // The joint between them, in chain order.
                 let a = p.min(j);
-                if !continues_straight(&segs[a], &segs[a + 1]) {
+                if !drawn_straight(&segs[a], &segs[a + 1]) {
                     break; // a bend (or no joint at all)
                 }
                 if junction_after(a) {
@@ -3703,6 +3794,7 @@ fn expand_wire(gw: &GwCard, out: &mut Vec<Segment>) -> Result<(), GeometryError>
             radius: gw.radius,
             part: SegmentPart::Whole,
             cut_from: 0.0,
+            tapered: false,
         });
     }
 
@@ -6115,6 +6207,74 @@ mod tests {
             }
             let changes = crate::hallen_linear::radius_changes(&segs, &(0..10).collect::<Vec<_>>());
             assert_eq!(!changes, one, "{second}");
+        }
+    }
+
+    /// FND-549: the solve reads every step of a taper of 21 pieces, 1.12:1 in steps of 0.6 %,
+    /// and the drawing is one straight wire to what judges it as drawn. Its two halves count
+    /// by themselves on either side of a stem, whose own radius is not theirs.
+    #[test]
+    fn a_taper_is_many_wires_to_the_solve_and_one_as_drawn() {
+        let build = |from: f64, to: f64, more: &str| {
+            build_geometry(&parsed(&format!(
+                "CE\nGW 1 21 0 0 0 0 0 2.1 0\nGC 0 0 1 {from:e} {to:e}\n{more}GE 0\n\
+                 EX 0 1 11 0 1 0\nFR 0 1 0 0 70 0\nEN\n"
+            )))
+            .unwrap()
+        };
+        let count = |segs: &[Segment]| segs.iter().filter(|s| s.tapered).count();
+        let plain = build(1e-4, 1.009e-4, "");
+        assert_eq!(
+            (count(&plain), merge_collinear_wire_endpoints(&plain).len()),
+            (0, 1)
+        );
+        let segs = build(1e-4, 1.12e-4, "");
+        assert_eq!(count(&segs), segs.len());
+        assert_eq!(merge_collinear_wire_endpoints(&segs).len(), 21);
+        assert_eq!(StraightRuns::of(&segs).runs.len(), 1);
+        assert_eq!(merge_wires(&segs, drawn_straight).len(), 1);
+        // A stem in the middle: 1.015:1 in all, under 1 % on either side.
+        let stem = "GW 2 5 0 0 1 .5 0 1 3e-4\n";
+        assert_eq!(count(&build(1e-4, 1.015e-4, stem)), 0);
+        assert_eq!(count(&build(1e-4, 1.015e-4, "")), 3 * 21);
+        // The path route asks the same: it leaves such a wire to the graph.
+        let changes = |segs: &[Segment]| {
+            crate::hallen_linear::radius_changes(segs, &(0..segs.len()).collect::<Vec<_>>())
+        };
+        assert_eq!((changes(&plain), changes(&segs)), (false, true));
+        // Round a corner, 0.8 % on either side of it: one wire, and a taper.
+        let round = "GW 2 21 0 0 2.1 2.1 0 2.1 0\nGC 0 0 1 1.008e-4 1.016e-4\n";
+        let bent = build(1e-4, 1.008e-4, round);
+        assert_eq!(count(&bent), bent.len());
+    }
+
+    /// FND-549: how coarse the mesh is beside a free end is read off the drawing, so a taper
+    /// of small steps in radius hides no long piece from it.
+    #[test]
+    fn a_taper_in_radius_hides_no_coarse_piece_beside_a_free_end() {
+        // One card, and a wire a piece.
+        let ends = |to: f64, apiece: bool| {
+            let mut cards = format!("GW 1 4 0 0 0 0 0 10 0\nGC 0 0 8 1e-4 {to:e}\n");
+            if apiece {
+                cards.clear();
+                let mut z = 0.0;
+                for i in 0..4 {
+                    let next = z + 10.0 * 8f64.powi(i) / 585.0;
+                    let r = 1e-4 * (to / 1e-4).powf(f64::from(i) / 3.0);
+                    cards += &format!("GW 1 1 0 0 {z:e} 0 0 {next:e} {r:e}\n");
+                    z = next;
+                }
+            }
+            let deck = format!("CE\n{cards}GE 0\nEX 0 1 3 0 1 0\nFR 0 1 0 0 14 0\nEN\n");
+            let segs = build_deck_geometry(&parsed(&deck)).unwrap();
+            assert_eq!(segs[0].tapered, to > 1.01e-4);
+            let ends = short_free_ends(&segs, false, 21.4);
+            ends.iter().map(|e| (e.end, e.seg)).collect::<Vec<_>>()
+        };
+        let plain = ends(1e-4, false);
+        assert!(!plain.is_empty());
+        for apiece in [false, true] {
+            assert_eq!(ends(1.025e-4, apiece), plain, "{apiece}");
         }
     }
 

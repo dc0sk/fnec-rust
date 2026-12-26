@@ -123,8 +123,14 @@ impl SectionGraph {
         (s.segs[i], s.signs[i])
     }
 
-    /// Whether pieces of different radius ([`crate::geometry::same_radius`]) meet at `node`.
+    /// Whether pieces of different radius ([`crate::geometry::one_radius`], among more than
+    /// two [`crate::geometry::same_radius`]) meet at `node`.
     pub(crate) fn radii_differ(&self, node: usize, segs: &[Segment]) -> bool {
+        // A step on a straight wire: by the rule that made it a node.
+        if let [a, b] = self.nodes[node].ends[..] {
+            let [a, b] = [a, b].map(|e| &segs[self.end_piece(e).0]);
+            return !crate::geometry::one_radius(a, b);
+        }
         let radii = self.nodes[node]
             .ends
             .iter()
@@ -275,7 +281,7 @@ fn walk(
         };
         let (o1, o2) = (out(s1, e1), out(s2, e2));
         let into = [-o1[0], -o1[1], -o1[2]];
-        let straight = !turned(into, o2) && crate::geometry::same_radius(s1.radius, s2.radius);
+        let straight = !turned(into, o2) && crate::geometry::one_radius(s1, s2);
         straight.then_some((w1, e1, w2, e2))
     };
     let is_node: Vec<bool> = (0..points.len())

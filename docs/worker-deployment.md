@@ -246,7 +246,7 @@ reports the deck.
   "vswr_50": 1.44,
   "feedpoint_current_mag": 0.01394,
   "feedpoint_current_phase_deg": -0.24,
-  "mesh": "end-run-and-step-cuts-laid",
+  "mesh": "end-run-and-step-cuts-laid-tapers",
   "hallen_basis": "linear"
 }
 ```

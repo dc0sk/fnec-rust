@@ -246,10 +246,10 @@ pub(crate) fn linear_paths(segs: &[Segment]) -> Result<Vec<ConductorPath>, &'sta
 }
 
 /// Whether two neighbours of the pieces `run`, in walk order, differ in radius
-/// ([`crate::geometry::same_radius`]). A smaller step is none, as on the section graph.
+/// ([`crate::geometry::one_radius`]). A smaller step is none, as on the section graph.
 pub(crate) fn radius_changes(segs: &[Segment], run: &[usize]) -> bool {
     run.windows(2)
-        .any(|w| !crate::geometry::same_radius(segs[w[0]].radius, segs[w[1]].radius))
+        .any(|w| !crate::geometry::one_radius(&segs[w[0]], &segs[w[1]]))
 }
 
 /// Whether a section of `graph` changes radius along itself: a `GC` taper on a deck that is
@@ -1280,6 +1280,7 @@ mod tests {
                 radius: RADIUS,
                 part: crate::geometry::SegmentPart::Whole,
                 cut_from: 0.0,
+                tapered: false,
             });
             z += l;
         }

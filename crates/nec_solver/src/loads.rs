@@ -569,6 +569,7 @@ mod tests {
             radius,
             part: crate::geometry::SegmentPart::Whole,
             cut_from: 0.0,
+            tapered: false,
         }
     }
 

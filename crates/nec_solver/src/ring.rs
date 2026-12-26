@@ -222,6 +222,7 @@ mod tests {
             radius: A,
             part: SegmentPart::Whole,
             cut_from: 0.0,
+            tapered: false,
         }
     }
 

@@ -112,6 +112,7 @@ pub(crate) fn doubled_segments(
         radius: s.radius,
         part: s.part,
         cut_from: s.cut_from,
+        tapered: s.tapered,
     }));
 
     if matches!(
