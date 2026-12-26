@@ -894,6 +894,18 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   that would come to cross or to leave a third one. Decks whose ends meet exactly are
   unchanged. A distributed sweep needs workers of the same
   version.
+- **A taper in many small steps is no longer solved as one radius** (FND-549). Steps of
+  under a micrometre and 1 % were ignored one by one, whatever they added up to, and a finer
+  mesh made every taper such a one: `linear` was up to 15 % off, `pulse` up to 17 %, and on
+  slanted wires with rounded coordinates 26 and 33 %. Most of these decks had a warning;
+  those with one step just over a micrometre had none. Every step now counts on a wire whose
+  radii spread over more than 1 %, or a micrometre, between two junctions or free ends. A
+  mast of 5.35 m from 30 to 20 µm in 63 pieces at 7 MHz reads X = −677.2 Ω for −661.7. At
+  the threshold the answer jumps by up to 0.3 % in `linear` and 0.7 % in `pulse`.
+  - **It takes longer, and has a limit:** each piece of such a taper is solved as three, so
+    501 pieces take about 1.5 s for 0.1, and more than 3333 are refused where they were
+    solved as one radius.
+  - A distributed sweep needs workers of the same version.
 - **A radius step on thin wire is no longer ignored** (FND-517, #840). Two wires whose radii
   differ by less than a micrometre were solved as one wire of one radius, however thin they
   are: a corner of 0.5 and 0.05 µm wires read 30.6 − j8.0 Ω for 33.7 − j2.3. A step of more

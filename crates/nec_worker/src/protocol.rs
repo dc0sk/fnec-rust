@@ -601,9 +601,10 @@ pub enum ErrorCode {
 /// The mesh this build solves on, as a worker reports it in [`TaskResult::Ok`]:
 /// free wire ends (FND-227) and straight runs one segment long cut in three, at the thirds
 /// unless a cut would fall on another wire (FND-546), a run ending where the radius steps by
-/// more than 1 % or by a micrometre (FND-517), and a wire laid straight onto a joint whose gap
+/// more than 1 % or by a micrometre (FND-517), or at all on a straight wire whose radii
+/// spread that far (FND-549), and a wire laid straight onto a joint whose gap
 /// was closed (FND-536). Change it whenever the mesh a deck builds changes, so a mixed-version pool refuses rather than blends.
-pub const MESH: &str = "end-run-and-step-cuts-laid";
+pub const MESH: &str = "end-run-and-step-cuts-laid-tapers";
 
 /// A result emitted by the worker for a completed (or failed) task.
 #[derive(Debug, Serialize, Deserialize)]

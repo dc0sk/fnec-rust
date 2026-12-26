@@ -40,7 +40,7 @@ fn poison_stub() -> (common::TempDir, std::path::PathBuf) {
                   *poison*)   exit 1 ;;\n\
                 esac\n\
                 id=$(printf '%s' \"$line\" | sed 's/.*\"task_id\":\"\\([^\"]*\\)\".*/\\1/')\n\
-                printf '{\"status\":\"ok\",\"task_id\":\"%s\",\"frequency_hz\":14200000.0,\"impedance\":{\"re_ohm\":50.0,\"im_ohm\":0.0},\"vswr_50\":1.0,\"feedpoint_current_mag\":1.0,\"feedpoint_current_phase_deg\":0.0,\"mesh\":\"end-run-and-step-cuts-laid\"}\\n' \"$id\"\n\
+                printf '{\"status\":\"ok\",\"task_id\":\"%s\",\"frequency_hz\":14200000.0,\"impedance\":{\"re_ohm\":50.0,\"im_ohm\":0.0},\"vswr_50\":1.0,\"feedpoint_current_mag\":1.0,\"feedpoint_current_phase_deg\":0.0,\"mesh\":\"end-run-and-step-cuts-laid-tapers\"}\\n' \"$id\"\n\
               done\n",
         )
         .expect("write stub");
@@ -175,7 +175,7 @@ fn a_task_whose_write_stalls_is_not_blamed_for_it() {
         &answer,
         r#"/shutdown/ { exit }
 { match($0, /"task_id":"[^"]*"/); id = substr($0, RSTART + 11, RLENGTH - 12)
-  print "{\"status\":\"ok\",\"task_id\":\"" id "\",\"frequency_hz\":14200000.0,\"impedance\":{\"re_ohm\":50.0,\"im_ohm\":0.0},\"vswr_50\":1.0,\"feedpoint_current_mag\":1.0,\"feedpoint_current_phase_deg\":0.0,\"mesh\":\"end-run-and-step-cuts-laid\"}"; fflush() }
+  print "{\"status\":\"ok\",\"task_id\":\"" id "\",\"frequency_hz\":14200000.0,\"impedance\":{\"re_ohm\":50.0,\"im_ohm\":0.0},\"vswr_50\":1.0,\"feedpoint_current_mag\":1.0,\"feedpoint_current_phase_deg\":0.0,\"mesh\":\"end-run-and-step-cuts-laid-tapers\"}"; fflush() }
 "#,
     )
     .expect("write awk responder");

@@ -4283,6 +4283,7 @@ mod point_pattern_tests {
                     radius: 1e-3,
                     part: nec_solver::geometry::SegmentPart::Whole,
                     cut_from: 0.0,
+                    tapered: false,
                 }
             })
             .collect();

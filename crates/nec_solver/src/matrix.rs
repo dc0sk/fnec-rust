@@ -373,6 +373,7 @@ pub(crate) fn image_segment(seg: &Segment) -> Segment {
         radius: seg.radius,
         part: seg.part,
         cut_from: seg.cut_from,
+        tapered: seg.tapered,
     }
 }
 
@@ -592,6 +593,7 @@ pub(crate) mod tests {
             radius,
             part: crate::geometry::SegmentPart::Whole,
             cut_from: 0.0,
+            tapered: false,
         }
     }
 
