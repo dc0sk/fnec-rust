@@ -184,8 +184,8 @@ pub(crate) fn hat_f_n(
 /// one each ([`crate::ring::Ring`]). Added at every node but a free end and one that runs
 /// straight on ([`crate::hallen_session::CornerSource::ends`]), for every section, those
 /// parallel to the piece too. An observer on the piece's own section is on its line: a bend
-/// too small to be seen puts it a fraction of a radius off, and the ring is whole there as it
-/// is in the section's own elements.
+/// too small to be seen puts it a fraction of a radius off, and the ring is taken whole
+/// there, as it is on the line.
 pub(crate) fn run_end_terms(
     r: [f64; 3],
     src: &Segment,
