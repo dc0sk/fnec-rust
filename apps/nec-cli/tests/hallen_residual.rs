@@ -268,18 +268,9 @@ fn routes_without_a_residual_print_not_computed() {
 /// The bench records carry the same rule: `n/a` in CSV, `null` in JSON.
 #[test]
 fn bench_records_say_not_computed_rather_than_zero() {
-    let deck = root().join("corpus/monopole-pec-26seg.nec");
-    // The pulse basis has none for a wire on the ground.
-    let bench = |format| {
-        let args = [
-            "--hallen-basis",
-            "pulse",
-            "--bench",
-            "--bench-format",
-            format,
-        ];
-        stderr(&fnec(&args, &deck))
-    };
+    // A receiving antenna, for which no basis computes one.
+    let deck = root().join("corpus/dipole-ex1-freesp-51seg.nec");
+    let bench = |format| stderr(&fnec(&["--bench", "--bench-format", format], &deck));
     let json = bench("json");
     let line = json
         .lines()

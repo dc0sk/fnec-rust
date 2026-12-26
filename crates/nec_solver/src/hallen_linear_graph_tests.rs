@@ -1790,6 +1790,12 @@ fn a_graph_on_the_ground_is_its_hand_doubled_deck() {
     none(&red);
 }
 
+/// Real ground.
+const FINITE_GROUND: GroundModel = GroundModel::SimpleFiniteGround {
+    eps_r: 13.0,
+    sigma: 0.005,
+};
+
 /// What a structure on the ground and its doubled deck may differ by, of the largest
 /// current: the transverse terms of an upright run from another end, 2e-11 on DC-L.
 const FOOT_BOUND: f64 = 1e-10;
@@ -1853,6 +1859,13 @@ fn a_foot_is_the_joint_of_the_wire_and_its_image() {
         ),
         // The doubled one is cut into straight runs from the image's end, this from the
         // wire's: other sections, 1.4e-9 to 7e-6 between two spellings of one drawing.
+        // Leaving the ground 1e-5 rad off upright: the wire and its image turn there by an
+        // angle no solve sees, and only the doubled one drops it: ten times the 1.4e-8 it leaves.
+        (
+            "unseen lean",
+            "GW 1 21 0 0 0 4.9e-5 0 4.9 .001\n".into(),
+            1.4e-7,
+        ),
         ("unseen turns", curve, 4e-6),
         // Within the contact's tolerance, the image 2e-9 m off.
         (
@@ -1881,6 +1894,11 @@ fn a_foot_is_the_joint_of_the_wire_and_its_image() {
         };
         let g = of(own, GroundModel::PerfectConductor);
         assert!(g.kinds.contains(&NodeKind::Foot), "{name}");
+        let finite = node_kinds(own, &g.graph, &FINITE_GROUND);
+        assert!(
+            !finite.contains(&NodeKind::Foot),
+            "{name}: only perfect ground"
+        );
         let both = crate::ground_contact::doubled_segments(own, &GroundModel::PerfectConductor);
         let two = kept(both.expect("representable").expect("on the ground").0);
         let twin = of(two, GroundModel::FreeSpace);

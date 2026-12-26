@@ -1133,6 +1133,13 @@ impl<'a> LinearRoute<'a> {
         loads: &[Complex64],
     ) -> Result<Self, &'static str> {
         match crate::hallen_session::linear_graph(segs, ground) {
+            // On the ground its foot would be a free tip: a wire there without a graph has a
+            // run of one segment, which the session refuses before.
+            None if matches!(ground, GroundModel::PerfectConductor)
+                && crate::ground_contact::touches_ground(segs) =>
+            {
+                Err("one-segment-section")
+            }
             None => PathLinear::new(segs, ground, freq_hz, loads).map(Self::Path),
             Some(graph) if has_tapered_section(segs, &graph) => Err(TAPERED_WIRE),
             Some(graph) => Ok(Self::Graph(GraphLinear::new(
