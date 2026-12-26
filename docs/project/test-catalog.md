@@ -154,7 +154,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `apps/nec-cli/tests/traceability.rs` | 1 | G2 — machine-enforced requirements traceability (review-260821). | — |
 | `apps/nec-cli/tests/two_sources_one_segment_nec2c.rs` | 11 | FND-305 — two `EX` cards on one segment drive it as nec2c 1.3.1 does: the last type-0 card (one FEEDPOINTS row, V 0.5, \|I\| and Z against nec2c `t_half`, a warning per overridden card, CURRENTS byte-identical to the one-card deck, a tag-0 spelling resolved first), type-5 cards add (\|I\| against nec2c `t_ex0_ex5`); INPUT POWER and gain equal the one-card deck's (nec2c's own sum one row per card and are not the reference); every route (image, paths, graph, MPIE, sinusoidal) equals its one-card twin; the Sommerfeld correction still applies; a TL/NT port on a doubly-fed segment is refused (controls: nec2c `half_tl2`, a port elsewhere); EX 4 refusals and two-segment decks unchanged; FND-309's print finds its source by segment | FND-305 |
 | `apps/nec-cli/tests/closed_gaps.rs` | 6 | FND-536 — a wire whose end is a gap off the joint, the ground or another wire's node reads as the drawing closed there, in every solver; through several cards; wires that cross as drawn stay refused, and a third wire on or beside the moved one is still named | FND-536 |
-| `apps/nec-cli/tests/small_radius_steps.rs` | 6 | FND-517 — a radius step under a micrometre on thin wire (corner, tee, line, loop, mast) reads as the larger drawing of the antenna in both Hallén bases; a step counts from 1 % on; FND-549 — a taper in many small steps reads as the larger drawing (mast, free, up and down, corner, beside a plain wire), one answer as `GC`, a wire a piece, shuffled and turned, through the kinks of rounded coordinates, and from a spread of 1 % on | FND-517, FND-549 |
+| `apps/nec-cli/tests/small_radius_steps.rs` | 7 | FND-517 — a radius step under a micrometre on thin wire (corner, tee, line, loop, mast) reads as the larger drawing of the antenna in both Hallén bases; a step counts from 1 % on; FND-549 — a taper in many small steps reads as the larger drawing (mast, free, up and down, corner, beside a plain wire), one answer as `GC`, a wire a piece, shuffled and turned, through the kinks of rounded coordinates, from a spread of 1 % on, and a rounding is no step | FND-517, FND-549 |
 | `apps/nec-cli/tests/tiny_pieces.rs` | 3 | FND-543 — points within a micrometre that are not joined are refused by every solver (a wire's own pieces, a joint left open, an end and its image); the larger drawing the refusal names reads right, and pieces just over a micrometre are solved | FND-543 |
 | `apps/nec-cli/tests/mast_foot.rs` | 3 | FND-544 — a mast and a wire from its foot on perfect ground: fed beside the joint `linear`, `pulse` and the MPIE (on the drawn image) agree, and the answer is continuous in the place of the feed, where nec2c's is not; fed further up `linear` agrees with nec2c | FND-544 |
 | `apps/nec-cli/tests/low_ends.rs` | 1 | FND-539 — a vertical's base half a millimetre over perfect and finite ground: each solver names it once, and each way out it gives works or is refused as it says | FND-539 |
@@ -240,7 +240,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/interior_joins.rs` | 4 | FND-192: a T drawn with its stem on a bar joint is the T (equal to the T drawn as halves, against nec2c), an X crossing at a shared joint is four arms, the merged wire list sees the junction, a plane wave on it is received exactly as on the T drawn as halves | FND-192 |
 | `crates/nec_worker/tests/gpu_exec.rs` | 2 | Worker-level GPU execution vs CPU parity | PH7-CHK-004 |
 
-Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1352 --> **1352** test
+Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1353 --> **1353** test
 functions across the `tests/` binaries listed above.
 
 ## Unit tests (in `src/`)
@@ -265,7 +265,7 @@ Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=1253 --> **1253** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=2612 --> **2612** = 1253 unit + 1352 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=2613 --> **2613** = 1253 unit + 1353 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 

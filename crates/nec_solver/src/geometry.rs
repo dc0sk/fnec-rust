@@ -992,17 +992,21 @@ pub(crate) fn same_radius(a: f64, b: f64) -> bool {
 }
 
 /// Whether two segments that meet are one conductor's by their radii: [`same_radius`], and
-/// no taper goes through them (FND-549).
+/// on a taper equal but for a rounding (FND-549).
 ///
 /// A taper in many steps, each too small to count, was solved as one radius, and a finer mesh
 /// made it so: up to 15 % off. Counting a step only each time the radius has moved by 1 % keeps
 /// a tenth of the effect at five pieces a step, as each node models the step at it alone. And
-/// counting every step on every wire moves one whose radii differ by a rounding by up to 0.8 %,
+/// counting every step on every wire moves one whose radii are nearly alike by up to 0.8 %,
 /// what the two routes are apart.
+///
+/// So a rounding is no step on a taper either, which may be a plain wire with one step at its
+/// far end. The mesh has 10 000 pieces at most and a taper three to a segment, so what is
+/// passed over never adds up to 1 %.
 pub(crate) fn one_radius(a: &Segment, b: &Segment) -> bool {
-    const EQUAL: f64 = 1e-9;
+    const ROUNDING: f64 = 1e-6;
     let (lo, hi) = (a.radius.min(b.radius), a.radius.max(b.radius));
-    same_radius(lo, hi) && (!(a.tapered || b.tapered) || hi - lo <= EQUAL * hi)
+    same_radius(lo, hi) && (!(a.tapered || b.tapered) || hi - lo <= ROUNDING * hi)
 }
 
 /// Mark the segments of every wire whose radii spread over more than [`same_radius`] allows

@@ -899,11 +899,14 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   mesh made every taper such a one: `linear` was up to 15 % off, `pulse` up to 17 %, and on
   slanted wires with rounded coordinates 26 and 33 %. Most of these decks had a warning;
   those with one step just over a micrometre had none. Every step now counts on a wire whose
-  radii spread over more than 1 %, or a micrometre, between two junctions or free ends. A
+  radii spread over more than 1 %, or a micrometre, between two junctions or free ends,
+  round bends too; a difference of a millionth is a rounding and no step. A
   mast of 5.35 m from 30 to 20 µm in 63 pieces at 7 MHz reads X = −677.2 Ω for −661.7. At
-  the threshold the answer jumps by up to 0.3 % in `linear` and 0.7 % in `pulse`.
+  the threshold the answer jumps, by up to 0.3 % in `linear` and 0.7 % in `pulse` on the
+  straight wires tried.
   - **It takes longer, and has a limit:** each piece of such a taper is solved as three, so
-    501 pieces take about 1.5 s for 0.1, and more than 3333 are refused where they were
+    a free one of 501 pieces takes about 2 s for 0.1 and a mast of 501 on perfect ground
+    about 12 s for 0.3 (8 threads). One of more than 3333 pieces is refused, where it was
     solved as one radius.
   - A distributed sweep needs workers of the same version.
 - **A radius step on thin wire is no longer ignored** (FND-517, #840). Two wires whose radii

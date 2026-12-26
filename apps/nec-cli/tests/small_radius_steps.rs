@@ -219,3 +219,26 @@ fn a_taper_counts_from_one_per_cent_on() {
         assert!(off < 0.5, "{ratio}: {off}");
     }
 }
+
+/// Two halves of a wire whose radii differ by a rounding are one wire, also where the antenna
+/// has a real step elsewhere: counted, it moved `pulse` by 1.6 Ω.
+#[test]
+fn a_rounding_in_the_radius_is_no_step_beside_a_real_one() {
+    let bent = |second: f64| {
+        [
+            (11, [0.0, 0.0, 9.0, 0.0, 0.0, 14.0], 5e-3),
+            (11, [0.0, 0.0, 14.0, 3.0, 0.0, 14.0], 1e-3),
+            (11, [3.0, 0.0, 14.0, 6.0, 0.0, 14.0], second),
+        ]
+    };
+    let rest = "GE 0\nEX 0 1 6 0 1 0\n";
+    for args in [&[][..], &["--hallen-basis", "pulse"]] {
+        let [equal, rounded, step] = [1e-3, 1.0000002e-3, 1.0005e-3]
+            .map(|r| z("rounding", &drawn(&bent(r), rest, 14.0, 1.0), args));
+        assert!(
+            apart(equal, rounded) < 1e-2,
+            "{args:?}: {equal:?} {rounded:?}"
+        );
+        assert_ne!(equal, step, "{args:?}");
+    }
+}
