@@ -687,7 +687,7 @@ pub fn hallen_homogeneous_paths(
 /// Below this relative residual the excitation is taken to lie in the homogeneous
 /// span. A source on a free-end segment measures about 1e-16 there; the segment
 /// next to it measures 1e-2 or more at 21–81 segments (FND-227).
-const HOMOGENEOUS_SPAN_REL: f64 = 1e-9;
+pub(crate) const HOMOGENEOUS_SPAN_REL: f64 = 1e-9;
 
 /// The span of a system's homogeneous columns, orthonormal (complex Gram–Schmidt): built
 /// once, asked of every excitation.
@@ -704,7 +704,7 @@ impl HomogeneousSpan {
         v.iter().map(Complex64::norm_sqr).sum::<f64>().sqrt()
     }
 
-    fn new(columns: Vec<Vec<Complex64>>) -> Self {
+    pub(crate) fn new(columns: Vec<Vec<Complex64>>) -> Self {
         let mut basis: Vec<Vec<Complex64>> = Vec::new();
         for mut c in columns {
             let before = Self::norm(&c);
