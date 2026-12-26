@@ -2,10 +2,134 @@
 project: fnec-rust
 doc: docs/releasenotes.md
 status: living
-last_updated: 2026-11-01
+last_updated: 2026-12-26
 ---
 
 # Release Notes
+
+## 0.27.0 — Linear by default
+
+fnec's default method, Hallén, now describes the current on a wire by straight lines
+between points instead of steps. This `linear` basis is closer to nec2c and takes bent
+wires, junctions, loops, arrays, grounds, loads and receiving antennas. Antennas of a few
+hundred segments or more are solved several times faster than in 0.26.0, small ones take a
+few milliseconds longer. The rest of the release is about answers that were wrong and said
+nothing: where wires touch, taper, cross or run close together, and where a card was read
+otherwise than NEC-2 reads it.
+
+**Most impedances change: by one or two percent on finely cut wires, by more on coarse
+ones.** Measured on a release build of the release branch against 0.26.0 (built from its
+tag), all 57 decks in `corpus/`, run as written on the processor: no deck is newly refused or
+newly solved. Of the 45 with a feedpoint the first one moves by 1.5 % of |Z| in the middle and
+4.9 % at most. The corpus is mostly one dipole in 51 segments. Sixteen other antennas of 7 to
+41 segments a wire (dipoles, inverted Vs, loops, verticals, a Moxon) move by 3.6 % in the
+middle, and a three-element Yagi of 11 segments an element by 17 %; each moves towards nec2c on
+three times the mesh.
+
+| Deck (Ω) | 0.26.0 | 0.27.0 | nec2c 1.3.1, finer mesh |
+|---|---|---|---|
+| `dipole-freesp-51seg` | 79.33 + j45.04 | 79.59 + j46.37 | 79.66 + j46.65 (9×) |
+| `dipole-ground-51seg` | 74.76 + j42.78 | 75.01 + j44.10 | 75.07 + j44.38 (9×) |
+| `yagi-5elm-51seg` | 8.35 + j54.51 | 8.17 + j57.18 | 8.14 + j57.71 (9×) |
+| `u-one-segment-negative-r-freesp` | −2.12 − j444.86 | 2.25 − j444.67 | 2.27 − j448.82 (3×) |
+
+Of the 143 judged rows of the Hallén gate, decks held to nec2c's converged values, `linear`
+fails none and `pulse`, the old basis, 85.
+
+**What to do when upgrading:**
+
+- **For the old basis** pass `--hallen-basis pulse`, or `hallen_basis="pulse"` in Python.
+  The corpus then reads as in 0.26.0 to 0.0005 %, except the U with a one-segment
+  side in the table above, which moves by 2.4 %: `pulse` was repaired too (see Fixed). The
+  GUI, the 4nec2 kernel and `fnec sweep --resonance` have no such option.
+- **Update workers and controller together.** A worker of 0.26.0 or earlier refuses the
+  new default.
+- **The graphics card solves `pulse` only.** In the default basis the solve stays on the
+  processor, with `--exec gpu` too, and says so. If you use the card with
+  `--hallen-basis pulse`, run `fnec calibrate` again: an older calibration is refused.
+
+**Breaking for deck and CLI users:**
+
+- **An indented card is a comment** (FND-329), as in nec2c, with a warning when it looks like
+  a card. `#` starts a comment line. A line led by a tab is refused.
+- **A group of `LD`, `EX`, `TL` or `NT` cards interrupted by another card starts over**
+  (FND-327), as in nec2c, with a warning naming what was dropped.
+- **`EX 0` with no voltage, or with 0 V written, drives 1 V** (FND-328), as in NEC-2, with a
+  warning. A second source set to 0 V to short a port is now driven, which changes the result.
+- **Refused now, most by card, field and line:** a field that is not a number on a card fnec
+  ignores, on `EN` or in a field it does not use, a comment after such a card included
+  (`XQ 'note`; FND-345, FND-370); a negative `GW` tag (FND-337); `NE`/`NH` with a count of 0
+  (FND-373); a finite `GN` with a negative permittivity (FND-375); two wires that cross at
+  mid-span, whatever their tags (FND-343); a `TL`/`NT` network on a grounded antenna lit by a
+  plane wave (FND-553); points under a micrometre apart that are not joined (FND-543); `RP`,
+  `NE` and `NH` cards of more than 1 000 000 points together (FND-332).
+- **`fnec sweep --resonance`** refuses a template with several frequencies or several driven
+  segments (FND-417, FND-427).
+- **`fnec converge`:** `SETTLED true` no longer promises an extrapolated value, and there is a
+  new class, `not-contracting` (FND-523). Wires that a finer mesh would join or part are
+  refused (FND-545).
+- **Machine-read output:** the text report gains `HALLEN_BASIS` before `FNEC_BUILD`, the
+  `diag:` line `current_basis` and new `gsolver` values, JSON records `hallen_basis` and
+  `gsolver`; JSON numbers are written in their shortest form (`14.0`, `1e-5`; FND-429). `fnec converge` prints
+  `BASIS` on each `MESH` line and a new `TAIL_KIND_R … MESHES_LEFT` line; the NEC-2D report's
+  `SOLVED BY` line names the basis. A sweep's run-level lines on stderr now follow its points. A local
+  `bench_csv:` record ends in a new field, `run_exec` (FND-478), and a benchmark history
+  needs an `elapsed_form` column (FND-454).
+
+**Breaking for Rust library users:** the public Hallén functions take a `HallenBasis`, and
+some now return `Result` (FND-504); the changelog lists them.
+
+**Fixed, among others:**
+
+- **Loops, folded dipoles and stepped elements written on one tag** were solved as one
+  straight wire (FND-335): a 2.5 m square loop read 48 + j104 Ω and
+  now reads 107 − j152; nec2c 110 − j152.
+- **Tapers in many small steps** were solved as one radius (FND-549), and **finely curved
+  wires** as straight ones (FND-515).
+- **Thick wire in very short pieces** could move the impedance of a dipole beside it by more
+  than 10 Ω (FND-518).
+- **`--ground-solver sommerfeld`** could be up to 500 times off on a coarse mesh (FND-325) and
+  was wrong with a card written backwards (FND-556). It now declines what it cannot resolve,
+  and warns where its correction is too large to trust (FND-415).
+- **A phased array's absorbing port** is no longer called physically impossible (FND-330).
+- **A distributed sweep** could print answers against the wrong frequency when a remote
+  shell wrote to its output (FND-326).
+- **A large deck on an AMD graphics card** could reset the card (FND-420).
+
+**New warnings** name wires that touch without being joined (FND-534), an end just above the
+ground (FND-539), a feed or load inside another wire (FND-540), a mesh coarser than λ/20
+(FND-504), a `GN` that names no medium (FND-338) and, in the default basis, every closed loop
+and every change of radius, for which there is no trusted reference value.
+
+**Speed.** Whole runs on 8 threads of a Ryzen 9 9950X3D that was also busy with other work,
+median of 7, against 0.26.0:
+
+| Run | 0.26.0 | 0.27.0 |
+|---|---|---|
+| dipole, 51 segments | 3 ms | 7 ms |
+| dipole, 501 segments | 0.23 s | 0.09 s |
+| dipole, 1501 segments | 11.9 s | 0.73 s |
+| dipole, 51 segments, 101 frequencies | 20 ms | 74 ms |
+| ground plane, 5 wires of 21 segments | 0.27 s | 0.35 s |
+| ground plane, 5 wires of 101 segments | 5.5 s | 0.43 s |
+
+**Security:** a `hosts.toml` value beginning with `-` can no longer reach ssh as an option,
+which could run a local command (FND-449). `url` 2.5.9 and `serde_json` 1.0.157 carry the
+fixes for RUSTSEC-2026-0592, -0649 and -0650.
+
+**Unchanged:** `--solver mpie` and `--solver sinusoidal` read as in 0.26.0 to 0.01 % on the
+sixteen antennas above.
+
+**Known limits:** wires that change thickness have no reference value, because nec2c does not
+settle there; loops and junctions over real ground were checked by identities only; `linear`
+with `--ground-solver sommerfeld` reads a short tilted wire about 0.6 Ω high in reactance
+(FND-526). Low over sea water and other well conducting ground nec2c is no reference either
+(FND-555). All comparisons here are with other calculations, not with measured antennas.
+
+The Python bindings move to fnec_py 0.18.0: the changes above reach them too, and result
+dicts gain `hallen_basis`.
+
+Ledger: 321 findings at v0.26.0, 527 now; 14 are open, none rated high.
 
 ## 0.26.0 — As NEC-2 reads it
 
