@@ -387,6 +387,16 @@ fn solve_deck_feedpoints(
                     SommerfeldOutcome::APPLIED_BELOW_BAND_LABEL
                 ));
             }
+            // Past what a first-order correction is good for (FND-415): in a sweep
+            // the solve's warning names only the worst point.
+            if r.gsolver.as_deref() == Some(SommerfeldOutcome::APPLIED_UNCERTAIN_LABEL) {
+                notes.push(format!(
+                    "the Sommerfeld correction is large for the current this feed carries \
+                     ({}): the matched impedance may be far off; --solver mpie solves the \
+                     surface wave itself",
+                    SommerfeldOutcome::APPLIED_UNCERTAIN_LABEL
+                ));
+            }
             (r.freq_mhz, Complex64::new(r.z_re, r.z_im), notes)
         })
         .collect())

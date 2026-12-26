@@ -1284,6 +1284,14 @@ fn main() -> ExitCode {
         ) {
             eprintln!("{info}");
         }
+        if let Some(w) = solve_session::uncertain_corrections_for_run(
+            solved
+                .iter()
+                .filter_map(|(_, r, _)| r.as_ref().ok().map(|p| p.sommerfeld_outcome)),
+            solve_session::DeclineSaidBy::Run,
+        ) {
+            eprintln!("warning: {w}");
+        }
         // FND-481: per point a sweep's non-physical decline is held back, and
         // said here once with the frequencies it hit.
         if let Some(w) = sweeping

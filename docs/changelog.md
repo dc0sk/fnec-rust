@@ -896,6 +896,13 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`--ground-solver sommerfeld` warns where its correction is not to be trusted** (FND-415).
+  The correction assumes a small change. On a nearly level wire close to the ground, longer
+  than half a wave or fed away from its middle, it could be several times off, and only a
+  negative resistance was caught. Such a result now comes with a warning naming
+  `--solver mpie`, and reads `gsolver=sommerfeld-applied-uncertain` on the `diag:` line and in
+  JSON; `fnec match` adds a `NOTE`. The low-height warning no longer recommends the correction
+  there. No impedance changes, and a half-wave dipole fed at its middle is not warned about.
 - **A small gap closed at a joint no longer bends the wire** (FND-536, #841). NEC joins wire
   ends up to a thousandth of a segment apart. fnec moved the end and tilted the one segment
   beside it, which then counted as a bend: `pulse` was up to 18 % off the same antenna drawn

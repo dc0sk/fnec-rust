@@ -445,6 +445,55 @@ pub fn ground_z_correction(
     )
 }
 
+/// The [`first_order_strain`] above which an applied correction is not to be
+/// trusted (FND-415).
+///
+/// Measured 2026-12-26 on straight single wires, level to upright, over three
+/// grounds, 0.01 to 0.2 λ up. "Off" is over 10 % and over twice what the
+/// reference itself moves with its mesh. Against nec2c `GN 2` on wires under a
+/// wavelength, 2 of 138 decks that were off are under it (10.1 %; and 21.9 % on
+/// sea, where fnec's MPIE sides with the correction). Against fnec's MPIE on 1 to
+/// 2.5 λ, none of 129. The other way it is loose: a quarter of the decks within
+/// 5 % under a wavelength are above it, and most of those of a wavelength or more.
+/// No rule in length, feed place, tilt or height did as well: thicker wire, loads
+/// and tilts just past any limit broke them. [`correction_is_uncertain`] adds the
+/// one exemption.
+pub const FIRST_ORDER_STRAIN_LIMIT: f64 = 0.5;
+
+/// The longest wire in wavelengths, and the least [`PricedCorrection::Apply`]
+/// `feed_ratio`, that [`correction_is_uncertain`] exempts: a wire of about half a
+/// wave or less fed at its current maximum, whose current keeps its shape however
+/// large the correction is. Its impedance was within 8.4 % on every such deck above
+/// [`FIRST_ORDER_STRAIN_LIMIT`] (thick wire 0.01 λ up; the λ/2 dipole of
+/// `docs/cli-guide.md` is within 2 %). Any length from 0.5 to 0.7 λ and ratio from
+/// 0.95 to 0.98 misses the same two decks; a ratio of 0.9 misses more.
+const ONE_SHAPE_WAVELENGTHS: f64 = 0.6;
+const ONE_SHAPE_FEED_RATIO: f64 = 0.95;
+
+/// How far a correction is from the small change a first-order one assumes:
+/// `|dz| / |z_rcm| / feed_ratio²`, `feed_ratio` as in [`PricedCorrection::Apply`].
+///
+/// The correction is a reaction divided by the feed current squared, so what the
+/// first order leaves out is amplified by the same division: a small change at a
+/// feed near a current minimum is as suspect as a large one at a maximum.
+pub fn first_order_strain(dz: Complex64, z_rcm: Complex64, feed_ratio: f64) -> f64 {
+    dz.norm() / z_rcm.norm() / (feed_ratio * feed_ratio)
+}
+
+/// Whether an applied correction is past what a first-order one is good for
+/// (FND-415): its [`first_order_strain`] is over [`FIRST_ORDER_STRAIN_LIMIT`], and
+/// the wire is not a short one fed at its current maximum. `wire_wavelengths` is
+/// the whole wire's length.
+pub fn correction_is_uncertain(
+    dz: Complex64,
+    z_rcm: Complex64,
+    feed_ratio: f64,
+    wire_wavelengths: f64,
+) -> bool {
+    let one_shape = wire_wavelengths <= ONE_SHAPE_WAVELENGTHS && feed_ratio >= ONE_SHAPE_FEED_RATIO;
+    !one_shape && first_order_strain(dz, z_rcm, feed_ratio) > FIRST_ORDER_STRAIN_LIMIT
+}
+
 /// What [`price_correction`] makes of the correction at one feedpoint, once the
 /// solve's currents and the reflection-coefficient impedance are known (FND-481).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -2613,6 +2662,35 @@ mod price_correction_tests {
                 feed_ratio: 0.25
             }
         );
+    }
+
+    /// FND-415: the change against the impedance, over the feed ratio SQUARED: a
+    /// tenth at the current maximum is trusted, the same tenth at a quarter of it
+    /// is not.
+    #[test]
+    fn the_strain_grows_with_the_change_and_with_the_square_of_a_small_feed_current() {
+        use super::{first_order_strain, FIRST_ORDER_STRAIN_LIMIT};
+        let (dz, z) = (c(6.0, 8.0), c(60.0, -80.0));
+        assert!((first_order_strain(dz, z, 1.0) - 0.1).abs() < 1e-15);
+        assert!((first_order_strain(dz, z, 0.25) - 1.6).abs() < 1e-14);
+        assert!(first_order_strain(dz, z, 1.0) < FIRST_ORDER_STRAIN_LIMIT);
+        assert!(first_order_strain(dz, z, 0.25) > FIRST_ORDER_STRAIN_LIMIT);
+        // A feed carrying no share of the current is never trusted.
+        assert!(first_order_strain(dz, z, 0.0) > FIRST_ORDER_STRAIN_LIMIT);
+    }
+
+    /// FND-415: a short wire fed at its current maximum keeps its correction
+    /// however large; a longer one, or one fed off the maximum, does not.
+    #[test]
+    fn only_a_short_wire_fed_at_its_current_maximum_is_exempt() {
+        use super::correction_is_uncertain;
+        let (dz, z) = (c(60.0, 80.0), c(60.0, -80.0));
+        assert!(!correction_is_uncertain(dz, z, 1.0, 0.5));
+        assert!(correction_is_uncertain(dz, z, 1.0, 1.5));
+        assert!(correction_is_uncertain(dz, z, 0.9, 0.4));
+        let small = dz * 0.1;
+        assert!(!correction_is_uncertain(small, z, 1.0, 1.5));
+        assert!(correction_is_uncertain(small, z, 0.3, 0.5));
     }
 
     #[test]

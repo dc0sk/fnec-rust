@@ -1002,6 +1002,23 @@ pub(crate) enum SommerfeldOutcome {
         /// The structure's lowest point, in wavelengths.
         height_wavelengths: f64,
     },
+    /// Selected and applied, but too large for the current the feed carries for a
+    /// first-order correction to be trusted
+    /// ([`nec_solver::sommerfeld::correction_is_uncertain`]): the reported `Z`
+    /// includes it, with a warning (FND-415).
+    AppliedUncertain {
+        /// The point's frequency, for the run's one warning.
+        freq_hz: f64,
+        /// The correction's size against the reflection-coefficient impedance.
+        change: f64,
+        /// `|I_feed| / max |I|` over the wire.
+        feed_ratio: f64,
+        /// The structure's lowest point in wavelengths, where that is also below
+        /// the measured band ([`Self::AppliedBelowMeasuredBand`]).
+        below_band: Option<f64>,
+        /// Whether the MPIE takes this deck, so the remedy may name it.
+        mpie_takes_deck: bool,
+    },
     /// Selected over finite ground but declined by the geometry (bent or mixed
     /// wire directions); the reported `Z` is the unchanged scalar-Γ (`rcm`) value.
     Declined,
@@ -1039,7 +1056,10 @@ pub(crate) enum SommerfeldOutcome {
 impl SommerfeldOutcome {
     /// Whether the reported impedance includes the correction.
     pub(crate) fn applied(self) -> bool {
-        matches!(self, Self::Applied | Self::AppliedBelowMeasuredBand { .. })
+        matches!(
+            self,
+            Self::Applied | Self::AppliedBelowMeasuredBand { .. } | Self::AppliedUncertain { .. }
+        )
     }
 
     /// The [`gsolver_label`](Self::gsolver_label) of a correction applied inside
@@ -1052,6 +1072,16 @@ impl SommerfeldOutcome {
     /// includes it, and its resistance reads low (FND-325, FND-497).
     pub(crate) const APPLIED_BELOW_BAND_LABEL: &'static str = "sommerfeld-applied-below-band";
 
+    /// The [`gsolver_label`](Self::gsolver_label) of a correction applied where a
+    /// first-order one is not to be trusted (FND-415).
+    pub(crate) const APPLIED_UNCERTAIN_LABEL: &'static str = "sommerfeld-applied-uncertain";
+
+    /// Whether two labels price the same ground model: any two applied ones do,
+    /// whatever qualifies them; otherwise only equal ones (FND-481, FND-415).
+    pub(crate) fn same_ground_model(a: Option<&str>, b: Option<&str>) -> bool {
+        a == b || (a.is_some_and(Self::label_is_applied) && b.is_some_and(Self::label_is_applied))
+    }
+
     /// The `diag:` line's `gsolver` value for a requested correction, or `None`
     /// where none was requested: the one spelling the `diag:` line, `fnec
     /// converge`'s comparison across meshes (FND-481) and the `--output-format
@@ -1062,6 +1092,7 @@ impl SommerfeldOutcome {
             Self::NotRequested => None,
             Self::Applied => Some(Self::APPLIED_LABEL),
             Self::AppliedBelowMeasuredBand { .. } => Some(Self::APPLIED_BELOW_BAND_LABEL),
+            Self::AppliedUncertain { .. } => Some(Self::APPLIED_UNCERTAIN_LABEL),
             Self::Declined => Some("sommerfeld-declined"),
             Self::DeclinedResolution { .. } => Some("sommerfeld-declined-resolution"),
             Self::DeclinedReceive => Some("sommerfeld-declined-receive"),
@@ -1081,10 +1112,9 @@ impl SommerfeldOutcome {
     /// Whether a [`gsolver_label`](Self::gsolver_label) value names a correction
     /// that was applied — the reported `Z` includes it; a suffix after
     /// `sommerfeld-applied` qualifies it (FND-497). Open like
-    /// [`label_is_decline`](Self::label_is_decline). No reader in this crate
-    /// needs it; it is the rule `docs/json-output-schema.md` gives a JSON
-    /// reader, held against every variant by the unit test.
-    #[cfg(test)]
+    /// [`label_is_decline`](Self::label_is_decline). It is the rule
+    /// `docs/json-output-schema.md` gives a JSON reader, held against every
+    /// variant by the unit test.
     pub(crate) fn label_is_applied(label: &str) -> bool {
         label.starts_with(Self::APPLIED_LABEL)
     }
@@ -1137,7 +1167,12 @@ pub(crate) fn surface_wave_info_for_run(
     let mut lowest: Option<f64> = None;
     for o in outcomes {
         any |= o.applied();
-        if let SommerfeldOutcome::AppliedBelowMeasuredBand { height_wavelengths } = o {
+        if let SommerfeldOutcome::AppliedBelowMeasuredBand { height_wavelengths }
+        | SommerfeldOutcome::AppliedUncertain {
+            below_band: Some(height_wavelengths),
+            ..
+        } = o
+        {
             lowest = Some(lowest.map_or(height_wavelengths, |l| l.min(height_wavelengths)));
         }
     }
@@ -1166,6 +1201,49 @@ pub(crate) fn nonphysical_declines_for_run(
             freqs.len(),
             freqs.join(", ")
         )
+    })
+}
+
+/// The warning on corrections applied where a first-order one is not to be
+/// trusted (FND-415), said once for the run: the worst point's figures, and how
+/// many points it holds for. `None` where there is none.
+pub(crate) fn uncertain_corrections_for_run(
+    outcomes: impl IntoIterator<Item = SommerfeldOutcome>,
+    said_by: DeclineSaidBy,
+) -> Option<String> {
+    let mut points = 0usize;
+    let mut worst: Option<(f64, String)> = None;
+    for o in outcomes {
+        let SommerfeldOutcome::AppliedUncertain {
+            freq_hz,
+            change,
+            feed_ratio,
+            mpie_takes_deck,
+            ..
+        } = o
+        else {
+            continue;
+        };
+        points += 1;
+        let strain = change / (feed_ratio * feed_ratio);
+        if !worst.as_ref().is_some_and(|(w, _)| *w >= strain) {
+            worst = Some((
+                strain,
+                format!(
+                    "--ground-solver sommerfeld at {:.6} MHz: the correction is {:.0} % of the \
+                     impedance it corrects, and the feed carries {feed_ratio:.2}× the peak \
+                     current; a first-order correction that large at such a feed may be close or \
+                     many times off (FND-415). {}",
+                    freq_hz / 1e6,
+                    100.0 * change,
+                    nonphysical_remedy(mpie_takes_deck, said_by)
+                ),
+            ));
+        }
+    }
+    worst.map(|(_, w)| match points {
+        1 => w,
+        n => format!("{w} (the worst of {n} solved points this holds for)"),
     })
 }
 
@@ -1251,7 +1329,8 @@ pub(crate) fn sommerfeld_decline_warning_in(
         )),
         SommerfeldOutcome::NotRequested
         | SommerfeldOutcome::Applied
-        | SommerfeldOutcome::AppliedBelowMeasuredBand { .. } => None,
+        | SommerfeldOutcome::AppliedBelowMeasuredBand { .. }
+        | SommerfeldOutcome::AppliedUncertain { .. } => None,
     }
 }
 
@@ -1314,8 +1393,9 @@ pub(super) fn sommerfeld_requested(
 }
 
 /// Whether `--ground-solver sommerfeld`, asked for on this rcm point, would add
-/// its correction: the verdict recommends it, and [`price_correction`] on the
-/// same currents and rcm impedance applies it rather than declining (FND-481).
+/// a correction to be trusted: the verdict recommends it, and [`price_correction`]
+/// on the same currents and rcm impedance applies it rather than declining
+/// (FND-481), within what a first-order correction is good for (FND-415).
 /// The low-ground advice names the correction only then, so it cannot send a
 /// user to a correction that then declines — the same function, on the same
 /// inputs, gives the same answer. Asked only where the low-ground caveat speaks,
@@ -1351,21 +1431,29 @@ fn correction_would_apply(
     let midpoints: Vec<[f64; 3]> = segs.iter().map(|s| s.midpoint).collect();
     let directions: Vec<[f64; 3]> = segs.iter().map(|s| s.direction).collect();
     let lengths: Vec<f64> = segs.iter().map(|s| s.length).collect();
-    matches!(
-        nec_solver::sommerfeld::price_correction(
-            &midpoints,
-            &directions,
-            &lengths,
-            i_vec,
-            feed.idx,
-            freq_hz,
-            eps_r,
-            sigma,
-            row.z_in,
-            negative_loads,
-        ),
-        Ok(Some(nec_solver::sommerfeld::PricedCorrection::Apply { .. }))
-    )
+    let priced = nec_solver::sommerfeld::price_correction(
+        &midpoints,
+        &directions,
+        &lengths,
+        i_vec,
+        feed.idx,
+        freq_hz,
+        eps_r,
+        sigma,
+        row.z_in,
+        negative_loads,
+    );
+    match priced {
+        Ok(Some(nec_solver::sommerfeld::PricedCorrection::Apply { dz, feed_ratio })) => {
+            !nec_solver::sommerfeld::correction_is_uncertain(
+                dz,
+                row.z_in,
+                feed_ratio,
+                lengths.iter().sum::<f64>() * freq_hz / C0,
+            )
+        }
+        _ => false,
+    }
 }
 
 #[allow(clippy::too_many_arguments)] // cohesive feedpoint inputs; splitting would obscure
@@ -1482,16 +1570,35 @@ pub(super) fn build_feedpoint_rows(
                 )
             })?;
             match correction {
-                Some(nec_solver::sommerfeld::PricedCorrection::Apply { dz, .. }) => {
-                    z_in += dz;
-                    sommerfeld_outcome = match verdict {
+                Some(nec_solver::sommerfeld::PricedCorrection::Apply { dz, feed_ratio }) => {
+                    let below_band = match verdict {
                         Some(
                             nec_solver::sommerfeld::CorrectionVerdict::AppliesBelowMeasuredBand {
                                 height_wavelengths,
                             },
-                        ) => SommerfeldOutcome::AppliedBelowMeasuredBand { height_wavelengths },
-                        _ => SommerfeldOutcome::Applied,
+                        ) => Some(height_wavelengths),
+                        _ => None,
                     };
+                    let wavelengths = lengths.iter().sum::<f64>() * freq_hz / C0;
+                    sommerfeld_outcome = if nec_solver::sommerfeld::correction_is_uncertain(
+                        dz,
+                        z_in,
+                        feed_ratio,
+                        wavelengths,
+                    ) {
+                        SommerfeldOutcome::AppliedUncertain {
+                            freq_hz,
+                            change: dz.norm() / z_in.norm(),
+                            feed_ratio,
+                            below_band,
+                            mpie_takes_deck: nec_solver::validate::mpie_compatible_deck(deck),
+                        }
+                    } else if let Some(height_wavelengths) = below_band {
+                        SommerfeldOutcome::AppliedBelowMeasuredBand { height_wavelengths }
+                    } else {
+                        SommerfeldOutcome::Applied
+                    };
+                    z_in += dz;
                 }
                 Some(nec_solver::sommerfeld::PricedCorrection::DeclineNonPhysical {
                     z_corrected,
@@ -4187,6 +4294,13 @@ mod sommerfeld_outcome_tests {
             SommerfeldOutcome::AppliedBelowMeasuredBand {
                 height_wavelengths: 0.005,
             },
+            SommerfeldOutcome::AppliedUncertain {
+                freq_hz: 29.9e6,
+                change: 0.4,
+                feed_ratio: 0.3,
+                below_band: None,
+                mpie_takes_deck: true,
+            },
             SommerfeldOutcome::Declined,
             SommerfeldOutcome::DeclinedResolution {
                 tag: 1,
@@ -4208,7 +4322,8 @@ mod sommerfeld_outcome_tests {
             let declined = match o {
                 SommerfeldOutcome::NotRequested
                 | SommerfeldOutcome::Applied
-                | SommerfeldOutcome::AppliedBelowMeasuredBand { .. } => false,
+                | SommerfeldOutcome::AppliedBelowMeasuredBand { .. }
+                | SommerfeldOutcome::AppliedUncertain { .. } => false,
                 SommerfeldOutcome::Declined
                 | SommerfeldOutcome::DeclinedResolution { .. }
                 | SommerfeldOutcome::DeclinedReceive
