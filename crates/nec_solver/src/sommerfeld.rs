@@ -452,7 +452,8 @@ pub fn ground_z_correction(
 /// what the reference itself moves with its mesh. Over soil and dry ground, wires
 /// under a wavelength against nec2c `GN 2` (level to 20°, 0.005 to 0.2 λ up): all of
 /// 534 decks that were off are over the limit and not exempt
-/// ([`correction_is_uncertain`]). Over sea nec2c is not a reference (FND-555). On 1
+/// ([`correction_is_uncertain`]). Over sea nec2c is not a reference (FND-555);
+/// against the MPIE there, 4 of 4. On 1
 /// to 2.5 λ against fnec's MPIE: all of 129. The other way it is loose: a fifth of
 /// the decks within 5 % under a wavelength are warned about, and most of the long
 /// ones. No rule in length, feed place, tilt or height did as well: thicker wire,
@@ -1980,17 +1981,22 @@ mod tests {
     }
 
     /// FND-556: a segment written the other way carries its current the other way, and
-    /// that is the same wire. Level and at 3°, with any part turned, the first segment
+    /// that is the same wire. Level, tilted and upright, with any part turned, the first segment
     /// (whose direction is the axis) and the feed among them.
     #[test]
     fn a_segment_written_backwards_does_not_change_the_correction() {
         let n = 21usize;
-        for tilt in [0.0f64, 3.0] {
+        for (tilt, height) in [
+            (0.0f64, 0.5),
+            (3.0, 0.5),
+            (60.0, 0.3 * LAM),
+            (90.0, 0.3 * LAM),
+        ] {
             let (dc, ds) = (tilt.to_radians().cos(), tilt.to_radians().sin());
             let step = 0.5 * LAM / n as f64;
             let at = |i: usize| (i as f64 - 10.0) * step;
             let mids: Vec<[f64; 3]> = (0..n)
-                .map(|i| [at(i) * dc, 0.0, 0.5 + at(i) * ds])
+                .map(|i| [at(i) * dc, 0.0, height + at(i) * ds])
                 .collect();
             let lens = vec![step; n];
             let curr: Vec<Complex64> = (0..n)
@@ -2006,7 +2012,7 @@ mod tests {
                     .expect("one straight wire")
             };
             let plain = dz(0..0);
-            assert!(plain.norm() > 1.0, "{tilt}°: nothing to compare: {plain}");
+            assert!(plain.norm() > 0.1, "{tilt}°: nothing to compare: {plain}");
             for turned in [0..1, 0..8, 8..13, 13..21, 0..21] {
                 let z = dz(turned.clone());
                 assert!(

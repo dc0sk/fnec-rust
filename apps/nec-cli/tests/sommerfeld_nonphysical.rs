@@ -309,6 +309,20 @@ fn a_correction_too_large_for_its_feed_warns_and_is_not_advised() {
             stdout(&m)
         );
     }
+    // A sweep says it once, and names its worst point, here the middle one.
+    let sweep = wire(6.016, 0.2, 73, 0, 15, "3 0 0 26 4", "");
+    let err = stderr(&fnec(
+        "np-unc-sweep.nec",
+        &["--ground-solver", "sommerfeld"],
+        &sweep,
+    ));
+    let w = uncertain_lines(&err);
+    assert!(
+        w.len() == 1
+            && w[0].contains("at 30.000000 MHz")
+            && w[0].contains("the worst of 3 solved points"),
+        "{err}"
+    );
     for (deck, advised) in [(&warned, false), (&half, true)] {
         let advice = low_ground_line(&stderr(&fnec("np-unc-adv.nec", &[], deck)));
         assert!(advice.contains(MPIE_REMEDY), "{advice}");

@@ -1010,8 +1010,8 @@ least 30 of its radii up: such wires were within 9 %, and the λ/2 dipole of the
 above, within 2 %, is one. Measured on straight single wires over soil and dry ground,
 against nec2c (under a wavelength) and fnec's MPIE (1 to 2.5 λ): each of 663 decks more
 than 10 % off is warned about. It says *may*: about one good deck in five under a
-wavelength gets it too, and most long ones. Over sea nec2c is no reference (FND-555),
-so the rule is not checked there. The errors it is about are large: a level 0.6 λ wire
+wavelength gets it too, and most long ones. Over sea nec2c is no reference (FND-555);
+there 170 decks were checked against the MPIE only, and its 4 bad ones are warned about. The errors it is about are large: a level 0.6 λ wire
 0.02 λ up, fed a fifth along, reads 2751 − j9425 Ω for nec2c's 1350 − j1030. A wire tilted
 by 15° or more was within about 10 % at every feed measured. A sweep says it once, with
 its worst point.
