@@ -3315,9 +3315,9 @@ pub struct ShortFreeEnd {
 }
 
 /// FND-505 (a stopgap, removed with the Hallén basis redesign): the free wire
-/// ends at which Hallén's pulse basis reads conductance low — a short piece at
-/// the tip beside a much longer segment. On λ/2 dipoles G came out 2.4–20 % low
-/// where nec2c and the MPIE stay within a few percent.
+/// ends at which Hallén's pulse basis is off — a short piece at the tip beside a much
+/// longer segment. On λ/2 dipoles G came out 2.4–20 % low where nec2c and the MPIE stay
+/// within a few percent; on shorter ones it comes out high (FND-552).
 ///
 /// `segs` must be the deck's own segments ([`build_deck_geometry`]), not the
 /// Hallén geometry: its free-end thirds are the refinement, not the deck's mesh.

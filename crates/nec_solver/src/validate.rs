@@ -1161,9 +1161,12 @@ pub fn free_end_feed_warnings(deck: &NecDeck, segs: &[Segment]) -> Vec<String> {
 
 /// FND-505 (a stopgap, removed with the Hallén basis redesign): one caveat per
 /// free wire end where a short piece at the tip sits beside a much longer
-/// segment. Hallén's pulse basis reads the conductance low there — on λ/2
-/// dipoles G is 2.4–20 % low, by more the shorter the end piece, where nec2c and
-/// the MPIE stay within a few percent.
+/// segment. Hallén's pulse basis is off there, and either way (FND-552): on dipoles
+/// against nec2c its conductance is up to 25 % high to 0.47 λ and up to 16 % low from
+/// 0.5 λ, with end pieces 10 and 30 times shorter. On 751 dipoles, masts and grounded Ls
+/// it solves within 5 % without the short pieces, it is at most 8, 16, 40 and 61 % off in
+/// admittance with pieces 10, 30, 100 and 300 times shorter; the linear basis, the remedy
+/// where the frontend has it and it solves the deck, at most 4.8 % at every length.
 ///
 /// Judged on the deck's own segments ([`crate::geometry::build_deck_geometry`]),
 /// not the Hallén geometry `segs` the other caveats see: the free-end thirds are
@@ -1175,33 +1178,42 @@ pub fn free_end_feed_warnings(deck: &NecDeck, segs: &[Segment]) -> Vec<String> {
 /// 0.1–10 mm radii). Hallén only: the caller gates it, as every caveat here.
 pub fn short_free_end_warnings(
     deck: &NecDeck,
+    hallen_segs: &[Segment],
     freq_hz: f64,
-    mpie_remedy: Option<&str>,
+    remedies: Remedies<'_>,
 ) -> Vec<String> {
     let Ok(segs) = crate::geometry::build_deck_geometry(deck) else {
         return Vec::new();
     };
-    let or_mpie = mpie_remedy
-        .filter(|_| mpie_compatible_deck(deck))
-        .map(|m| format!(", or {m}"))
-        .unwrap_or_default();
-    crate::geometry::short_free_ends(
+    let ends = crate::geometry::short_free_ends(
         &segs,
         crate::geometry::ground_joins_wire_ends(deck),
         C0 / freq_hz,
-    )
+    );
+    if ends.is_empty() {
+        return Vec::new();
+    }
+    let others: String = [
+        linear_where_it_solves(deck, hallen_segs, remedies.linear),
+        remedies.mpie.filter(|_| mpie_compatible_deck(deck)),
+    ]
     .into_iter()
-    .map(|e| {
-        let (end, long) = (&segs[e.end], &segs[e.seg]);
-        format!(
-            "at the free wire end at tag {} segment {}, the piece from the tip to tag {} \
-             segment {} is {:.1} times shorter than that segment; on such a mesh the Hallén \
-             solver's conductance reads low, by more the shorter the end piece (FND-505) — \
-             give the two comparable lengths{or_mpie}",
-            end.tag, end.tag_index, long.tag, long.tag_index, e.ratio
-        )
-    })
-    .collect()
+    .flatten()
+    .map(|r| format!(", or {r}"))
+    .collect();
+    ends.into_iter()
+        .map(|e| {
+            let (end, long) = (&segs[e.end], &segs[e.seg]);
+            format!(
+                "at the free wire end at tag {} segment {}, the piece from the tip to tag {} \
+             segment {} is {:.1} times shorter than that segment; on such a mesh the \
+             pulse basis can be off by several percent, and by tens of percent where the end \
+             piece is a hundred times shorter or more (FND-505) — give the two comparable \
+             lengths{others}",
+                end.tag, end.tag_index, long.tag, long.tag_index, e.ratio
+            )
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -1920,7 +1932,7 @@ pub fn hallen_geometry_caveats(
             freq_hz,
             remedies.mpie,
         ));
-        out.extend(short_free_end_warnings(deck, freq_hz, remedies.mpie));
+        out.extend(short_free_end_warnings(deck, segs, freq_hz, remedies));
         out.extend(split_run_warning(deck, segs, remedies.linear));
     }
     out.extend(unreferenced_graph_caveats(deck, segs, basis));
@@ -1928,6 +1940,16 @@ pub fn hallen_geometry_caveats(
         out.push(with_low_ground_remedies(w, deck, segs, freq_hz, remedies));
     }
     out
+}
+
+/// The linear basis as a pulse caveat's remedy, where the frontend offers it and it does not
+/// refuse the deck for something else.
+fn linear_where_it_solves<'a>(
+    deck: &NecDeck,
+    segs: &[Segment],
+    remedy: Option<&'a str>,
+) -> Option<&'a str> {
+    remedy.filter(|_| crate::hallen_session::linear_unimplemented(deck, segs).is_none())
 }
 
 /// A straight run one segment long, which the solve splits into three (FND-504), in the
@@ -1953,9 +1975,7 @@ fn split_run_warning(
         1 => String::new(),
         n => format!(" (the shortest of {n} such runs)"),
     };
-    // Not where the linear basis refuses the deck for something else.
-    let remedy = linear_remedy
-        .filter(|_| crate::hallen_session::linear_unimplemented(deck, segs).is_none())
+    let remedy = linear_where_it_solves(deck, segs, linear_remedy)
         .map(|r| format!("; {r}"))
         .unwrap_or_default();
     Some(format!(
@@ -2703,7 +2723,7 @@ pub fn hallen_geometry_caveats_swept(
     if let Some(f) =
         crate::frequency::highest_usable_hz(freqs_hz).filter(|_| basis == crate::HallenBasis::Pulse)
     {
-        out.extend(short_free_end_warnings(deck, f, remedies.mpie));
+        out.extend(short_free_end_warnings(deck, segs, f, remedies));
     }
     if basis == crate::HallenBasis::Pulse {
         out.extend(split_run_warning(deck, segs, remedies.linear));

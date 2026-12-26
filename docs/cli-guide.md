@@ -504,10 +504,11 @@ such a port equals a direct end feed's at every mesh. A passive port, whose
 network carries no feed, converges and is not caveated; nor is an `NT` with
 `Y12 = 0`, which couples nothing.
 
-A **short piece at a free wire end beside a much longer segment** reads the
-conductance low in the `pulse` basis (FND-505); the default does not, and prints no caveat: on λ/2 dipoles whose end segment was cut into
-a tip piece and the rest, G is 2.4–20 % low, by more the shorter the tip piece,
-where nec2c and `--solver mpie` stay within a few percent. Under `--hallen-basis pulse`
+A **short piece at a free wire end beside a much longer segment** puts the `pulse`
+basis off (FND-505); the default stays right, and prints no caveat. The error is
+up to 8 % of the admittance with a piece 10 times shorter, 16 % at 30, 40 % at 100 and
+61 % at 300 (dipoles, masts and grounded Ls). The conductance reads high on a dipole
+shorter than about 0.48 λ and low on a longer one. Under `--hallen-basis pulse`
 such a deck warns, once per free end, naming the end and the long
 segment. The rule reads the deck's own segments, walking in from the tip along
 the straight conductor (across `GW` cards joined end to end, to a bend or a
