@@ -676,12 +676,49 @@ fn near_field_grid_points(
     points
 }
 
-/// PH9-CHK-004: compute the near electric field for every `NE` card in the deck.
-///
-/// Each `NE` card defines an `NX×NY×NZ` grid of observation points (rectangular or
-/// spherical — see [`near_field_grid_points`]); the near field is the
-/// Hertzian-element sum over the solved segment currents
-/// (`nec_solver::near_e_field`), validated to match the far field at large range.
+/// The observation points of the deck's `NE` cards and of its `NH` cards, each card an
+/// `NX×NY×NZ` grid ([`near_field_grid_points`]).
+pub(super) fn near_field_points(
+    deck: &nec_model::deck::NecDeck,
+) -> (
+    Vec<nec_solver::NearFieldPoint>,
+    Vec<nec_solver::NearFieldPoint>,
+) {
+    let (mut electric, mut magnetic) = (Vec::new(), Vec::new());
+    for card in &deck.cards {
+        match card {
+            Card::Ne(c) => electric.extend(near_field_grid_points(
+                c.coord_type,
+                c.nx,
+                c.ny,
+                c.nz,
+                c.x0,
+                c.y0,
+                c.z0,
+                c.dx,
+                c.dy,
+                c.dz,
+            )),
+            Card::Nh(c) => magnetic.extend(near_field_grid_points(
+                c.coord_type,
+                c.nx,
+                c.ny,
+                c.nz,
+                c.x0,
+                c.y0,
+                c.z0,
+                c.dx,
+                c.dy,
+                c.dz,
+            )),
+            _ => {}
+        }
+    }
+    (electric, magnetic)
+}
+
+/// PH9-CHK-004: the near electric field at every `NE` card's points, the sum of the solved
+/// segment currents' fields (`nec_solver::near_e_field`).
 fn build_near_field_rows(
     deck: &nec_model::deck::NecDeck,
     segs: &[Segment],
@@ -689,22 +726,7 @@ fn build_near_field_rows(
     freq_hz: f64,
     ground: &GroundModel,
 ) -> Vec<nec_report::NearFieldRow> {
-    let mut points: Vec<nec_solver::NearFieldPoint> = Vec::new();
-    for card in &deck.cards {
-        let Card::Ne(ne) = card else { continue };
-        points.extend(near_field_grid_points(
-            ne.coord_type,
-            ne.nx,
-            ne.ny,
-            ne.nz,
-            ne.x0,
-            ne.y0,
-            ne.z0,
-            ne.dx,
-            ne.dy,
-            ne.dz,
-        ));
-    }
+    let points = near_field_points(deck).0;
     if points.is_empty() {
         return Vec::new();
     }
@@ -721,8 +743,8 @@ fn build_near_field_rows(
         .collect()
 }
 
-/// PH9-CHK-004: compute the near magnetic field for every `NH` card in the deck
-/// (the magnetic companion to [`build_near_field_rows`]).
+/// PH9-CHK-004: the near magnetic field at every `NH` card's points (the magnetic companion
+/// to [`build_near_field_rows`]).
 fn build_near_h_field_rows(
     deck: &nec_model::deck::NecDeck,
     segs: &[Segment],
@@ -730,22 +752,7 @@ fn build_near_h_field_rows(
     freq_hz: f64,
     ground: &GroundModel,
 ) -> Vec<nec_report::NearHFieldRow> {
-    let mut points: Vec<nec_solver::NearFieldPoint> = Vec::new();
-    for card in &deck.cards {
-        let Card::Nh(nh) = card else { continue };
-        points.extend(near_field_grid_points(
-            nh.coord_type,
-            nh.nx,
-            nh.ny,
-            nh.nz,
-            nh.x0,
-            nh.y0,
-            nh.z0,
-            nh.dx,
-            nh.dy,
-            nh.dz,
-        ));
-    }
+    let points = near_field_points(deck).1;
     if points.is_empty() {
         return Vec::new();
     }

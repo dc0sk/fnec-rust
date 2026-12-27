@@ -22,6 +22,23 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   and with it from its file dialogs. The CLI never contained it. The dialogs now use the
   system's own `libdbus-1`, and `zenity` where that is missing.
 
+### Fixed
+
+- **`NE` and `NH` are right close to a wire** (FND-558, #852). Within about two segment lengths
+  of a wire every earlier version printed fields that were far too large, or in places too
+  small, without a warning: 839 V/m at 5 cm from a 21-segment half-wave dipole at 1 V, where
+  nec2c reads 7.03. Each segment was summed as one point source at its middle, whose end
+  charges do not cancel against its neighbours'. It now carries a continuous current with the
+  exact field of one. On eight antennas the electric field from 2 cm to 10 m is within 1 to
+  4 % of nec2c on a nine times finer mesh at the median point. What stays uncertain is in the CLI
+  guide: nulls, wire tips, and beside sources, lumped loads and joints of unequal wires.
+  Impedances, currents, gains and patterns do not change.
+
+### Added
+
+- **A warning for `NE`/`NH` points inside a wire** (FND-558, #852): the field printed there is
+  the one at the wire's surface.
+
 ## [0.27.0] — 2026-12-26 — Linear by default
 
 ### Changed

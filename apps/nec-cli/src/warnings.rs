@@ -25,6 +25,23 @@ pub(super) fn warn_near_field_over_finite_ground(
     }
 }
 
+/// `NE`/`NH` points inside a wire, where the field printed is the surface's (FND-558).
+pub(super) fn warn_near_field_inside_wires(
+    deck: &nec_model::deck::NecDeck,
+    segs: &[nec_solver::Segment],
+) {
+    let (mut points, magnetic) = super::solve_session::near_field_points(deck);
+    points.extend(magnetic);
+    let inside = nec_solver::points_inside_wires(segs, &points);
+    if inside > 0 {
+        eprintln!(
+            "warning: {inside} of {} NE/NH points lie inside a wire (nearer its axis than its \
+             radius); the field printed there is the one at the wire's surface",
+            points.len()
+        );
+    }
+}
+
 // NT card support is implemented (PH8-CHK-004): NT cards are stamped in the solve
 // path via `nec_solver::build_deck_stamps`, which warns on malformed/unsupported
 // cards. The former blanket "deferred support" warning was removed.
