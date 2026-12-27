@@ -70,21 +70,21 @@ fn deck(wires: &str, n: u32) -> String {
     )
 }
 
-/// Refining from 21 to 63 segments must approach nec2c's converged value. No
-/// bound on the 21-segment distance: that is the Hallén solver's own offset
-/// (3.4 % for the dipole, 6.8 % for the coupled pair), gated by its own tests;
-/// what this card can break is the geometry, which the equivalences hold.
+/// At 21 and at 63 segments within 0.3 % of nec2c's value on 27 times the 21. (Refining
+/// had to approach its value on 9 times until FND-529: fnec is now nearer nec2c's limit
+/// than that was.)
 fn converges(wires: &str, reference: (f64, f64), what: &str) {
     let (z1, z3) = (solves(&deck(wires, 21)), solves(&deck(wires, 63)));
     let (e1, e3) = (dist(z1, reference), dist(z3, reference));
+    let near = 0.003 * reference.0.hypot(reference.1);
     assert!(
-        e3 < e1,
-        "{what}: refining moved away from nec2c: {z1:?} {z3:?} vs {reference:?}"
+        e1.max(e3) < near,
+        "{what}: not within 0.3 % of nec2c: {z1:?} {z3:?} vs {reference:?}"
     );
 }
 
 /// A half-wave dipole written in feet: nec2c reads `GS 0 0 .3048` as the metres
-/// deck, 79.042 + j45.909 Ω for both at 21 segments, 79.588 + j46.578 at 9×.
+/// deck, 79.042 + j45.909 Ω for both at 21 segments, 79.679 + j46.723 at 27×.
 /// The radius is scaled too: unscaled, 0.00328 m would be a different antenna.
 #[test]
 fn a_deck_in_feet_scaled_by_gs_is_the_metres_deck() {
@@ -97,14 +97,14 @@ fn a_deck_in_feet_scaled_by_gs_is_the_metres_deck() {
             "feet vs metres",
         );
     }
-    converges(feet, (79.588, 46.578), "feet");
+    converges(feet, (79.679, 46.723), "feet");
     // The radius is part of the scale: a deck scaled without it differs.
     let unscaled_radius = "GW 1 {n} 0 0 -5.282184 0 0 5.282184 .00328";
     assert!(dist(solves(&deck(feet, 21)), solves(&deck(unscaled_radius, 21))) > 1.0);
 }
 
 /// A wire after the card is not scaled: nec2c 21.821 + j62.867 at 21 segments
-/// (22.433 + j64.384 at 9×) for the driven 2.64 m half scaled to 5.28 m beside a
+/// (22.542 + j64.662 at 27×) for the driven 2.64 m half scaled to 5.28 m beside a
 /// parasite written in metres.
 #[test]
 fn gs_scales_only_the_segments_defined_before_it() {
@@ -115,7 +115,7 @@ fn gs_scales_only_the_segments_defined_before_it() {
         solves(&deck(by_hand, 21)),
         "GS between two wires",
     );
-    converges(scaled, (22.433, 64.384), "GS between two wires");
+    converges(scaled, (22.542, 64.662), "GS between two wires");
 }
 
 /// Two cards compound (nec2c: GS 2 then GS 1.5 is the ×3 deck, 78.942 + j45.277),

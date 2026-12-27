@@ -225,8 +225,9 @@ fn json_carries_every_feedpoint_of_a_two_source_deck() {
         );
     }
 
-    // nec2c, absolutely.
-    for (f, (tag, want_re, want_im)) in feeds.iter().zip([(1, 81.320, 210.13), (2, 61.129, 37.061)])
+    // nec2c, absolutely, on 27 times the segments: at 21 it reads 81.32 + j210.13 and
+    // 61.13 + j37.06 and is still moving here.
+    for (f, (tag, want_re, want_im)) in feeds.iter().zip([(1, 88.233, 215.87), (2, 61.853, 37.897)])
     {
         assert_eq!(f["tag"].as_i64(), Some(tag), "{f}");
         assert_eq!(f["seg"].as_i64(), Some(11), "{f}");
@@ -234,7 +235,7 @@ fn json_carries_every_feedpoint_of_a_two_source_deck() {
         let err = ((re - want_re).powi(2) + (im - want_im).powi(2)).sqrt();
         let mag = (want_re * want_re + want_im * want_im).sqrt();
         assert!(
-            err / mag < 0.035,
+            err / mag < 0.01,
             "tag {tag}: {re} + j{im} vs nec2c {want_re} + j{want_im} ({:.2} %)",
             100.0 * err / mag
         );

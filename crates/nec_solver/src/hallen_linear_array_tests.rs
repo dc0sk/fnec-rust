@@ -234,7 +234,7 @@ fn potential_by_quadrature(
         out.map(|o| o * dot(obs.dir, src.direction))
     };
     let mut out = vec![ZERO; p.segs.len()];
-    for (segs, exchanged, g) in path_tests::copies(&p.segs, gamma) {
+    for (segs, exchanged, g) in path_tests::copies(&path_tests::all_pieces(&p.sources), gamma) {
         let units: Vec<[Complex64; 3]> = segs.iter().map(unit).collect();
         for (o, col) in out.iter_mut().zip(&p.cols) {
             for &(q, w) in col {

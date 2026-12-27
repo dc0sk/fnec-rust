@@ -120,34 +120,33 @@ fn elimination_and_the_unweighted_normal_equations_agree() {
 }
 
 /// FND-518, FND-524: a thin dipole beside a wire of 5 cm radius whose pieces are made
-/// shorter, down to a quarter of the radius. The impedance settles, each step at most 0.6 of
-/// the last, and what the wire adds is within 0.6 Ω of an independent calculation's
+/// shorter, down to a quarter of the radius. The impedance is within 0.05 Ω of the finest
+/// mesh's on every one (0.17 Ω before FND-529, in steps halving each time), and what the wire adds is within 0.6 Ω of an independent calculation's
 /// −64.33 − j21.54 (Galerkin on exact tubes, 2583 pieces a wire). With the reduced kernel
 /// the steps shrank by a tenth only and it added −64.50 − j16.87 at 801; solved through the
 /// weighted normal equations it was 8.8 Ω off there, with a residual that passed.
 #[test]
 fn short_pieces_on_a_thick_wire_settle() {
-    let mut last: Option<(Complex64, f64)> = None;
+    let mut seen = Vec::new();
     for (pieces, re, im) in [
-        (101, 2.810_534_652, -56.151_986_983),
-        (201, 2.792_847_495, -56.060_710_505),
-        (401, 2.783_982_803, -56.014_276_995),
-        (801, 2.779_531_468, -55.990_781_896),
+        (101, 2.785_798_624, -55.662_019_990),
+        (201, 2.790_065_959, -55.684_671_552),
+        (401, 2.785_095_023, -55.658_564_021),
+        (801, 2.782_586_743, -55.645_325_418),
     ] {
         let (z, ratio) = beside_a_thick_wire(0.05, pieces).solved();
         println!("{pieces}: {z:.9}, pivot ratio {ratio:.1e}");
         let off = (z - Complex64::new(re, im)).norm();
         assert!(off < 1e-6, "{pieces}: {off:e} Ω from the value kept");
-        if let Some((before, step)) = last {
-            let now = (z - before).norm();
-            assert!(now < 0.6 * step, "{pieces}: a step of {now} Ω after {step}");
-            last = Some((z, now));
-        } else {
-            last = Some((z, f64::INFINITY));
-        }
+        seen.push(z);
+    }
+    let finest = seen[3];
+    for z in &seen {
+        let off = (z - finest).norm();
+        assert!(off < 0.05, "{z}: {off} Ω from the finest mesh");
     }
     let (alone, _) = Case::new("GW 1 41 0 0 -5 0 0 5 0.001\n", "", (1, 21)).solved();
-    let added = last.expect("four meshes").0 - alone;
+    let added = finest - alone;
     let off = (added - Complex64::new(-64.33, -21.54)).norm();
     assert!(off < 0.6, "the wire adds {added}, {off} Ω off");
 }

@@ -144,13 +144,15 @@ fn an_unjoined_ground_contact_is_refused_and_its_remedy_converges_to_nec2c() {
         assert!(e.contains("Set `GE 1`"), "{cards}: {e}");
     }
     let (r21, r63): ((f64, f64), (f64, f64)) = ((39.88, 23.11), (40.08, 23.21));
+    // At 567 segments; at 63 nec2c is itself 0.5 % from there (FND-529).
+    let finest = (40.249, 23.347);
     let z21 = solves(&monopole(0.0, 21, "GE 1\nGN 1"));
     let z63 = solves(&monopole(0.0, 63, "GE 1\nGN 1"));
     let scale = r63.0.hypot(r63.1);
     assert!(dist(z21, r21) < 0.03 * scale, "21: {z21:?} vs {r21:?}");
     assert!(dist(z63, r63) < 0.012 * scale, "63: {z63:?} vs {r63:?}");
     assert!(
-        dist(z63, r63) < dist(z21, r21),
+        dist(z63, finest) < dist(z21, finest),
         "refining moved away from nec2c"
     );
     // The message quotes fnec's own 21-segment answer; keep it true.

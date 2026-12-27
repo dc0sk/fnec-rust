@@ -35,7 +35,7 @@ id = "R1"
 spelling = "one GW of 21, EX 0 1 11"
 diag = { route = "plain", drive = "voltage" }
 pulse = { outcome = "agree", recorded_z = [78.75180352513135, 42.33237993081454] }
-linear = { outcome = "solve", pulse_gap = [2.5, 2.9], recorded_z = [79.17876329667924, 44.96863584597398] }
+linear = { outcome = "solve", pulse_gap = [3.0, 3.5], recorded_z = [79.27349001974686, 45.53074950502499] }
 
 [[route]]
 id = "R2"
@@ -371,4 +371,4 @@ ref = "twin"
 diag = { route = "plain" }
 twin_diag = { route = "plain" }
 pulse = { outcome = "agree", max_ohm = 1e-5, recorded_ohm = 1e-14 }
-linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, recorded_ohm = 1.6e-14, r1_gap = [82.8, 83.5], recorded_r1_gap = 83.1397 }
+linear = { outcome = "solve", ref = "twin", max_ohm = 1e-5, recorded_ohm = 1.6e-14, r1_gap = [83.4, 84.1], recorded_r1_gap = 83.7565 }

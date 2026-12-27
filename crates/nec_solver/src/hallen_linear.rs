@@ -180,10 +180,10 @@ pub(crate) fn row_at(
         .collect()
 }
 
-/// How many pieces the wires have, read from the list of what a row sums over: the pieces
-/// in deck order and, over a ground, their images in the same order, so each run of this
-/// many is one copy of the wires at one weight. Not the number of columns, which a graph
-/// with end currents has more of ([`GraphLinear`]).
+/// How many pieces a copy has, those drawn on the tips too, read from the list of what a
+/// row sums over: the pieces in deck order and, over a ground, their images in the same
+/// order, so each run of this many is one copy of the wires at one weight. Not the number
+/// of columns, which a graph with end currents has more of ([`GraphLinear`]).
 fn pieces_in(sources: &[CornerSource]) -> usize {
     sources.last().map_or(1, |s| s.col + 1)
 }
@@ -574,7 +574,15 @@ impl<'a> PathLinear<'a> {
             let origin = (path.s_mid[0] + path.s_mid[path.segs.len() - 1]) / 2.0;
             path.s_mid.iter_mut().for_each(|s| *s -= origin);
         }
-        let cols = hat_columns(segs, &paths);
+        let mut cols = hat_columns(segs, &paths);
+        let tips = paths.iter().flat_map(|p| {
+            let last = p.segs.len() - 1;
+            [
+                (p.segs[0], p.signs[0] < 0.0),
+                (p.segs[last], p.signs[last] > 0.0),
+            ]
+        });
+        let drawn = crate::tip_current::draw(segs, tips, &mut cols);
         let starts: Vec<Vec<usize>> = paths
             .iter()
             .map(|p| crate::hallen_session::section_starts(segs, p))
@@ -604,7 +612,7 @@ impl<'a> PathLinear<'a> {
         }
         let mut route = Self {
             segs: Cow::Borrowed(segs),
-            sources: crate::hallen_session::corner_sources(segs, ground, freq_hz),
+            sources: crate::hallen_session::sources_with_tips(segs, &drawn, ground, freq_hz),
             k,
             paths: Vec::new(),
             cols,
@@ -619,6 +627,12 @@ impl<'a> PathLinear<'a> {
         }
         route.paths = paths;
         Ok(route)
+    }
+
+    /// The columns, and the pieces their entries number.
+    #[cfg(test)]
+    pub(crate) fn columns(&self) -> (&[HatColumn], &[CornerSource]) {
+        (&self.cols, &self.sources)
     }
 
     /// [`LinearRoute::into_owned`].
@@ -1275,6 +1289,10 @@ mod ground_tests;
 #[cfg(test)]
 #[path = "hallen_linear_path_tests.rs"]
 mod path_tests;
+
+#[cfg(test)]
+#[path = "hallen_linear_tip_tests.rs"]
+mod tip_tests;
 
 #[cfg(test)]
 #[path = "hallen_linear_wave_tests.rs"]

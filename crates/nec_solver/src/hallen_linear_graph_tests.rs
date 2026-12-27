@@ -728,24 +728,24 @@ fn the_shipped_path_solve_and_the_graph_route_agree() {
 }
 
 /// The junctions', loops' and radius steps' Z, kept at full precision. They were the trial's
-/// of PR 9f until FND-524's kernel moved them.
+/// of PR 9f until FND-524's kernel and FND-529's current at the tips moved them.
 #[test]
 fn the_product_gives_the_impedances_kept() {
     let want = [
-        (dj_a(), 1, 46.604_136_605_210_584, 24.125_101_293_909_193),
-        (dj_a(), 3, 46.850_381_283_149_95, 24.425_204_667_576_86),
-        (dj_b(), 1, 71.582_303_238_723_68, 35.981_503_133_610_56),
-        (dj_b(), 3, 72.029_164_813_937_03, 36.435_468_037_912_266),
-        (dj_p(), 1, 37.235_591_041_848_74, 17.662_070_178_563_557),
-        (dj_p(), 3, 37.427_837_100_862_49, 17.917_636_710_228_233),
-        (dj_q(), 1, 56.624_851_851_206_15, 26.604_524_170_579_687),
-        (dj_q(), 3, 56.961_119_684_510_56, 26.993_915_233_312_304),
-        (dj_n(), 1, 70.250_433_069_455_85, -49.010_049_017_036_65),
-        (dj_n(), 3, 70.517_751_349_820_47, -48.658_705_684_329_924),
-        (dj_x(), 1, 48.899_796_586_985_12, -45.390_271_440_744_61),
-        (dj_x(), 3, 48.385_253_505_568_436, -45.157_513_093_065_894),
-        (ds(), 1, 78.087_093_374_430_18, 26.343_213_697_982_24),
-        (ds(), 3, 78.315_370_046_622_46, 26.637_813_010_522_93),
+        (dj_a(), 1, 46.677_042_244_576_1, 24.700_293_156_342_32),
+        (dj_a(), 3, 46.891_552_998_813_545, 24.750_557_235_020_92),
+        (dj_b(), 1, 71.687_670_415_700_04, 36.849_247_534_800_995),
+        (dj_b(), 3, 72.088_933_733_915_16, 36.926_650_615_527_926),
+        (dj_p(), 1, 37.292_745_739_960_125, 18.170_044_515_988_064),
+        (dj_p(), 3, 37.460_101_451_782_58, 18.204_952_442_082_394),
+        (dj_q(), 1, 56.695_697_239_356_42, 27.366_891_568_281_684),
+        (dj_q(), 3, 57.001_241_087_385_6, 27.425_387_802_008_25),
+        (dj_n(), 1, 70.282_300_478_960_38, -48.052_393_607_880_83),
+        (dj_n(), 3, 70.536_130_615_927_76, -48.115_975_468_264_36),
+        (dj_x(), 1, 47.353_678_473_290_564, -44.390_302_632_967_156),
+        (dj_x(), 3, 47.514_905_563_082_69, -44.582_848_997_413_876),
+        (ds(), 1, 78.204_072_294_671_5, 26.981_110_669_795_488),
+        (ds(), 3, 78.381_815_307_163_14, 26.998_408_913_765_14),
         (dq_r(), 1, 67.508_964_425_809_85, -35.887_277_610_016_45),
         (dq_r(), 3, 67.699_337_767_354_7, -36.357_462_574_315_925),
         (dq(), 1, 109.063_397_691_293_18, -145.547_353_231_528_6),
@@ -935,7 +935,7 @@ fn over_piece(
 /// transverse term at `targets` with the last one's sine, all against quadrature. The
 /// worst error, of the largest entry of its row; `[elements, transverse term]`.
 fn g6_section(
-    segs: &[Segment],
+    sources: &[crate::hallen_session::CornerSource],
     cols: &[HatColumn],
     frame: &SectionFrame,
     own: &[usize],
@@ -943,7 +943,7 @@ fn g6_section(
     targets: &[(f64, f64)],
 ) -> [f64; 2] {
     let k = k0();
-    let sources = crate::hallen_session::corner_sources(segs, &GroundModel::FreeSpace, F);
+    let segs = &super::super::path_tests::all_pieces(sources);
     let mut worst = [0.0_f64; 2];
     let mut judge = |slot: usize, got: &[Complex64], want: &[Complex64]| {
         let size = largest(want);
@@ -971,9 +971,9 @@ fn g6_section(
                     .map(|v| v * c)
             })
             .collect();
-        judge(0, &row_at(obs, &sources, cols, k), &gather(&units));
+        judge(0, &row_at(obs, sources, cols, k), &gather(&units));
     }
-    let Some((rows, sine)) = section_corner(&sources, cols, frame, own, k, targets) else {
+    let Some((rows, sine)) = section_corner(sources, cols, frame, own, k, targets) else {
         return worst;
     };
     for (i, (&(reach, radius), row)) in targets.iter().zip(&rows).enumerate() {
@@ -988,7 +988,7 @@ fn g6_section(
                 let c = dot(frame.tan, s.direction);
                 // At every end of every piece: they cancel where a wire runs straight on.
                 let mut f = crate::ring::reference::end_terms(at, s, radius, k);
-                if !own.contains(&p) && c.abs() < 1.0 - 1e-9 {
+                if !own.contains(&sources[p].piece) && c.abs() < 1.0 - 1e-9 {
                     let across = [0, 1, 2].map(|i| s.direction[i] - c * frame.tan[i]);
                     let more = over_piece(at, s, radius, |d, _, kernel| {
                         kernel.slope(d, s.direction, across, k)
@@ -1033,7 +1033,7 @@ fn g6_the_elements_at_the_nodes_are_the_integrals() {
                 }
                 few.push(far);
                 let nodes = [false, true].map(|e| r.end_site((x, e)).obs);
-                let got = g6_section(g.segs, &r.cols, &ends.frame, &path.segs, &nodes, &few);
+                let got = g6_section(&r.sources, &r.cols, &ends.frame, &path.segs, &nodes, &few);
                 (0..2).for_each(|i| worst[i] = worst[i].max(got[i]));
             }
             for (i, what) in ["elements", "transverse"].iter().enumerate() {

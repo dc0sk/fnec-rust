@@ -238,6 +238,13 @@ pub(super) fn copies(
     out
 }
 
+/// The pieces the columns' entries number: the wires', then those drawn on their tips
+/// ([`crate::tip_current`]), without an image.
+pub(super) fn all_pieces(sources: &[CornerSource]) -> Vec<Segment> {
+    let real = sources.iter().filter(|s| !s.image);
+    real.map(|s| s.seg.clone()).collect()
+}
+
 /// A piece's `[start, midpoint, end]` weights on a copy of it.
 pub(super) fn weights_on(w: [f64; 3], exchanged: bool) -> [f64; 3] {
     if exchanged {
@@ -260,7 +267,7 @@ pub(super) fn transverse_by_quadrature(
     reach: f64,
     radius: f64,
 ) -> [Vec<Complex64>; 2] {
-    let copies = copies(&p.segs, gamma);
+    let copies = copies(&all_pieces(&p.sources), gamma);
     // From both ends inwards: at a bend the next section's pieces peak too.
     let mut cuts = vec![0.0, reach];
     // From far inside the radius: the integrand grows as a logarithm toward a bend.
@@ -368,7 +375,7 @@ fn a_vanishing_bend_is_the_straight_wire() {
         let (l0, p0) = (lin(0.0, false), pulse(0.0));
         if feed == (1, 11) {
             // Known pass: two collinear cards are R1, the route table's recorded value.
-            let r1 = Complex64::new(79.176_918_573_576_32, 44.958_659_323_251_19);
+            let r1 = Complex64::new(79.273_490_019_746_86, 45.530_749_505_024_99);
             println!("theta = 0 against R1: {:.2e} Ω", (l0 - r1).norm());
             assert!((l0 - r1).norm() < 1e-5, "{l0} against R1's {r1}");
         }
@@ -470,8 +477,9 @@ fn t1_a_curved_paths_sections_meet_their_nodes_and_leave_themselves_out() {
             .cols
             .iter()
             .map(|c| {
-                let x = p.section_of[c[0].0];
-                c.iter().all(|e| p.section_of[e.0] == x).then_some(x)
+                let section = |e: &(usize, [f64; 3])| p.section_of[p.sources[e.0].piece];
+                let x = section(&c[0]);
+                c.iter().all(|e| section(e) == x).then_some(x)
             })
             .collect();
         for &(m, j, _) in p.corner() {
