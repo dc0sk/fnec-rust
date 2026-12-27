@@ -1285,6 +1285,10 @@ mod ground_tests;
 mod path_tests;
 
 #[cfg(test)]
+#[path = "hallen_linear_tip_tests.rs"]
+mod tip_tests;
+
+#[cfg(test)]
 #[path = "hallen_linear_wave_tests.rs"]
 mod wave_tests;
 

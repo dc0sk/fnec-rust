@@ -71,7 +71,7 @@ const FIRST: f64 = 0.125;
 /// `u` at `d` radii from the end. Its logarithm is linear in `ln d` between the table's
 /// values, which is right to 0.2 %; below them it goes as the root of `d`, and beyond them,
 /// 131072 radii out, as between the last two.
-fn current(d: f64) -> f64 {
+pub(crate) fn current(d: f64) -> f64 {
     if d <= FIRST {
         return CURRENT[0] * (d / FIRST).sqrt();
     }
