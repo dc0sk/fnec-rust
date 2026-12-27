@@ -496,13 +496,15 @@ fn a_doubly_fed_single_feed_still_takes_the_sommerfeld_correction() {
              FR 0 1 0 0 14.2 0\nEN\n"
         )
     };
-    let args = ["--ground-solver", "sommerfeld"];
-    let two = run_file("somm_two", &deck(TWO), &args);
-    let one = run_file("somm_one", &deck(HALF), &args);
-    let (tr, or) = (ok("somm_two", &two), ok("somm_one", &one));
-    common::assert_diag_field(&stderr(&one), "gsolver", "sommerfeld-applied");
-    common::assert_diag_field(&stderr(&two), "gsolver", "sommerfeld-applied");
-    assert_eq!(section(&tr, "FEEDPOINTS", 1), section(&or, "FEEDPOINTS", 1));
+    for basis in ["pulse", "linear"] {
+        let args = ["--ground-solver", "sommerfeld", "--hallen-basis", basis];
+        let two = run_file("somm_two", &deck(TWO), &args);
+        let one = run_file("somm_one", &deck(HALF), &args);
+        let (tr, or) = (ok("somm_two", &two), ok("somm_one", &one));
+        common::assert_diag_field(&stderr(&one), "gsolver", "sommerfeld-applied");
+        common::assert_diag_field(&stderr(&two), "gsolver", "sommerfeld-applied");
+        assert_eq!(section(&tr, "FEEDPOINTS", 1), section(&or, "FEEDPOINTS", 1));
+    }
 }
 
 /// T11: negative controls — the owner does not over-apply to current sources or

@@ -1103,6 +1103,12 @@ impl SommerfeldOutcome {
         a == b || (a.is_some_and(Self::label_is_applied) && b.is_some_and(Self::label_is_applied))
     }
 
+    /// Whether the surface wave was part of the solve (FND-526), and with it of the
+    /// currents, the power and the pattern.
+    pub(crate) fn in_the_solve(self) -> bool {
+        matches!(self, Self::Solved(_))
+    }
+
     /// The `diag:` line's `gsolver` value for a requested correction, or `None`
     /// where none was requested: the one spelling the `diag:` line, `fnec
     /// converge`'s comparison across meshes (FND-481) and the `--output-format
@@ -1371,8 +1377,7 @@ pub(crate) fn sommerfeld_decline_warning_in(
 ) -> Option<String> {
     match outcome {
         SommerfeldOutcome::DeclinedReceive => Some(
-            "--ground-solver sommerfeld corrects a feedpoint impedance, and a \
-             plane-wave receive solve has none; the induced currents use the \
+            "--ground-solver sommerfeld does not cover a plane-wave receive solve; the induced currents use the \
              reflection-coefficient ground model (rcm) — the matrix's normal-incidence \
              image and the wave's own Fresnel reflection (FND-170)"
                 .to_string(),
@@ -1398,8 +1403,8 @@ pub(crate) fn sommerfeld_decline_warning_in(
              {length:.4} m long {height:.4} m above ground, {:.1}× its height, and the \
              surface wave is unresolved where a segment is longer than {limit}× its \
              height (FND-325); the reported feedpoint impedance is the unchanged \
-             reflection-coefficient (rcm) result. Re-run with `--solver mpie`, which puts \
-             the surface wave into the solve itself",
+             reflection-coefficient (rcm) result. Use more segments, or re-run with \
+             `--solver mpie`, which puts the surface wave into the solve itself",
             length / height
         )),
         SommerfeldOutcome::DeclinedNonPhysical {

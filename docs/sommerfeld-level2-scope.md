@@ -15,6 +15,10 @@ the Leeson study — confirms the remaining work is **implementable and validata
 [`ph9-chk-006-sommerfeld-ground.md`](ph9-chk-006-sommerfeld-ground.md); this is the
 scoping layer on top of it.
 
+> **2026-12-27 (FND-526):** in the default (linear) Hallén basis `--ground-solver sommerfeld`
+> now has the surface wave in the solve, currents and patterns included, on straight and bent
+> wires. What this note says of the Hallén path describes the pulse basis's correction.
+
 ## What fnec already does (verified)
 
 - **`--ground-solver sommerfeld` (Hallén path, "Level 1")** — corrects the
@@ -180,7 +184,7 @@ dominates the run, *and* a DCIM that holds within ~1 % of the exact kernel.
 BL-IMPR-015 is closed on these numbers. The regime is now a standing gate: the parity
 sweep's `R-lowground` relation pins both solvers against nec2c GN 2 at 0.025, 0.05
 and 0.1 λ and on the inverted-V, at two meshes, and fails if a gap stops shrinking
-with the mesh or exceeds its cap (MPIE 3 %, Hallén 12 %).
+with the mesh or exceeds its cap (MPIE 3 %, Hallén 1 %, the pulse basis's correction 12 %, against nec2c on a refined mesh).
 
 ## References
 

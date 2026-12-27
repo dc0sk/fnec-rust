@@ -92,7 +92,9 @@ fn impedance_and_gain_over_real_ground_are_nec2cs() {
         assert!(off < 2e-3, "{name}: {f:?} for {z:?}");
         // The current printed is the current of that impedance.
         let i2 = f[4] * f[4] + f[5] * f[5];
-        assert!((f[4] / i2 - f[6]).abs() < 0.02 * f[6], "{name}: {f:?}");
+        let vi = (f[4] / i2, -f[5] / i2);
+        let off = (vi.0 - f[6]).hypot(vi.1 - f[7]) / f[6].hypot(f[7]);
+        assert!(off < 1e-3, "{name}: {f:?}");
         for (row, want) in rows(&out, "RADIATION_PATTERN", 3).iter().zip(gains) {
             assert!((row[2] - want).abs() < 0.02, "{name}: {row:?} for {want}");
         }
@@ -148,7 +150,7 @@ fn an_unconfirmed_result_is_warned_about_and_not_advised() {
     }
 }
 
-/// A current source gives the voltage source's impedance, and power goes with it.
+/// A current source gives the voltage source's impedance.
 #[test]
 fn a_current_source_reads_the_same_antenna() {
     let deck = level(0.3, 0.001, 41, SOIL);

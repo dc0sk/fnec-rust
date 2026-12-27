@@ -53,6 +53,8 @@ bindings/fnec_py/tests/test_smoke.py  # decks DIPOLE_14MHZ, SWEEP_3FREQ, TWO_PAR
 # Tests of the default basis or of both, without the guard: allowed while every registration of
 # the gate has its result (the checker refuses the kind otherwise).
 apps/nec-cli/tests/sommerfeld_ground_cli.rs  # unguarded: low wires over real ground, in the pulse basis but for one receiving wire; every registration has its result
+apps/nec-cli/tests/current_source_ground_anchor.rs  # unguarded: one corpus dipole near the ground, driven by a current; every registration has its result
+apps/nec-cli/tests/two_sources_one_segment_nec2c.rs  # unguarded: one feed written as two cards over real ground, in both bases; every registration has its result
 apps/nec-cli/tests/sommerfeld_nonphysical.rs  # no-solve: names the flag to choose `pulse`
 apps/nec-cli/tests/sommerfeld_resolution_bound.rs  # unguarded: single low wires over real ground, one pinned in each basis and one written backwards; every registration has its result
 apps/nec-cli/tests/bend_feed_adjacent.rs  # unguarded: two half waves meeting at a vanishing or a real bend, fed or loaded beside it

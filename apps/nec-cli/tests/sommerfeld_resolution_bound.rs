@@ -118,7 +118,7 @@ fn assert_declines(label: &str, deck: &str) {
         .find(|l| l.contains(DECLINED_RESOLUTION))
         .unwrap();
     assert!(
-        decline.contains("Re-run with `--solver mpie`") && decline.contains("FND-325"),
+        decline.contains("re-run with `--solver mpie`") && decline.contains("FND-325"),
         "{label}: the decline must name the MPIE: {decline}"
     );
     assert!(

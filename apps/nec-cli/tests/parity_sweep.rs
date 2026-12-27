@@ -1447,7 +1447,11 @@ fn cells() -> Vec<Cell> {
     // 41. The inverted-V gates against converged nec2c
     // (`CONVERGED_LOW_REFS`): Hallén 0.06 and 0.08 %, MPIE 3.7 -> 2.0 % (FND-270). This is why the DCIM port (BL-IMPR-015) was not
     // built: it was 7 % from the exact kernel the MPIE already uses.
-    for (stem, cap) in [("mpie", 0.03), ("hallen-sommerfeld", 0.03)] {
+    for (stem, cap) in [
+        ("mpie", 0.03),
+        ("hallen-sommerfeld", 0.01),
+        ("pulse-sommerfeld", 0.12),
+    ] {
         let lows = low_ground_decks();
         let names: Vec<String> = lows
             .iter()
@@ -1471,6 +1475,15 @@ fn cells() -> Vec<Cell> {
                 Box::new(move || {
                     let args: &[&str] = if stem == "mpie" {
                         &["--solver", "mpie", "--exec", "cpu"]
+                    } else if stem == "pulse-sommerfeld" {
+                        &[
+                            "--ground-solver",
+                            "sommerfeld",
+                            "--hallen-basis",
+                            "pulse",
+                            "--exec",
+                            "cpu",
+                        ]
                     } else {
                         &["--ground-solver", "sommerfeld", "--exec", "cpu"]
                     };
@@ -1962,16 +1975,22 @@ fn parity_sweep() {
 /// The `low/*` decks whose R-lowground cells gate against nec2c's CONVERGED value, and
 /// the multiple of the deck's mesh it is taken at (rows `id@Sx` in `parity_nec2c.txt`).
 ///
-/// The inverted-V is fed beside its apex. Hallén's Sommerfeld correction declines a
-/// bent wire, so Hallén's limit sits 5.5 % from nec2c's by design, and a same-mesh gap
-/// is that offset plus the difference of the two codes' discretisation errors. Once
-/// FND-270 halved Hallén's error there to nec2c's own, that difference changed sign
-/// between the meshes and the same-mesh gap stopped shrinking (5.64 → 5.72 %), while
-/// against converged nec2c it shrinks at both meshes (6.90 → 6.46 %; 8.85 → 7.46
-/// before the fix). The 41 deck stops at 9×: at 27× its segments are 6.8 radii, under
-/// the thin-wire limit (FND-267). The straight decks keep same-mesh references
-/// (FND-232): their limits nearly coincide with nec2c's.
-const CONVERGED_LOW_REFS: &[(&str, u32)] = &[("low/inverted-v/21", 27), ("low/inverted-v/41", 9)];
+/// Every low deck is read against nec2c on a refined mesh: on the same mesh nec2c is itself
+/// about 1 % from its converged value, several times the error of a solve with the surface
+/// wave in it (FND-526). At 9× the 21-segment series has 0.4 % left to go. The 41 decks
+/// stop there: at 27× the inverted-V's segments are 6.8 radii, under the thin-wire limit (FND-267).
+const CONVERGED_LOW_REFS: &[(&str, u32)] = &[
+    ("low/dipole-0.025/21", 27),
+    ("low/dipole-0.05/21", 27),
+    ("low/dipole-0.1/21", 27),
+    ("low/vertical/21", 27),
+    ("low/inverted-v/21", 27),
+    ("low/dipole-0.025/41", 9),
+    ("low/dipole-0.05/41", 9),
+    ("low/dipole-0.1/41", 9),
+    ("low/vertical/41", 9),
+    ("low/inverted-v/41", 9),
+];
 
 /// The multiple of a placement's mesh its R-reference golden is taken at (rows
 /// `id@9x` in `parity_nec2c.txt`).

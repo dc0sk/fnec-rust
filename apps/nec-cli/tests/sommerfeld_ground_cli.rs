@@ -105,6 +105,8 @@ const LOW_BENT: &str = "GW 1 10 -3.732 0 1.056 0 0 4.788 0.001\nGW 2 10 0 0 4.78
 
 /// The correction after the solve, which is the pulse basis's (FND-526).
 const CORRECTED: [&str; 4] = ["--ground-solver", "sommerfeld", "--hallen-basis", "pulse"];
+/// The solve with the surface wave in it.
+const SOLVED: [&str; 4] = ["--ground-solver", "sommerfeld", "--hallen-basis", "linear"];
 const RCM: [&str; 4] = ["--ground-solver", "rcm", "--hallen-basis", "pulse"];
 
 const MISSING_SURFACE_WAVE: &str = "does not model the Sommerfeld surface wave";
@@ -123,11 +125,13 @@ fn low_ground_warning_is_silent_once_sommerfeld_applies() {
         with_rcm.contains(MISSING_SURFACE_WAVE),
         "rcm over a low finite ground must still warn:\n{with_rcm}"
     );
-    let with_somm = stderr_of(&["--ground-solver", "sommerfeld"], LOW_STRAIGHT);
-    assert!(
-        !with_somm.contains(MISSING_SURFACE_WAVE),
-        "the surface wave WAS modelled here; the warning must not claim otherwise:\n{with_somm}"
-    );
+    for args in [CORRECTED, SOLVED] {
+        let with_somm = stderr_of(&args, LOW_STRAIGHT);
+        assert!(
+            !with_somm.contains(MISSING_SURFACE_WAVE),
+            "the surface wave WAS modelled here; the warning must not claim otherwise:\n{with_somm}"
+        );
+    }
 }
 
 /// `--ground-solver sommerfeld` covers straight wires only and used to decline
@@ -160,14 +164,13 @@ fn declined_sommerfeld_geometry_is_reported_not_silent() {
 }
 
 /// A plane-wave receive deck over finite ground with `--ground-solver sommerfeld`:
-/// the correction is a feedpoint-impedance delta and a receive solve has no
-/// feedpoint, so it cannot apply — and since plane waves over finite ground solve
+/// neither the correction nor the solve with the surface wave covers one, and since plane waves over finite ground solve
 /// (FND-170), that decline must be said, not passed over as "not requested".
 #[test]
 fn a_receive_deck_says_the_sommerfeld_correction_does_not_apply() {
     const RECEIVE: &str = "GW 1 21 -5 0 5 5 0 5 0.001\nGE 1\nGN 2 0 0 0 13 0.005\n\
                            EX 1 1 1 0 45 0 0\nFR 0 1 0 0 14.2 0.0\nEN\n";
-    const RECEIVE_DECLINED: &str = "a plane-wave receive solve has none";
+    const RECEIVE_DECLINED: &str = "does not cover a plane-wave receive solve";
     let somm = stderr_of(&["--ground-solver", "sommerfeld"], RECEIVE);
     assert!(somm.contains(RECEIVE_DECLINED), "{somm}");
     assert!(
@@ -246,17 +249,19 @@ fn a_collinear_pair_with_one_feed_is_still_corrected() {
     let deck = format!(
         "GW 1 21 -10.5 0 2 -0.5 0 2 .001\nGW 2 21 0.5 0 2 10.5 0 2 .001\n{LOW_GN2}EX 0 1 11 0 1 0\nEN\n"
     );
-    let rcm = feedpoint_zs(&["--ground-solver", "rcm"], &deck);
-    let somm = feedpoint_zs(&["--ground-solver", "sommerfeld"], &deck);
-    assert!(
-        (somm[0].0 - rcm[0].0).abs() > 5.0,
-        "the collinear pair was not corrected: {somm:?} vs rcm {rcm:?}"
-    );
-    let err = stderr_of(&["--ground-solver", "sommerfeld"], &deck);
-    assert!(
-        !err.contains(DECLINED),
-        "declined a collinear one-port deck:\n{err}"
-    );
+    let rcm = feedpoint_zs(&RCM, &deck);
+    for args in [CORRECTED, SOLVED] {
+        let somm = feedpoint_zs(&args, &deck);
+        assert!(
+            (somm[0].0 - rcm[0].0).abs() > 5.0,
+            "the collinear pair was not corrected: {somm:?} vs rcm {rcm:?}"
+        );
+        let err = stderr_of(&args, &deck);
+        assert!(
+            !err.contains(DECLINED),
+            "declined a collinear one-port deck:\n{err}"
+        );
+    }
 }
 
 /// A 5 m vertical wire, its centre 3 m up, 21 segments, at 29.9 MHz over `ground`.
@@ -266,11 +271,10 @@ fn upright_deck(ground: &str) -> String {
     )
 }
 
-/// `Z(GN 2 0 0 0 13 σ) − Z(GN 1)` of [`upright_deck`] on the correction path.
-fn upright_offset_from_perfect(sigma: &str) -> (f64, f64) {
-    let args = ["--ground-solver", "sommerfeld"];
-    let pec = feedpoint_zs(&args, &upright_deck("GN 1"))[0];
-    let z = feedpoint_zs(&args, &upright_deck(&format!("GN 2 0 0 0 13 {sigma}")))[0];
+/// `Z(GN 2 0 0 0 13 σ) − Z(GN 1)` of [`upright_deck`].
+fn upright_offset_from_perfect(args: &[&str], sigma: &str) -> (f64, f64) {
+    let pec = feedpoint_zs(args, &upright_deck("GN 1"))[0];
+    let z = feedpoint_zs(args, &upright_deck(&format!("GN 2 0 0 0 13 {sigma}")))[0];
     (z.0 - pec.0, z.1 - pec.1)
 }
 
@@ -280,8 +284,10 @@ fn upright_offset_from_perfect(sigma: &str) -> (f64, f64) {
 /// that no σ removed; graded, −0.0002 − j0.0003.
 #[test]
 fn a_vertical_wire_over_a_near_perfect_ground_reads_the_perfect_ones_impedance() {
-    let (dr, dx) = upright_offset_from_perfect("1e7");
-    assert!(dr.hypot(dx) < 0.02, "Z − Z(GN 1) = {dr:.4} {dx:+.4}j");
+    for args in [CORRECTED, SOLVED] {
+        let (dr, dx) = upright_offset_from_perfect(&args, "1e7");
+        assert!(dr.hypot(dx) < 0.02, "Z − Z(GN 1) = {dr:.4} {dx:+.4}j");
+    }
 }
 
 /// FND-366, the transition (σ = 5 … 1e3 at 29.9 MHz), where the grazing width
@@ -297,14 +303,16 @@ fn the_vertical_correction_through_the_transition_holds_its_converged_values() {
         ("1e3", (-0.0196, -0.0247), 0.002),
         ("5", (-0.2796, -0.3469), 0.003),
     ] {
-        let got = upright_offset_from_perfect(sigma);
-        let err = (got.0 - want.0).hypot(got.1 - want.1);
-        assert!(
-            err < tol,
-            "σ {sigma}: Z − Z(GN 1) = {:.4} {:+.4}j against {want:?} (off {err:.4})",
-            got.0,
-            got.1
-        );
+        for args in [CORRECTED, SOLVED] {
+            let got = upright_offset_from_perfect(&args, sigma);
+            let err = (got.0 - want.0).hypot(got.1 - want.1);
+            assert!(
+                err < tol,
+                "σ {sigma}: Z − Z(GN 1) = {:.4} {:+.4}j against {want:?} (off {err:.4})",
+                got.0,
+                got.1
+            );
+        }
     }
 }
 
@@ -334,12 +342,18 @@ fn run_fnec(args: &[&str], deck: &str) -> std::process::Output {
 /// other public entry point. σ = 1e100 is the finite control.
 #[test]
 fn a_non_finite_sommerfeld_correction_is_refused_on_every_route() {
+    // 95.069605 + j33.340136 in the pulse basis; 95.741109 + j36.136648 in the linear one
+    // until FND-529's current at a wire's tip.
+    refused_past_f64(CORRECTED, (95.069597, 33.340134));
+    refused_past_f64(SOLVED, (95.920937, 36.888796));
+}
+
+fn refused_past_f64(somm: [&str; 4], want: (f64, f64)) {
     let one = "FR 0 1 0 0 29.9 0";
     let horizontal = "CE\nGW 1 21 -2.5 0 3 2.5 0 3 0.001\nGE 1\nGN 2 0 0 0 13 1e300\n\
                       EX 0 1 11 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n";
     let vertical = vertical_over("1e300", one);
     let sweep = vertical_over("1e300", "FR 0 3 0 0 29.9 0.1");
-    let somm = ["--ground-solver", "sommerfeld"];
     let cases: [(&str, Vec<&str>, &str); 6] = [
         ("vertical", somm.to_vec(), &vertical),
         ("horizontal", somm.to_vec(), horizontal),
@@ -405,9 +419,7 @@ fn a_non_finite_sommerfeld_correction_is_refused_on_every_route() {
         })
         .expect("the feedpoint row");
     assert!(
-        // 95.069605 + j33.340136 until the linear basis became the default (FND-504),
-        // 95.741109 + j36.136648 until FND-529's current at a wire's tip.
-        (z[0] - 95.920937).abs() < 1e-5 && (z[1] - 36.888796).abs() < 1e-5,
+        (z[0] - want.0).abs() < 1e-5 && (z[1] - want.1).abs() < 1e-5,
         "{z:?}"
     );
 }
@@ -500,12 +512,13 @@ fn the_perfect_ground_floor_of_the_correction_stays_bounded() {
     let vertical = vertical_over("1e30", one);
     let horizontal = "CE\nGW 1 21 -2.5 0 3 2.5 0 3 0.001\nGE 1\nGN 2 0 0 0 13 1e30\n\
                       EX 0 1 11 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n";
-    for (name, deck) in [("vertical", vertical.as_str()), ("horizontal", horizontal)] {
-        let somm = run_fnec(&["--ground-solver", "sommerfeld"], deck);
+    let decks = [("vertical", vertical.as_str()), ("horizontal", horizontal)];
+    for ((name, deck), args) in decks.iter().flat_map(|d| [(d, CORRECTED), (d, SOLVED)]) {
+        let somm = run_fnec(&args, deck);
         let somm_err = String::from_utf8_lossy(&somm.stderr);
         assert!(somm.status.success(), "{name}: {somm_err}");
         common::assert_diag_field(&somm_err, "gsolver", "sommerfeld-applied");
-        let rcm = run_fnec(&[], deck);
+        let rcm = run_fnec(&args[2..], deck);
         assert!(
             rcm.status.success(),
             "{name}: {}",

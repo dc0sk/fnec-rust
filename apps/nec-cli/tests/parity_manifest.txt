@@ -39,16 +39,21 @@ R-loss/tilted-offcentre/gn2 Holds[route=paths contact=no drive=voltage ground=fi
 R-loss/tilted-offcentre/gn2/mpie Holds[route=mpie contact=no drive=voltage ground=finite gsolver=mpie-exact loads=none nf_exec=cpu current_basis=n/a]
 R-loss/tilted-offcentre/pec Holds[route=paths contact=no drive=voltage ground=pec gsolver=n/a loads=none nf_exec=cpu current_basis=linear]
 R-loss/tilted-offcentre/pec/mpie Holds[route=mpie contact=no drive=voltage ground=pec gsolver=n/a loads=none nf_exec=cpu current_basis=n/a]
-R-lowground/dipole-0.025/hallen-sommerfeld Shrinks(dZ 1 % -> 1 %, gsolver=sommerfeld-applied)
-R-lowground/dipole-0.025/mpie Shrinks(dZ 1 % -> 0 %, gsolver=mpie-exact)
-R-lowground/dipole-0.05/hallen-sommerfeld Shrinks(dZ 1 % -> 1 %, gsolver=sommerfeld-applied)
-R-lowground/dipole-0.05/mpie Shrinks(dZ 1 % -> 1 %, gsolver=mpie-exact)
-R-lowground/dipole-0.1/hallen-sommerfeld Shrinks(dZ 1 % -> 1 %, gsolver=sommerfeld-applied)
-R-lowground/dipole-0.1/mpie Shrinks(dZ 1 % -> 1 %, gsolver=mpie-exact)
+R-lowground/dipole-0.025/hallen-sommerfeld Shrinks(dZ 0 % -> 0 %, gsolver=sommerfeld-applied)
+R-lowground/dipole-0.025/mpie Shrinks(dZ 2 % -> 1 %, gsolver=mpie-exact)
+R-lowground/dipole-0.025/pulse-sommerfeld Shrinks(dZ 2 % -> 2 %, gsolver=sommerfeld-applied)
+R-lowground/dipole-0.05/hallen-sommerfeld Shrinks(dZ 0 % -> 0 %, gsolver=sommerfeld-applied)
+R-lowground/dipole-0.05/mpie Shrinks(dZ 2 % -> 1 %, gsolver=mpie-exact)
+R-lowground/dipole-0.05/pulse-sommerfeld Shrinks(dZ 3 % -> 2 %, gsolver=sommerfeld-applied)
+R-lowground/dipole-0.1/hallen-sommerfeld Shrinks(dZ 0 % -> 0 %, gsolver=sommerfeld-applied)
+R-lowground/dipole-0.1/mpie Shrinks(dZ 3 % -> 1 %, gsolver=mpie-exact)
+R-lowground/dipole-0.1/pulse-sommerfeld Shrinks(dZ 4 % -> 2 %, gsolver=sommerfeld-applied)
 R-lowground/inverted-v/hallen-sommerfeld Shrinks(dZ 0 % -> 0 %, gsolver=sommerfeld-applied)
 R-lowground/inverted-v/mpie Shrinks(dZ 4 % -> 2 %, gsolver=mpie-exact)
-R-lowground/vertical/hallen-sommerfeld Shrinks(dZ 1 % -> 1 %, gsolver=sommerfeld-applied)
-R-lowground/vertical/mpie Shrinks(dZ 1 % -> 0 %, gsolver=mpie-exact)
+R-lowground/inverted-v/pulse-sommerfeld Shrinks(dZ 7 % -> 6 %, gsolver=sommerfeld-declined)
+R-lowground/vertical/hallen-sommerfeld Shrinks(dZ 0 % -> 0 %, gsolver=sommerfeld-applied)
+R-lowground/vertical/mpie Shrinks(dZ 2 % -> 1 %, gsolver=mpie-exact)
+R-lowground/vertical/pulse-sommerfeld Shrinks(dZ 3 % -> 2 %, gsolver=sommerfeld-applied)
 R-network/collinear-split/free Holds[route=paths contact=no drive=voltage ground=free gsolver=n/a loads=none nf_exec=cpu current_basis=linear]
 R-network/collinear-split/gn2 Holds[route=paths contact=no drive=voltage ground=finite gsolver=rcm loads=none nf_exec=cpu current_basis=linear]
 R-network/collinear-split/pec Holds[route=paths contact=no drive=voltage ground=pec gsolver=n/a loads=none nf_exec=cpu current_basis=linear]
@@ -686,7 +691,7 @@ S-worker/two-element-array/pec/gpu/loaded Holds[route=plain contact=no drive=vol
 count R-converge 1
 count R-image 2
 count R-loss 36
-count R-lowground 10
+count R-lowground 15
 count R-network 18
 count R-reference 23
 count R-remedy 33

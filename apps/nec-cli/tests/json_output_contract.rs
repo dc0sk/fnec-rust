@@ -451,6 +451,18 @@ fn json_carries_no_gsolver_without_the_correction() {
             &["--ground-solver", "sommerfeld"][..],
             "n/a",
         ),
+        (
+            "free space + the pulse basis's correction",
+            &free,
+            &["--ground-solver", "sommerfeld", "--hallen-basis", "pulse"][..],
+            "n/a",
+        ),
+        (
+            "PEC + the pulse basis's correction",
+            &pec,
+            &["--ground-solver", "sommerfeld", "--hallen-basis", "pulse"][..],
+            "n/a",
+        ),
     ] {
         let path = common::TempDeck::new("json-gsolver.nec", deck);
         let out = run_fnec(&[args, &["--output-format", "json"]].concat(), path.path());

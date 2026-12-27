@@ -119,6 +119,33 @@ fn nec2d_of_the_solve_with_the_surface_wave_holds_together() {
     assert!(within(z, (88.646, 69.406), 2e-3), "{z:?}");
 }
 
+/// The report names the ground that was solved, NEC-2's two headings: over `GN 0` a solve
+/// with the surface wave reads 88.6 Ω and the reflection coefficient's 30.9, a factor of
+/// two in the power. One too long a segment, and the option leaves the simpler ground.
+#[test]
+fn nec2d_heads_the_ground_that_was_solved() {
+    let coarse = SOM_LOW
+        .replace("GW 1 21", "GW 1 3")
+        .replace("EX 0 1 11", "EX 0 1 2");
+    let option = &["--ground-solver", "sommerfeld"][..];
+    for (deck, args, sommerfeld) in [
+        (SOM_LOW, option, true),
+        (SOM_LOW, &["--solver", "mpie"][..], true),
+        (SOM_LOW, &[][..], false),
+        (&coarse, option, false),
+    ] {
+        let args = [args, &["--output-format", "nec2d"]].concat();
+        let (stdout, stderr) = text(&fnec("heading", deck, &args));
+        let has = |s: &str| stdout.matches(s).count();
+        let found = (
+            has("FINITE GROUND.  SOMMERFELD SOLUTION"),
+            has("FINITE GROUND.  REFLECTION COEFFICIENT APPROXIMATION"),
+        );
+        let want = (usize::from(sommerfeld), usize::from(!sommerfeld));
+        assert_eq!(found, want, "{args:?}: {stderr}");
+    }
+}
+
 /// FND-286: the request is refused before anything is solved — no partial block.
 #[test]
 fn nec2d_refuses_the_sommerfeld_correction_over_a_finite_ground() {

@@ -38,6 +38,15 @@ pub(crate) struct RunOptions {
     pub(crate) hallen_basis: nec_solver::HallenBasis,
 }
 
+/// One solved frequency, as the report needs it.
+pub(crate) struct SolvedPoint {
+    pub(crate) report: PointReport,
+    pub(crate) elapsed_s: f64,
+    pub(crate) on_device: bool,
+    /// The ground's surface wave was in the solve.
+    pub(crate) surface_wave: bool,
+}
+
 /// What NEC-2's card machine would execute that fnec's one solve per deck does
 /// not, or what its output would print that fnec does not compute: refused
 /// before solving. Every refusal of a NEC-2D run is here, the options' and the
@@ -489,7 +498,9 @@ fn load_rows(deck: &NecDeck, segs: &[Segment]) -> Vec<LoadRow> {
         .collect()
 }
 
-fn environment(deck: &NecDeck, freq_hz: f64) -> Environment {
+/// The ground a point was solved over; `surface_wave` says that the solve had the whole
+/// Sommerfeld field in it, which NEC-2 heads differently from the `GN 0` of the deck.
+fn environment(deck: &NecDeck, freq_hz: f64, surface_wave: bool) -> Environment {
     let gn = deck.cards.iter().rev().find_map(|c| match c {
         Card::Gn(g) => Some(g),
         _ => None,
@@ -516,7 +527,7 @@ fn environment(deck: &NecDeck, freq_hz: f64) -> Environment {
                 eps_r,
                 sigma: nec_solver::sommerfeld::conductivity_s_per_m(freq_hz, sigma),
                 complex: nec_solver::sommerfeld::complex_permittivity(freq_hz, eps_r, sigma),
-                sommerfeld: g.ground_type == 2,
+                sommerfeld: surface_wave || g.ground_type == 2,
             }
         }
     }
@@ -570,14 +581,15 @@ pub(crate) const DEVICE_SOLVE_NOTE: &str =
 pub(crate) fn render(
     text: &str,
     deck: &NecDeck,
-    points: &[(PointReport, f64, bool)],
+    points: &[SolvedPoint],
     run_time_s: f64,
 ) -> Result<String, String> {
     let (structure, segs) = structure(text, deck)?;
     let (before, after, en_from_end_of_file) = echoes(deck);
     let loads = load_rows(deck, &segs);
     let mut blocks = Vec::new();
-    for (report, elapsed, _) in points {
+    for point in points {
+        let report = &point.report;
         let lambda = nec_solver::constants::C0 / report.frequency_hz;
         let feeds = report
             .rows
@@ -618,10 +630,10 @@ pub(crate) fn render(
         blocks.push(Point {
             report,
             loads: &loads,
-            environment: environment(deck, report.frequency_hz),
+            environment: environment(deck, report.frequency_hz, point.surface_wave),
             // fnec does not time the fill and the factorization apart: the point's
             // whole solve is printed as FILL.
-            fill_s: *elapsed,
+            fill_s: point.elapsed_s,
             factor_s: 0.0,
             feeds,
             currents,
@@ -632,14 +644,14 @@ pub(crate) fn render(
     // Every point of a run solves in one basis, or in a solver that has none (the MPIE).
     let basis = points
         .iter()
-        .find_map(|(r, _, _)| r.hallen_basis)
+        .find_map(|p| p.report.hallen_basis)
         .map(|b| format!(" ({} BASIS)", b.to_uppercase()))
         .unwrap_or_default();
     let mut notes = vec![format!(
         "SOLVED BY FNEC {} (NOT NEC-2): HALLEN/MPIE FORMULATION{basis}, NEC-2D OUTPUT LAYOUT",
         crate::VERSION
     )];
-    if points.iter().any(|(_, _, on_device)| *on_device) {
+    if points.iter().any(|p| p.on_device) {
         notes.push(DEVICE_SOLVE_NOTE.to_string());
     }
     Ok(nec_report::nec2d::render(&Run {
@@ -679,7 +691,7 @@ mod tests {
                 sigma,
                 sommerfeld,
                 ..
-            } = environment(&deck, 29.9e6)
+            } = environment(&deck, 29.9e6, false)
             else {
                 panic!("GN {ground_type} is a finite ground");
             };
