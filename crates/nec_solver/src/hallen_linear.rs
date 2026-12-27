@@ -629,6 +629,12 @@ impl<'a> PathLinear<'a> {
         Ok(route)
     }
 
+    /// The columns, and the pieces their entries number.
+    #[cfg(test)]
+    pub(crate) fn columns(&self) -> (&[HatColumn], &[CornerSource]) {
+        (&self.cols, &self.sources)
+    }
+
     /// [`LinearRoute::into_owned`].
     fn into_owned(self) -> PathLinear<'static> {
         PathLinear {

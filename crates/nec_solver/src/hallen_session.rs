@@ -5123,14 +5123,17 @@ pub(crate) mod linear_port_tests {
             let (segs, sources) = (&a.segs, [(a.at(feed), ONE)]);
             let route =
                 PathLinear::new(segs, &crate::GroundModel::FreeSpace, F, &[]).expect("one path");
-            let cols = crate::hallen_linear::hat_columns(segs, route.paths());
+            let (cols, drawn) = route.columns();
             let b_with = |points: u32| -> Complex64 {
                 // Entry j of the load's share of a row at `z`.
                 let share = |z: f64, j: usize| -> Complex64 {
                     let mut sum = Complex64::new(0.0, 0.0);
-                    for &(p, w) in &cols[j] {
-                        let piece = &segs[p];
-                        let per_metre = a.loads[p] / piece.length;
+                    // One point per piece of the wires is (A): what is drawn on a tip piece
+                    // is zero at that piece's midpoint.
+                    let on = cols[j].iter().filter(|e| points > 1 || e.0 < segs.len());
+                    for &(p, w) in on {
+                        let (piece, wire) = (&drawn[p].seg, drawn[p].piece);
+                        let per_metre = a.loads[wire] / segs[wire].length;
                         let ds = piece.length / f64::from(points);
                         for q in 0..points {
                             // 0 at the piece's start, 1 at its midpoint, 2 at its end.
