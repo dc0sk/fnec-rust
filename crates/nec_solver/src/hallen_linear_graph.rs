@@ -328,11 +328,20 @@ impl<'a> GraphLinear<'a> {
             }
         }
         let (ends, count) = end_currents(segs, graph, kinds);
+        let mut cols = graph_columns(segs, &graph.sections, &ends, count);
+        let tips = graph.nodes.iter().zip(kinds);
+        let tips = tips
+            .filter(|(_, kind)| **kind == NodeKind::Tip)
+            .map(|(node, _)| {
+                let (p, sign) = graph.end_piece(node.ends[0]);
+                (p, node.ends[0].1 == (sign > 0.0))
+            });
+        let drawn = crate::tip_current::draw(segs, tips, &mut cols);
         let mut route = Self {
             segs: Cow::Borrowed(segs),
-            sources: crate::hallen_session::corner_sources(segs, ground, freq_hz),
+            sources: crate::hallen_session::sources_with_tips(segs, &drawn, ground, freq_hz),
             k: 2.0 * std::f64::consts::PI * freq_hz / C0,
-            cols: graph_columns(segs, &graph.sections, &ends, count),
+            cols,
             paths,
             section_of,
             midpoints,

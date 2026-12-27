@@ -1001,6 +1001,8 @@ pub fn hallen_section_fallback(
 pub(crate) struct CornerSource {
     pub(crate) seg: Segment,
     pub(crate) col: usize,
+    /// The piece of the wires it is, or is drawn on ([`crate::tip_current`]).
+    pub(crate) piece: usize,
     pub(crate) weight: Complex64,
     /// A ground image: never one of the observing section's own pieces.
     pub(crate) image: bool,
@@ -1023,12 +1025,16 @@ pub(crate) enum RunEnd {
 /// Every source's [`CornerSource::ends`]. A bend is told from none far below the angle at
 /// which the solve cuts a section (FND-514); inside a section it has no terms either way. An
 /// image over finite ground carries `−Γ`, so that its end and its wire's would not add up to
-/// a node at a foot; every foot on finite ground is refused before this.
+/// a node at a foot; every foot on finite ground is refused before this. What is drawn on a
+/// tip piece has no current at its outer ends, and is no wire to end at.
 fn mark_run_ends(sources: &mut [CornerSource]) {
-    let joints = crate::geometry::Joints::of(sources.iter().map(|s| &s.seg));
-    for i in 0..sources.len() {
-        sources[i].ends = joints.ends[i].map(|q| {
-            let mut others = joints.at[q].iter().copied().filter(|&o| o != i);
+    let wires: Vec<usize> = (0..sources.len())
+        .filter(|&i| sources[i].col == sources[i].piece)
+        .collect();
+    let joints = crate::geometry::Joints::of(wires.iter().map(|&i| &sources[i].seg));
+    for (w, &i) in wires.iter().enumerate() {
+        sources[i].ends = joints.ends[w].map(|q| {
+            let mut others = joints.at[q].iter().map(|&o| wires[o]).filter(|&o| o != i);
             match (others.next(), others.next()) {
                 (None, _) => RunEnd::Quiet,
                 (Some(_), Some(_)) => RunEnd::Branch,
@@ -1075,7 +1081,7 @@ impl CornerSource {
     }
 
     fn is_own(&self, own: &[usize]) -> bool {
-        !self.image && own.contains(&self.col)
+        !self.image && own.contains(&self.piece)
     }
 
     /// The ends whose terms `[w K]` the section of the pieces `own` takes from this source,
@@ -1104,13 +1110,29 @@ pub(crate) fn corner_sources(
     ground: &crate::GroundModel,
     freq_hz: f64,
 ) -> Vec<CornerSource> {
+    sources_with_tips(segs, &[], ground, freq_hz)
+}
+
+/// [`corner_sources`] of the wires and, after them in each copy, of what is `drawn` on their
+/// tip pieces ([`crate::tip_current`]).
+pub(crate) fn sources_with_tips(
+    segs: &[Segment],
+    drawn: &[crate::tip_current::Drawn],
+    ground: &crate::GroundModel,
+    freq_hz: f64,
+) -> Vec<CornerSource> {
     let one = Complex64::new(1.0, 0.0);
-    let mut out: Vec<CornerSource> = segs
-        .iter()
-        .enumerate()
-        .map(|(j, sg)| CornerSource {
+    let pieces = || {
+        let wires = segs.iter().enumerate().map(|(j, sg)| (sg, j));
+        wires
+            .chain(drawn.iter().map(|d| (&d.seg, d.piece)))
+            .enumerate()
+    };
+    let mut out: Vec<CornerSource> = pieces()
+        .map(|(j, (sg, piece))| CornerSource {
             seg: sg.clone(),
             col: j,
+            piece,
             weight: one,
             image: false,
             ends: [RunEnd::Quiet; 2],
@@ -1127,7 +1149,7 @@ pub(crate) fn corner_sources(
         }
     };
     let flip = |p: [f64; 3]| [p[0], p[1], -p[2]];
-    for (j, sg) in segs.iter().enumerate() {
+    for (j, (sg, piece)) in pieces() {
         let mut m = sg.clone();
         m.start = flip(sg.start);
         m.end = flip(sg.end);
@@ -1136,6 +1158,7 @@ pub(crate) fn corner_sources(
         out.push(CornerSource {
             seg: m,
             col: j,
+            piece,
             weight: -gamma,
             image: true,
             ends: [RunEnd::Quiet; 2],

@@ -31,6 +31,7 @@ pub mod section_graph;
 pub mod sommerfeld;
 pub mod stamps;
 pub mod taper;
+mod tip_current;
 pub mod tl;
 pub mod validate;
 

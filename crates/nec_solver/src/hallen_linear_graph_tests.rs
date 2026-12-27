@@ -935,7 +935,7 @@ fn over_piece(
 /// transverse term at `targets` with the last one's sine, all against quadrature. The
 /// worst error, of the largest entry of its row; `[elements, transverse term]`.
 fn g6_section(
-    segs: &[Segment],
+    sources: &[crate::hallen_session::CornerSource],
     cols: &[HatColumn],
     frame: &SectionFrame,
     own: &[usize],
@@ -943,7 +943,7 @@ fn g6_section(
     targets: &[(f64, f64)],
 ) -> [f64; 2] {
     let k = k0();
-    let sources = crate::hallen_session::corner_sources(segs, &GroundModel::FreeSpace, F);
+    let segs = &super::super::path_tests::all_pieces(sources);
     let mut worst = [0.0_f64; 2];
     let mut judge = |slot: usize, got: &[Complex64], want: &[Complex64]| {
         let size = largest(want);
@@ -971,9 +971,9 @@ fn g6_section(
                     .map(|v| v * c)
             })
             .collect();
-        judge(0, &row_at(obs, &sources, cols, k), &gather(&units));
+        judge(0, &row_at(obs, sources, cols, k), &gather(&units));
     }
-    let Some((rows, sine)) = section_corner(&sources, cols, frame, own, k, targets) else {
+    let Some((rows, sine)) = section_corner(sources, cols, frame, own, k, targets) else {
         return worst;
     };
     for (i, (&(reach, radius), row)) in targets.iter().zip(&rows).enumerate() {
@@ -988,7 +988,7 @@ fn g6_section(
                 let c = dot(frame.tan, s.direction);
                 // At every end of every piece: they cancel where a wire runs straight on.
                 let mut f = crate::ring::reference::end_terms(at, s, radius, k);
-                if !own.contains(&p) && c.abs() < 1.0 - 1e-9 {
+                if !own.contains(&sources[p].piece) && c.abs() < 1.0 - 1e-9 {
                     let across = [0, 1, 2].map(|i| s.direction[i] - c * frame.tan[i]);
                     let more = over_piece(at, s, radius, |d, _, kernel| {
                         kernel.slope(d, s.direction, across, k)
@@ -1033,7 +1033,7 @@ fn g6_the_elements_at_the_nodes_are_the_integrals() {
                 }
                 few.push(far);
                 let nodes = [false, true].map(|e| r.end_site((x, e)).obs);
-                let got = g6_section(g.segs, &r.cols, &ends.frame, &path.segs, &nodes, &few);
+                let got = g6_section(&r.sources, &r.cols, &ends.frame, &path.segs, &nodes, &few);
                 (0..2).for_each(|i| worst[i] = worst[i].max(got[i]));
             }
             for (i, what) in ["elements", "transverse"].iter().enumerate() {
