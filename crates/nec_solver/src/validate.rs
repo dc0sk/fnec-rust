@@ -2011,7 +2011,9 @@ pub fn hallen_geometry_caveats(
     }
     out.extend(unreferenced_graph_caveats(deck, segs, basis));
     if let Some(w) = low_finite_ground_warning(segs, ground, freq_hz, surface_wave_modelled) {
-        out.push(with_low_ground_remedies(w, deck, segs, freq_hz, remedies));
+        out.push(with_low_ground_remedies(
+            w, deck, segs, ground, freq_hz, remedies, basis,
+        ));
     }
     out
 }
@@ -2133,22 +2135,37 @@ fn unreferenced_graph_caveats(
 /// ([`mpie_low_ground_measured`]); the Sommerfeld correction only where it applies
 /// inside its measured band — not where a segment is longer than its height, where
 /// it declines, nor below 0.01 λ, where it reads R 6–23 % low on a λ/2 dipole
-/// and further off on a longer wire (FND-325, FND-367). `freq_hz`
+/// and further off on a longer wire (FND-325, FND-367). In the linear basis the same option
+/// is no correction but the solve with the surface wave in it (FND-526), named wherever that
+/// takes the deck and has been compared with nec2c. `freq_hz`
 /// is the frequency the caveat is about: a sweep's lowest, its worst case.
 fn with_low_ground_remedies(
     caveat: String,
     deck: &NecDeck,
     segs: &[Segment],
+    ground: &GroundModel,
     freq_hz: f64,
     remedies: Remedies<'_>,
+    basis: crate::HallenBasis,
 ) -> String {
+    let in_solve = basis == crate::HallenBasis::Linear;
     let mpie = remedies
         .mpie_low_ground
         .filter(|_| mpie_compatible_deck(deck) && mpie_low_ground_measured(deck, segs));
-    let sommerfeld = remedies
-        .sommerfeld
-        .filter(|_| crate::sommerfeld::correction_verdict(deck, segs, freq_hz).recommendable());
+    let sommerfeld = remedies.sommerfeld.filter(|_| {
+        if in_solve {
+            crate::surface_wave::surface_wave_recommendable(deck, segs, ground, freq_hz)
+        } else {
+            crate::sommerfeld::correction_verdict(deck, segs, freq_hz).recommendable()
+        }
+    });
     match (mpie, sommerfeld) {
+        (Some(m), Some(s)) if in_solve => {
+            format!("{caveat} — {s}, or {m}; each puts the surface wave into the solve itself")
+        }
+        (None, Some(s)) if in_solve => {
+            format!("{caveat} — {s}, which puts the surface wave into the solve itself")
+        }
         (Some(m), Some(s)) => format!(
             "{caveat} — {m}, which puts the surface wave into the solve itself, or {s}, \
              which corrects this straight wire's feedpoint impedance"
@@ -2197,6 +2214,7 @@ pub fn low_ground_caveat_swept(
     freqs_hz: &[f64],
     surface_wave_modelled: bool,
     remedies: Remedies<'_>,
+    basis: crate::HallenBasis,
 ) -> Option<String> {
     let worst = freqs_hz
         .iter()
@@ -2204,7 +2222,7 @@ pub fn low_ground_caveat_swept(
         .filter(|f| *f > 0.0)
         .fold(f64::INFINITY, f64::min);
     swept_low_ground_caveat(segs, ground, freqs_hz, surface_wave_modelled)
-        .map(|w| with_low_ground_remedies(w, deck, segs, worst, remedies))
+        .map(|w| with_low_ground_remedies(w, deck, segs, ground, worst, remedies, basis))
 }
 
 /// Every `EX` card whose type this build does not recognise.
@@ -2810,6 +2828,7 @@ pub fn hallen_geometry_caveats_swept(
         freqs_hz,
         surface_wave_modelled,
         remedies,
+        basis,
     ) {
         out.push(w);
     }

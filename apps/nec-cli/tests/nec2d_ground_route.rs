@@ -103,13 +103,29 @@ fn text(out: &Output) -> (String, String) {
     )
 }
 
+/// The correction after the solve, which is the pulse basis's (FND-526).
+const PULSE: [&str; 4] = ["--ground-solver", "sommerfeld", "--hallen-basis", "pulse"];
+
+/// The default basis has the surface wave in the solve, so its report prints and holds
+/// together: Z = V/I, on nec2c's value at nine times the mesh, 88.646 + j69.406 (FND-526).
+#[test]
+fn nec2d_of_the_solve_with_the_surface_wave_holds_together() {
+    let args = ["--ground-solver", "sommerfeld", "--output-format", "nec2d"];
+    let (stdout, stderr) = text(&fnec("solved", SOM_LOW, &args));
+    let [v, i, z] = nec2d_feed(&stdout);
+    let den = i.0 * i.0 + i.1 * i.1;
+    let vi = ((v.0 * i.0 + v.1 * i.1) / den, (v.1 * i.0 - v.0 * i.1) / den);
+    assert!(within(z, vi, 1e-4), "Z {z:?} is not V/I {vi:?}: {stderr}");
+    assert!(within(z, (88.646, 69.406), 2e-3), "{z:?}");
+}
+
 /// FND-286: the request is refused before anything is solved — no partial block.
 #[test]
 fn nec2d_refuses_the_sommerfeld_correction_over_a_finite_ground() {
     let out = fnec(
         "refused",
         SOM_LOW,
-        &["--ground-solver", "sommerfeld", "--output-format", "nec2d"],
+        &[&PULSE[..], &["--output-format", "nec2d"]].concat(),
     );
     let (stdout, stderr) = text(&out);
     assert_eq!(out.status.code(), Some(1), "{stderr}");
@@ -189,11 +205,7 @@ fn nec2d_without_the_flag_prints_the_rcm_solve() {
 /// currents and the pattern do not; a declined request and an rcm run do not say it.
 #[test]
 fn an_applied_correction_says_once_that_v_and_i_are_the_rcm_solves() {
-    let (stdout, stderr) = text(&fnec(
-        "info-applied",
-        SOM_LOW,
-        &["--ground-solver", "sommerfeld"],
-    ));
+    let (stdout, stderr) = text(&fnec("info-applied", SOM_LOW, &PULSE));
     assert_eq!(stderr.matches(INFO).count(), 1, "{stderr}");
     // The row it describes: Z corrected, within 2 % of nec2c GN 2, and I as solved. 1.5 %
     // until FND-529: refined, nec2c goes to 88.9 + j69.7 and this correction to 87.6 +
@@ -208,22 +220,14 @@ fn an_applied_correction_says_once_that_v_and_i_are_the_rcm_solves() {
         .collect();
     assert!(within((row[6], row[7]), NEC2C_GN2, 0.02), "{row:?}");
 
-    let (_, sweep) = text(&fnec(
-        "info-sweep",
-        SOM_SWEEP,
-        &["--ground-solver", "sommerfeld"],
-    ));
+    let (_, sweep) = text(&fnec("info-sweep", SOM_SWEEP, &PULSE));
     assert_eq!(
         sweep.matches(INFO).count(),
         1,
         "once per run, not per point:\n{sweep}"
     );
 
-    let (_, declined) = text(&fnec(
-        "info-declined",
-        BENT,
-        &["--ground-solver", "sommerfeld"],
-    ));
+    let (_, declined) = text(&fnec("info-declined", BENT, &PULSE));
     assert!(declined.contains("declined this deck"), "{declined}");
     assert!(!declined.contains(INFO), "{declined}");
 

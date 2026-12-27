@@ -18,7 +18,7 @@
 //! `OutputFormat::pattern_fields`), so the late field-component check in `render`
 //! is a tripwire, not a path.
 
-use crate::solve_session::{sommerfeld_requested, GroundSolver, SolverMode};
+use crate::solve_session::{sommerfeld_requested, surface_wave_in_solve, GroundSolver, SolverMode};
 use nec_model::card::Card;
 use nec_model::deck::{NecDeck, ProgramCard};
 use nec_report::nec2d::{
@@ -35,6 +35,7 @@ pub(crate) struct RunOptions {
     pub(crate) hosts: bool,
     pub(crate) solver_mode: SolverMode,
     pub(crate) ground_solver: GroundSolver,
+    pub(crate) hallen_basis: nec_solver::HallenBasis,
 }
 
 /// What NEC-2's card machine would execute that fnec's one solve per deck does
@@ -60,7 +61,8 @@ pub(crate) fn check_admissible(deck: &NecDeck, options: &RunOptions) -> Result<(
              echoes the deck's own cards and needs the CPU pattern (PAR-011)"
         ));
     }
-    // The surface-wave correction is a one-port ΔZ added to the feedpoint
+    // Off the linear basis, whose solve has the surface wave in it (FND-526),
+    // the surface-wave correction is a one-port ΔZ added to the feedpoint
     // impedance alone; the currents, the power and the pattern are the
     // reflection-coefficient solve's, and NEC-2's feed row derives Z from V and I.
     // No block printed from that run can be self-consistent, so it is refused on
@@ -68,14 +70,17 @@ pub(crate) fn check_admissible(deck: &NecDeck, options: &RunOptions) -> Result<(
     // geometry-independent: a deck whose request would be declined loses nothing,
     // its result is the plain run (FND-286).
     let ground = nec_solver::ground_model_from_deck(deck);
-    if sommerfeld_requested(options.solver_mode, options.ground_solver, &ground).is_some() {
+    if sommerfeld_requested(options.solver_mode, options.ground_solver, &ground).is_some()
+        && !surface_wave_in_solve(options.solver_mode, options.hallen_basis)
+    {
         return Err(
             "--output-format nec2d cannot be combined with --ground-solver sommerfeld \
-             over a finite ground: the correction adds the surface wave to the feedpoint \
+             over a finite ground in this basis: the correction adds the surface wave to the feedpoint \
              impedance alone, and the NEC-2D report's currents, power and pattern — and the \
              impedance NEC-2 derives from V and I — would describe the uncorrected solve \
              (FND-286). Use --output-format text or json for the corrected impedance, or \
-             --solver mpie, which puts the surface wave into the whole solve"
+             the default basis or --solver mpie, which put the surface wave \
+             into the whole solve"
                 .to_string(),
         );
     }

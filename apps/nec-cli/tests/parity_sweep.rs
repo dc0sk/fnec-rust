@@ -1008,28 +1008,25 @@ fn cells() -> Vec<Cell> {
             &[],
             "CE\nGW 1 21 -5.28 0 0.6 5.28 0 0.6 .001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n".into(),
             vec![],
-            // The MPIE first: it puts the surface wave into the solve (~0.5 % from
-            // nec2c GN 2 here); the correction is feedpoint-only (3–5 %).
-            &["--solver mpie", "--ground-solver sommerfeld"],
+            // Both put the surface wave into the solve (FND-526).
+            &["--ground-solver sommerfeld", "--solver mpie"],
         ),
-        // The two halves of where the correction applies (FND-217), one deck each,
-        // so either half can be broken alone and be seen: a bent wire (geometry)
-        // and a straight wire fed twice (one port). Neither earns another remedy,
-        // so the only one that could appear is the one a broken half would add.
+        // Two decks the correction after the solve declines (FND-217) and the solve with
+        // the surface wave takes (FND-526): a bent wire and a straight wire fed twice.
         (
             "low-inverted-v-gn2",
             &[],
             "CE\nGW 1 11 0 0 1.6 -3.7 0 0.6 .001\nGW 2 11 0 0 1.6 3.7 0 0.6 .001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 1 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n".into(),
             vec![],
-            // Bent: the correction declines; the MPIE is measured on it.
-            &["--solver mpie"],
+            &["--ground-solver sommerfeld", "--solver mpie"],
         ),
         (
             "low-two-fed-gn2",
             &[],
             "CE\nGW 1 41 -10 0 0.6 10 0 0.6 .001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1 0\nEX 0 1 31 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n".into(),
             vec![],
-            &[],
+            // The MPIE is not measured with several feeds.
+            &["--ground-solver sommerfeld"],
         ),
         (
             "negative-load-config",
@@ -1444,14 +1441,13 @@ fn cells() -> Vec<Cell> {
 
     // R-lowground: the near-ground regime against nec2c GN 2, at two meshes. The MPIE
     // fills the exact Sommerfeld kernels; Hallén with `--ground-solver sommerfeld`
-    // corrects a straight wire's feedpoint (a bent one is declined, and its cell
-    // pins that). Each gap must shrink with the mesh — one mesh pins nothing about
-    // convergence — and stay under its cap; both are pinned to 1 %. Measured
-    // 2026-10-06: MPIE 0.7-1.3 % at 21, 0.3-0.6 % at 41; the Hallén correction
-    // 5.6-9.9 % -> 3.0-5.3 %. The inverted-V gates against converged nec2c
-    // (`CONVERGED_LOW_REFS`): Hallén 6.9 -> 6.5 %, MPIE 3.7 -> 2.0 % (FND-270). This is why the DCIM port (BL-IMPR-015) was not
+    // has the surface wave in the solve (FND-526). Each gap must shrink with the mesh — one
+    // mesh pins nothing about convergence — unless both are under 0.2 %, and stay under its
+    // cap; both are pinned to 1 %. Measured 2026-10-06: MPIE 0.7-1.3 % at 21, 0.3-0.6 % at
+    // 41. The inverted-V gates against converged nec2c
+    // (`CONVERGED_LOW_REFS`): Hallén 0.06 and 0.08 %, MPIE 3.7 -> 2.0 % (FND-270). This is why the DCIM port (BL-IMPR-015) was not
     // built: it was 7 % from the exact kernel the MPIE already uses.
-    for (stem, cap) in [("mpie", 0.03), ("hallen-sommerfeld", 0.12)] {
+    for (stem, cap) in [("mpie", 0.03), ("hallen-sommerfeld", 0.03)] {
         let lows = low_ground_decks();
         let names: Vec<String> = lows
             .iter()
@@ -1500,7 +1496,7 @@ fn cells() -> Vec<Cell> {
                     let [coarse, fine] = gaps[..] else {
                         return Err(format!("expected two meshes, got {}", gaps.len()));
                     };
-                    if fine >= coarse {
+                    if fine >= coarse && fine > 0.002 {
                         return Err(format!(
                             "the gap to nec2c does not shrink with the mesh: {:.2} % -> {:.2} %",
                             100.0 * coarse,

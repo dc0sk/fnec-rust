@@ -657,6 +657,7 @@ fn main() -> ExitCode {
             hosts: hosts_path.is_some(),
             solver_mode,
             ground_solver,
+            hallen_basis,
         };
         if let Err(e) = nec2d_out::check_admissible(deck, &options) {
             eprintln!("error: {e}");
@@ -1286,6 +1287,13 @@ fn main() -> ExitCode {
                 .filter_map(|(_, r, _)| r.as_ref().ok().map(|p| p.sommerfeld_outcome)),
         ) {
             eprintln!("{info}");
+        }
+        for w in solve_session::surface_wave_limits_for_run(
+            solved
+                .iter()
+                .filter_map(|(_, r, _)| r.as_ref().ok().map(|p| p.sommerfeld_outcome)),
+        ) {
+            eprintln!("warning: {w}");
         }
         if let Some(w) = solve_session::uncertain_corrections_for_run(
             solved

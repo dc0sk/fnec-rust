@@ -103,6 +103,10 @@ const LOW_STRAIGHT: &str = "GW 1 21 -5.278 0 1.056 5.278 0 1.056 0.001\nGE 1\nGN
 /// geometry the Sommerfeld correction declines.
 const LOW_BENT: &str = "GW 1 10 -3.732 0 1.056 0 0 4.788 0.001\nGW 2 10 0 0 4.788 3.732 0 1.056 0.001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 10 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";
 
+/// The correction after the solve, which is the pulse basis's (FND-526).
+const CORRECTED: [&str; 4] = ["--ground-solver", "sommerfeld", "--hallen-basis", "pulse"];
+const RCM: [&str; 4] = ["--ground-solver", "rcm", "--hallen-basis", "pulse"];
+
 const MISSING_SURFACE_WAVE: &str = "does not model the Sommerfeld surface wave";
 const DECLINED: &str = "declined this deck";
 
@@ -132,7 +136,7 @@ fn low_ground_warning_is_silent_once_sommerfeld_applies() {
 /// must keep the low-height warning, because the reported `Z` really does miss it.
 #[test]
 fn declined_sommerfeld_geometry_is_reported_not_silent() {
-    let bent_somm = stderr_of(&["--ground-solver", "sommerfeld"], LOW_BENT);
+    let bent_somm = stderr_of(&CORRECTED, LOW_BENT);
     assert!(
         bent_somm.contains(DECLINED),
         "a declined sommerfeld request must be reported:\n{bent_somm}"
@@ -148,7 +152,7 @@ fn declined_sommerfeld_geometry_is_reported_not_silent() {
         !bent_rcm.contains(DECLINED),
         "rcm never requested the correction, so must not report a decline:\n{bent_rcm}"
     );
-    let straight_somm = stderr_of(&["--ground-solver", "sommerfeld"], LOW_STRAIGHT);
+    let straight_somm = stderr_of(&CORRECTED, LOW_STRAIGHT);
     assert!(
         !straight_somm.contains(DECLINED),
         "an applied correction must not report a decline:\n{straight_somm}"
@@ -226,11 +230,11 @@ fn several_feeds_parallel_wires_and_networks_decline_the_correction() {
             format!("GW 1 21 -5 0 1.5 5 0 1.5 .001\nGW 2 3 7 0 1.5 8 0 1.5 .001\n{LOW_GN2}TL 1 11 2 2 50 1\nEX 0 1 11 0 1 0\nEN\n"),
         ),
     ] {
-        let rcm = feedpoint_zs(&["--ground-solver", "rcm"], &deck);
-        let somm = feedpoint_zs(&["--ground-solver", "sommerfeld"], &deck);
+        let rcm = feedpoint_zs(&RCM, &deck);
+        let somm = feedpoint_zs(&CORRECTED, &deck);
         assert!(!rcm.is_empty(), "{label}: no feedpoint rows");
         assert_eq!(somm, rcm, "{label}: the correction was applied, not declined");
-        let err = stderr_of(&["--ground-solver", "sommerfeld"], &deck);
+        let err = stderr_of(&CORRECTED, &deck);
         assert!(err.contains(DECLINED), "{label}: declined in silence:\n{err}");
     }
 }
@@ -410,7 +414,7 @@ fn a_non_finite_sommerfeld_correction_is_refused_on_every_route() {
 
 /// Run `--solver hallen --ground-solver sommerfeld --output-format json` on a
 /// deck; `(stdout, stderr)`.
-fn sommerfeld_json(deck: &str) -> (String, String) {
+fn sommerfeld_json(basis: &str, deck: &str) -> (String, String) {
     let path = common::TempDeck::new("somm-json.nec", deck);
     let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
         .args([
@@ -418,6 +422,8 @@ fn sommerfeld_json(deck: &str) -> (String, String) {
             "hallen",
             "--ground-solver",
             "sommerfeld",
+            "--hallen-basis",
+            basis,
             "--output-format",
             "json",
         ])
@@ -437,7 +443,7 @@ fn a_declined_record_names_its_decline() {
     let two_feeds = format!(
         "GW 1 21 -5 0 2 5 0 2 .001\nGW 2 21 -5 5 2 5 5 2 .001\n{LOW_GN2}EX 0 1 11 0 1 0\nEX 0 2 11 0 1 0\nEN\n"
     );
-    let (stdout, stderr) = sommerfeld_json(&two_feeds);
+    let (stdout, stderr) = sommerfeld_json("pulse", &two_feeds);
     assert_eq!(
         common::assert_json_gsolver_matches_diag(&stdout, &stderr),
         [Some("sommerfeld-declined".to_string())]
@@ -449,7 +455,7 @@ fn a_declined_record_names_its_decline() {
         "{stdout}"
     );
 
-    let (stdout, stderr) = sommerfeld_json(LOW_BENT);
+    let (stdout, stderr) = sommerfeld_json("pulse", LOW_BENT);
     assert_eq!(
         common::assert_json_gsolver_matches_diag(&stdout, &stderr),
         [Some("sommerfeld-declined".to_string())]
@@ -463,7 +469,7 @@ fn a_declined_record_names_its_decline() {
 fn a_receive_deck_has_no_record_to_carry_its_decline() {
     let rx = "CE\nGW 1 21 -5.278 0 1.056 5.278 0 1.056 0.001\nGE 1\nGN 2 0 0 0 13 0.005\n\
               EX 1 1 1 0 45 0 0\nFR 0 1 0 0 14.2 0\nEN\n";
-    let (stdout, stderr) = sommerfeld_json(rx);
+    let (stdout, stderr) = sommerfeld_json("linear", rx);
     assert_eq!(stdout.trim(), "[]", "{stdout}");
     common::assert_diag_field(&stderr, "gsolver", "sommerfeld-declined-receive");
 }

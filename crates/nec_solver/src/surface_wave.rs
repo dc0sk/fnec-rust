@@ -104,6 +104,74 @@ pub fn surface_wave_ground(
     }
 }
 
+/// Below this many radii up a wire has no reference: nec2c itself moves by 5 to 8 % from one
+/// fine mesh to the next at 2.4 and 6 radii, and this solve is 6 and 10 % from it there.
+const MIN_HEIGHT_TO_RADIUS: f64 = 10.0;
+
+/// Above this `σ/(ω·ε0)` nec2c's `GN 2` is no reference close to the ground (FND-555).
+const MAX_CONDUCTION_RATIO: f64 = 100.0;
+
+/// What a solve with the surface wave has not been compared with anything at.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct SurfaceWaveLimits {
+    /// The segment fewest radii up, below ten: `(tag, segment, radii)`.
+    pub thick: Option<(u32, u32, f64)>,
+    /// The ground's `σ/(ω·ε0)`, above a hundred, under a wire below 0.15 λ.
+    pub conductive: Option<f64>,
+}
+
+impl SurfaceWaveLimits {
+    /// Of `segs` over the ground `(eps_r, sigma)`.
+    pub fn of(segs: &[Segment], (eps_r, sigma): (f64, f64), freq_hz: f64) -> Self {
+        let up = |s: &Segment| s.midpoint[2] / s.radius;
+        let thick = segs.iter().min_by(|a, b| up(a).total_cmp(&up(b)));
+        let lowest = segs
+            .iter()
+            .map(|s| s.start[2].min(s.end[2]))
+            .fold(f64::INFINITY, f64::min);
+        let near = lowest < 0.15 * crate::constants::C0 / freq_hz;
+        let ratio = -crate::sommerfeld::complex_permittivity(freq_hz, eps_r, sigma).im;
+        Self {
+            thick: thick
+                .filter(|s| up(s) < MIN_HEIGHT_TO_RADIUS)
+                .map(|s| (s.tag, s.deck_number(), up(s))),
+            conductive: Some(ratio).filter(|r| near && *r > MAX_CONDUCTION_RATIO),
+        }
+    }
+
+    /// The caveats, for a user.
+    pub fn caveats(&self) -> Vec<String> {
+        let thick = self.thick.map(|(tag, segment, radii)| {
+            format!(
+                "tag {tag} segment {segment} is {radii:.1} wire radii above the ground; below \
+                 about {MIN_HEIGHT_TO_RADIUS} the impedance has no reliable reference and may be \
+                 off by 10 % (FND-526)"
+            )
+        });
+        let conductive = self.conductive.map(|ratio| {
+            format!(
+                "the ground conducts well (σ/ωε0 = {ratio:.0}), as sea water does; over such a \
+                 ground, nec2c is no reliable reference for a wire this low, and the impedance \
+                 is unconfirmed (FND-555)"
+            )
+        });
+        thick.into_iter().chain(conductive).collect()
+    }
+}
+
+/// Whether a low-ground warning may send this deck to the solve with the surface wave: it
+/// takes the deck, and has been compared with nec2c on its like.
+pub fn surface_wave_recommendable(
+    deck: &nec_model::deck::NecDeck,
+    segs: &[Segment],
+    ground: &GroundModel,
+    freq_hz: f64,
+) -> bool {
+    !crate::deck_has_plane_wave(deck)
+        && surface_wave_ground(segs, ground)
+            .is_ok_and(|g| SurfaceWaveLimits::of(segs, g, freq_hz) == SurfaceWaveLimits::default())
+}
+
 /// `D`: `−Σ_k D_mk·I_k` volts is what the ground's reflection beyond the scalar-Γ image puts
 /// across segment `m`, each current in its own segment's sense.
 pub(crate) struct GroundReaction {

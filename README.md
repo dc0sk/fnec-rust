@@ -36,7 +36,7 @@ fnec-rust is a Rust-native antenna modeling workspace targeting near-100% practi
 - FR sweep support in CLI output and corpus validation gating
 - Residual diagnostics printed to stderr on every run
 - **Second solver: `--solver mpie`** (subsectional mixed-potential EFIE) — handles near-ground currents and patterns, which the Hallen formulation does not, and also solves degree-3 (T/Y) junctions and closed loops; it is an alternative to the default Hallén solve for those. Opt-in and additive; the Hallen corpus is untouched. See [`docs/mpie-solver-scope.md`](docs/mpie-solver-scope.md)
-- **Sommerfeld surface-wave ground: `--ground-solver sommerfeld`** — corrects a straight wire's near-ground feedpoint impedance for the surface wave the reflection-coefficient approximation misses, where every segment is no longer than its height (declined otherwise) and with a caveat below 0.01 λ (FND-325); `--solver mpie` puts the surface wave into the solve itself
+- **Sommerfeld surface-wave ground: `--ground-solver sommerfeld`** — puts the surface wave of a real ground, which the default ground model leaves out, into the solve: impedance, currents, input power and gain of any wires clear of the ground, within about 1 % of nec2c's refined values in most cases (FND-526). `--solver mpie` is a second, independent way to it
 - Modular crate workspace: parser, model, solver, accel, report, project, CLI, GUI
 
 ## Quick start

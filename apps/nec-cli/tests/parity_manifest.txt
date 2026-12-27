@@ -39,13 +39,13 @@ R-loss/tilted-offcentre/gn2 Holds[route=paths contact=no drive=voltage ground=fi
 R-loss/tilted-offcentre/gn2/mpie Holds[route=mpie contact=no drive=voltage ground=finite gsolver=mpie-exact loads=none nf_exec=cpu current_basis=n/a]
 R-loss/tilted-offcentre/pec Holds[route=paths contact=no drive=voltage ground=pec gsolver=n/a loads=none nf_exec=cpu current_basis=linear]
 R-loss/tilted-offcentre/pec/mpie Holds[route=mpie contact=no drive=voltage ground=pec gsolver=n/a loads=none nf_exec=cpu current_basis=n/a]
-R-lowground/dipole-0.025/hallen-sommerfeld Shrinks(dZ 2 % -> 2 %, gsolver=sommerfeld-applied)
+R-lowground/dipole-0.025/hallen-sommerfeld Shrinks(dZ 1 % -> 1 %, gsolver=sommerfeld-applied)
 R-lowground/dipole-0.025/mpie Shrinks(dZ 1 % -> 0 %, gsolver=mpie-exact)
-R-lowground/dipole-0.05/hallen-sommerfeld Shrinks(dZ 2 % -> 1 %, gsolver=sommerfeld-applied)
+R-lowground/dipole-0.05/hallen-sommerfeld Shrinks(dZ 1 % -> 1 %, gsolver=sommerfeld-applied)
 R-lowground/dipole-0.05/mpie Shrinks(dZ 1 % -> 1 %, gsolver=mpie-exact)
 R-lowground/dipole-0.1/hallen-sommerfeld Shrinks(dZ 1 % -> 1 %, gsolver=sommerfeld-applied)
 R-lowground/dipole-0.1/mpie Shrinks(dZ 1 % -> 1 %, gsolver=mpie-exact)
-R-lowground/inverted-v/hallen-sommerfeld Shrinks(dZ 6 % -> 6 %, gsolver=sommerfeld-declined)
+R-lowground/inverted-v/hallen-sommerfeld Shrinks(dZ 0 % -> 0 %, gsolver=sommerfeld-applied)
 R-lowground/inverted-v/mpie Shrinks(dZ 4 % -> 2 %, gsolver=mpie-exact)
 R-lowground/vertical/hallen-sommerfeld Shrinks(dZ 1 % -> 1 %, gsolver=sommerfeld-applied)
 R-lowground/vertical/mpie Shrinks(dZ 1 % -> 0 %, gsolver=mpie-exact)
@@ -102,9 +102,9 @@ R-remedy/hosts/negative-load-config Refused(error: Laplace loads (--loads-config
 R-remedy/hosts/unsplit-loads-config Refused(error: Laplace loads (--loads-config) are not supported with --hosts; the worker protocol carries no field for them. Run without --hosts.)
 R-remedy/hosts/unsplit-one-segment-run Holds[fnec --solver mpie]
 R-remedy/hosts/unsplit-one-segment-run-default Holds[fnec --solver mpie]
-R-remedy/low-dipole-gn2 Holds[--solver mpie, --ground-solver sommerfeld]
-R-remedy/low-inverted-v-gn2 Holds[--solver mpie]
-R-remedy/low-two-fed-gn2 Holds[]
+R-remedy/low-dipole-gn2 Holds[--ground-solver sommerfeld, --solver mpie]
+R-remedy/low-inverted-v-gn2 Holds[--ground-solver sommerfeld, --solver mpie]
+R-remedy/low-two-fed-gn2 Holds[--ground-solver sommerfeld]
 R-remedy/negative-load-card Holds[]
 R-remedy/negative-load-config Holds[]
 R-remedy/resonance/hook-one-segment-run Holds[]
@@ -112,9 +112,9 @@ R-remedy/resonance/low-dipole-gn2 Holds[]
 R-remedy/resonance/unsplit-one-segment-run RefusedNaming[fnec --solver mpie, fnec --hallen-basis pulse]
 R-remedy/sweep-config/hook-one-segment-run Holds[--hallen-basis linear]
 R-remedy/sweep-config/hook-one-segment-run-default Holds[]
-R-remedy/sweep-config/low-dipole-gn2 Holds[--solver mpie, --ground-solver sommerfeld]
-R-remedy/sweep-config/low-inverted-v-gn2 Holds[--solver mpie]
-R-remedy/sweep-config/low-two-fed-gn2 Holds[]
+R-remedy/sweep-config/low-dipole-gn2 Holds[--ground-solver sommerfeld, --solver mpie]
+R-remedy/sweep-config/low-inverted-v-gn2 Holds[--ground-solver sommerfeld, --solver mpie]
+R-remedy/sweep-config/low-two-fed-gn2 Holds[--ground-solver sommerfeld]
 R-remedy/sweep-config/negative-load-card Holds[]
 R-remedy/sweep-config/negative-load-config Holds[]
 R-remedy/sweep-config/unsplit-loads-config Holds[--solver mpie]

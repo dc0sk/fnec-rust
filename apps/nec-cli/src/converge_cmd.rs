@@ -1016,6 +1016,9 @@ fn warn_sommerfeld_once(outcomes: &[(u32, f64, solve_session::SommerfeldOutcome)
     {
         eprintln!("{info}");
     }
+    for w in solve_session::surface_wave_limits_for_run(outcomes.iter().map(|(_, _, o)| *o)) {
+        eprintln!("warning: converge: {w}");
+    }
     if let Some(w) = solve_session::uncertain_corrections_for_run(
         outcomes.iter().map(|(_, _, o)| *o),
         solve_session::DeclineSaidBy::Converge,

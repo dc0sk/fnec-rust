@@ -35,10 +35,23 @@ fn horizontal(h: f64, n: u32, feed: u32) -> String {
 const TILT3: &str = "CE\nGW 1 21 -2.4966 0 0.02 2.4966 0 0.28168 0.001\nGE 0\nEX 0 1 11 0 1 0\n\
                      GN 2 0 0 0 13 0.005\nFR 0 1 0 0 29.9 0\nXQ\nEN\n";
 
+/// `args`, in the pulse basis unless they name a basis or a solver: the correction after
+/// the solve is that basis's. The default basis has the surface wave in the solve
+/// (FND-526, `surface_wave_cli.rs`).
+fn in_pulse<'a>(args: &[&'a str]) -> Vec<&'a str> {
+    let named = args.contains(&"--hallen-basis") || args.contains(&"--solver");
+    let basis: &[&str] = if named {
+        &[]
+    } else {
+        &["--hallen-basis", "pulse"]
+    };
+    [args, basis].concat()
+}
+
 fn fnec(args: &[&str], deck: &str) -> Output {
     let path = common::TempDeck::new("somm-bound.nec", deck);
     Command::new(env!("CARGO_BIN_EXE_fnec"))
-        .args(args)
+        .args(in_pulse(args))
         .arg(path.path())
         .output()
         .expect("run fnec")
@@ -129,12 +142,10 @@ fn assert_declines(label: &str, deck: &str) {
 fn a_segment_longer_than_its_height_declines_the_correction() {
     let finding = horizontal(0.02, 21, 11);
     assert_declines("H 0.02 m, 21 segments", &finding);
-    // The rcm row it keeps: 31.13 + j20.98 in the linear basis (31.02 + j18.77 in the
-    // pulse basis, the default until FND-504), not the
-    // corrected 1185.64 + j132187.3 the finding reported.
+    // The rcm row it keeps: 31.02 + j18.77, not the corrected 1185.64 + j132187.3 the finding reported.
     let z = feed_z(&fnec(&["--ground-solver", "sommerfeld"], &finding));
     assert!(
-        (z.0 - 31.13).abs() < 0.05 && (z.1 - 20.98).abs() < 0.05,
+        (z.0 - 31.02).abs() < 0.05 && (z.1 - 18.77).abs() < 0.05,
         "the finding deck: {z:?}"
     );
     assert_declines("3° tilt, low end 0.02 m", TILT3);
@@ -272,11 +283,11 @@ fn converge_and_match_carry_the_decline() {
     let somm_rows: Vec<String> = mesh_rows(&somm)
         .iter()
         .map(|l| {
-            // The tag sits before the line's last field, ` BASIS linear` (FND-504).
-            l.strip_suffix(" BASIS linear")
+            // The tag sits before the line's last field, ` BASIS pulse` (FND-504).
+            l.strip_suffix(" BASIS pulse")
                 .and_then(|l| l.strip_suffix(tag))
-                .map(|l| format!("{l} BASIS linear"))
-                .unwrap_or_else(|| panic!("no `{tag} BASIS linear`: {l}"))
+                .map(|l| format!("{l} BASIS pulse"))
+                .unwrap_or_else(|| panic!("no `{tag} BASIS pulse`: {l}"))
         })
         .collect();
     assert_eq!(
@@ -493,7 +504,7 @@ fn converge_below_the_band_compares_its_meshes() {
         meshes.len() == 2
             && meshes
                 .iter()
-                .all(|m| m.ends_with(&format!("GSOLVER {BELOW_BAND} BASIS linear"))),
+                .all(|m| m.ends_with(&format!("GSOLVER {BELOW_BAND} BASIS pulse"))),
         "{out}"
     );
     assert!(
@@ -600,8 +611,7 @@ fn a_hundredth_of_a_degree_of_tilt_moves_the_corrected_impedance_by_nothing() {
 
 /// G5c (FND-354): the 3° wire against the MPIE, which reads the same table through a
 /// separate integration. The 40 × 40 `(Δs, Σs)` grid left X 29 Ω low (174.74 + j41.70
-/// against 176.37 + j71.09, 15.5 %); then 177.40 + j74.65, 1.9 % from the MPIE,
-/// and 177.80 + j75.84 in the linear basis, the default since FND-504.
+/// against 176.37 + j71.09, 15.5 %); then 177.40 + j74.65, 1.9 % from the MPIE.
 /// Tier: cross-solver agreement between two fnec formulations that share the
 /// remainder table — not a validation. nec2c is not a reference on this 1.5 λ wire
 /// at this height: its `GN 2` is not, once two segments are about a wavelength apart
@@ -619,8 +629,8 @@ fn the_tilted_wire_agrees_with_the_mpie_it_shares_its_table_with() {
         100.0 * rel(z, m)
     );
     assert!(
-        (z.0 - 177.802444).hypot(z.1 - 75.83524) < 0.5,
-        "pinned value 177.80 + j75.84: {z:?}"
+        (z.0 - 177.395946).hypot(z.1 - 74.647543) < 0.5,
+        "pinned value 177.40 + j74.65: {z:?}"
     );
 }
 
@@ -646,28 +656,27 @@ fn the_tilted_branch_reads_the_reactance_nec2c_does_on_a_short_wire() {
 }
 
 /// The same wire in the linear basis, the default (FND-504): pinned, and nearer nec2c on
-/// nine times the pieces (89.215 + j62.574) than the pulse basis is. Its X stays 0.63 Ω
-/// above that value on every mesh: the first-order ground correction's error, not the
-/// basis's (FND-526).
+/// nine times the pieces (89.215 + j62.574) than the pulse basis is. It read
+/// 87.936 + j63.603 with the correction after the solve (FND-526).
 #[test]
 fn the_tilted_wire_in_the_linear_basis_is_nearer_the_refined_nec2c_value() {
     let z = |extra: &[&str]| {
-        let args = [&["--ground-solver", "sommerfeld"], extra].concat();
+        let args = [&["--ground-solver", "sommerfeld", "--hallen-basis"], extra].concat();
         let o = fnec(&args, &tilted(5.0, 0.3, 3.0, 63, 32));
         assert!(o.status.success(), "{}", stderr(&o));
         common::assert_diag_field(&stderr(&o), "gsolver", "sommerfeld-applied");
         (feed_z(&o), stdout(&o))
     };
-    let (linear, out) = z(&[]);
+    let (linear, out) = z(&["linear"]);
     assert!(out.lines().any(|l| l == "HALLEN_BASIS linear"), "{out}");
-    let (pulse, _) = z(&["--hallen-basis", "pulse"]);
+    let (pulse, _) = z(&["pulse"]);
     assert!(
-        (linear.0 - 87.936).hypot(linear.1 - 63.603) < 0.01,
-        "pinned value 87.936 + j63.603: {linear:?}"
+        (linear.0 - 89.219).hypot(linear.1 - 62.544) < 0.01,
+        "pinned value 89.219 + j62.544: {linear:?}"
     );
     let nec2c = (89.215, 62.574);
     assert!(
-        rel(linear, nec2c) < rel(pulse, nec2c),
+        rel(linear, nec2c) < 1e-3 && rel(pulse, nec2c) > 5e-3,
         "linear {linear:?}, pulse {pulse:?}, nec2c x9 {nec2c:?}"
     );
 }
@@ -712,14 +721,17 @@ fn a_card_written_backwards_changes_no_impedance() {
     };
     const SOIL: &str = "GN 2 0 0 0 13 0.005";
     let ways: [(&[&str], &str); 6] = [
-        (&["--ground-solver", "sommerfeld"], SOIL),
+        (
+            &["--ground-solver", "sommerfeld", "--hallen-basis", "linear"],
+            SOIL,
+        ),
         (
             &["--ground-solver", "sommerfeld", "--hallen-basis", "pulse"],
             SOIL,
         ),
-        (&[], SOIL),
+        (&["--hallen-basis", "linear"], SOIL),
         (&["--solver", "mpie"], SOIL),
-        (&[], "GN 1"),
+        (&["--hallen-basis", "linear"], "GN 1"),
         (&["--solver", "mpie"], "GN 1"),
     ];
     for (args, ground) in ways {

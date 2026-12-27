@@ -17,6 +17,28 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Changed
 
+- **`--ground-solver sommerfeld` puts the ground's surface wave into the solve** (FND-526,
+  FND-561). It used to correct the feedpoint impedance of one straight wire afterwards; the
+  currents, the input power and the gain stayed those of the simpler ground. Now all of them
+  include it, for any wires clear of the ground: bent, joined, loops, several feeds, networks.
+  - **Impedances under this option change, by several times on a wire fed far from its current
+    maximum.** A 1 λ wire 0.012 λ up fed at its centre reads 1024 − j1304 Ω for nec2c's
+    1082 − j1392 on five times the mesh, an antiresonance, where nec2c's own meshes differ
+    too; it was declined. A λ/2 dipole 0.025 λ up reads
+    88.7 + j69.4 for 88.6 + j69.4; it was 87.4 + j70.6.
+  - **Gains under this option change**: 4 dB lower on a 5 m wire 0.3 m up at 29.9 MHz, now
+    0.01 dB from nec2c's.
+  - Segments up to five times their height are taken, once before. Beyond that the run warns
+    and gives the default ground model's result, as before.
+  - It warns where nothing confirms the result: a wire less than ten radii up, and a low wire
+    over sea water.
+  - In JSON and on the `diag:` line, `sommerfeld-applied-below-band`, `-applied-uncertain`,
+    `-declined` and `-declined-nonphysical` no longer occur in this basis.
+  - `--output-format nec2d` takes the option.
+  - Without the option nothing changes but the low-height warning, which now names it for bent
+    and joined wires too. `--hallen-basis pulse` and `--solver sinusoidal` keep the correction
+    as it was.
+
 - **The default basis is nearer the truth on a coarse mesh** (FND-529, #855). At a wire's free end
   the current now falls as it does on a real tube, not in a straight line. Twenty dipoles in 21
   segments have a conductance 0.15 % from an exact tube's in the middle and 0.52 % at most; it
