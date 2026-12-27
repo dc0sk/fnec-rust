@@ -17,7 +17,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Changed
 
-- **The default basis is nearer the truth on a coarse mesh** (FND-529). At a wire's free end
+- **The default basis is nearer the truth on a coarse mesh** (FND-529, #855). At a wire's free end
   the current now falls as it does on a real tube, not in a straight line. Twenty dipoles in 21
   segments have a conductance 0.15 % from an exact tube's in the middle and 0.52 % at most; it
   was 0.50 and 1.87 %. The back gain of a Yagi in 11 segments an element is 0.05 dB from its
