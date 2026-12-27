@@ -375,7 +375,7 @@ fn a_vanishing_bend_is_the_straight_wire() {
         let (l0, p0) = (lin(0.0, false), pulse(0.0));
         if feed == (1, 11) {
             // Known pass: two collinear cards are R1, the route table's recorded value.
-            let r1 = Complex64::new(79.176_918_573_576_32, 44.958_659_323_251_19);
+            let r1 = Complex64::new(79.273_490_019_746_86, 45.530_749_505_024_99);
             println!("theta = 0 against R1: {:.2e} Ω", (l0 - r1).norm());
             assert!((l0 - r1).norm() < 1e-5, "{l0} against R1's {r1}");
         }

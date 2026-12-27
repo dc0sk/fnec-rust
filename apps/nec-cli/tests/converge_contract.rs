@@ -242,11 +242,11 @@ fn the_worked_example_settles_and_matches_the_main_command() {
     // Hallén's own series on this deck, measured 2026-10-22 on main 39e0fa5
     // (79.3315 + j45.0368, 79.5431 + j45.9348, 79.6473 + j46.3620 in the pulse
     // basis) and 2026-12-24 in the linear one, the default (FND-504; with FND-524's
-    // kernel, 2026-12-25, 79.7107 + j46.6335 at 9x): a settling series, against nec2c's 27×
-    // EK value 79.710 + j46.719.
+    // kernel, 2026-12-25, 79.7107 + j46.6335 at 9x; with FND-529's current at the tips
+    // 79.7278 + j46.7340): a settling series, against nec2c's 27× EK value 79.710 + j46.719.
     same(
         z_at(&v, 0, 9),
-        (79.710684, 46.633491),
+        (79.727844, 46.734018),
         1e-3,
         "9x as measured",
     );

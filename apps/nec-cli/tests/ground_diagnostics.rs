@@ -123,8 +123,8 @@ fn ge1_with_gn1_solves_over_the_pec_ground() {
         "Z_RE mismatch for GE1 PEC deck: got {z_re}, expected ~75.07"
     );
     assert!(
-        (z_im - 44.113242).abs() < 0.05,
-        "Z_IM mismatch for GE1 PEC deck: got {z_im}, expected ~44.11"
+        (z_im - 44.462742).abs() < 0.05,
+        "Z_IM mismatch for GE1 PEC deck: got {z_im}, expected ~44.46"
     );
 }
 

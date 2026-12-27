@@ -76,9 +76,9 @@ fn yagi(n: u32) -> String {
 /// reflector is 5.7 radii per segment there, under nec2c's limit of 8 without
 /// it). With the reflector's radius for both — what the MPIE did — it read
 /// 71.65 + j40.02, 72.90 + j41.15, 73.63 + j41.81; now 69.08 + j27.67 and
-/// 69.78 + j28.56 at 21 and 63. Hallén approaches it too, more slowly (68.86 +
-/// j26.22, 69.76 + j27.81, 70.22 + j28.48), and neither solver warns: nothing
-/// joins the two radii.
+/// 69.78 + j28.56 at 21 and 63. Hallén is within 0.3 % of it on both (70.27 + j29.15,
+/// 70.43 + j29.20, and 70.47 + j29.20 at 189; it approached it, more slowly, until
+/// FND-529), and neither solver warns: nothing joins the two radii.
 ///
 /// The 1 Ω band stands (FND-296 asked): nec2c's extended-kernel series at 21 /
 /// 63 / 189 (`scripts/nec2c-converged-series.py --ek --to 9`, captured
@@ -99,8 +99,9 @@ fn separate_wires_are_each_solved_with_their_own_radius() {
     assert!(!stderr.contains("radius"), "{stderr}");
     let coarse = solve(&yagi(21), HALLEN).0;
     let (z, stderr) = solve(&yagi(63), HALLEN);
+    let near = 0.003 * nec2c.0.hypot(nec2c.1);
     assert!(
-        dist(z, nec2c) < dist(coarse, nec2c),
+        dist(z, nec2c).max(dist(coarse, nec2c)) < near,
         "Hallén {coarse:?} at 21, {z:?} at 63, vs nec2c {nec2c:?}"
     );
     assert!(!stderr.contains(STEP_CAVEAT), "{stderr}");

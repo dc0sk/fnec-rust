@@ -476,7 +476,7 @@ fn the_pulse_basis_warns_of_the_run_and_no_other_solver_does() {
 
 /// Runs shorter than their three-piece deck can be written (its pieces fall under NEC's
 /// join tolerance beside 0.33 m) tend to the wire without the jog in the linear basis, and
-/// a fed one to a steady value. Printed values of 2026-12-24, held to 0.02 Ω: no reference
+/// a fed one to a steady value. Printed values of 2026-12-27, held to 0.02 Ω: no reference
 /// has settled on them, the step is what is judged.
 #[test]
 fn shorter_runs_tend_to_none_in_the_linear_basis() {
@@ -488,7 +488,7 @@ fn shorter_runs_tend_to_none_in_the_linear_basis() {
         ),
         "linear",
     );
-    assert!(dist(straight, (66.95, -34.95)) < 0.02, "{straight:?}");
+    assert!(dist(straight, (67.013, -34.509)) < 0.02, "{straight:?}");
     let mut last = f64::INFINITY;
     for h in [0.1, 0.02, 0.006, 0.002, 0.001] {
         let off = dist(feed(&deck(&jog(h), FED_1, 1), "linear"), straight);
@@ -498,9 +498,9 @@ fn shorter_runs_tend_to_none_in_the_linear_basis() {
     assert!(last < 0.02, "a jog of 1 mm is {last} Ω off none");
 
     for (g, want) in [
-        (0.02, (52.10, -44.13)),
-        (0.01, (51.89, -45.68)),
-        (0.006, (51.80, -46.31)),
+        (0.02, (52.142, -43.755)),
+        (0.01, (51.940, -45.304)),
+        (0.006, (51.857, -45.931)),
     ] {
         let z = feed(
             &deck(&vee_reaching(g, 75f64.sqrt() / 2.0), FED_2, 1),
@@ -540,7 +540,7 @@ fn a_telescope_of_one_segment_tubes_does_not_jump() {
     };
     let one = feed(&element([1, 1, 1], 1, 3), "linear");
     let fine = feed(&element([27, 27, 27], 27, 27), "linear");
-    assert!(dist(fine, (68.561, -24.477)) < 0.02, "{fine:?}");
+    assert!(dist(fine, (68.596, -24.328)) < 0.02, "{fine:?}");
     assert!(dist(one, fine) < 2.0, "{one:?} against {fine:?}");
     let pulse = feed(&element([27, 27, 27], 27, 27), "pulse");
     assert!(dist(pulse, fine) < 1.0, "{pulse:?} against {fine:?}");

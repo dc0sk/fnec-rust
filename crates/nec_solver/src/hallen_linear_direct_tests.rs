@@ -129,9 +129,9 @@ fn elimination_and_the_unweighted_normal_equations_agree() {
 fn short_pieces_on_a_thick_wire_settle() {
     let mut last: Option<(Complex64, f64)> = None;
     for (pieces, re, im) in [
-        (101, 2.810_534_652, -56.151_986_983),
-        (201, 2.792_847_495, -56.060_710_505),
-        (401, 2.783_982_803, -56.014_276_995),
+        (101, 2.785_798_624, -55.662_019_990),
+        (201, 2.790_065_959, -55.684_671_552),
+        (401, 2.785_095_023, -55.658_564_021),
         (801, 2.779_531_468, -55.990_781_896),
     ] {
         let (z, ratio) = beside_a_thick_wire(0.05, pieces).solved();

@@ -4131,8 +4131,8 @@ mod basis_tests {
 
     /// R1 in the linear basis (PR 6): the session replaces the caller's pulse
     /// matrix by the linear one in place, reports the basis from that matrix's
-    /// tag, and answers the number kept for it (79.178763 + j44.968636 before FND-524's
-    /// kernel), 2.67 Ω from the pulse basis's.
+    /// tag, and answers the number kept for it (79.176919 + j44.958659 before FND-529's
+    /// current at the tips), 3.24 Ω from the pulse basis's.
     #[test]
     fn the_routed_solve_answers_r1_in_both_bases() {
         let (lin, z_lin, segs, _) = routed(R1, HallenBasis::Linear);
@@ -4143,13 +4143,13 @@ mod basis_tests {
             HallenBasis::Linear,
             "the caller's matrix is the solved one"
         );
-        let m_prime = Complex64::new(79.176_919, 44.958_659);
+        let m_prime = Complex64::new(79.273_490, 45.530_750);
         assert!((z_feed(&lin) - m_prime).norm() < 1e-5, "{}", z_feed(&lin));
         let (pulse, z_pulse, _, _) = routed(R1, HallenBasis::Pulse);
         assert_eq!(pulse.basis, HallenBasis::Pulse);
         assert_eq!(z_pulse.basis(), HallenBasis::Pulse);
         let gap = (z_feed(&lin) - z_feed(&pulse)).norm();
-        assert!((2.5..2.9).contains(&gap), "|Z_linear − Z_pulse| = {gap}");
+        assert!((3.0..3.5).contains(&gap), "|Z_linear − Z_pulse| = {gap}");
     }
 
     /// §4.5: the session's residual is the residual of all `n + 2` rows the

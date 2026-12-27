@@ -285,12 +285,13 @@ fn a_vertical_wire_over_a_near_perfect_ground_reads_the_perfect_ones_impedance()
 /// Self-consistency tier: the references are fnec's own, the graded rule with 16×
 /// the samples, which agrees with a brute-force 64× uniform rule to 1e-4 Ω
 /// wherever that has converged; no other code computes these. Shipped (uniform):
-/// −0.4239 + j0.0164 and −0.2898 − j0.3336.
+/// −0.4239 + j0.0164 and −0.2898 − j0.3336. At σ = 5 the value is moved by the 0.003 Ω that
+/// FND-529's currents moved both runs' difference, the rule being the same.
 #[test]
 fn the_vertical_correction_through_the_transition_holds_its_converged_values() {
     for (sigma, want, tol) in [
         ("1e3", (-0.0196, -0.0247), 0.002),
-        ("5", (-0.2800, -0.3439), 0.003),
+        ("5", (-0.2796, -0.3469), 0.003),
     ] {
         let got = upright_offset_from_perfect(sigma);
         let err = (got.0 - want.0).hypot(got.1 - want.1);
