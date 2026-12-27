@@ -29,7 +29,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Changed
 
-- **The default basis uses every processor core on small antennas too** (FND-557, #853). Below
+- **The default basis uses every processor core on small antennas too** (FND-557, #854). Below
   128 pieces it worked on one. On 32 threads a ground plane of 45 segments takes 29 ms where it
   took 176, 30 short skew wires 67 ms for 947. Sweeps of more points than threads take as long
   as before, and the results are the same.
