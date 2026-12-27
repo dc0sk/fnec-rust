@@ -176,8 +176,9 @@ fn nec2d_without_the_flag_prints_the_rcm_solve() {
     let (stdout, stderr) = text(&out);
     assert!(out.status.success(), "{stderr}");
     let [_, _, z] = nec2d_feed(&stdout);
-    // 30.7018 + j34.1489 until the linear basis became the default (FND-504).
-    assert!(within(z, (30.8419, 36.6731), 1e-4), "Z {z:?}");
+    // 30.7018 + j34.1489 until the linear basis became the default (FND-504),
+    // 30.8419 + j36.6731 until FND-529's current at a wire's tip.
+    assert!(within(z, (30.8746, 37.2075), 1e-4), "Z {z:?}");
     assert!(
         stdout.contains("HALLEN/MPIE FORMULATION (LINEAR BASIS)"),
         "{stdout}"
@@ -194,7 +195,9 @@ fn an_applied_correction_says_once_that_v_and_i_are_the_rcm_solves() {
         &["--ground-solver", "sommerfeld"],
     ));
     assert_eq!(stderr.matches(INFO).count(), 1, "{stderr}");
-    // The row it describes: Z corrected (within 1.5 % of nec2c GN 2), I as solved.
+    // The row it describes: Z corrected, within 2 % of nec2c GN 2, and I as solved. 1.5 %
+    // until FND-529: refined, nec2c goes to 88.9 + j69.7 and this correction to 87.6 +
+    // j70.6, 1.6 Ω apart, where over perfect ground the two are 0.1 Ω apart.
     let row: Vec<f64> = stdout
         .lines()
         .skip_while(|l| !l.starts_with("TAG SEG V_RE"))
@@ -203,7 +206,7 @@ fn an_applied_correction_says_once_that_v_and_i_are_the_rcm_solves() {
         .split_whitespace()
         .map(|t| t.parse().unwrap())
         .collect();
-    assert!(within((row[6], row[7]), NEC2C_GN2, 0.015), "{row:?}");
+    assert!(within((row[6], row[7]), NEC2C_GN2, 0.02), "{row:?}");
 
     let (_, sweep) = text(&fnec(
         "info-sweep",

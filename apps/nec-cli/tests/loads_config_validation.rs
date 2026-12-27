@@ -121,7 +121,7 @@ fn a_malformed_loads_file_is_refused() {
 #[test]
 fn well_formed_loads_still_apply() {
     for (label, entry, want_r) in [
-        ("segment 11", "tag = 1\nseg_first = 11\n", 164.39),
+        ("segment 11", "tag = 1\nseg_first = 11\n", 164.49),
         ("explicit all", "tag = 0\nseg_first = 0\n", 861.39),
     ] {
         let out = run(&format!("[[laplace_load]]\n{entry}{LOAD}"));

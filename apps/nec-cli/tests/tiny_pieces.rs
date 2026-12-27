@@ -41,13 +41,13 @@ fn dipole(piece: f64) -> String {
     )
 }
 
-/// Pieces of 0.95 µm read 64.7 − j35.5 Ω in `linear` and 61.3 − j50.9 in `pulse`; the
+/// Pieces of 0.95 µm read, before the refusal, 64.7 − j35.5 Ω in `linear` and 61.3 − j50.9 in `pulse`; the
 /// antenna drawn a thousand times larger, as the refusal says to, reads what it is. Just
 /// over a micrometre the pieces are solved, and to the same digits: the wire's own next
 /// pieces do not keep its end segment from being cut.
 #[test]
 fn a_wire_in_pieces_under_a_micrometre_is_refused_and_the_larger_one_is_right() {
-    let want = [(65.001, -34.439), (64.522, -39.397), (66.200, -38.159)];
+    let want = [(65.240, -33.1255), (64.522, -39.397), (66.200, -38.159)];
     for (args, want) in SOLVERS.into_iter().zip(want) {
         let said = run(&dipole(0.95e-6), args).unwrap_err();
         assert!(

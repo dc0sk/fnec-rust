@@ -60,16 +60,12 @@ fn z(name: &str, deck: &str) -> (f64, f64) {
 fn a_wire_crossing_close_beside_another_is_integrated_where_it_is_nearest() {
     for (name, deck, want) in [
         // An impossible -42.33 - j2238.07 without the cut.
-        ("negative_r", NEG, (25.136627922248785, -2240.516813681061)),
+        ("negative_r", NEG, (25.052433333500705, -2238.408939563607)),
         // 5 degrees, nearest away from the piece's middle: 7 % off without the cut and 14 %
         // with it at the middle.
-        (
-            "shallow",
-            SHALLOW,
-            (11.660191867575007, -460.25600199644816),
-        ),
+        ("shallow", SHALLOW, (11.66467852836392, -460.0116566934334)),
         // A V whose arm crosses at 45 degrees, 3.5 MHz: 2.2 % off, and no warning.
-        ("bent", BENT, (11.278045562675947, -1073.103928696521)),
+        ("bent", BENT, (11.288056529341988, -1072.519237557009)),
     ] {
         let got = z(&format!("fnd531_{name}.nec"), deck);
         let off = (got.0 - want.0).hypot(got.1 - want.1) / want.0.hypot(want.1);

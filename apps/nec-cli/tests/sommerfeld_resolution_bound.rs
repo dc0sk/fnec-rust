@@ -129,12 +129,12 @@ fn assert_declines(label: &str, deck: &str) {
 fn a_segment_longer_than_its_height_declines_the_correction() {
     let finding = horizontal(0.02, 21, 11);
     assert_declines("H 0.02 m, 21 segments", &finding);
-    // The rcm row it keeps: 31.09 + j20.47 in the linear basis (31.02 + j18.77 in the
+    // The rcm row it keeps: 31.13 + j20.98 in the linear basis (31.02 + j18.77 in the
     // pulse basis, the default until FND-504), not the
     // corrected 1185.64 + j132187.3 the finding reported.
     let z = feed_z(&fnec(&["--ground-solver", "sommerfeld"], &finding));
     assert!(
-        (z.0 - 31.09).abs() < 0.05 && (z.1 - 20.47).abs() < 0.05,
+        (z.0 - 31.13).abs() < 0.05 && (z.1 - 20.98).abs() < 0.05,
         "the finding deck: {z:?}"
     );
     assert_declines("3° tilt, low end 0.02 m", TILT3);
@@ -662,8 +662,8 @@ fn the_tilted_wire_in_the_linear_basis_is_nearer_the_refined_nec2c_value() {
     assert!(out.lines().any(|l| l == "HALLEN_BASIS linear"), "{out}");
     let (pulse, _) = z(&["--hallen-basis", "pulse"]);
     assert!(
-        (linear.0 - 87.868).hypot(linear.1 - 63.208) < 0.01,
-        "pinned value 87.868 + j63.208: {linear:?}"
+        (linear.0 - 87.936).hypot(linear.1 - 63.603) < 0.01,
+        "pinned value 87.936 + j63.603: {linear:?}"
     );
     let nec2c = (89.215, 62.574);
     assert!(

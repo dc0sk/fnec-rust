@@ -11,42 +11,6 @@
 schema = 1
 
 [[listed]]
-deck = "F1.T3.n11"
-kind = "worse-than-nec2c"
-nec_ohm = 0.9959
-measured_ohm = 1.0658
-ceiling_ohm = 1.2620
-corner_range_ohm = [0.047, 0.087]
-u_ohm = 0.1962
-reason = "corner-definite worse than nec2c at all five points of the estimator box"
-ledger = "FND-505"
-approved = "2026-12-22 user, from PR 6's print (07fe148), each entry and ceiling"
-
-[[listed]]
-deck = "F1.T9.n11"
-kind = "worse-than-nec2c"
-nec_ohm = 0.9176
-measured_ohm = 1.0325
-ceiling_ohm = 1.2287
-corner_range_ohm = [0.081, 0.14]
-u_ohm = 0.1962
-reason = "corner-definite worse than nec2c at all five points of the estimator box"
-ledger = "FND-505"
-approved = "2026-12-22 user, from PR 6's print (07fe148), each entry and ceiling"
-
-[[listed]]
-deck = "F1.T27.n11"
-kind = "worse-than-nec2c"
-nec_ohm = 1.0433
-measured_ohm = 1.1017
-ceiling_ohm = 1.2979
-corner_range_ohm = [0.04, 0.072]
-u_ohm = 0.1962
-reason = "corner-definite worse than nec2c at all five points of the estimator box"
-ledger = "FND-505"
-approved = "2026-12-22 user, from PR 6's print (07fe148), each entry and ceiling"
-
-[[listed]]
 deck = "F1.O9.n11"
 kind = "worse-than-main"
 waives_c2 = true
@@ -62,7 +26,6 @@ approved = "2026-12-22 user, from PR 6's print (07fe148), each entry and ceiling
 [[listed]]
 deck = "F1.O9.n15"
 kind = "worse-than-main"
-waives_c2 = true
 main_ohm = 0.3072
 measured_ohm = 0.8528
 ceiling_ohm = 1.0490
@@ -85,39 +48,14 @@ ledger = "FND-505"
 approved = "2026-12-22 user, from PR 6's print (07fe148), each entry and ceiling"
 
 [[listed]]
-deck = "F1.O9.n31"
-kind = "worse-than-main"
-main_ohm = 0.2789
-measured_ohm = 0.4805
-ceiling_ohm = 0.6767
-corner_range_ohm = [0.158, 0.222]
-u_ohm = 0.1962
-reason = "corner-definite worse than main at all five points of the estimator box (LOW-POWER row)"
-ledger = "FND-505"
-approved = "2026-12-22 user, from PR 6's print (07fe148), each entry and ceiling"
-
-[[listed]]
 deck = "F1.E9.n11"
 kind = "worse-than-main"
-waives_c2 = true
 main_ohm = 0.4349
 measured_ohm = 0.8498
 ceiling_ohm = 1.0460
 corner_range_ohm = [0.392, 0.431]
 u_ohm = 0.1962
 reason = "C2-red on a LOW-POWER row: d_main is below 4u, so the gate cannot tell the fix from main there; corner-definite worse than main"
-ledger = "FND-505"
-approved = "2026-12-22 user, from PR 6's print (07fe148), each entry and ceiling"
-
-[[listed]]
-deck = "F1.E9.n11"
-kind = "worse-than-nec2c"
-nec_ohm = 0.7996
-measured_ohm = 0.8498
-ceiling_ohm = 1.0460
-corner_range_ohm = [0.001, 0.087]
-u_ohm = 0.1962
-reason = "corner-definite worse than nec2c at all five points of the estimator box (LOW-POWER row)"
 ledger = "FND-505"
 approved = "2026-12-22 user, from PR 6's print (07fe148), each entry and ceiling"
 
@@ -148,7 +86,6 @@ approved = "2026-12-22 user, from PR 6's print (07fe148), each entry and ceiling
 [[listed]]
 deck = "F1.E27.n11"
 kind = "worse-than-main"
-waives_c2 = true
 main_ohm = 0.3681
 measured_ohm = 0.7655
 ceiling_ohm = 0.9617
@@ -196,18 +133,6 @@ ledger = "FND-505"
 approved = "2026-12-22 user, from PR 6's print (07fe148), each entry and ceiling"
 
 [[listed]]
-deck = "F2.T9.n15"
-kind = "worse-than-nec2c"
-nec_ohm = 0.4153
-measured_ohm = 0.4477
-ceiling_ohm = 0.4923
-corner_range_ohm = [0.026, 0.036]
-u_ohm = 0.0446
-reason = "corner-definite worse than nec2c at all five points of the estimator box"
-ledger = "FND-505"
-approved = "2026-12-22 user, from PR 6's print (07fe148), each entry and ceiling"
-
-[[listed]]
 deck = "F2.T27.n11"
 kind = "worse-than-nec2c"
 waives_c1 = true
@@ -217,18 +142,6 @@ ceiling_ohm = 0.8778
 corner_range_ohm = [0.22, 0.223]
 u_ohm = 0.0446
 reason = "C1-red on main too (expected-red.toml); the fix is closer to the limit than main at all five points; corner-definite worse than nec2c"
-ledger = "FND-505"
-approved = "2026-12-22 user, from PR 6's print (07fe148), each entry and ceiling"
-
-[[listed]]
-deck = "F2.T27.n15"
-kind = "worse-than-nec2c"
-nec_ohm = 0.5024
-measured_ohm = 0.5100
-ceiling_ohm = 0.5546
-corner_range_ohm = [0.006, 0.009]
-u_ohm = 0.0446
-reason = "corner-definite worse than nec2c at all five points of the estimator box"
 ledger = "FND-505"
 approved = "2026-12-22 user, from PR 6's print (07fe148), each entry and ceiling"
 
@@ -285,7 +198,6 @@ approved = "2026-12-22 user, from PR 6's print (07fe148), each entry and ceiling
 [[listed]]
 deck = "H1.E27.n11"
 kind = "worse-than-main"
-waives_c2 = true
 main_ohm = 0.4368
 measured_ohm = 0.6852
 ceiling_ohm = 0.8088
@@ -306,18 +218,6 @@ u_ohm = 0.1236
 reason = "corner-definite worse than nec2c at all five points of the estimator box (LOW-POWER row)"
 ledger = "FND-505"
 approved = "2026-12-22 user, from PR 6's print (07fe148), each entry and ceiling"
-
-[[listed]]
-deck = "F15V.U.s1"
-kind = "worse-than-nec2c"
-nec_ohm = 0.6781
-measured_ohm = 0.7449
-ceiling_ohm = 0.9833
-corner_range_ohm = [0.039, 0.095]
-u_ohm = 0.2384
-reason = "C1-green, no waiver: corner-definite worse than nec2c at all five points of the estimator box; the fix is closer to the limit than main (3.3158 and 2.8245 on the two F15V rows)"
-ledger = "FND-504"
-approved = "2026-12-23 user, from PR 8b's one run (e03964c), each entry and ceiling"
 
 [[listed]]
 deck = "F15V.T27.s1"
@@ -355,14 +255,3 @@ reason = "C1-green, no waiver: corner-definite worse than nec2c at all five poin
 ledger = "FND-524"
 approved = "2026-12-25 user, the entry, from the gate's print at d99587f4; ceiling = measured + u, design v2.1 sec. 1.5"
 
-[[listed]]
-deck = "F1.E9.n31"
-kind = "worse-than-main"
-main_ohm = 0.2983
-measured_ohm = 0.3039
-ceiling_ohm = 0.5001
-corner_range_ohm = [0.001, 0.009]
-u_ohm = 0.1962
-reason = "corner-definite worse than main (pulse) at all five points of the estimator box, by 0.006 ohm against u = 0.196 (LOW-POWER row)"
-ledger = "FND-524"
-approved = "2026-12-25 user, the entry, from the gate's print at d99587f4; ceiling = measured + u, design v2.1 sec. 1.5"

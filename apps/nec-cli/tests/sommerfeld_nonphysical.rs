@@ -121,13 +121,13 @@ fn a_correction_that_makes_the_resistance_negative_is_declined() {
             && !w.contains("antiresonance"),
         "{w}"
     );
-    // What the correction would have printed (−1970.0 + j2172.7 Ω in the linear
-    // basis, FND-504; −2296.5 + j2224.2 in pulse) is in the warning, negative.
-    assert!(w.contains("impedance -1969."), "{w}");
+    // What the correction would have printed (−1952.6 + j2170.3 Ω in the linear
+    // basis; −2296.5 + j2224.2 in pulse) is in the warning, negative.
+    assert!(w.contains("impedance -1952."), "{w}");
     // One minus sign for R and X, the ASCII one the tables print: the rcm value
-    // here is 2792.2 − j3561.7.
+    // here is 2784.3 − j3560.0.
     assert!(
-        w.contains(" - j3561.") && !w.contains('\u{2212}'),
+        w.contains(" - j3560.") && !w.contains('\u{2212}'),
         "a negative X must read like a negative R: {w}"
     );
 }

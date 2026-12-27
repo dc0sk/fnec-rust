@@ -116,10 +116,11 @@ fn ge1_with_gn1_solves_over_the_pec_ground() {
     // asymmetric, which the cos-only homogeneous term could not represent.
     // FND-227 (was 74.28 + j40.20): free wire ends refined into thirds.
     // FND-504 (was 74.76 + j42.78): the linear basis is the default.
-    // nec2c: 74.79 + j43.94.
+    // FND-529 (was 75.01 + j44.10): the current of a wire's tip.
+    // nec2c: 74.79 + j43.94, on nine times the segments 75.07 + j44.38.
     assert!(
-        (z_re - 75.014224).abs() < 0.05,
-        "Z_RE mismatch for GE1 PEC deck: got {z_re}, expected ~75.01"
+        (z_re - 75.071404).abs() < 0.05,
+        "Z_RE mismatch for GE1 PEC deck: got {z_re}, expected ~75.07"
     );
     assert!(
         (z_im - 44.113242).abs() < 0.05,
@@ -172,10 +173,11 @@ fn gn_type2_runs_without_deferred_warning_and_changes_impedance() {
     // PH9-CHK-006: corrected after the ground-image sign fix (was 78.17);
     // FND-156 end-row fix (was 72.86); FND-158 sin homogeneous term (was 77.04);
     // FND-227 free ends refined into thirds (was 75.99);
-    // FND-504 the linear basis is the default (was 76.47).
+    // FND-504 the linear basis is the default (was 76.47);
+    // FND-529 the current of a wire's tip (was 76.73).
     assert!(
-        (z_re - 76.728145).abs() < 0.05,
-        "GN2 regression mismatch: got Z_RE={z_re}, expected ~76.73"
+        (z_re - 76.786114).abs() < 0.05,
+        "GN2 regression mismatch: got Z_RE={z_re}, expected ~76.79"
     );
 }
 
@@ -380,10 +382,10 @@ fn near_ground_wire_with_active_ground_runs_without_deferred_warning() {
     // delta, between FND-156 and FND-158: the cos-only homogeneous term's error
     // cancelled the RCM model's, and the match was coincidence. 92.73 until
     // FND-227 refined the free ends, 93.37 until the linear basis became the
-    // default, FND-504.)
+    // default, FND-504, 93.70 until FND-529's current at a wire's tip.)
     assert!(
-        (z_re - 93.697543).abs() < 0.05,
-        "near-ground GN2 regression mismatch: got Z_RE={z_re}, expected ~93.70"
+        (z_re - 93.772217).abs() < 0.05,
+        "near-ground GN2 regression mismatch: got Z_RE={z_re}, expected ~93.77"
     );
 }
 

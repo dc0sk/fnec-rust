@@ -11,8 +11,7 @@
 //! each with its 1 / 3 / 9 (/ 27) × series stored beside it
 //! (`scripts/nec2c-converged-series.py`). The gates here: the series has settled
 //! within the case's own gate, the reference is its last point, and fnec moves
-//! toward it when its own mesh is refined — the error is measured at two
-//! resolutions and shrinks.
+//! toward it when its own mesh is refined, or is within 0.3 % of it on both meshes.
 //!
 //! FND-255: "settled" was "the last step is shorter than the one before", which a
 //! series still drifting at a constant rate passes. Now the remaining drift past
@@ -301,8 +300,10 @@ fn remeshed(deck_file: &str, s: u32) -> String {
 }
 
 /// fnec on the deck, and on the deck meshed 3× finer: the finer answer is nearer
-/// the converged reference at every feedpoint and frequency. A same-mesh
-/// reference cannot make this assertion — fnec refined moves away from it.
+/// the converged reference at every feedpoint and frequency, or both are within 0.3 % of
+/// it: since the current at a wire's tip is modelled (FND-529) fnec at 1× is as near
+/// nec2c's 9× as that is to its own limit. A same-mesh reference cannot make this
+/// assertion — fnec refined moves away from it.
 #[test]
 fn fnec_refined_moves_toward_the_converged_reference() {
     let d = corpus();
@@ -323,8 +324,9 @@ fn fnec_refined_moves_toward_the_converged_reference() {
         );
         assert_eq!(fine.len(), refs.len(), "{name}: feedpoint rows {fine:?}");
         for ((c, f), r) in coarse.iter().zip(&fine).zip(&refs) {
+            let near = 0.003 * r.0.hypot(r.1);
             assert!(
-                dist(*f, *r) < dist(*c, *r),
+                dist(*f, *r) < dist(*c, *r) || dist(*c, *r).max(dist(*f, *r)) < near,
                 "{name}: fnec {c:?} -> {f:?} at 3x does not approach nec2c's {r:?}"
             );
         }
