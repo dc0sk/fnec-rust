@@ -32,6 +32,11 @@ also carries `last_produced_fingerprint`, the hash of its own data, and the chec
 fails when the data no longer matches it. It is derived from the data alone, so
 a squash cannot move it.
 
+A commit that is not on `origin/main` yet takes HEAD's version, not its own
+(FND-560): the squash replaces it with one commit that carries HEAD's `Cargo.toml`.
+A re-pin made under 0.27.0 whose branch then took in the 0.27.1 release was stamped
+0.27.0, passed every check on its PR and turned `main` red at the merge.
+
 Usage:
   scripts/derive-corpus-provenance.py           # rewrite the file in place
   scripts/derive-corpus-provenance.py --check   # exit 1 if it is stale
@@ -65,14 +70,22 @@ def workspace_version_at(sha: str) -> str:
     return version_at(sha) or "unknown"
 
 
+def unmerged_commits() -> set[str]:
+    """The commits of HEAD that are not on `origin/main`: a squash will replace them.
+    Empty on `main` itself, and where there is no `origin/main` to ask."""
+    return set(run("git", "rev-list", "HEAD", "^origin/main").split())
+
+
 def derive() -> dict[str, tuple[str, str]]:
-    """case -> (iso date, workspace version) of the commit that last changed it."""
+    """case -> (iso date, workspace version) of the commit that last changed it,
+    HEAD's version for a commit that is not on `origin/main` yet."""
     log = run("git", "log", "--reverse", "--format=%H %ad", "--date=short", "--", FILE)
     commits = [ln.split(" ", 1) for ln in log.splitlines() if ln.strip()]
 
     seen: dict[str, str] = {}          # case -> fingerprint as of the last commit
     provenance: dict[str, tuple[str, str]] = {}
     version_cache: dict[str, str] = {}
+    unmerged = unmerged_commits()
 
     for sha, date in commits:
         blob = run("git", "show", f"{sha}:{FILE}")
@@ -86,7 +99,7 @@ def derive() -> dict[str, tuple[str, str]]:
             fp = case_fingerprint(case)
             if seen.get(name) != fp:
                 if sha not in version_cache:
-                    version_cache[sha] = workspace_version_at(sha)
+                    version_cache[sha] = workspace_version_at("HEAD" if sha in unmerged else sha)
                 provenance[name] = (date, version_cache[sha])
                 seen[name] = fp
     return provenance
