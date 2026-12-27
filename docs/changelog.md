@@ -27,6 +27,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   guide: nulls, wire tips, and beside sources, lumped loads and joints of unequal wires.
   Impedances, currents, gains and patterns do not change.
 
+### Changed
+
+- **The default basis uses every processor core on small antennas too** (FND-557, #853). Below
+  128 pieces it worked on one. On 32 threads a ground plane of 45 segments takes 29 ms where it
+  took 176, 30 short skew wires 67 ms for 947; the results are the same.
+
 ### Added
 
 - **A warning for `NE`/`NH` points inside a wire** (FND-558, #852): the field printed there is

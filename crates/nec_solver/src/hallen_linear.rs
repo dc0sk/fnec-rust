@@ -399,8 +399,7 @@ fn ends_of(
 /// FND-547). `None` where there are neither: a straight path in free space, or level or
 /// upright over a ground, has no such term. One pass per source serves every target of one radius
 /// ([`crate::corner::running_hat_cs`]); which other targets are in the list does not
-/// enter a value's bits. The passes run across the rayon pool from
-/// [`crate::section_graph::CORNER_PARALLEL_MIN_ROWS`] pieces.
+/// enter a value's bits. The passes run across the rayon pool on every deck ([`LinearRoute`]).
 fn section_corner(
     sources: &[CornerSource],
     cols: &[HatColumn],
@@ -441,11 +440,7 @@ fn section_corner(
         Some((cos, sin))
     };
     let (n, pieces) = (cols.len(), pieces_in(sources));
-    let units: Vec<Option<Units>> = if pieces >= crate::section_graph::CORNER_PARALLEL_MIN_ROWS {
-        sources.par_iter().map(pass).collect()
-    } else {
-        sources.iter().map(pass).collect()
-    };
+    let units: Vec<Option<Units>> = sources.par_iter().map(pass).collect();
     if units.iter().all(Option::is_none) {
         return None;
     }
@@ -726,21 +721,11 @@ impl<'a> PathLinear<'a> {
     /// The matrix of the route, unloaded: row `i` at piece `i`'s midpoint, column `j`
     /// hat `j`. Tagged [`crate::HallenBasis::Linear`].
     ///
-    /// The only builder of a linear matrix; parallel over rows from
-    /// [`crate::matrix::FILL_PARALLEL_MIN_SEGS`] pieces, as the pulse fill.
+    /// The only builder of a linear matrix; parallel over rows ([`LinearRoute`]).
     pub(crate) fn matrix(&self) -> ZMatrix {
-        self.matrix_from(crate::matrix::FILL_PARALLEL_MIN_SEGS)
-    }
-
-    /// [`Self::matrix`], parallel from `par_min` pieces (a test forces either arm).
-    fn matrix_from(&self, par_min: usize) -> ZMatrix {
         use rayon::prelude::*;
         let row = |i: usize| row_at(&self.midpoints[i].obs, &self.sources, &self.cols, self.k);
-        let rows: Vec<Vec<Complex64>> = if self.segs.len() >= par_min {
-            (0..self.segs.len()).into_par_iter().map(row).collect()
-        } else {
-            (0..self.segs.len()).map(row).collect()
-        };
+        let rows: Vec<Vec<Complex64>> = (0..self.segs.len()).into_par_iter().map(row).collect();
         ZMatrix::linear_from_flat(&self.segs, rows.into_iter().flatten().collect())
     }
 
@@ -1117,6 +1102,12 @@ pub(crate) struct LinearResponse {
 ///
 /// Which one is [`crate::hallen_session::linear_graph`]'s answer: a junction, a closed loop,
 /// a radius step or a wire on perfect ground sends the whole deck to the graph.
+///
+/// Its rows, corner terms and node rows run across the rayon pool on every deck, however
+/// small. Until FND-557 they did from 128 pieces, the bound the pulse basis's far cheaper
+/// terms were measured for ([`crate::section_graph::CORNER_PARALLEL_MIN_ROWS`]): a V of 2 + 2
+/// segments takes 7 ms for its corner term on one thread. On 13 antennas from 5 segments up,
+/// in sweeps, and beside 15 other runs, no bound was measured to help.
 pub(crate) enum LinearRoute<'a> {
     Path(PathLinear<'a>),
     Graph(GraphLinear<'a>),
@@ -1473,22 +1464,40 @@ mod tests {
         }
     }
 
+    /// FND-557: every deck's rows, corner term and node rows are spread over the pool, and its
+    /// size enters no bit: a bent path, and a T on a foot, whose image it also sees.
     #[test]
-    fn serial_and_parallel_fills_are_bit_equal_and_tagged_linear() {
-        let segs = t27_chain();
-        let p = route(&segs, &[]);
-        let serial = p.matrix_from(usize::MAX);
-        let parallel = p.matrix_from(0);
-        assert_eq!(serial.basis(), crate::HallenBasis::Linear);
-        assert_eq!(parallel.basis(), crate::HallenBasis::Linear);
-        assert_eq!(serial.seg_lengths().len(), segs.len());
-        for i in 0..segs.len() {
-            for j in 0..segs.len() {
-                assert_eq!(
-                    serial.get(i, j).to_bits_pair(),
-                    parallel.get(i, j).to_bits_pair()
-                );
-            }
+    fn the_system_is_the_same_bits_on_one_thread_and_on_four() {
+        let t =
+            "CE\nGW 1 5 0 0 0 0 0 3 .001\nGW 2 3 0 0 3 2 0 3.5 .002\nGW 3 3 0 0 3 -1 1 3 .001\n\
+                 GE 1\nGN 1\nEN\n";
+        let t = crate::build_geometry(&nec_parser::parse(t).expect("parses").deck).expect("t");
+        let bend = t27_chain();
+        for (segs, ground, graph) in [
+            (&bend, GroundModel::FreeSpace, false),
+            (&t, GroundModel::PerfectConductor, true),
+        ] {
+            let on = |threads: usize| {
+                let pool = rayon::ThreadPoolBuilder::new().num_threads(threads);
+                pool.build().expect("a pool").install(|| {
+                    let route = LinearRoute::new(segs, &ground, FREQ, &[]).expect("a route");
+                    let z = route.matrix();
+                    assert_eq!(z.basis(), crate::HallenBasis::Linear);
+                    let m = match &route {
+                        LinearRoute::Path(p) => p.system(&z),
+                        LinearRoute::Graph(g) => g.system(&z),
+                    };
+                    assert_eq!(matches!(route, LinearRoute::Graph(_)), graph);
+                    let m = m.expect("a system");
+                    m.iter()
+                        .flatten()
+                        .map(Bits::to_bits_pair)
+                        .collect::<Vec<_>>()
+                })
+            };
+            let one = on(1);
+            assert!(one.len() > segs.len() * segs.len());
+            assert!(one == on(4), "graph: {graph}");
         }
     }
 
