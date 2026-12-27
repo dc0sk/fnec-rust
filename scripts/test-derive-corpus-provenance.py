@@ -115,6 +115,59 @@ with tempfile.TemporaryDirectory(prefix="prov-") as tmp:
     git(repo, "commit", "-q", "-am", "re-pin, not re-stamped")
     expect("main --check after a re-pin", main_run(repo, "--check"), 1)
 
+# FND-560: a branch re-pins under 0.19.0 and then takes in the 0.20.0 release. The
+# squash will carry 0.20.0, so the old stamp is stale on the branch already, and what
+# the branch stamps is still right on `main` after the squash.
+with tempfile.TemporaryDirectory(prefix="prov-") as tmp:
+    repo = Path(tmp)
+    corpus = repo / "corpus" / "reference-results.json"
+    corpus.parent.mkdir()
+
+    def version(v: str) -> None:
+        (repo / "Cargo.toml").write_text(f'[workspace.package]\nversion = "{v}"\n')
+
+    def stamp_of() -> str:
+        return json.loads(corpus.read_text())["cases"]["d"]["last_produced_in"]
+
+    def on_main() -> None:
+        git(repo, "update-ref", "refs/remotes/origin/main", "main")
+
+    version("0.19.0")
+    corpus.write_text(json.dumps({"cases": {"d": copy.deepcopy(dipole)}}))
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "add", "Cargo.toml", "corpus/reference-results.json")
+    git(repo, "commit", "-q", "-m", "one case")
+    on_main()
+    expect("release: main stamps", main_run(repo), 0)
+    git(repo, "commit", "-q", "-am", "stamp")
+    on_main()
+    git(repo, "checkout", "-q", "-b", "topic")
+    doc = json.loads(corpus.read_text())
+    doc["cases"]["d"]["feedpoint_impedance"]["real_ohm"] = 999.0
+    corpus.write_text(json.dumps(doc))
+    git(repo, "commit", "-q", "-am", "re-pin")
+    expect("release: the branch stamps", main_run(repo), 0)
+    expect("release: with its version", stamp_of(), "0.19.0")
+    git(repo, "commit", "-q", "-am", "stamp the re-pin")
+    expect("release: the branch passes before the release", main_run(repo, "--check"), 0)
+    git(repo, "checkout", "-q", "main")
+    version("0.20.0")
+    git(repo, "commit", "-q", "-am", "release 0.20.0")
+    on_main()
+    expect("release: main keeps the stamp of an unchanged case", main_run(repo, "--check"), 0)
+    git(repo, "checkout", "-q", "topic")
+    git(repo, "merge", "-q", "--no-edit", "main")
+    expect("release: the old stamp is stale on the branch", main_run(repo, "--check"), 1)
+    expect("release: the branch stamps again", main_run(repo), 0)
+    expect("release: with the version of the merge", stamp_of(), "0.20.0")
+    git(repo, "commit", "-q", "--allow-empty", "-am", "stamp again")
+    expect("release: the branch passes", main_run(repo, "--check"), 0)
+    git(repo, "checkout", "-q", "main")
+    git(repo, "merge", "-q", "--squash", "topic")
+    git(repo, "commit", "-q", "-m", "squash of topic")
+    on_main()
+    expect("release: main passes after the squash", main_run(repo, "--check"), 0)
+
 if failures:
     for f in failures:
         print(f"FAIL {f}", file=sys.stderr)
