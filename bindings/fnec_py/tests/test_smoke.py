@@ -766,8 +766,8 @@ def test_every_feedpoint_of_a_two_source_deck_is_returned():
     """FND-308: the dict carried the first feedpoint alone, with no marker.
 
     Two dipoles driven 1 V and j1 V, so the rows differ. nec2c 1.3.1 gives
-    81.320 + j210.13 and 61.129 + j37.061; this 21-segment mesh puts fnec 2.6 %
-    and 2.7 % from them (both codes converge on the pair as the mesh refines).
+    88.233 + j215.87 and 61.853 + j37.897 on 27 times the segments, and fnec is within
+    1 % of them on these 21.
     """
     for rec in (fnec_py.solve_deck_str(TWO_SOURCES), fnec_py.sweep_deck_str(TWO_SOURCES)[0]):
         feeds = rec["feedpoints"]
@@ -775,10 +775,10 @@ def test_every_feedpoint_of_a_two_source_deck_is_returned():
         # The top level is the first element, key for key.
         for key in ("tag", "seg", "z_re", "z_im", "z_abs", "z_arg_deg"):
             assert feeds[0][key] == rec[key], (key, rec)
-        for fp, (tag, want) in zip(feeds, [(1, complex(81.320, 210.13)), (2, complex(61.129, 37.061))]):
+        for fp, (tag, want) in zip(feeds, [(1, complex(88.233, 215.87)), (2, complex(61.853, 37.897))]):
             assert (fp["tag"], fp["seg"]) == (tag, 11), fp
             got = complex(fp["z_re"], fp["z_im"])
-            assert abs(got - want) / abs(want) < 0.035, (tag, got, want)
+            assert abs(got - want) / abs(want) < 0.01, (tag, got, want)
 
 
 def test_a_one_source_deck_has_a_one_element_feedpoints_list():

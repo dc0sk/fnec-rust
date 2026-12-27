@@ -15,19 +15,6 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ## [Unreleased]
 
-### Changed
-
-- **The default basis is nearer the truth on a coarse mesh** (FND-529, #855). At a wire's free end
-  the current now falls as it does on a real tube, not in a straight line. Twenty dipoles in 21
-  segments have a conductance 0.15 % from an exact tube's in the middle and 0.52 % at most; it
-  was 0.50 and 1.87 %. The back gain of a Yagi in 11 segments an element is 0.05 dB from its
-  fine-mesh value, for 0.93.
-  - **Every answer with a free wire end moves a little**: a 51-segment half-wave dipole reads
-    79.66 + j46.73 Ω for 79.60 + j46.38. `pulse`, `mpie` and `sinusoidal` are unchanged.
-  - Not better: dipoles a full wave long, up to 0.13 percentage points farther off than before.
-  - Antennas of many short wires take longer, 30 skew ones 653 ms for 398; ordinary ones less
-    than 1 ms.
-
 ### Security
 
 - **The GUI no longer contains `zbus`** (RUSTSEC-2026-0724, FND-559, #853): through it another
@@ -49,9 +36,19 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Changed
 
+- **The default basis is nearer the truth on a coarse mesh** (FND-529, #855). At a wire's free end
+  the current now falls as it does on a real tube, not in a straight line. Twenty dipoles in 21
+  segments have a conductance 0.15 % from an exact tube's in the middle and 0.52 % at most; it
+  was 0.50 and 1.87 %. The back gain of a Yagi in 11 segments an element is 0.05 dB from its
+  fine-mesh value, for 0.93.
+  - **Every answer with a free wire end moves a little**: a 51-segment half-wave dipole reads
+    79.66 + j46.73 Ω for 79.60 + j46.38. `pulse`, `mpie` and `sinusoidal` are unchanged.
+  - Not better: dipoles a full wave long, up to 0.13 percentage points farther off than before.
+  - Antennas of many short wires take longer, 30 skew ones of five segments 2.2 times as long
+    (0.5 to 1.0 s on 8 threads); ordinary ones less than 1 ms.
 - **The default basis uses every processor core on small antennas too** (FND-557, #854). Below
   128 pieces it worked on one. On 32 threads a ground plane of 45 segments takes 29 ms where it
-  took 176, 30 short skew wires 67 ms for 947. Sweeps of more points than threads take as long
+  took 176, 30 skew wires of one segment 67 ms for 947. Sweeps of more points than threads take as long
   as before, and the results are the same.
 
 ### Added
