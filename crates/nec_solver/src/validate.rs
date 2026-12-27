@@ -431,7 +431,7 @@ pub fn coarse_mesh_warning(deck: &NecDeck, frequencies: RunFrequencies<'_>) -> O
             .iter()
             .any(|c| matches!(c, Card::Ne(_) | Card::Nh(_)))
     {
-        "; NE/NH fields mean nothing with segments longer than λ/3"
+        "; NE/NH fields mean nothing at the frequencies where a segment is longer than λ/3"
     } else {
         ""
     };

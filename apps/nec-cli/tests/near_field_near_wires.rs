@@ -217,7 +217,8 @@ fn segments_of_half_a_wavelength_print_no_pole_and_are_warned_of() {
              NE 0 1 1 3 .3 0 -1.6 0 0 1\nEN\n"
         )
     };
-    const WARNED: &str = "NE/NH fields mean nothing with segments longer than λ/3";
+    const WARNED: &str =
+        "NE/NH fields mean nothing at the frequencies where a segment is longer than λ/3";
     for wavelengths in [0.5, 1.0, 2.0] {
         let (e, _, stderr) = run("half-wave", &deck(299.792458 * wavelengths));
         assert_eq!(e.len(), 3);
