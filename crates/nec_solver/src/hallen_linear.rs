@@ -386,6 +386,42 @@ fn ends_of(
     }
 }
 
+thread_local! {
+    /// Whether the solve on this thread is one of enough to fill the pool ([`on_a_full_pool`]).
+    static POOL_IS_FULL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `solve`, one of a sweep's points, and tells it whether the points alone keep every
+/// thread of the pool busy (`full`): a small deck then stays on its own thread. A pure
+/// scheduling choice, on which no result depends.
+pub fn on_a_full_pool<T>(full: bool, solve: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            POOL_IS_FULL.set(self.0);
+        }
+    }
+    let _restore = Restore(POOL_IS_FULL.replace(full));
+    solve()
+}
+
+/// Whether this thread is inside a solve of [`on_a_full_pool`] told so.
+pub fn pool_is_full() -> bool {
+    POOL_IS_FULL.get()
+}
+
+/// Whether the rows and corner terms of a deck of `pieces` run across the rayon pool. A pure
+/// scheduling choice: both arms give the same bits.
+///
+/// They do on every deck, however small, unless a sweep's points fill the pool: a V of 2 + 2
+/// segments takes 7 ms for its corner term on one thread, and no size was measured where one
+/// thread is the better choice (FND-557). On a full pool spreading gains a few percent at
+/// best and made 2001 points of a V 28 % slower, so a deck below 128 pieces stays there.
+fn spreads(pieces: usize) -> bool {
+    const MIN_PIECES_ON_A_FULL_POOL: usize = 128;
+    pieces >= MIN_PIECES_ON_A_FULL_POOL || !pool_is_full()
+}
+
 /// The transverse term of one straight section, in its hat form, at `targets`: per
 /// target `(t, radius)` — `t` from the section's reference node, the observer's radius
 /// — the row `∫ F(s″) cos k(s − s″) ds″` over the columns, from the reference to the
@@ -399,8 +435,7 @@ fn ends_of(
 /// FND-547). `None` where there are neither: a straight path in free space, or level or
 /// upright over a ground, has no such term. One pass per source serves every target of one radius
 /// ([`crate::corner::running_hat_cs`]); which other targets are in the list does not
-/// enter a value's bits. The passes run across the rayon pool from
-/// [`crate::section_graph::CORNER_PARALLEL_MIN_ROWS`] pieces.
+/// enter a value's bits. The passes run across the rayon pool where [`spreads`] says so.
 fn section_corner(
     sources: &[CornerSource],
     cols: &[HatColumn],
@@ -441,7 +476,7 @@ fn section_corner(
         Some((cos, sin))
     };
     let (n, pieces) = (cols.len(), pieces_in(sources));
-    let units: Vec<Option<Units>> = if pieces >= crate::section_graph::CORNER_PARALLEL_MIN_ROWS {
+    let units: Vec<Option<Units>> = if spreads(pieces) {
         sources.par_iter().map(pass).collect()
     } else {
         sources.iter().map(pass).collect()
@@ -726,17 +761,11 @@ impl<'a> PathLinear<'a> {
     /// The matrix of the route, unloaded: row `i` at piece `i`'s midpoint, column `j`
     /// hat `j`. Tagged [`crate::HallenBasis::Linear`].
     ///
-    /// The only builder of a linear matrix; parallel over rows from
-    /// [`crate::matrix::FILL_PARALLEL_MIN_SEGS`] pieces, as the pulse fill.
+    /// The only builder of a linear matrix; parallel over rows where [`spreads`] says so.
     pub(crate) fn matrix(&self) -> ZMatrix {
-        self.matrix_from(crate::matrix::FILL_PARALLEL_MIN_SEGS)
-    }
-
-    /// [`Self::matrix`], parallel from `par_min` pieces (a test forces either arm).
-    fn matrix_from(&self, par_min: usize) -> ZMatrix {
         use rayon::prelude::*;
         let row = |i: usize| row_at(&self.midpoints[i].obs, &self.sources, &self.cols, self.k);
-        let rows: Vec<Vec<Complex64>> = if self.segs.len() >= par_min {
+        let rows: Vec<Vec<Complex64>> = if spreads(self.segs.len()) {
             (0..self.segs.len()).into_par_iter().map(row).collect()
         } else {
             (0..self.segs.len()).map(row).collect()
@@ -1473,22 +1502,44 @@ mod tests {
         }
     }
 
+    /// FND-557: a small deck is spread over the pool unless a sweep's points fill it, and either
+    /// way its system has the same bits: a bent path, and a T on a foot, whose image it sees.
     #[test]
-    fn serial_and_parallel_fills_are_bit_equal_and_tagged_linear() {
-        let segs = t27_chain();
-        let p = route(&segs, &[]);
-        let serial = p.matrix_from(usize::MAX);
-        let parallel = p.matrix_from(0);
-        assert_eq!(serial.basis(), crate::HallenBasis::Linear);
-        assert_eq!(parallel.basis(), crate::HallenBasis::Linear);
-        assert_eq!(serial.seg_lengths().len(), segs.len());
-        for i in 0..segs.len() {
-            for j in 0..segs.len() {
-                assert_eq!(
-                    serial.get(i, j).to_bits_pair(),
-                    parallel.get(i, j).to_bits_pair()
-                );
-            }
+    fn a_small_deck_spreads_unless_the_pool_is_full_and_to_the_same_bits() {
+        let t =
+            "CE\nGW 1 5 0 0 0 0 0 3 .001\nGW 2 3 0 0 3 2 0 3.5 .002\nGW 3 3 0 0 3 -1 1 3 .001\n\
+                 GE 1\nGN 1\nEN\n";
+        let t = crate::build_geometry(&nec_parser::parse(t).expect("parses").deck).expect("t");
+        let bend = t27_chain();
+        for (segs, ground, graph) in [
+            (&bend, GroundModel::FreeSpace, false),
+            (&t, GroundModel::PerfectConductor, true),
+        ] {
+            let bits = || {
+                let route = LinearRoute::new(segs, &ground, FREQ, &[]).expect("a route");
+                let z = route.matrix();
+                assert_eq!(z.basis(), crate::HallenBasis::Linear);
+                let m = match &route {
+                    LinearRoute::Path(p) => p.system(&z),
+                    LinearRoute::Graph(g) => g.system(&z),
+                };
+                assert_eq!(matches!(route, LinearRoute::Graph(_)), graph);
+                let m = m.expect("a system");
+                let m: Vec<_> = m.iter().flatten().map(Bits::to_bits_pair).collect();
+                (spreads(segs.len()), m)
+            };
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build();
+            let (alone, full) = pool.expect("a pool").install(|| {
+                let full = on_a_full_pool(true, || {
+                    assert!(spreads(128));
+                    on_a_full_pool(false, || assert!(spreads(1)));
+                    bits()
+                });
+                (bits(), full)
+            });
+            assert_eq!((alone.0, full.0), (true, false));
+            assert!(alone.1.len() > segs.len() * segs.len());
+            assert!(alone.1 == full.1, "graph: {graph}");
         }
     }
 

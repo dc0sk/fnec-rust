@@ -340,7 +340,7 @@ impl<'a> GraphLinear<'a> {
             over_ends: Vec::new(),
             rows: Vec::new(),
         };
-        route.over_ends = route.midpoint_rows(n..count, crate::matrix::FILL_PARALLEL_MIN_SEGS);
+        route.over_ends = route.midpoint_rows(n..count);
         let far = route.add_transverse(graph, kinds);
         route.rows = route.node_rows(graph, kinds, &ends, &far);
         for row in &mut route.rows {
@@ -392,12 +392,12 @@ impl<'a> GraphLinear<'a> {
         site_at(&self.segs, path, x, &self.section_of, i, side)
     }
 
-    /// The midpoint rows over the columns `of`, parallel from `par_min` pieces.
-    fn midpoint_rows(&self, of: std::ops::Range<usize>, par_min: usize) -> Vec<Vec<Complex64>> {
+    /// The midpoint rows over the columns `of`.
+    fn midpoint_rows(&self, of: std::ops::Range<usize>) -> Vec<Vec<Complex64>> {
         use rayon::prelude::*;
         let cols = &self.cols[of];
         let row = |at: &Site| row_at(&at.obs, &self.sources, cols, self.k);
-        if self.segs.len() >= par_min {
+        if super::spreads(self.segs.len()) {
             self.midpoints.par_iter().map(row).collect()
         } else {
             self.midpoints.iter().map(row).collect()
@@ -543,7 +543,7 @@ impl<'a> GraphLinear<'a> {
         };
         use rayon::prelude::*;
         let nodes: Vec<_> = graph.nodes.iter().zip(kinds).collect();
-        if self.segs.len() >= crate::matrix::FILL_PARALLEL_MIN_SEGS {
+        if super::spreads(self.segs.len()) {
             nodes.into_par_iter().flat_map_iter(rows_of).collect()
         } else {
             nodes.into_iter().flat_map(rows_of).collect()
@@ -552,7 +552,7 @@ impl<'a> GraphLinear<'a> {
 
     /// The `n × n` matrix, unloaded ([`super::LinearRoute::matrix`]).
     pub(crate) fn matrix(&self) -> ZMatrix {
-        let rows = self.midpoint_rows(0..self.segs.len(), crate::matrix::FILL_PARALLEL_MIN_SEGS);
+        let rows = self.midpoint_rows(0..self.segs.len());
         ZMatrix::linear_from_flat(&self.segs, rows.into_iter().flatten().collect())
     }
 

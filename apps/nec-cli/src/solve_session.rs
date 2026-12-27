@@ -3523,7 +3523,11 @@ where
     };
     // CPU workers each take the next point from one counter, so at most this
     // many points are in flight on the CPU.
-    let cpu_workers = rayon::current_num_threads().min(max_parallel).max(1);
+    let threads = rayon::current_num_threads();
+    let cpu_workers = threads.min(max_parallel).max(1);
+    // Fewer points than threads leave some idle, for the inside of each point (FND-557).
+    let full = cpu_workers.min(freqs_hz.len()) >= threads;
+    let on_cpu = |idx: usize| nec_solver::on_a_full_pool(full, || timed(idx, ExecutionMode::Cpu));
 
     match execution_mode {
         // One device: a GPU sweep takes its points in turn.
@@ -3564,7 +3568,7 @@ where
                 });
                 (0..cpu_workers).into_par_iter().for_each(|_| {
                     while let Some(i) = take() {
-                        keep(timed(i, ExecutionMode::Cpu));
+                        keep(on_cpu(i));
                     }
                 });
             });
@@ -3581,7 +3585,7 @@ where
                 if i >= freqs_hz.len() {
                     break;
                 }
-                let point = timed(i, ExecutionMode::Cpu);
+                let point = on_cpu(i);
                 solved
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -3777,6 +3781,39 @@ mod sweep_tests {
         let (met, points) = sweep_within(ExecutionMode::Cpu, false, &FREQS, true, 2);
         assert!(met, "two slots, yet the points ran one at a time");
         assert_each_point_once(&FREQS, points);
+    }
+
+    /// FND-557: a point is told that the pool is full only where the points in flight are as
+    /// many as its four threads, so few points, or a small budget, leave the rest to each.
+    #[test]
+    fn a_sweep_tells_its_points_whether_they_fill_the_pool() {
+        for (points, max_parallel, want) in [
+            (1, usize::MAX, false),
+            (3, usize::MAX, false),
+            (4, usize::MAX, true),
+            (8, usize::MAX, true),
+            (8, 3, false),
+        ] {
+            let solved = in_pool(|| {
+                execute_frequency_sweep(
+                    &FREQS[..points],
+                    ExecutionMode::Cpu,
+                    false,
+                    max_parallel,
+                    &AtomicBool::new(true),
+                    |freq, mode| {
+                        assert_eq!(nec_solver::pool_is_full(), want, "{points}, {max_parallel}");
+                        Point {
+                            freq,
+                            mode,
+                            on_gpu: false,
+                        }
+                    },
+                )
+            });
+            assert_eq!(solved.len(), points);
+            assert!(!nec_solver::pool_is_full());
+        }
     }
 
     /// FND-404: a point's own kernels (fill, normal matrix, LU rows) run on the
