@@ -72,6 +72,17 @@ fn stepped(no: u32, nc: u32, r_out: f64, r_in: f64) -> String {
     )
 }
 
+/// [`stepped`]'s 3 / 6 / 3 mm element, everything but the fed segment and its two
+/// neighbours cut finer by `m`; those stay a 21st of the centre together.
+fn stepped_with_the_gap_kept(m: u32) -> String {
+    let (n, g) = (10 * m, 2.5 / 42.0);
+    format!(
+        "CE\nGW 1 {n} 0 -2.5 0 0 -1.25 0 .003\nGW 2 {n} 0 -1.25 0 0 -{g} 0 .006\n\
+         GW 3 3 0 -{g} 0 0 {g} 0 .006\nGW 4 {n} 0 {g} 0 0 1.25 0 .006\n\
+         GW 5 {n} 0 1.25 0 0 2.5 0 .003\nGE 0\nEX 0 3 2 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n"
+    )
+}
+
 /// `fnec converge`'s text field `key`.
 fn field<'a>(stdout: &'a str, key: &str) -> Option<&'a str> {
     let prefix = format!("{key} ");
@@ -124,9 +135,9 @@ fn a_stepped_element_settles_under_refinement_on_hallen() {
     let m = extrapolated(&mpie);
     for basis in [PULSE, LINEAR] {
         let hallen = study(basis);
-        assert_eq!(field(&hallen, "CLASS"), Some("settling"), "{hallen}");
         assert_eq!(field(&hallen, "SETTLED"), Some("true"), "{hallen}");
         if basis == PULSE {
+            assert_eq!(field(&hallen, "CLASS"), Some("settling"), "{hallen}");
             let h = extrapolated(&hallen);
             assert!(
                 dist(h, m) < 0.2,
@@ -144,6 +155,13 @@ fn a_stepped_element_settles_under_refinement_on_hallen() {
         };
         let (l, m) = (g(&hallen), g(&mpie));
         assert!((l / m - 1.0).abs() < 1.5e-3, "{l} mS, the MPIE {m} mS");
+    }
+    // The study refines the fed segment too, and the reactance follows its length, slower
+    // and slower: no class to hold (FND-529). With the fed segment's length kept the meshes
+    // agree, where they were 0.58 Ω apart with straight tips.
+    let kept = [1, 3, 9].map(|m| z(&stepped_with_the_gap_kept(m), LINEAR));
+    for a in kept {
+        assert!(dist(a, kept[2]) < 0.05, "{kept:?}");
     }
 }
 

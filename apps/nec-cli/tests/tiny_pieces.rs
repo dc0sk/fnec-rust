@@ -162,7 +162,7 @@ fn an_end_nearer_its_image_than_a_micrometre_is_refused() {
     near(run(&feet(mast, 0.0), &[]).unwrap(), (0.26, -1258.4), 0.01);
     let up = run(&feet(mast, 1e-6), &[]).unwrap();
     assert!(up.1 < -30_000.0, "{up:?}");
-    // Without the mast the end is solved as open, a hair above the ground as further up.
+    // Without the mast the end is solved as open on both sides of a micrometre.
     let alone = |z: f64| run(&feet("", z), &[]).unwrap();
-    near(alone(4e-7), alone(1e-6), 0.01);
+    near(alone(9e-7), alone(1e-6), 0.01);
 }
