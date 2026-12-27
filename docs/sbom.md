@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/sbom.md
 status: living
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 ---
 
 # SBOM
@@ -15,6 +15,14 @@ The **complete** machine-readable SBOM is generated per release and attached to 
 release as `SBOM-v<version>.spdx.json` (SPDX 2.3, `cargo sbom`). It covers the full
 transitive graph — 525 packages at v0.19.0 — where this table covers the ones a reader
 needs to reason about. Both are shipped; neither replaces the other.
+
+**119 packages left and 3 arrived between v0.27.0 and v0.27.1.** Set difference over
+`(name, versionInfo)` pairs: 526 packages before, 410 after. All of it is the GUI's file
+dialogs: `rfd` 0.14.1 → 0.17.2, which no longer brings `zbus` 4.4.0 (RUSTSEC-2026-0724) and
+the `ashpd`, `async-*`, `dark-light` and `url` trees behind it; `pollster` 0.4.0 and
+`objc2-app-kit` 0.3.2 arrived with it. The other entries that moved are the nine workspace
+members' own versions (0.27.0 → 0.27.1). No entry covers the system's `libdbus-1`, which
+the GUI loads at run time where it is present.
 
 **No dependency left or arrived between v0.26.0 and v0.27.0; three moved.** Set difference
 over `(name, versionInfo)` pairs: 526 packages before and after. `serde_json` 1.0.149 →
