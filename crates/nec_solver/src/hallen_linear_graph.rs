@@ -397,7 +397,11 @@ impl<'a> GraphLinear<'a> {
         use rayon::prelude::*;
         let cols = &self.cols[of];
         let row = |at: &Site| row_at(&at.obs, &self.sources, cols, self.k);
-        self.midpoints.par_iter().map(row).collect()
+        if super::spreads(self.segs.len()) {
+            self.midpoints.par_iter().map(row).collect()
+        } else {
+            self.midpoints.iter().map(row).collect()
+        }
     }
 
     /// Adds every section's transverse term to its midpoint rows. Returned: per section,
@@ -539,7 +543,11 @@ impl<'a> GraphLinear<'a> {
         };
         use rayon::prelude::*;
         let nodes: Vec<_> = graph.nodes.iter().zip(kinds).collect();
-        nodes.into_par_iter().flat_map_iter(rows_of).collect()
+        if super::spreads(self.segs.len()) {
+            nodes.into_par_iter().flat_map_iter(rows_of).collect()
+        } else {
+            nodes.into_iter().flat_map(rows_of).collect()
+        }
     }
 
     /// The `n × n` matrix, unloaded ([`super::LinearRoute::matrix`]).

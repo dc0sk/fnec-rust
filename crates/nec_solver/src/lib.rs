@@ -76,6 +76,7 @@ pub use geometry::{
 pub use hallen_basis::{
     BasisMismatch, ConfirmedBasis, HallenBasis, DEFAULT_HALLEN_BASIS, PULSE_ROUTE_BASIS,
 };
+pub use hallen_linear::{on_a_full_pool, pool_is_full};
 pub use hallen_session::{
     deck_has_current_source, deck_has_plane_wave, gpu_resident_class, gpu_resident_decline,
     hallen_leaves_a_bend_unmodelled, hallen_route, merged_grouping, path_end_rows,
