@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Simon Keimer (DC0SK)
+
+//! The surface wave of a real ground inside the solve (FND-526).
+//!
+//! The default ground model images every piece with one reflection coefficient. What the
+//! ground reflects beyond that is a voltage across each piece, `−Σ_k D_mk·I_k`: a series load
+//! with a mutual part ([`GroundReaction`]). It enters the linear basis's system as a load does
+//! ([`crate::hallen_linear::LinearRoute::couple`]), so the current answers to it, and feeds,
+//! ports, loads and current sources need no code of their own.
+//!
+//! The correction after the solve ([`crate::sommerfeld::price_correction`]) keeps the current
+//! of the simpler ground: it is the first order of this. A 1 λ wire 0.012 λ up reads
+//! −2717 + j2235 Ω there and 1023 − j1303 here, for nec2c's 1062 − j1385 (on nine
+//! times the mesh).
+
+use crate::geometry::{GroundModel, Segment};
+use crate::sommerfeld::{GroundDifference, NonFiniteCorrection};
+use num_complex::Complex64;
+
+/// The longest a segment may be, in heights of its midpoint. The current is taken as level
+/// along a segment here; that costs 1.1 % of the impedance on a level wire at 4.6 heights and
+/// 2.5 % at 5.9, against nec2c on nine times the mesh.
+pub const MAX_SEGMENT_TO_HEIGHT: f64 = 5.0;
+
+/// A cut of a segment is at most this many heights of its midpoint long.
+///
+/// A row of `D` cancels to a thirtieth of its diagonal, so every pair of segments must be cut
+/// alike: with the cut chosen by the pair's distance, radials 5 cm up read worse than without
+/// the surface wave. One cut a segment is 20 Ω off at 1.2 heights and right to 0.8.
+const CUT_TO_HEIGHT: f64 = 0.5;
+
+/// Why a deck is not solved with the surface wave.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SurfaceWaveRefusal {
+    /// Free space or a perfect conductor: there is none.
+    NoFiniteGround,
+    /// A wire touches the ground or is below it.
+    TouchesGround { tag: u32, segment: u32 },
+    /// A segment is longer than [`MAX_SEGMENT_TO_HEIGHT`] heights: the worst of them.
+    Unresolved {
+        tag: u32,
+        segment: u32,
+        length: f64,
+        height: f64,
+    },
+    /// A plane wave drives the deck.
+    PlaneWave,
+    /// The ground is beyond the range of the arithmetic (FND-416).
+    NonFinite(NonFiniteCorrection),
+}
+
+impl std::fmt::Display for SurfaceWaveRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoFiniteGround => write!(f, "there is no real ground (`GN 0` or `GN 2`)"),
+            Self::TouchesGround { tag, segment } => write!(
+                f,
+                "tag {tag} segment {segment} touches the ground or is below it"
+            ),
+            Self::Unresolved {
+                tag,
+                segment,
+                length,
+                height,
+            } => write!(
+                f,
+                "tag {tag} segment {segment} is {length:.4} m long and {height:.4} m up, over \
+                 {MAX_SEGMENT_TO_HEIGHT} times its height; use more segments"
+            ),
+            Self::PlaneWave => write!(f, "a plane wave drives the antenna"),
+            Self::NonFinite(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for SurfaceWaveRefusal {}
+
+/// The ground's `(εr, σ)` where `segs` can be solved with the surface wave over it.
+pub fn surface_wave_ground(
+    segs: &[Segment],
+    ground: &GroundModel,
+) -> Result<(f64, f64), SurfaceWaveRefusal> {
+    let GroundModel::SimpleFiniteGround { eps_r, sigma } = *ground else {
+        return Err(SurfaceWaveRefusal::NoFiniteGround);
+    };
+    let contact = crate::ground_contact::GROUND_CONTACT_EPS_M;
+    if let Some(s) = segs.iter().find(|s| s.start[2].min(s.end[2]) <= contact) {
+        return Err(SurfaceWaveRefusal::TouchesGround {
+            tag: s.tag,
+            segment: s.deck_number(),
+        });
+    }
+    let ratio = |s: &Segment| s.length / s.midpoint[2];
+    let worst = segs.iter().max_by(|a, b| ratio(a).total_cmp(&ratio(b)));
+    match worst.filter(|s| ratio(s) > MAX_SEGMENT_TO_HEIGHT) {
+        Some(s) => Err(SurfaceWaveRefusal::Unresolved {
+            tag: s.tag,
+            segment: s.deck_number(),
+            length: s.length,
+            height: s.midpoint[2],
+        }),
+        None => Ok((eps_r, sigma)),
+    }
+}
+
+/// `D`: `−Σ_k D_mk·I_k` volts is what the ground's reflection beyond the scalar-Γ image puts
+/// across segment `m`, each current in its own segment's sense.
+pub(crate) struct GroundReaction {
+    n: usize,
+    rows: Vec<Vec<Complex64>>,
+}
+
+impl GroundReaction {
+    /// Over the ground of [`surface_wave_ground`], which has refused what this cannot take.
+    pub(crate) fn new(
+        segs: &[Segment],
+        freq_hz: f64,
+        (eps_r, sigma): (f64, f64),
+    ) -> Result<Self, SurfaceWaveRefusal> {
+        use rayon::prelude::*;
+        // The middles of each segment's equal cuts, and the length of one.
+        let cuts: Vec<(Vec<[f64; 3]>, f64)> = segs
+            .iter()
+            .map(|s| {
+                let c = (s.length / (CUT_TO_HEIGHT * s.midpoint[2])).ceil().max(1.0);
+                let at = |i: usize| {
+                    let off = ((i as f64 + 0.5) / c - 0.5) * s.length;
+                    std::array::from_fn(|x| s.midpoint[x] + off * s.direction[x])
+                };
+                ((0..c as usize).map(at).collect(), s.length / c)
+            })
+            .collect();
+        let span = |x: usize| {
+            cuts.iter()
+                .flat_map(|(at, _)| at)
+                .fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], p| {
+                    [lo.min(p[x]), hi.max(p[x])]
+                })
+        };
+        let [xs, ys, zs] = [0, 1, 2].map(span);
+        let across = (xs[1] - xs[0]).hypot(ys[1] - ys[0]);
+        let difference = GroundDifference::new(freq_hz, eps_r, sigma, zs, across);
+        let entry = |m: usize, k: usize| -> Complex64 {
+            let sum: Complex64 = cuts[m]
+                .0
+                .iter()
+                .flat_map(|p| cuts[k].0.iter().map(move |q| (p, q)))
+                .map(|(p, q)| {
+                    let (dx, dy, d) = (p[0] - q[0], p[1] - q[1], p[2] + q[2]);
+                    difference.kernel(segs[k].direction, segs[m].direction, dx, dy, d)
+                })
+                .sum();
+            sum * cuts[m].1 * cuts[k].1
+        };
+        // Reciprocal: the lower triangle has it all.
+        let n = segs.len();
+        let mut rows: Vec<Vec<Complex64>> = (0..n)
+            .into_par_iter()
+            .map(|m| (0..=m).map(|k| entry(m, k)).collect())
+            .collect();
+        for m in 0..n {
+            let (above, below) = rows.split_at_mut(m + 1);
+            above[m].extend(below.iter().map(|r| r[m]));
+        }
+        if rows.iter().flatten().any(|v| !v.is_finite()) {
+            let eps_c = crate::sommerfeld::complex_permittivity(freq_hz, eps_r, sigma);
+            return Err(SurfaceWaveRefusal::NonFinite(NonFiniteCorrection { eps_c }));
+        }
+        Ok(Self { n, rows })
+    }
+
+    /// Adds `Σ_m gap(m)·D_mk` to entry `k` of a row whose source term is `gap(m)` for 1 V
+    /// across segment `m`: the voltages of the ground, on the row's left side.
+    pub(crate) fn add_to(&self, row: &mut [Complex64], gap: impl Fn(usize) -> Complex64) {
+        for (m, d) in self.rows.iter().enumerate() {
+            let g = gap(m);
+            if g != Complex64::new(0.0, 0.0) {
+                for (e, v) in row[..self.n].iter_mut().zip(d) {
+                    *e += g * v;
+                }
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn rows(&self) -> &[Vec<Complex64>] {
+        &self.rows
+    }
+}
+
+#[cfg(test)]
+#[path = "surface_wave_tests.rs"]
+mod tests;

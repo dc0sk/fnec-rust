@@ -369,6 +369,23 @@ impl<'a> GraphLinear<'a> {
         route
     }
 
+    /// The midpoints' sites, and the wave number.
+    pub(super) fn sites(&self) -> (&Vec<Site>, f64) {
+        (&self.midpoints, self.k)
+    }
+
+    /// The node rows' share of [`super::LinearRoute::couple`].
+    pub(super) fn couple(&mut self, reaction: &crate::surface_wave::GroundReaction) {
+        let (midpoints, k) = (&self.midpoints, self.k);
+        let one = Complex64::new(1.0, 0.0);
+        for r in &mut self.rows {
+            for (at, take, f) in &r.sources {
+                let gap = |m| source(midpoints, at, *take, m, one, k) * *f;
+                reaction.add_to(&mut r.row, gap);
+            }
+        }
+    }
+
     /// [`super::LinearRoute::into_owned`].
     pub(super) fn into_owned(self) -> GraphLinear<'static> {
         GraphLinear {

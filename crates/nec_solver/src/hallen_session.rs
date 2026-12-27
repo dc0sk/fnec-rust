@@ -23,6 +23,7 @@
 //! caller despite existing. Routing on the excitation and the topology
 //! independently, as below, is what makes that reachable.
 
+use crate::surface_wave::{surface_wave_ground, GroundReaction, SurfaceWaveRefusal};
 use num_complex::Complex64;
 
 use crate::current_source::CurrentSourceError;
@@ -2241,6 +2242,8 @@ pub enum HallenSessionError {
     BasisUnimplemented {
         route: &'static str,
     },
+    /// The deck cannot be solved with the surface wave of its ground (FND-526).
+    SurfaceWave(SurfaceWaveRefusal),
 }
 
 impl std::fmt::Display for HallenSessionError {
@@ -2250,6 +2253,7 @@ impl std::fmt::Display for HallenSessionError {
             Self::CurrentSource(e) => write!(f, "{e}"),
             Self::Solve(e) => write!(f, "{e}"),
             Self::NonFiniteCurrents(e) => write!(f, "{e}"),
+            Self::SurfaceWave(e) => write!(f, "not solved with the ground's surface wave: {e}"),
             Self::BasisUnimplemented { route } => write!(
                 f,
                 "the linear Hallén basis is not implemented for this deck's route ({route}) \
@@ -2292,8 +2296,45 @@ pub fn solve_hallen_routed(
         Some(img) if basis == HallenBasis::Pulse => {
             solve_ground_contact(deck, segs, &img, z_mat, freq_hz, loads)?
         }
-        _ => solve_hallen_routed_inner(deck, segs, z_mat, freq_hz, loads, basis)?,
+        _ => solve_hallen_routed_inner(deck, segs, z_mat, freq_hz, loads, basis, None)?,
     };
+    finish(&mut routed, z_mat)?;
+    Ok(routed)
+}
+
+/// [`solve_hallen_routed`] in the linear basis with the whole field a real ground reflects,
+/// its surface wave included, in the system that is solved (FND-526,
+/// [`crate::surface_wave`]): every current, voltage and impedance is that antenna's.
+///
+/// `z_mat` is the matrix of the default ground model, as for [`solve_hallen_routed`], and
+/// leaves as the one that was solved.
+pub fn solve_hallen_with_surface_wave(
+    deck: &NecDeck,
+    segs: &[Segment],
+    z_mat: &mut ZMatrix,
+    freq_hz: f64,
+    loads: &[Complex64],
+) -> Result<HallenRouted, HallenSessionError> {
+    let refused = HallenSessionError::SurfaceWave;
+    if deck_has_plane_wave(deck) {
+        return Err(refused(SurfaceWaveRefusal::PlaneWave));
+    }
+    if let Some(route) = linear_unimplemented(deck, segs) {
+        return Err(HallenSessionError::BasisUnimplemented { route });
+    }
+    let ground =
+        surface_wave_ground(segs, &crate::ground_model_from_deck(deck)).map_err(refused)?;
+    let reaction = GroundReaction::new(segs, freq_hz, ground).map_err(refused)?;
+    let basis = HallenBasis::Linear;
+    let mut routed =
+        solve_hallen_routed_inner(deck, segs, z_mat, freq_hz, loads, basis, Some(&reaction))?;
+    finish(&mut routed, z_mat)?;
+    Ok(routed)
+}
+
+/// What every routed solve leaves through: the check of its currents, and its residual
+/// against `z_mat` as solved.
+fn finish(routed: &mut HallenRouted, z_mat: &ZMatrix) -> Result<(), HallenSessionError> {
     // One exit, guarded once. The inner function returns from three arms, and a
     // check per arm is three chances to add a fourth arm without one (FND-126).
     crate::check_currents_finite(&routed.currents)
@@ -2308,7 +2349,7 @@ pub fn solve_hallen_routed(
         .map(|ri| ri.residual(z_mat, &routed.currents))
         .transpose()
         .map_err(HallenSessionError::Solve)?;
-    Ok(routed)
+    Ok(())
 }
 
 /// The refusal of a `TL`/`NT` network under a drive other than a voltage source (FND-123).
@@ -2389,8 +2430,15 @@ fn solve_ground_contact(
         &crate::geometry::GroundModel::FreeSpace,
     );
     // The doubled problem's own matrix: the routed result carries its tag.
-    let mut routed =
-        solve_hallen_routed_inner(&img.deck, &img.segs, &mut z, freq_hz, &image_loads, basis)?;
+    let mut routed = solve_hallen_routed_inner(
+        &img.deck,
+        &img.segs,
+        &mut z,
+        freq_hz,
+        &image_loads,
+        basis,
+        None,
+    )?;
     if route.drive == HallenDrive::CurrentSource {
         // The doubled problem was driven by the unit gap pair; scale it so the
         // source segment carries the impressed current. Originals come first, so
@@ -2437,6 +2485,8 @@ fn solve_hallen_routed_inner(
     freq_hz: f64,
     loads: &[Complex64],
     basis: HallenBasis,
+    // Of the linear basis only; `None` leaves the ground to the matrix.
+    reaction: Option<&GroundReaction>,
 ) -> Result<HallenRouted, HallenSessionError> {
     let route = hallen_route(deck, segs);
     let ground = crate::ground_model_from_deck(deck);
@@ -2583,9 +2633,12 @@ fn solve_hallen_routed_inner(
     // ([`planewave_routed`]): nothing here is solved for it.
     let received = route.drive == HallenDrive::PlaneWave;
     let linear = if basis == HallenBasis::Linear && !received {
-        let linear = LinearRoute::new(segs, &ground, freq_hz, loads)
+        let mut linear = LinearRoute::new(segs, &ground, freq_hz, loads)
             .map_err(|route| HallenSessionError::BasisUnimplemented { route })?;
         *z_mat = linear.matrix();
+        if let Some(reaction) = reaction {
+            linear.couple(z_mat, reaction);
+        }
         Some(linear)
     } else {
         None

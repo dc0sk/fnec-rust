@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Simon Keimer (DC0SK)
+
+//! The surface wave inside the solve (FND-526). The references are nec2c 1.3.1, `GN 2`, on
+//! nine times the segments (567 on the straight wires), feeds held in place, 29.9 MHz,
+//! 13 / 0.005 S/m, 1 mm wire. nec2c itself moves by up to 0.4 % between five and nine times.
+
+use super::*;
+use crate::hallen_linear::LinearRoute;
+use crate::{HallenRouted, HallenSessionError};
+
+const F: f64 = 29.9e6;
+const SOIL: (f64, f64) = (13.0, 0.005);
+
+struct Antenna {
+    deck: nec_model::deck::NecDeck,
+    segs: Vec<Segment>,
+}
+
+/// `cards` (the wires, `GE`, loads and feeds) over the module's soil.
+fn antenna(cards: &str) -> Antenna {
+    let text = format!("CE\n{cards}GN 2 0 0 0 13 0.005\nFR 0 1 0 0 29.9 0\nEN\n");
+    let deck = nec_parser::parse(&text).expect("parses").deck;
+    let segs = crate::build_geometry(&deck).expect("builds");
+    Antenna { deck, segs }
+}
+
+impl Antenna {
+    fn solved(&self, wave: bool) -> Result<HallenRouted, HallenSessionError> {
+        let ground = crate::ground_model_from_deck(&self.deck);
+        let mut z = crate::assemble_z_matrix_with_ground(&self.segs, F, &ground);
+        let (loads, _) = crate::build_loads(&self.deck, &self.segs, F);
+        if wave {
+            crate::solve_hallen_with_surface_wave(&self.deck, &self.segs, &mut z, F, &loads)
+        } else {
+            let basis = crate::DEFAULT_HALLEN_BASIS;
+            crate::solve_hallen_routed(&self.deck, &self.segs, &mut z, F, &loads, basis)
+        }
+    }
+
+    /// The impedance at each feed, in deck order.
+    fn z(&self, wave: bool) -> Vec<Complex64> {
+        let r = self.solved(wave).expect("solves");
+        crate::driven_segments(&self.deck, &self.segs)
+            .expect("fed")
+            .sources()
+            .iter()
+            .map(|&(s, v)| v / r.source_current(s))
+            .collect()
+    }
+}
+
+fn c(re: f64, im: f64) -> Complex64 {
+    Complex64::new(re, im)
+}
+
+/// A level 5 m wire.
+fn level(n: u32, height: f64, feed: u32) -> Antenna {
+    antenna(&format!(
+        "GW 1 {n} -2.5 0 {height} 2.5 0 {height} 0.001\nGE 0\nEX 0 1 {feed} 0 1 0\n"
+    ))
+}
+
+const VEE: &str = "GW 1 21 -2.3 0 0.3 0 0 1.3 0.001\nGW 2 21 0 0 1.3 2.3 0 0.3 0.001\nGE 0\n";
+const ELL: &str = "GW 1 21 0 0 0.4 2.6 0 0.4 0.001\nGW 2 21 2.6 0 0.4 2.6 2.6 0.4 0.001\nGE 0\n";
+const LOOP: &str = "GW 1 16 -1.3 0 0.3 1.3 0 0.3 0.001\nGW 2 16 1.3 0 0.3 1.3 0 2.9 0.001\n\
+    GW 3 16 1.3 0 2.9 -1.3 0 2.9 0.001\nGW 4 16 -1.3 0 2.9 -1.3 0 0.3 0.001\nGE 0\n";
+const RADIALS: &str = "GW 1 21 0 0 0.2 0 0 2.6 0.001\nGW 2 15 0 0 0.2 2.45 0 0.2 0.001\n\
+    GW 3 15 0 0 0.2 0 2.45 0.2 0.001\nGW 4 15 0 0 0.2 -2.45 0 0.2 0.001\n\
+    GW 5 15 0 0 0.2 0 -2.45 0.2 0.001\nGE 0\n";
+
+/// FND-526's wire, and antennas the correction after the solve gets wrong or does not take:
+/// each within `limit` of nec2c, and the default ground at least five times as far off.
+#[test]
+fn antennas_near_real_ground_read_as_nec2c_does() {
+    let tilted = "GW 1 63 -2.4965738 0 0.1691601 2.4965738 0 0.4308399 0.001\nGE 0\n";
+    let pair =
+        "GW 1 25 0 -2.5 0.5 0 2.5 0.5 0.001\nGW 2 25 1.2 -2.35 0.5 1.2 2.35 0.5 0.001\nGE 0\n";
+    let fed = |wires: &str, seg: u32| antenna(&format!("{wires}EX 0 1 {seg} 0 1 0\n"));
+    let cases = [
+        ("tilted wire", fed(tilted, 32), c(89.216, 62.576), 0.002),
+        ("0.1 m up", level(63, 0.1, 32), c(125.96, 116.40), 0.005),
+        // The first-order correction: 243 + j175.
+        (
+            "fed off centre",
+            level(63, 0.15, 16),
+            c(291.45, 147.67),
+            0.005,
+        ),
+        ("inverted V", fed(VEE, 21), c(70.16, 74.99), 0.005),
+        ("two elements", fed(pair, 13), c(47.51, 39.80), 0.005),
+        ("loop", fed(LOOP, 8), c(112.37, -29.09), 0.005),
+        ("bent wire", fed(ELL, 10), c(173.83, 184.32), 0.005),
+        // Where the feed at the node has 1.0 % of its own.
+        ("radials", fed(RADIALS, 1), c(30.16, -24.29), 0.015),
+    ];
+    for (name, a, nec2c, limit) in cases {
+        let off = |wave| (a.z(wave)[0] - nec2c).norm() / nec2c.norm();
+        let (with, without) = (off(true), off(false));
+        assert!(with < limit, "{name}: {with:.4} from nec2c");
+        assert!(without > 4.0 * with, "{name}: {without:.4} without");
+    }
+}
+
+/// Segments longer than their height: 1.2 and 2.4 heights, where one cut a segment reads
+/// 20 Ω high and sign-wrong. Above the limit they are refused by name.
+#[test]
+fn a_segment_longer_than_its_height_is_cut() {
+    for (n, height, nec2c, limit) in [
+        (41, 0.1, c(125.96, 116.40), 0.005),
+        (21, 0.1, c(125.96, 116.40), 0.01),
+        (41, 0.05, c(149.36, 171.22), 0.015),
+    ] {
+        let z = level(n, height, n / 2 + 1).z(true)[0];
+        let off = (z - nec2c).norm() / nec2c.norm();
+        assert!(off < limit, "{n} segments {height} m up: {z}, {off:.4}");
+    }
+    let refused = level(21, 0.04, 11).solved(true).expect_err("5.95 heights");
+    let text = refused.to_string();
+    assert!(text.contains("tag 1 segment"), "{text}");
+    assert!(text.contains("over 5 times its height"), "{text}");
+}
+
+/// What no part of the solve is asked for elsewhere: the solved currents drive the plain
+/// solve with the deck's volts less `D·I` and come back. On a path, on a graph with its node
+/// rows, under loads, and for every feed of two.
+#[test]
+fn the_currents_are_the_plain_solves_under_the_grounds_voltages() {
+    let decks = [
+        format!("{VEE}EX 0 1 21 0 1 0\nEX 0 2 5 0 0.3 0.7\n"),
+        format!("{RADIALS}EX 0 1 1 0 1 0\nLD 4 2 4 4 30 -200\n"),
+        format!("{LOOP}EX 0 1 8 0 1 0\nLD 4 3 8 8 500 0\n"),
+    ];
+    for cards in &decks {
+        let a = antenna(cards);
+        let i = a.solved(true).expect("solves").currents;
+        let d = GroundReaction::new(&a.segs, F, SOIL).expect("finite");
+        let mut volts = vec![c(0.0, 0.0); a.segs.len()];
+        for (s, v) in crate::driven_segments(&a.deck, &a.segs)
+            .expect("fed")
+            .sources()
+        {
+            volts[s] += v;
+        }
+        for (v, row) in volts.iter_mut().zip(d.rows()) {
+            *v -= row.iter().zip(&i).map(|(d, i)| d * i).sum::<Complex64>();
+        }
+        let ground = crate::ground_model_from_deck(&a.deck);
+        let (loads, _) = crate::build_loads(&a.deck, &a.segs, F);
+        let route = LinearRoute::new(&a.segs, &ground, F, &loads).expect("a linear route");
+        let mut z = route.matrix();
+        crate::stamps::stamp_hallen_load_columns(&mut z, &a.segs, F, &loads, Some(route.paths()));
+        let gaps: Vec<(usize, Complex64)> = volts.into_iter().enumerate().collect();
+        let plain = route.factor(&z).expect("factors");
+        let back = plain.solve(&gaps).expect("solves");
+        let peak = i.iter().map(|v| v.norm()).fold(0.0, f64::max);
+        for (p, q) in i.iter().zip(&back.currents) {
+            assert!((p - q).norm() < 1e-9 * peak, "{cards}: {p} {q}");
+        }
+    }
+}
+
+/// The residual is the coupled system's, on both routes.
+#[test]
+fn the_residual_is_of_the_system_solved() {
+    for wires in [VEE, RADIALS] {
+        let a = antenna(&format!("{wires}EX 0 1 21 0 1 0\n"));
+        let (_, rel) = a.solved(true).expect("solves").residual.expect("computed");
+        assert!(rel < 1e-10, "{rel:e}");
+    }
+}
+
+/// An entry is the direct integral's, each way: sloped pieces at different heights and
+/// headings, where source and observer cannot change places unseen in the kernel's terms.
+#[test]
+fn an_entry_is_the_direct_integral_in_both_directions() {
+    use crate::sommerfeld::{reflected_e_projected_fast, scalar_gamma};
+    let a = antenna(
+        "GW 1 1 0 0 0.4 0.02 0.01 0.45 0.0001\nGW 2 1 0.5 0.2 0.3 0.54 0.23 0.31 0.0001\nGE 0\n\
+         EX 0 1 1 0 1 0\n",
+    );
+    let d = GroundReaction::new(&a.segs, F, SOIL).expect("finite");
+    let gamma = scalar_gamma(F, SOIL.0, SOIL.1);
+    // The middle pieces of the two wires, each cut in three.
+    assert_eq!((a.segs.len(), a.segs[4].tag), (6, 2));
+    for (m, k) in [(1, 1), (1, 4), (4, 1), (4, 4)] {
+        let (p, q) = (&a.segs[m], &a.segs[k]);
+        // The pieces are short against their distances: the module's one cut is enough.
+        let cut = |s: &Segment| -> Vec<[f64; 3]> {
+            let at = |i: usize| (i as f64 + 0.5) / 6.0 - 0.5;
+            (0..6)
+                .map(|i| std::array::from_fn(|x| s.midpoint[x] + at(i) * s.length * s.direction[x]))
+                .collect()
+        };
+        let mut sum = c(0.0, 0.0);
+        for o in cut(p) {
+            for s in cut(q) {
+                let field = |pec| {
+                    let (dx, dy, h) = (o[0] - s[0], o[1] - s[1], o[2] + s[2]);
+                    reflected_e_projected_fast(
+                        q.direction,
+                        p.direction,
+                        dx,
+                        dy,
+                        h,
+                        F,
+                        SOIL.0,
+                        SOIL.1,
+                        pec,
+                    )
+                };
+                sum += field(false) - gamma * field(true);
+            }
+        }
+        let direct = sum * p.length * q.length / 36.0;
+        let got = d.rows()[m][k];
+        assert!(
+            (got - direct).norm() < 2e-3 * direct.norm(),
+            "{m} {k}: {got} {direct}"
+        );
+    }
+}
+
+/// A current source and a network see the ground too: the port voltage over the impressed
+/// current is the voltage-fed impedance, and a network of two shorts changes nothing.
+#[test]
+fn a_current_source_and_a_network_see_the_ground() {
+    let z = antenna(&format!("{VEE}EX 0 1 21 0 1 0\n")).z(true)[0];
+    let driven = antenna(&format!("{VEE}EX 4 1 21 0 2 0\n"));
+    let port = driven
+        .solved(true)
+        .expect("solves")
+        .port_voltage
+        .expect("priced");
+    assert!((port / 2.0 - z).norm() < 1e-9 * z.norm(), "{port} {z}");
+    // Two shorts: the undriven port's segment stays whole, the driven one's is in parallel
+    // with its source, whose own current is left out here.
+    let shorted = antenna(&format!(
+        "{VEE}EX 0 1 21 0 1 0\nNT 1 21 2 5 1e9 0 0 0 1e9 0\n"
+    ));
+    let fed = crate::driven_segments(&shorted.deck, &shorted.segs)
+        .expect("fed")
+        .sources()[0]
+        .0;
+    let with = shorted.solved(true).expect("solves").currents[fed].inv();
+    assert!((with - z).norm() < 1e-6 * z.norm(), "{with} {z}");
+}
+
+#[test]
+fn what_has_no_surface_wave_is_refused_by_name() {
+    let text = |a: Antenna| a.solved(true).expect_err("refused").to_string();
+    let wave = antenna(&format!("{VEE}EX 1 1 1 0 45 0 0\n"));
+    assert!(text(wave).contains("a plane wave drives the antenna"));
+    let foot = antenna("GW 1 21 0 0 0 0 0 2.5 0.001\nGE 0\nEX 0 1 11 0 1 0\n");
+    assert!(text(foot).contains("tag 1 segment 1 touches the ground"));
+    for ground in [GroundModel::FreeSpace, GroundModel::PerfectConductor] {
+        let segs = level(21, 1.0, 11).segs;
+        let refusal = surface_wave_ground(&segs, &ground).expect_err("refused");
+        assert_eq!(refusal, SurfaceWaveRefusal::NoFiniteGround);
+    }
+}
