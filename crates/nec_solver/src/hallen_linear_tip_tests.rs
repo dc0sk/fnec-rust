@@ -134,6 +134,7 @@ fn the_table_is_the_current_on_a_wire_with_graded_tips() {
 /// written from its tip.
 #[test]
 fn a_tips_drawing_is_the_function_from_the_midpoint_to_the_tip() {
+    let mut worst = 0.0_f64;
     for (length, radius) in [(0.25, 1e-4), (0.25, 1e-3), (0.25, 0.025), (1e-3, 0.025)] {
         for at_end in [false, true] {
             // The first of the three pieces its end segment is cut in.
@@ -165,12 +166,22 @@ fn a_tips_drawing_is_the_function_from_the_midpoint_to_the_tip() {
                     let want = current(d / radius) / full;
                     assert!((line + w - want).abs() < 1e-9, "at {d}: {w}");
                 }
+                // Between the kinks, where the drawing is straight; the last piece has the
+                // root's end, which `SMALLEST` is chosen for.
+                for i in (0..2).filter(|_| n + 1 < drawn.len()) {
+                    let d = (from_tip[i] + from_tip[i + 1]) / 2.0;
+                    let line = d / (length / 2.0) + (w[i] + w[i + 1]) / 2.0;
+                    let want = current(d / radius) / full;
+                    worst = worst.max((line - want).abs());
+                }
                 assert!(d.seg.length > 0.0 && d.seg.radius == radius);
             }
             assert!(reached < 1e-15, "the tip itself, {reached}");
             assert_eq!(drawn.len() == 1, length / 2.0 <= 0.3 * radius);
         }
     }
+    println!("between its kinks the drawing is {worst:.1e} of the midpoint's current off");
+    assert!(worst < 6e-3, "{worst}");
 }
 
 /// Dipoles of 21 pieces against the conductance of an exact tube with the same gap, by a
@@ -266,4 +277,36 @@ fn a_gap_near_one_tip_is_heard_near_another_as_the_other_way_round() {
     }
     println!("one way against the other: {worst:.1e} (tol 1e-3)");
     assert!(worst < 1e-3, "{worst:e}");
+}
+
+/// What is drawn on a tip piece is that piece to the transverse term: it is no source of
+/// its own section however the frame lies, it is one of any other, and it is no wire that
+/// another ends at, though on wire of a micrometre's radius its pieces are shorter than the
+/// distance within which two ends are one.
+#[test]
+fn a_drawn_piece_is_its_wires_and_no_neighbour() {
+    use crate::hallen_session::{corner_sources, sources_with_tips, RunEnd};
+    let cards = "GW 1 5 0 0 0 1 0 0 1e-6\nGW 2 5 0 0 0 0 0.6 0.8 1e-6\n";
+    let segs = wires(cards, 30e6);
+    let mut cols = vec![HatColumn::new(); segs.len()];
+    let tip = segs.iter().position(|s| s.end[0] == 1.0).expect("a tip");
+    let drawn = draw(&segs, [(tip, true)], &mut cols);
+    for ground in [GroundModel::FreeSpace, GroundModel::PerfectConductor] {
+        let sources = sources_with_tips(&segs, &drawn, &ground, 30e6);
+        let bare = corner_sources(&segs, &ground, 30e6);
+        let copies = sources.chunks(segs.len() + drawn.len());
+        assert_eq!(copies.len(), bare.len() / segs.len());
+        for (n, copy) in copies.enumerate() {
+            for (s, b) in copy.iter().zip(&bare[n * segs.len()..][..segs.len()]) {
+                let quiet = |s: &CornerSource| s.ends.map(|e| e == RunEnd::Quiet);
+                assert_eq!(quiet(s), quiet(b), "piece {}", s.col);
+            }
+            for s in &copy[segs.len()..] {
+                assert_eq!((s.piece, s.ends), (tip, [RunEnd::Quiet; 2]));
+                let askew = [0.999_f64.sqrt(), 0.001_f64.sqrt(), 0.0];
+                assert_eq!(s.acts_on(askew, &[tip]), s.image);
+                assert!(s.acts_on(askew, &[0]), "another section's");
+            }
+        }
+    }
 }
