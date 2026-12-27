@@ -83,7 +83,7 @@ fn near_field_far_limit_matches_gain_derived_far_field() {
     let e_expected = (g * 2.0 * eta * p_in / (4.0 * std::f64::consts::PI)).sqrt() / r;
     let rel = (e_theta.norm() - e_expected).abs() / e_expected;
     assert!(
-        rel < 0.02,
+        rel < 0.005,
         "near-field magnitude {:.4e} must match gain-derived far field {:.4e} (rel {:.4})",
         e_theta.norm(),
         e_expected,

@@ -23,7 +23,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   nec2c reads 7.03. Each segment was summed as one point source at its middle, whose end
   charges do not cancel against its neighbours'. It now carries a continuous current with the
   exact field of one. On eight antennas the electric field from 2 cm to 10 m is within 1 to
-  4 % of nec2c on a nine times finer mesh at most points. What stays uncertain is in the CLI
+  4 % of nec2c on a nine times finer mesh at the median point. What stays uncertain is in the CLI
   guide: nulls, wire tips, and beside sources, lumped loads and joints of unequal wires.
   Impedances, currents, gains and patterns do not change.
 

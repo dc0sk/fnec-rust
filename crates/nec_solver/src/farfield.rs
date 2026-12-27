@@ -203,6 +203,10 @@ fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     ]
 }
 
+/// The longest segment, in wavelengths, up to which the near field's node rule holds as
+/// written ([`stretches`]). On longer ones the field printed is finite, and no more.
+pub(crate) const NEAR_FIELD_LONGEST_SEGMENT: f64 = 1.0 / 3.0;
+
 /// Half a segment, from a node to the segment's midpoint, with the current
 /// `node·cos k·t + slope·sin k·t` at `t` metres from the node, along `u`.
 struct Stretch {
@@ -226,7 +230,13 @@ struct Stretch {
 /// midpoints, and a foot on perfect ground meets its image.
 fn stretches(segs: &[Segment], i_vec: &[Complex64], k: f64) -> Vec<Stretch> {
     let joints = crate::geometry::Joints::of(segs);
-    let half = |s: &Segment| (0.5 * k * s.length).sin_cos();
+    // On a segment of half a wavelength `c_e` is 0 and the rule divides by it. From a third of
+    // one the angle stays: such a mesh has no field to give, but it must not be a pole's.
+    let half = |s: &Segment| {
+        (0.5 * k * s.length)
+            .min(PI * NEAR_FIELD_LONGEST_SEGMENT)
+            .sin_cos()
+    };
     // Each segment's two halves: which of its ends, where, and its sense against the segment.
     let sides = |s: &Segment| [(0, s.start, 1.0), (1, s.end, -1.0)];
     let share = |s: &Segment| {
@@ -2140,5 +2150,29 @@ mod near_field_tests {
         let at = |x: f64, z: f64| NearFieldPoint { x, y: 0.0, z };
         let points = [at(0.0, 1.0), at(0.009, 2.2), at(0.01, 1.0), at(0.0, 3.01)];
         assert_eq!(points_inside_wires(&segs, &points), 2);
+    }
+
+    /// NEC-2's share has its own pole, at `ka = 1.12`: there it is no longer a share.
+    #[test]
+    fn a_wire_too_thick_for_the_share_of_charge_still_has_one() {
+        let segs = segments("GW 1 5 0 0 0 0 0 .02 .01\nGW 2 5 0 0 .02 0 0 .04 .001\n");
+        let currents: Vec<Complex64> = (0..segs.len())
+            .map(|n| Complex64::new(n as f64, 0.5))
+            .collect();
+        let sts = stretches(&segs, &currents, 112.29);
+        let at_the_step = |radius: f64| {
+            let mut found = sts
+                .iter()
+                .filter(|s| s.radius == radius && (s.from[2] - 0.02).abs() < 1e-9);
+            let one = found.next().expect("an arm").slope;
+            assert!(found.next().is_none());
+            one
+        };
+        let (thick, thin) = (at_the_step(0.01), at_the_step(0.001));
+        let ratio = thick / thin;
+        assert!(
+            (1.0..4.0).contains(&ratio.re) && ratio.im.abs() < 1e-9,
+            "{ratio}"
+        );
     }
 }

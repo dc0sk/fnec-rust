@@ -424,12 +424,23 @@ pub fn coarse_mesh_warning(deck: &NecDeck, frequencies: RunFrequencies<'_>) -> O
     let k = (n_tag as f64 * s.length * crate::geometry::COARSE_SEGMENTS_PER_WAVELENGTH / wavelength
         - 1e-6)
         .ceil() as u64;
+    // FND-558: past this the near field is finite and no more.
+    let near = if c.length_lambda > crate::farfield::NEAR_FIELD_LONGEST_SEGMENT
+        && deck
+            .cards
+            .iter()
+            .any(|c| matches!(c, Card::Ne(_) | Card::Nh(_)))
+    {
+        "; NE/NH fields mean nothing with segments longer than λ/3"
+    } else {
+        ""
+    };
     Some(format!(
         "coarse mesh: tag {tag} segment {seg} is {len_lambda:.3} λ long at {f_mhz:.3} MHz, \
          and {n_coarse} of the deck's {n_total} segments are longer than λ/20; fnec's Hallén \
          and MPIE solvers converge slowly on such a mesh — on a λ/2 dipole at 18 segments \
          per wavelength both read the conductance 8 % high, and 26 to 32 % high at 6 \
-         (FND-504) — use at least {k} segments on tag {tag}",
+         (FND-504) — use at least {k} segments on tag {tag}{near}",
         tag = s.tag,
         seg = s.tag_index,
         len_lambda = c.length_lambda,

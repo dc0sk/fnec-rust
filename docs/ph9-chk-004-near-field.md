@@ -56,7 +56,10 @@ Against nec2c on a nine times finer mesh, eight antennas, 2 cm to 10 m from the 
 1 to 4 % at the median point, E and H. The rest is the currents' own error: their slope
 jumps at each midpoint, which fills a null to about 1 % of the field beside it; within a
 centimetre of a tip (FND-529) and within a segment of a source, a lumped load or a joint of
-unequal wires or pieces expect 10 to 60 %, as NEC-2 has on the same mesh. A point
+unequal wires or pieces expect 10 to 60 %; beside tips and sources NEC-2 has errors
+of the same size on the same mesh. With segments longer than λ/3 the values mean nothing
+(the node rule is held at λ/3, past which it would reach a pole), and the coarse-mesh
+warning says so. A point
 inside a wire gets the surface's field, and a warning.
 
 ## Validation (`crates/nec_solver/tests/near_field.rs`)

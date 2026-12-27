@@ -205,3 +205,30 @@ fn at_a_step_in_radius_the_thick_wire_holds_more_of_the_charge() {
         assert!(apart(a, b) < 0.09, "{a:?} for {b:?}: {}", apart(a, b));
     }
 }
+
+/// Segments of half a wavelength, 149.896229 MHz: the rule at the nodes divides by the cosine
+/// of half a segment, and the field read 1e14 V/m. nec2c reads 0.89, 0.88 and 0.88, itself no
+/// more than an order of magnitude on such a mesh.
+#[test]
+fn segments_of_half_a_wavelength_print_no_pole_and_are_warned_of() {
+    let deck = |mhz: f64| {
+        format!(
+            "CE\nGW 1 5 0 0 -2.5 0 0 2.5 .001\nGE 0\nEX 0 1 3 0 1 0\nFR 0 1 0 0 {mhz} 0\n\
+             NE 0 1 1 3 .3 0 -1.6 0 0 1\nEN\n"
+        )
+    };
+    const WARNED: &str = "NE/NH fields mean nothing with segments longer than λ/3";
+    for wavelengths in [0.5, 1.0, 2.0] {
+        let (e, _, stderr) = run("half-wave", &deck(299.792458 * wavelengths));
+        assert_eq!(e.len(), 3);
+        for f in &e {
+            assert!(size(f) < 5.0, "{wavelengths}: {}", size(f));
+        }
+        assert!(stderr.contains(WARNED), "{stderr}");
+    }
+    let (_, _, stderr) = run("third-wave", &deck(299.792458 * 0.32));
+    assert!(
+        stderr.contains("coarse mesh") && !stderr.contains(WARNED),
+        "{stderr}"
+    );
+}
