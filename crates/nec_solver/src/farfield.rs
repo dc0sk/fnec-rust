@@ -203,24 +203,163 @@ fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     ]
 }
 
-/// Near electric field at each observation point, as the sum of the radiated
-/// fields of the segment currents (PH9-CHK-004).
+/// Half a segment, from a node to the segment's midpoint, with the current
+/// `node·cos k·t + slope·sin k·t` at `t` metres from the node, along `u`.
+struct Stretch {
+    from: [f64; 3],
+    u: [f64; 3],
+    length: f64,
+    radius: f64,
+    node: Complex64,
+    slope: Complex64,
+}
+
+/// The halves of every segment, two a segment, each carrying the sinusoid through its
+/// midpoint's current and the current at its node, which is continuous there.
 ///
-/// Each segment is modelled as a Hertzian current element `I·L·û` at its midpoint,
-/// using the full dipole field (the 1/r, 1/r² and 1/r³ terms):
+/// Seen outward from a node, arm `e` has the current `I_e = J_e·c_e + q·w_e·s_e` at its
+/// midpoint, `c_e` and `s_e` the cosine and sine of half its electrical length. The `J_e` add
+/// to nothing, which gives `q`; `q·w_e` is the arm's charge per length at the node. Between
+/// arms of one radius it is the same. Between unlike ones `w_e = 1/(ln(2/ka_e) − 0.5772)`,
+/// NEC-2's split at a junction: a thick wire holds more charge. One rule for every node: a
+/// free end carries no current, a joint of two like arms lies on the sinusoid through both
+/// midpoints, and a foot on perfect ground meets its image.
+fn stretches(segs: &[Segment], i_vec: &[Complex64], k: f64) -> Vec<Stretch> {
+    let joints = crate::geometry::Joints::of(segs);
+    let half = |s: &Segment| (0.5 * k * s.length).sin_cos();
+    // Each segment's two halves: which of its ends, where, and its sense against the segment.
+    let sides = |s: &Segment| [(0, s.start, 1.0), (1, s.end, -1.0)];
+    let share = |s: &Segment| {
+        const EULER: f64 = 0.577_215_664_901_532_9;
+        // Not where the wire is no longer thin.
+        1.0 / ((2.0 / (k * s.radius)).ln() - EULER).max(1.0)
+    };
+    let mut sums = vec![(Complex64::new(0.0, 0.0), 0.0); joints.at.len()];
+    for (seg, (&i, ends)) in segs.iter().zip(i_vec.iter().zip(&joints.ends)) {
+        let (sin, cos) = half(seg);
+        for (e, _, out) in sides(seg) {
+            let sum = &mut sums[ends[e]];
+            sum.0 += i * (out / cos);
+            sum.1 += share(seg) * sin / cos;
+        }
+    }
+    let mut all = Vec::with_capacity(2 * segs.len());
+    for (seg, (&i, ends)) in segs.iter().zip(i_vec.iter().zip(&joints.ends)) {
+        let (sin, cos) = half(seg);
+        for (e, from, out) in sides(seg) {
+            let (current, charge) = sums[ends[e]];
+            let slope = current / charge * share(seg);
+            all.push(Stretch {
+                from,
+                u: seg.direction.map(|x| x * out),
+                length: 0.5 * seg.length,
+                radius: seg.radius,
+                node: (i * out - slope * sin) / cos,
+                slope,
+            });
+        }
+    }
+    all
+}
+
+/// The electric field over `η0` and the magnetic field of a stretch at `p`, each times `4π`.
+///
+/// Closed, because `I″ = −k²I`: with `u` from the point to the end along the wire, `ρ` across
+/// it, `R² = u² + ρ²` and `[·]` the far end less the near one,
 ///
 /// ```text
-/// E(P) = Σ_n (η·I_n·L_n / 4π)·e^{-jk r_n} · [
-///          (2 c_n / r_n²)(1 + 1/(jk r_n))·r̂_n
-///        + (jk / r_n)(1 + 1/(jk r_n) − 1/(k r_n)²)·(c_n·r̂_n − û_n) ]
+/// jk·E_z   = [ −(I·u/R·(1/R + jk) + I′)·e^{-jkR}/R ]
+/// jk·ρ·E_ρ = [ (I·ρ²/R³ − jk·I·u²/R² − I′·u/R)·e^{-jkR} ]
+/// ρ·H_φ    = [ (I·u/R + I′/jk)·e^{-jkR} ]
 /// ```
 ///
-/// where `d_n = P − mid_n`, `r_n = |d_n|`, `r̂_n = d_n/r_n`, `c_n = û_n·r̂_n`. The
-/// 1/r far term reduces to fnec's far-field convention (validated), so the near
-/// field is consistent with the radiation pattern at large distance. The
-/// point-element model is accurate away from the wire surface; very close to a
-/// conductor (`r_n` ≈ the wire radius) it departs from NEC's extended thin-wire
-/// kernel — a documented limitation.
+/// This is the field with the point charge a current leaves where it stops. The outward
+/// currents at a node add to nothing ([`stretches`]), so those charges do too. `ρ` is no
+/// less than the wire's radius: in a wire the field is its surface's.
+fn stretch_field(st: &Stretch, p: [f64; 3], k: f64) -> ([Complex64; 3], [Complex64; 3]) {
+    let jk = Complex64::new(0.0, k);
+    let d = [0, 1, 2].map(|i| p[i] - st.from[i]);
+    let z = dot3(d, st.u);
+    let across = [0, 1, 2].map(|i| d[i] - z * st.u[i]);
+    let off = dot3(across, across).sqrt();
+    let rho = off.max(st.radius);
+    let [mut ez, mut er, mut h] = [Complex64::new(0.0, 0.0); 3];
+    for (t, sign) in [(0.0, -1.0), (st.length, 1.0)] {
+        let (sin, cos) = (k * t).sin_cos();
+        let i = (st.node * cos + st.slope * sin) * sign;
+        let di = (st.slope * cos - st.node * sin) * (k * sign);
+        let u = t - z;
+        let r = u.hypot(rho);
+        let phase = Complex64::from_polar(1.0, -k * r);
+        ez -= (i * (u / r) * (1.0 / r + jk) + di) * phase / r;
+        er += (i * (rho * rho / (r * r * r) - jk * (u * u / (r * r))) - di * (u / r)) * phase;
+        h += (i * (u / r) + di / jk) * phase;
+    }
+    ez /= jk;
+    // On the axis there is no direction across it, and by symmetry no such field.
+    let out = if off > 0.0 {
+        across.map(|x| x / off)
+    } else {
+        [0.0; 3]
+    };
+    er /= jk * rho;
+    h /= rho;
+    let round = cross3(st.u, out);
+    (
+        [0, 1, 2].map(|i| ez * st.u[i] + er * out[i]),
+        round.map(|x| h * x),
+    )
+}
+
+/// The sum over `sts` of one of the two fields of [`stretch_field`], times `scale`.
+fn sum_field(
+    sts: &[Stretch],
+    p: &NearFieldPoint,
+    k: f64,
+    scale: f64,
+    pick: impl Fn(([Complex64; 3], [Complex64; 3])) -> [Complex64; 3],
+) -> [Complex64; 3] {
+    let mut sum = [Complex64::new(0.0, 0.0); 3];
+    for st in sts {
+        let f = pick(stretch_field(st, [p.x, p.y, p.z], k));
+        for (s, f) in sum.iter_mut().zip(f) {
+            *s += f * scale;
+        }
+    }
+    sum
+}
+
+/// How many of `points` lie inside a wire: nearer its axis than its radius, where a near
+/// field is given as the surface's.
+pub fn points_inside_wires(segs: &[Segment], points: &[NearFieldPoint]) -> usize {
+    let inside = |p: &NearFieldPoint| {
+        segs.iter().any(|s| {
+            let d = [
+                p.x - s.midpoint[0],
+                p.y - s.midpoint[1],
+                p.z - s.midpoint[2],
+            ];
+            let z = dot3(d, s.direction);
+            let across = [0, 1, 2].map(|i| d[i] - z * s.direction[i]);
+            // By a part in a billion: a point written on the surface is not inside.
+            z.abs() <= 0.5 * s.length && dot3(across, across).sqrt() < s.radius * (1.0 - 1e-9)
+        })
+    };
+    points.iter().filter(|p| inside(p)).count()
+}
+
+/// Near electric field at each observation point, as the sum of the fields of the segment
+/// currents (PH9-CHK-004): each segment carries a continuous sinusoidal current
+/// ([`stretches`]), whose field is closed ([`stretch_field`]).
+///
+/// Until FND-558 a segment was one Hertzian element at its midpoint. The charges at such an
+/// element's ends do not cancel against its neighbours', so within about two segment lengths
+/// of a wire the field was far off: 839 V/m for 7 at 5 cm from a dipole of 24 cm segments.
+///
+/// What is left near a wire is the current's own error. Its slope jumps at each midpoint, a
+/// charge that fills a null of the field to about 1 % of the field beside it; within a
+/// centimetre of a tip and within a segment of a source, a lumped load or a joint of
+/// unequal pieces the field is known to 10 to 60 %.
 ///
 /// Over PEC ground ([`GroundModel::PerfectConductor`]) the sum includes every
 /// segment's image ([`with_pec_images`]). It once took no ground at all, so a
@@ -235,34 +374,17 @@ pub fn near_e_field(
     points: &[NearFieldPoint],
     ground: &GroundModel,
 ) -> Vec<NearFieldE> {
+    use rayon::prelude::*;
     let (segs, i_vec) = with_pec_images(segs, i_vec, ground);
-    let (segs, i_vec) = (segs.as_ref(), i_vec.as_ref());
     let k = 2.0 * PI * freq_hz / C0;
-    let coeff = ETA0 / (4.0 * PI);
+    let sts = stretches(&segs, &i_vec, k);
     points
-        .iter()
-        .map(|p| {
-            let mut e = [Complex64::new(0.0, 0.0); 3];
-            for (n, seg) in segs.iter().enumerate() {
-                let d = [
-                    p.x - seg.midpoint[0],
-                    p.y - seg.midpoint[1],
-                    p.z - seg.midpoint[2],
-                ];
-                let il = i_vec[n] * (seg.length * coeff);
-                let Some(f) = hertzian_element_field(seg.direction, d, k, il) else {
-                    continue; // singular on the segment itself
-                };
-                for a in 0..3 {
-                    e[a] += f[a];
-                }
-            }
-            NearFieldE {
-                x: p.x,
-                y: p.y,
-                z: p.z,
-                e,
-            }
+        .par_iter()
+        .map(|p| NearFieldE {
+            x: p.x,
+            y: p.y,
+            z: p.z,
+            e: sum_field(&sts, p, k, ETA0 / (4.0 * PI), |f| f.0),
         })
         .collect()
 }
@@ -273,10 +395,9 @@ pub fn near_e_field(
 /// wavenumber. `None` within a nanometre of the element, where the field is
 /// singular.
 ///
-/// The one place the point-element field is written down: [`near_e_field`] sums it
-/// over the segments, and the ground correction takes the perfect ground's image
-/// from it ([`crate::sommerfeld`], FND-354) — as the closed form it is, instead of
-/// a second copy. The unit moment's value is pinned against the independent
+/// The ground correction takes the perfect ground's image from it
+/// ([`crate::sommerfeld`], FND-354). No sum over segments: near a wire that is not its
+/// field (FND-558, [`near_e_field`]). The unit moment's value is pinned against the independent
 /// free-space dyadic in the `sommerfeld` tests.
 pub(crate) fn hertzian_element_field(
     u: [f64; 3],
@@ -308,20 +429,9 @@ pub(crate) fn hertzian_element_field(
     Some(e)
 }
 
-/// Near magnetic field at each observation point, as the sum of the radiated
-/// fields of the segment currents (PH9-CHK-004).
-///
-/// Each segment is a Hertzian current element `I·L·û` at its midpoint; its
-/// magnetic field is azimuthal about the element axis:
-///
-/// ```text
-/// H(P) = Σ_n (I_n·L_n / 4π)·e^{-jk r_n}·(jk / r_n)(1 + 1/(jk r_n))·(û_n × r̂_n)
-/// ```
-///
-/// The 1/r far term satisfies `|E| = η·|H|` with `E ⟂ H ⟂ r̂` (validated), so the
-/// near magnetic field is consistent with the radiation pattern at large range.
-/// The same close-to-the-wire accuracy caveat, and the same ground treatment
-/// (PEC images; no reflected field over a finite ground), as [`near_e_field`].
+/// Near magnetic field at each observation point: the companion of [`near_e_field`], of the
+/// same currents and with the same limits and ground treatment (PEC images; no reflected
+/// field over a finite ground).
 pub fn near_h_field(
     segs: &[Segment],
     i_vec: &[Complex64],
@@ -329,43 +439,17 @@ pub fn near_h_field(
     points: &[NearFieldPoint],
     ground: &GroundModel,
 ) -> Vec<NearFieldH> {
+    use rayon::prelude::*;
     let (segs, i_vec) = with_pec_images(segs, i_vec, ground);
-    let (segs, i_vec) = (segs.as_ref(), i_vec.as_ref());
     let k = 2.0 * PI * freq_hz / C0;
-    let coeff = 1.0 / (4.0 * PI);
+    let sts = stretches(&segs, &i_vec, k);
     points
-        .iter()
-        .map(|p| {
-            let mut h = [Complex64::new(0.0, 0.0); 3];
-            for (n, seg) in segs.iter().enumerate() {
-                let d = [
-                    p.x - seg.midpoint[0],
-                    p.y - seg.midpoint[1],
-                    p.z - seg.midpoint[2],
-                ];
-                let r = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-                if r < 1e-9 {
-                    continue;
-                }
-                let r_hat = [d[0] / r, d[1] / r, d[2] / r];
-                let cross = cross3(seg.direction, r_hat); // û × r̂
-                let il = i_vec[n] * (seg.length * coeff);
-                let phase = Complex64::new((k * r).cos(), -(k * r).sin()); // e^{-jkr}
-                let jkr = Complex64::new(0.0, k * r);
-                let inv_jkr = Complex64::new(1.0, 0.0) / jkr;
-                // (jk/r)(1 + 1/(jkr)) = (jkr/r²)(1 + 1/(jkr))
-                let factor = (jkr / (r * r)) * (Complex64::new(1.0, 0.0) + inv_jkr);
-                let pref = il * phase * factor;
-                for a in 0..3 {
-                    h[a] += pref * cross[a];
-                }
-            }
-            NearFieldH {
-                x: p.x,
-                y: p.y,
-                z: p.z,
-                h,
-            }
+        .par_iter()
+        .map(|p| NearFieldH {
+            x: p.x,
+            y: p.y,
+            z: p.z,
+            h: sum_field(&sts, p, k, 1.0 / (4.0 * PI), |f| f.1),
         })
         .collect()
 }
@@ -400,8 +484,9 @@ fn with_pec_images<'a>(
     let mut all = segs.to_vec();
     all.extend(segs.iter().map(|s| {
         let mut img = s.clone();
-        img.start = mirror(s.start);
-        img.end = mirror(s.end);
+        // Its direction runs from the mirrored end to the mirrored start.
+        img.start = mirror(s.end);
+        img.end = mirror(s.start);
         img.midpoint = mirror(s.midpoint);
         img.direction = pec_image_direction(s.direction);
         img
@@ -1934,5 +2019,126 @@ mod tests {
                 _ => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod near_field_tests {
+    //! FND-558: the closed fields of a [`Stretch`], and the currents at the nodes.
+
+    use super::*;
+
+    fn segments(cards: &str) -> Vec<Segment> {
+        let deck = nec_parser::parse(&format!("CE\n{cards}GE 0\nEN\n"))
+            .expect("parses")
+            .deck;
+        crate::build_geometry(&deck).expect("geometry")
+    }
+
+    /// `(E/η0, H)` times `4π` by quadrature of the current elements' fields. An element's
+    /// field is that of its current and of the charges at its ends, so the sum is the
+    /// stretch's with a charge where its current stops, which is what the closed form gives.
+    fn by_quadrature(st: &Stretch, p: [f64; 3], k: f64) -> ([Complex64; 3], [Complex64; 3]) {
+        const PANELS: usize = 2000;
+        let step = st.length / PANELS as f64;
+        let mut e = [Complex64::new(0.0, 0.0); 3];
+        let mut h = e;
+        for n in 0..PANELS {
+            for m in 0..8 {
+                let t = (n as f64 + 0.5 * (1.0 + crate::matrix::GL_N8[m])) * step;
+                let i = st.node * (k * t).cos() + st.slope * (k * t).sin();
+                let il = i * (0.5 * step * crate::matrix::GL_W8[m]);
+                let d = [0, 1, 2].map(|a| p[a] - st.from[a] - t * st.u[a]);
+                let f = hertzian_element_field(st.u, d, k, il).expect("off the wire");
+                let r = dot3(d, d).sqrt();
+                let turn = cross3(st.u, d);
+                let g = il
+                    * Complex64::from_polar(1.0, -k * r)
+                    * Complex64::new(1.0 / (r * r * r), k / (r * r));
+                for a in 0..3 {
+                    e[a] += f[a];
+                    h[a] += g * turn[a];
+                }
+            }
+        }
+        (e, h)
+    }
+
+    #[test]
+    fn a_stretch_s_closed_field_is_the_quadrature_of_its_current_elements() {
+        let u = [0.36, 0.48, 0.8];
+        let square = [0.8, -0.6, 0.0];
+        let st = Stretch {
+            from: [0.3, -0.2, 0.5],
+            u,
+            length: 0.12,
+            radius: 1e-3,
+            node: Complex64::new(0.7, -0.4),
+            slope: Complex64::new(-1.3, 2.1),
+        };
+        for k in [0.3, 5.0] {
+            // Beside the stretch, off either end, and along its own line.
+            for (z, rho) in [
+                (0.05, 0.01),
+                (0.12, 0.03),
+                (-0.04, 0.02),
+                (0.3, 0.5),
+                (0.06, 40.0),
+                (0.2, 2e-3),
+            ] {
+                let p = [0, 1, 2].map(|a| st.from[a] + z * u[a] + rho * square[a]);
+                let (got, want) = (stretch_field(&st, p, k), by_quadrature(&st, p, k));
+                for (what, g, w) in [("E", got.0, want.0), ("H", got.1, want.1)] {
+                    let size = w.iter().map(Complex64::norm_sqr).sum::<f64>().sqrt();
+                    let off = (0..3).map(|a| (g[a] - w[a]).norm_sqr()).sum::<f64>().sqrt();
+                    assert!(
+                        off < 1e-8 * size,
+                        "{what} at z {z}, rho {rho}, k {k}: {g:?} for {w:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// A node whose currents did not add to nothing would leave a point charge in the field.
+    #[test]
+    fn the_currents_into_every_node_add_to_nothing_and_each_half_keeps_its_midpoint_s() {
+        let k = 0.6;
+        for cards in [
+            // A bend, one card written backwards.
+            "GW 1 7 0 0 0 1 0 1 .001\nGW 2 5 2 0 0 1 0 1 .001\n",
+            // A junction of unlike wires and pieces.
+            "GW 1 7 0 0 -2 0 0 0 .01\nGW 2 5 0 0 0 1 0 0 .001\nGW 3 9 0 0 0 -1 0 0 .002\n",
+            // A closed loop.
+            "GW 1 5 0 0 0 1 0 0 .001\nGW 2 5 1 0 0 0 0 1 .001\nGW 3 5 0 0 1 0 0 0 .001\n",
+        ] {
+            let segs = segments(cards);
+            let currents: Vec<Complex64> = (0..segs.len())
+                .map(|n| Complex64::new(1.0 + 0.3 * n as f64, 2.0 - 0.7 * (n * n % 11) as f64))
+                .collect();
+            let sts = stretches(&segs, &currents, k);
+            for a in &sts {
+                let out: Complex64 = sts
+                    .iter()
+                    .filter(|b| (0..3).all(|x| (a.from[x] - b.from[x]).abs() < 1e-9))
+                    .map(|b| b.node)
+                    .sum();
+                assert!(out.norm() < 1e-9, "{cards}: {out} at {:?}", a.from);
+            }
+            for (n, half) in sts.iter().enumerate() {
+                let (sin, cos) = (k * half.length).sin_cos();
+                let sense = if n % 2 == 0 { 1.0 } else { -1.0 };
+                let mid = (half.node * cos + half.slope * sin) * sense;
+                assert!((mid - currents[n / 2]).norm() < 1e-9, "{cards}: half {n}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_point_is_inside_a_wire_nearer_its_axis_than_its_radius() {
+        let segs = segments("GW 1 3 0 0 0 0 0 3 .01\n");
+        let at = |x: f64, z: f64| NearFieldPoint { x, y: 0.0, z };
+        let points = [at(0.0, 1.0), at(0.009, 2.2), at(0.01, 1.0), at(0.0, 3.01)];
+        assert_eq!(points_inside_wires(&segs, &points), 2);
     }
 }

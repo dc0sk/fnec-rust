@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/cli-guide.md
 status: living
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 ---
 
 # CLI Guide — fnec (v0.27.0)
@@ -754,7 +754,7 @@ Formatting and ordering rules:
 - `NORMALIZED_PATTERN` appears when an `RP` card's `XNDA` field requests normalization (non-zero `N`, hundreds, digit, as nec2c splits XNDA; the `X` digit that every 4nec2 deck sets with `1000` picks only nec2c's column labels — fnec before 0.26 read it as normalize, FND-298); `GAIN_NORM_DB` is the total gain relative to the pattern peak (0 dB)
 - An `RP` card whose `XNDA` `D` (tens) digit is set reports **directive gain** in its rows of `RADIATION_PATTERN`: the directivity, without the radiation efficiency, as nec2c's "DIRECTIVE GAINS" (FND-298). The other cards' rows stay power gains
 - `RECEIVE_PATTERN` appears only for an incident-plane-wave `EX` card with an incidence-angle sweep (NTHETA·NPHI > 1); `RESPONSE_DB` is the normalized receive response (0 dB at the sweep peak), which tracks the transmit gain pattern by reciprocity
-- `NEAR_FIELD` appears only when an `NE` card is present; it lists the complex `E = (Ex, Ey, Ez)` (V/m) on the card's rectangular grid. `NEAR_H_FIELD` is the magnetic companion for an `NH` card (`H = (Hx, Hy, Hz)`, A/m)
+- `NEAR_FIELD` appears only when an `NE` card is present; it lists the complex `E = (Ex, Ey, Ez)` (V/m) on the card's rectangular grid. `NEAR_H_FIELD` is the magnetic companion for an `NH` card (`H = (Hx, Hy, Hz)`, A/m). Up to 0.27.0 both were wrong by large factors within about two segment lengths of a wire (FND-558). Since then the limits are the currents' own: a null of the field is filled to about 1 % of the field beside it, and within a centimetre of a wire's tip, or within a segment of a source, a lumped load or a joint of unequal wires or pieces, expect errors of 10 to 60 %, as in NEC-2 on the same segments. More segments reduce them. A point inside a wire gets the field at its surface, and a warning. Do not take exposure or safety distances from one run: check that they hold with more segments
 - `CURRENTS` is controlled by a `PT` (print-control) card when present, as NEC-2 reads it (FND-299): `I1 ≤ −1` suppresses the section; `I3 = 0` prints every segment, whatever `I1` and `I2` say; otherwise the rows printed are segments `I3..I4` of tag `I2` (`I4 = 0` means `I3` alone), or absolute segment numbers `I3..I4` when `I2` is 0 (FND-282). `I1 = 1..3` are NEC-2's receive-pattern print formats: fnec prints the same rows in its own table and warns. The last `PT` card wins
 
 ## Diagnostics (stderr)
@@ -1538,7 +1538,7 @@ Quick reference:
 | EX type 5 | Partial | Voltage source (current-slope discontinuity) — solves as a voltage source, same result as type 0, with a warning that says so (once per deck, FND-339). NEC's current-slope source is not modelled, and nec2c's own EX 5 differs from its EX 0 by an amount that depends on the mesh: R +7.7 % at 21 segments, +19 % at 401 (half-wave dipole), so no fixed bound is quoted |
 | FR | Full | `FR I1 I2 I3 I4 F1 F2`, read by position: the frequency is `F1`, the fifth field (`FR 0 1 0 0 14.2 0`); every step solved. fnec's old 4-field shorthand `FR 0 1 14.2 0` is refused with that rewrite (FND-287) |
 | RP | Partial | `RP 0 NTH NPH XNDA θ0 φ0 Δθ Δφ`, read by position (FND-284): the far-field pattern. `XNDA` digits as nec2c splits them (FND-298): `N` (hundreds) adds `NORMALIZED_PATTERN`, `D` (tens) reports directive gain, `A` (units) adds `AVERAGE_POWER_GAIN`, `X` (thousands) picks column labels only. Modes 1–6 (fields near the ground, cliffs, radial screens) are refused (FND-285), and so is a real XNDA, fnec's retired 7-field form `RP 0 37 73 0.0 0.0 5.0 5.0` — write `RP 0 37 73 0 0.0 0.0 5.0 5.0` |
-| NE / NH | Partial | Near electric / magnetic field, rectangular (`I1=0`) and spherical (`I1=1`) grids; emits `NEAR_FIELD` / `NEAR_H_FIELD`. Over PEC ground the images are included; over a finite ground the reflected field is not, and a warning says so (FND-201) |
+| NE / NH | Partial | Near electric / magnetic field, rectangular (`I1=0`) and spherical (`I1=1`) grids; emits `NEAR_FIELD` / `NEAR_H_FIELD`. Good to a few percent close to the wires too (FND-558). Over PEC ground the images are included; over a finite ground the reflected field is not, and a warning says so (FND-201) |
 | LD type 0–5 | Full | Lumped series and parallel RLC (types 0, 1), series and parallel RLC per metre of segment (2, 3, FND-280), a lumped impedance (4) and wire conductivity (5). Tag 0 makes the segment fields absolute segment numbers, as NEC-2 reads them (FND-282); a negative type is refused (FND-292). Arbitrary rational `Z(s)` loads come from `--loads-config` |
 | TL | Partial | NEC-2 layout `TL I1 I2 I3 I4 F1 F2 F3 F4 F5 F6 [F7] [F8]`, solved as a two-port network across the port gaps (see below). fnec's retired `… NSEG TYPE Z0 LEN [VF]` layout is refused with the NEC-2 rewrite in the error |
 | PT | Partial | Print control as NEC-2 reads it (FND-299): `I1 ≤ −1` suppresses current output; `I3 = 0` prints all whatever `I1`/`I2`; a range prints segments `I3..I4` of tag `I2`, or absolute segments `I3..I4` when `I2` is 0 (FND-282); `I1 = 1..3` print the same rows with a warning. Last `PT` wins |

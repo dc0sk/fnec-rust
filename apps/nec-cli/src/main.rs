@@ -45,7 +45,9 @@ use solve_session::{
 };
 use std::process::ExitCode;
 use std::time::Instant;
-use warnings::{warn_near_field_over_finite_ground, warn_pulse_mode_experimental};
+use warnings::{
+    warn_near_field_inside_wires, warn_near_field_over_finite_ground, warn_pulse_mode_experimental,
+};
 
 /// The version and the commit this binary was built from (`build.rs`): `0.23.0
 /// (16a7d56c1d2e)`, `-dirty` when fnec's inputs differed from it, `(unknown)`
@@ -824,6 +826,7 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     warn_near_field_over_finite_ground(deck, &ground);
+    warn_near_field_inside_wires(deck, &segs);
     // Above the `--hosts` branch, so a distributed run carries them too; the GUI
     // and the bindings get the same list through `validate::diagnose`. It carries
     // the superseded-`FR` caveats (FND-057) for a run of the deck's own `FR`, and

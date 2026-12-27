@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/ph9-chk-004-near-field.md
 status: living
-last_updated: 2026-07-05
+last_updated: 2026-12-27
 ---
 
 # PH9-CHK-004: near electric and magnetic field (NE / NH cards)
@@ -17,20 +17,25 @@ EMC / coupling / field-exposure analysis.
 ## Design
 
 The near field is post-processing over the already-solved segment currents (like
-the radiation pattern — no solver changes). Each segment is modelled as a Hertzian
-current element `I·L·û` at its midpoint, using the **full** dipole field (the
-1/r, 1/r² and 1/r³ terms):
+the radiation pattern — no solver changes). Since FND-558 each half of a segment
+carries the sinusoid (`I″ = −k²I`) through its midpoint's current and the current at
+its node. At a node the outward currents add to nothing, and the arms share the charge
+as in NEC-2, a thick wire holding more. The field of such a current is closed: with `u`
+from the point to an end along the wire, `ρ` across it, `R² = u² + ρ²` and `[·]` the
+far end less the near one,
 
 ```
-E(P) = Σ_n (η·I_n·L_n / 4π)·e^{-jk r_n} · [
-         (2 c_n / r_n²)(1 + 1/(jk r_n))·r̂_n
-       + (jk / r_n)(1 + 1/(jk r_n) − 1/(k r_n)²)·(c_n·r̂_n − û_n) ]
+jk·E_z   = (η/4π)·[ −(I·u/R·(1/R + jk) + I′)·e^{-jkR}/R ]
+jk·ρ·E_ρ = (η/4π)·[ (I·ρ²/R³ − jk·I·u²/R² − I′·u/R)·e^{-jkR} ]
+ρ·H_φ    = (1/4π)·[ (I·u/R + I′/jk)·e^{-jkR} ]
 ```
 
-with `d_n = P − mid_n`, `r_n = |d_n|`, `r̂_n = d_n/r_n`, `c_n = û_n·r̂_n = cosθ`.
-The 1/r term was derived to reduce **exactly** to fnec's far-field convention
-(`E_θ = −j(kη/4π)·F_θ·e^{-jkr}/r`), so the near field is consistent with the
-radiation pattern at large range.
+It includes the point charge a current leaves where it stops; those cancel at every
+node. `ρ` is never less than the wire's radius.
+
+Before, each segment was one Hertzian element `I·L·û` at its midpoint, whose end
+charges cancel nowhere: wrong by orders of magnitude within about two segment lengths
+of a wire.
 
 - `nec_solver::near_e_field(segs, i_vec, freq, points) -> Vec<NearFieldE>`.
 - `nec_model::NeCard` + parser: `NE I1 NX NY NZ X0 Y0 Z0 DX DY DZ` (rectangular
@@ -40,21 +45,19 @@ radiation pattern at large range.
 
 ### Magnetic field (NH card)
 
-The `NH` card is the exact magnetic companion, reusing the same grid layout and
-infrastructure. Each element's field is azimuthal about its axis:
-
-```
-H(P) = Σ_n (I_n·L_n / 4π)·e^{-jk r_n}·(jk / r_n)(1 + 1/(jk r_n))·(û_n × r̂_n)
-```
+The `NH` card is the exact magnetic companion, of the same currents, reusing the same
+grid layout and infrastructure.
 
 `nec_solver::near_h_field` emits a `NEAR_H_FIELD / X Y Z HX_RE … HZ_IM` section.
 
 ### Accuracy boundary
 
-The point-element model is accurate away from the wire surface. **Very close to a
-conductor** (`r_n` ≈ the wire radius) it departs from NEC's extended thin-wire
-kernel — a documented limitation. Fields at practical near-field distances
-(fractions of a wavelength and beyond) are sound.
+Against nec2c on a nine times finer mesh, eight antennas, 2 cm to 10 m from the wires:
+1 to 4 % at the median point, E and H. The rest is the currents' own error: their slope
+jumps at each midpoint, which fills a null to about 1 % of the field beside it; within a
+centimetre of a tip (FND-529) and within a segment of a source, a lumped load or a joint of
+unequal wires or pieces expect 10 to 60 %, as NEC-2 has on the same mesh. A point
+inside a wire gets the surface's field, and a warning.
 
 ## Validation (`crates/nec_solver/tests/near_field.rs`)
 
@@ -67,6 +70,9 @@ kernel — a documented limitation. Fields at practical near-field distances
 - **Magnetic far-limit** — at 200 λ the ratio `|E|/|H|` equals the free-space
   impedance `η = 376.73 Ω` (to 0.02 %) and `H` is azimuthal (transverse to `r̂`,
   purely `φ̂`), confirming the plane-wave `E ⟂ H ⟂ r̂` relationship.
+
+- **Near the wires** (`apps/nec-cli/tests/near_field_near_wires.rs`, FND-558) — nec2c from
+  5 cm on, `curl E = −jωμ0·H` at 2 cm, a monopole's foot, a step in radius.
 
 ## Test results
 
