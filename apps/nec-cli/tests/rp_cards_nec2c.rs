@@ -71,12 +71,16 @@ fn assert_gains(rows: &[(f64, f64, f64)], want: &[(f64, f64)], what: &str) {
 /// with a series load at the feed, where the current's shape does not change).
 const NEC2C_UNLOADED: [(f64, f64); 4] = [(0.0, -999.99), (30.0, -5.48), (60.0, 0.38), (90.0, 2.16)];
 
-/// nec2c's power gains with 50 Ω at the feed, on nine times the pieces (each load on the
-/// same place). They were -7.61 / -1.75 / 0.03, on the deck's own mesh, until the linear
+/// nec2c's power gains with 50 Ω at the feed, on 45 times the pieces (the load on the same
+/// place), from its field and input power, which have the digits its gain table rounds off. They were -7.61 / -1.75 / 0.03, on the deck's own mesh, until the linear
 /// basis became the default (FND-504): the efficiency follows R, which that basis reads
 /// nearer the limit.
-const POWER_LOADED_FEED: [(f64, f64); 4] =
-    [(0.0, -999.99), (30.0, -7.60), (60.0, -1.73), (90.0, 0.05)];
+const POWER_LOADED_FEED: [(f64, f64); 4] = [
+    (0.0, -999.99),
+    (30.0, -7.597),
+    (60.0, -1.729),
+    (90.0, 0.055),
+];
 
 /// FND-284: seven integer fields are `RP I1 NTH NPH XNDA θ0 φ0 Δθ` with Δφ
 /// zero; nec2c reads θ 0/30/60/90. fnec read them as the old no-XNDA layout and

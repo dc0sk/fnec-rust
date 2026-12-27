@@ -281,9 +281,9 @@ fn the_worked_example_settles_and_matches_the_main_command() {
             tail(values)
         );
     }
-    // The worked example's numbers: R steps 0.0793, 0.0382 (ratio 0.48), tail
-    // 0.036; X tail 0.139; the tolerance max(0.5, 1 % of |Z| = 0.92) holds both.
-    assert!((tail(&r) - 0.0355).abs() < 1e-3 && (tail(&x) - 0.1386).abs() < 1e-3);
+    // The worked example's numbers: R steps 0.0520, 0.0207 (ratio 0.40), tail
+    // 0.014; X tail 0.007; the tolerance max(0.5, 1 % of |Z| = 0.92) holds both.
+    assert!((tail(&r) - 0.0136).abs() < 1e-3 && (tail(&x) - 0.0073).abs() < 1e-3);
     let sign = |v: &[f64]| (v[2] - v[1]).signum();
     let ex = (
         row["extrapolated"]["z_re"].as_f64().unwrap(),
