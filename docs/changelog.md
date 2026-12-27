@@ -15,6 +15,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ## [Unreleased]
 
+## [0.27.1] — 2026-12-27 — Close to the wire
+
 ### Security
 
 - **The GUI no longer contains `zbus`** (RUSTSEC-2026-0724, FND-559, #853): through it another
@@ -37,8 +39,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Changed
 
 - **The default basis uses every processor core on small antennas too** (FND-557, #854). Below
-  128 pieces it worked on one. On 32 threads a ground plane of 45 segments takes 29 ms where it
-  took 176, 30 short skew wires 67 ms for 947. Sweeps of more points than threads take as long
+  128 pieces it worked on one. On 32 threads a ground plane of 45 segments takes 32 ms where it
+  took 187, 30 skew wires of one segment 75 ms for 993. Sweeps of more points than threads take as long
   as before, and the results are the same.
 
 ### Added
@@ -6621,7 +6623,8 @@ Hallén path is unchanged, so the validated corpus is untouched.
      v0.8.0 and v0.9.0 were released without tags, so there is no ref to compare
      against and inventing one would be worse than the gap (FND-043). -->
 
-[Unreleased]: https://github.com/dc0sk/fnec-rust/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/dc0sk/fnec-rust/compare/v0.27.1...HEAD
+[0.27.1]: https://github.com/dc0sk/fnec-rust/compare/v0.27.0...v0.27.1
 [0.27.0]: https://github.com/dc0sk/fnec-rust/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/dc0sk/fnec-rust/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/dc0sk/fnec-rust/compare/v0.24.0...v0.25.0

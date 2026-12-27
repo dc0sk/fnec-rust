@@ -2,10 +2,57 @@
 project: fnec-rust
 doc: docs/releasenotes.md
 status: living
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 ---
 
 # Release Notes
+
+## 0.27.1 — Close to the wire
+
+Three repairs to 0.27.0: the near field close to a wire, a security problem in the GUI's file
+dialogs, and unused processor cores. **Impedances, currents, gains and patterns do not
+change:** all 57 decks in `corpus/`, run as written on the processor, give the same report and
+the same messages as 0.27.0, apart from the `FNEC_BUILD` line.
+
+**If you have used `NE` or `NH` cards near a wire, run those decks again.** Within about two
+segment lengths of a wire every version up to 0.27.0 printed fields that were wrong by up to
+thousands of times, without a warning (FND-558). The size of the electric field in V/m beside
+a 5 m dipole of 21 segments of 0.24 m, 1 mm wire, 1 V at 29.9 MHz, 0.6 m from its middle:
+
+| Distance from the wire | 0.27.0 | 0.27.1 | nec2c 1.3.1, 9× mesh |
+|---|---|---|---|
+| 2 cm | 280 | 10.8 | 10.8 |
+| 5 cm | 189 | 4.34 | 4.31 |
+| 25 cm | 1.27 | 0.906 | 0.900 |
+| 1 m | 0.327 | 0.327 | 0.325 |
+
+On eight antennas the electric field from 2 cm to 10 m is now within 1 to 4 % of nec2c on a
+nine times finer mesh at the median point. It stays uncertain in nulls, within a centimetre of
+a wire tip, and within a segment of a source, a lumped load or a joint of unequal wires;
+beside the source of the dipole above, 2 cm from the wire, it reads 4.9 V/m where nec2c reads
+5.8. A point inside a wire gets the field at the wire's surface, and a new warning.
+
+**Security, GUI only:** the GUI no longer contains `zbus` (RUSTSEC-2026-0724, FND-559).
+Through it another program on the same Linux computer could cut the window off from the
+desktop's message bus, and with it from its file dialogs. The dialogs now use the system's own
+`libdbus-1`, and `zenity` where that is missing. The CLI and the Python package never
+contained it. The program is built from 410 packages instead of 526.
+
+**Speed:** the default method uses every processor core on small antennas too (FND-557); below
+128 pieces it used one. Whole runs on 32 threads of a Ryzen 9 9950X3D, median of 15:
+
+| Run | 0.27.0 | 0.27.1 |
+|---|---|---|
+| dipole, 21 segments | 2.3 ms | 1.7 ms |
+| ground plane, 5 wires of 9 segments | 187 ms | 32 ms |
+| 30 separate skew wires of 1 segment | 993 ms | 75 ms |
+
+A sweep of more frequencies than there are threads takes as long as before.
+
+**Upgrading from 0.26.0 or earlier:** read the 0.27.0 section below first; it changed most
+impedances.
+
+The Python bindings move to fnec_py 0.18.1.
 
 ## 0.27.0 — Linear by default
 
