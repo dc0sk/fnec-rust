@@ -15,6 +15,13 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ## [Unreleased]
 
+### Security
+
+- **The GUI no longer contains `zbus`** (RUSTSEC-2026-0724, FND-559, #853): through it another
+  program on the same Linux computer could cut the window off from the desktop's message bus,
+  and with it from its file dialogs. The CLI never contained it. The dialogs now use the
+  system's own `libdbus-1`, and `zenity` where that is missing.
+
 ### Fixed
 
 - **`NE` and `NH` are right close to a wire** (FND-558, #852). Within about two segment lengths
