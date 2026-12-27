@@ -180,10 +180,10 @@ pub(crate) fn row_at(
         .collect()
 }
 
-/// How many pieces a copy has, those drawn on the tips too, read from the list of what a row sums over: the pieces
-/// in deck order and, over a ground, their images in the same order, so each run of this
-/// many is one copy of the wires at one weight. Not the number of columns, which a graph
-/// with end currents has more of ([`GraphLinear`]).
+/// How many pieces a copy has, those drawn on the tips too, read from the list of what a
+/// row sums over: the pieces in deck order and, over a ground, their images in the same
+/// order, so each run of this many is one copy of the wires at one weight. Not the number
+/// of columns, which a graph with end currents has more of ([`GraphLinear`]).
 fn pieces_in(sources: &[CornerSource]) -> usize {
     sources.last().map_or(1, |s| s.col + 1)
 }

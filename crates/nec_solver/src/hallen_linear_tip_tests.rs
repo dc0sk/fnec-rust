@@ -4,7 +4,7 @@
 //! The current of a tip piece ([`crate::tip_current`], FND-529):
 //!
 //! - its table against this basis's own current on a wire whose pieces shrink toward the tip,
-//!   which takes nothing from the table but in the last hundredth of a radius;
+//!   which takes nothing from the table but in the last twentieth of a radius;
 //! - the drawing against the function drawn, and at the piece's ends;
 //! - dipoles against an exact tube, and what the drawing gains there;
 //! - a pair of wires side by side, where a shape of the single wire could do harm.
@@ -128,6 +128,32 @@ fn the_table_is_the_current_on_a_wire_with_graded_tips() {
     assert!(worst < 1e-2, "{worst}");
 }
 
+/// The table is its derivation's, which no solver enters.
+#[test]
+fn the_table_is_the_scripts() {
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../scripts/tip-current-table.py"
+    );
+    let out = std::process::Command::new("python3")
+        .args([script, "--check"])
+        .output()
+        .expect("python3 runs");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}");
+}
+
+/// Beyond the table, 131072 radii from the tip, the current goes on as between the last two
+/// values: without a step, and within 1 % of the derivation's 201 798 at eight times that.
+#[test]
+fn the_current_goes_on_beyond_the_table() {
+    let end = 131_072.0;
+    let step = current(end * (1.0 + 1e-9)) / current(end * (1.0 - 1e-9)) - 1.0;
+    assert!((0.0..1e-8).contains(&step), "{step:e}");
+    let far = current(8.0 * end) / 201_797.7;
+    assert!((far - 1.0).abs() < 0.01, "{far}");
+}
+
 /// What is drawn on a tip piece is the function it is drawn for: with the straight line it
 /// adds up to `u(d)/u(h/2)` at every kink, it is zero at the piece's midpoint and at its
 /// tip, the pieces cover the half without a gap, and they lie the other way round on a card
@@ -185,9 +211,10 @@ fn a_tips_drawing_is_the_function_from_the_midpoint_to_the_tip() {
 }
 
 /// Dipoles of 21 pieces against the conductance of an exact tube with the same gap, by a
-/// Galerkin solve that shares nothing with fnec (FND-529's review): five lengths in
-/// wavelengths from 0.4 to 1, wire of 0.1 to 25 mm radius. Within 0.6 % each and 0.2 % in
-/// the middle; with straight tips up to 1.9 % and 0.5 %.
+/// Galerkin solve that shares nothing with fnec (FND-529's review), on wire of 0.1 to 25 mm
+/// radius. From 0.4 to 0.72 wavelengths within 0.25 % each, where straight tips are up to
+/// 1.9 % off. A full wave long within 0.6 %; there straight tips are as good or up to 0.13
+/// points better, so what is left there is not the tips'.
 #[test]
 fn a_dipole_has_an_exact_tubes_conductance() {
     // Length, frequency, radius, conductance in mS.
@@ -213,32 +240,24 @@ fn a_dipole_has_an_exact_tubes_conductance() {
         (7.2, 29.9, 0.025, 1.140_982),
         (10.0, 29.9, 0.025, 0.625_951),
     ];
-    let mut off = [Vec::new(), Vec::new()];
+    let mut straight_worst = 0.0_f64;
     for (length, mhz, radius, g) in tubes {
         let f = mhz * 1e6;
         let segs = dipole(length, radius, 21, f);
         let both = [route(&segs, f), with_straight_tips(&segs, f)];
-        let e = both.map(|p| 100.0 * (conductance(&p) / g - 1.0).abs());
-        println!(
-            "{length} m, {mhz} MHz, {radius} m: {:.2} %, straight tips {:.2} %",
-            e[0], e[1]
-        );
-        (0..2).for_each(|i| off[i].push(e[i]));
+        let [off, straight] = both.map(|p| 100.0 * (conductance(&p) / g - 1.0).abs());
+        let what = format!("{length} m, {mhz} MHz, {radius} m");
+        println!("{what}: {off:.2} %, straight tips {straight:.2} %");
+        let most = if length == 10.0 { 0.6 } else { 0.25 };
+        assert!(off < most, "{what}: {off} %");
+        straight_worst = straight_worst.max(straight);
     }
-    off.iter_mut().for_each(|v| v.sort_by(f64::total_cmp));
-    let [(middle, worst), straight] = off.map(|v| (v[v.len() / 2], v[v.len() - 1]));
-    println!("middle {middle:.2} %, worst {worst:.2} %; straight tips {straight:?}");
-    assert!(middle < 0.2 && worst < 0.6, "{middle} %, {worst} %");
-    assert!(
-        straight.0 > 0.45 && straight.1 > 1.5,
-        "the tubes tell the two apart"
-    );
+    assert!(straight_worst > 1.5, "the tubes tell the two apart");
 }
 
 /// Two wires side by side driven against each other: the charge at their tips is a pair's,
 /// not the single wire's the table is made for. What the drawing changes there is less than
-/// 2 mm of wire at each end, at 6 mm between the wires and more; pieces cut toward the tips
-/// in its place are 40 mm off (FND-529's review).
+/// 2 mm of wire at each end, at 6 mm between the wires and more.
 #[test]
 fn a_close_pair_moves_by_less_than_two_millimetres_an_end() {
     let f = 24e6;
