@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 ---
 
 # Changelog
@@ -14,6 +14,13 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). S
 from 0.13.0 and earlier predate the Keep a Changelog headings and are left as written.
 
 ## [Unreleased]
+
+### Security
+
+- **The GUI no longer contains `zbus`** (RUSTSEC-2026-0724, FND-559, #853): through it another
+  program on the same Linux computer could cut the window off from the desktop's message bus,
+  and with it from its file dialogs. The CLI never contained it. The dialogs now use the
+  system's own `libdbus-1`, and `zenity` where that is missing.
 
 ## [0.27.0] — 2026-12-26 — Linear by default
 
