@@ -986,6 +986,9 @@ Limits:
 - **A segment longer than five times its height** is declined with a warning
   (`gsolver=sommerfeld-declined-resolution`) and the result is the `rcm` one. The error at
   that limit is about 2 %; more segments remove it.
+- **A corner lower than about 5 % of the segments that meet there** is up to 8 % from nec2c,
+  without a warning (FND-571): 40 m loops of 6 to 21 segments a side with a corner 2 cm up
+  were 4.5 to 7.6 % off, 5 cm up 3.4 to 5.2 %. More segments help.
 - **A wire less than about ten of its radii up**, and **a wire below 0.15 λ over a ground that
   conducts well** (σ/ωε0 over 100: sea water, good soil on the low bands), are solved with a
   warning: nec2c is no reliable reference there (FND-555). Thick wires 2.4 and 6 radii up were
