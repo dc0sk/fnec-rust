@@ -26,7 +26,8 @@ pub struct WithoutReflection {
     pub below: usize,
     /// Nearer a wire's image than the wire's radius: at the foot of a wire on the ground.
     pub at_foot: usize,
-    /// So far out that the reflection's integrals are not resolved.
+    /// Where the reflection's integrals are not resolved: far out, or nearer over a ground
+    /// that conducts well with wire and point close to it.
     pub far: usize,
 }
 
@@ -256,4 +257,82 @@ pub(crate) fn reflected(
             [0, 1, 2].map(|i| factor * image[i] + rest[i])
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A current cut in eight reflects the field it does whole, at points on the ground right
+    /// under it and a few of its heights away: the points it is summed over follow the
+    /// distance to its image, not its length.
+    #[test]
+    fn a_stretch_near_its_image_reflects_what_its_parts_do() {
+        let c = Complex64::new;
+        let k0 = 2.0 * std::f64::consts::PI * 29.9e6 / C0;
+        let (node, slope) = (c(1.0, 0.2), c(-0.3, 0.5));
+        let whole = Stretch {
+            from: [0.0, 0.0, 0.02],
+            u: [0.6, 0.0, 0.8],
+            length: 0.5,
+            radius: 1e-3,
+            node,
+            slope,
+        };
+        let parts: Vec<Stretch> = (0..8)
+            .map(|i| {
+                let at = i as f64 * whole.length / 8.0;
+                let (sin, cos) = (k0 * at).sin_cos();
+                Stretch {
+                    from: along(&whole, at),
+                    length: whole.length / 8.0,
+                    node: node * cos + slope * sin,
+                    slope: slope * cos - node * sin,
+                    ..whole
+                }
+            })
+            .collect();
+        let points = [[0.0, 0.0, 0.0], [0.02, 0.01, 0.0], [0.1, 0.0, 0.03]]
+            .map(|[x, y, z]| NearFieldPoint { x, y, z });
+        let ground = GroundModel::SimpleFiniteGround {
+            eps_r: 13.0,
+            sigma: 0.005,
+        };
+        for field in [RemainderField::Electric, RemainderField::Magnetic] {
+            let of = |sts: &[Stretch]| reflected(sts, &points, 29.9e6, &ground, field);
+            for (a, b) in of(std::slice::from_ref(&whole)).iter().zip(of(&parts)) {
+                let size = |v: [Complex64; 3]| v.iter().map(|x| x.norm()).sum::<f64>();
+                let off = size([0, 1, 2].map(|i| a[i] - b[i])) / size(b);
+                eprintln!("{field:?}: {off:.1e}");
+                // Right under a wire this low most of H's is the table's; summed over the
+                // integrals themselves it is 1.4e-5.
+                let most = match field {
+                    RemainderField::Electric => 1e-5,
+                    RemainderField::Magnetic => 3e-3,
+                };
+                assert!(off < most, "{field:?}: {off:.1e}");
+            }
+        }
+    }
+
+    /// The table of the magnetic integrals gives the integrals themselves, down to an offset
+    /// of a hundredth of the height sum, where it leans on the parity of `J1`.
+    #[test]
+    fn the_magnetic_table_reproduces_its_integrals() {
+        let (f, eps_r, sigma) = (29.9e6, 13.0, 0.005);
+        let over = Over::new(f, eps_r, sigma);
+        let field = RemainderField::Magnetic;
+        let table = ReflectedRemainder::of(field, over.ground, 0.05, 10.0, 30.0);
+        for d in [0.05, 0.13, 0.9, 4.0, 10.0] {
+            for rho in [0.01 * d, 0.2 * d, d, 1.7, 9.0, 30.0] {
+                let (got, want) = (table.six(rho, d), field.six(rho, d, over.k0, over.eps_c));
+                let largest = want.iter().map(|v| v.norm()).fold(0.0, f64::max);
+                for i in 0..6 {
+                    let off = (got[i] - want[i]).norm() / largest;
+                    eprintln!("table ρ {rho} d {d} six[{i}]: {off:.1e}");
+                    assert!(off < 2e-3, "ρ {rho} d {d} six[{i}]: {off:.1e}");
+                }
+            }
+        }
+    }
 }

@@ -99,7 +99,7 @@ fn the_near_electric_field_over_soil_is_nec2c_s() {
 }
 
 /// The magnetic field is the curl of the electric one, by fourth-order differences 0.2 m
-/// apart, beside the antennas and at 100 and 500 m, where the ground leaves a few per cent of
+/// apart, at 5, 100 and 500 m, where the ground leaves a few per cent of
 /// the direct wave. Measured 0.17 % at most. The electric field alone has a reference; this
 /// ties the other to it, and each to itself at distances where nec2c has none.
 #[test]
@@ -155,6 +155,8 @@ fn a_near_perfect_ground_has_the_perfect_grounds_near_field() {
     for wire in ["-2.5 0 .1 2.5 0 .1", "-2.3 .3 .1 2.3 1 2.5"] {
         for args in [&SOMMERFELD[..], &[]] {
             let of = |ground| run(&deck(wire, ground, &single(&points)), args);
+            let field = |ground| (of(ground).0, of(ground).1);
+            assert_eq!(field("GN 0 0 0 0 13 1e12"), field("GN 2 0 0 0 13 1e12"));
             let (e, h, _) = of("GN 2 0 0 0 13 1e12");
             let (e1, h1, _) = of("GN 1");
             for (got, want) in e.iter().chain(&h).zip(e1.iter().chain(&h1)) {
@@ -165,8 +167,9 @@ fn a_near_perfect_ground_has_the_perfect_grounds_near_field() {
     }
 }
 
-/// A grid takes the ground's integrals from a table, a point or two their own: the same
-/// field at the points both have, the grid's corners among them.
+/// A grid takes the ground's integrals from a table; one point takes them themselves, or for
+/// a level wire a table of its own. The same field at the points both have, the grid's
+/// corners among them.
 #[test]
 fn a_grid_and_its_points_have_the_same_near_field() {
     let grid = "NE 0 21 21 2 -10 -10 0 1 1 3\nNH 0 21 21 2 -10 -10 0 1 1 3\n";
@@ -202,9 +205,22 @@ fn points_without_the_grounds_field_are_counted() {
     let (e, _, err) = run(&deck(WIRES[0], SOIL, &single(&points)), &[]);
     assert!(
         err.contains("4 of 8 NE/NH points are below the ground")
-            && err.contains("2 of 8 NE/NH points are too far out"),
+            && err.contains("2 of 8 NE/NH points are beyond what the ground's integrals resolve:"),
         "{err}"
     );
+    // In a sweep the far count is the highest frequency's, and says so: 8 km is not far at
+    // 3.5 MHz.
+    let sweep = deck(WIRES[0], SOIL, "NE 0 1 1 1 8000 0 2 0 0 0\n")
+        .replace("FR 0 1 0 0 29.9 0", "FR 0 2 0 0 3.5 26.4");
+    let (_, _, err) = run(&sweep, &[]);
+    assert!(
+        err.contains("resolve at 29.9 MHz, the highest frequency"),
+        "{err}"
+    );
+    // An end within the wire's radius of the ground.
+    let foot = [[0., 0., 0.], [0., 0., 1e-4], [1., 0., 1.]];
+    let (_, _, err) = run(&deck("0 0 .0005 0 0 5", SOIL, &single(&foot)), &[]);
+    assert!(err.contains("4 of 6 NE/NH points are at the foot"), "{err}");
     // Straight above and below a level wire's middle its own field is the same.
     let (up, _, _) = run(&deck(WIRES[0], SOIL, &single(&[[0., 0., -1.]])), &[]);
     let (free, _, _) = run(&deck(WIRES[0], "GN -1", &single(&[[0., 0., -1.]])), &[]);

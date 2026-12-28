@@ -32,14 +32,30 @@ pub(super) fn warn_near_field_without_reflection(
     }
     let n = nec_solver::points_without_reflection(segs, &points, highest, ground);
     let where_they_are = [
-        (n.below, "below the ground, where the field is another"),
-        (n.at_foot, "at the foot of a wire on the ground"),
-        (n.far, "too far out for the ground's reflection"),
+        (
+            n.below,
+            "below the ground, where the field is another",
+            String::new(),
+        ),
+        (
+            n.at_foot,
+            "at the foot of a wire on the ground",
+            String::new(),
+        ),
+        (
+            n.far,
+            "beyond what the ground's integrals resolve",
+            if freqs_hz.len() > 1 {
+                format!(" at {} MHz, the highest frequency", highest / 1e6)
+            } else {
+                String::new()
+            },
+        ),
     ];
-    for (count, place) in where_they_are {
+    for (count, place, when) in where_they_are {
         if count > 0 {
             eprintln!(
-                "warning: {count} of {} NE/NH points are {place}: the field printed there is \
+                "warning: {count} of {} NE/NH points are {place}{when}: the field printed there is \
                  the wires' own, without the ground (FND-562)",
                 points.len()
             );

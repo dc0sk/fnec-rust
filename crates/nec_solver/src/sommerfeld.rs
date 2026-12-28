@@ -1113,6 +1113,25 @@ pub fn ground_image_factor(freq_hz: f64, eps_r: f64, sigma: f64) -> Complex64 {
 /// `c = R_TE` (J0, J2), `R_TM·P²` (J0, J2), `R_TM·P·Q` (J1), `R_TM·Q²` (J0).
 const SIX_ORDER: [usize; 6] = [0, 2, 0, 2, 1, 0];
 
+/// How closely [`remainder_nodes`] follows `J_n(λρ)` past `λ_cap`. The electric integrands
+/// are down as `1/λ²` there; the magnetic ones as `1/λ`, and coarse steps cost them 5e-3 of
+/// the largest at `ρ/d = 1250` (FND-562).
+#[derive(Clone, Copy)]
+enum TailSteps {
+    Coarse,
+    Fine,
+}
+
+impl TailSteps {
+    /// The most `λρ` grows in a step.
+    fn radians(self) -> f64 {
+        match self {
+            Self::Coarse => 0.5,
+            Self::Fine => 0.125,
+        }
+    }
+}
+
 /// The nodes of both branches of a Sommerfeld integral over a remainder: `sample` takes, at
 /// each, `λ`, `kz0`, `(λ/kz0)dλ` and `dλ`, the last two times the node's weight.
 fn remainder_nodes(
@@ -1120,6 +1139,7 @@ fn remainder_nodes(
     d: f64,
     k0: f64,
     eps_c: Complex64,
+    tail: TailSteps,
     mut sample: impl FnMut(f64, Complex64, Complex64, f64),
 ) {
     let kg2 = Complex64::new(k0 * k0, 0.0) * eps_c;
@@ -1181,7 +1201,7 @@ fn remainder_nodes(
     // moves Z by ≤ 0.06 %, four radials 50 µm over sea water included.
     let lambda_tail = (45.0 / d).min(30.0 * scale);
     if lambda_tail > lambda_cap {
-        let n_tail = 200.max(((lambda_tail - lambda_cap) * rho / 0.5).ceil() as usize);
+        let n_tail = 200.max(((lambda_tail - lambda_cap) * rho / tail.radians()).ceil() as usize);
         trapezoid(
             lambda_cap,
             lambda_tail,
@@ -1199,7 +1219,19 @@ fn remainder_nodes(
     }
     let t_tail = (lambda_tail / k0).max(1.0).acosh().clamp(t_cap, t_max);
     if t_max > t_tail {
-        trapezoid(t_tail, t_max, 1000, &evanescent);
+        let n_last = match tail {
+            TailSteps::Coarse => 1000,
+            TailSteps::Fine => {
+                let at_its_start = (t_max - t_tail) * lambda_tail * rho / tail.radians();
+                1000.max(at_its_start.ceil() as usize)
+            }
+        };
+        trapezoid(
+            t_tail,
+            t_max,
+            n_last.min(MAX_REMAINDER_SAMPLES),
+            &evanescent,
+        );
     }
 }
 
@@ -1228,29 +1260,36 @@ fn remainder_integrals(rho: f64, d: f64, k0: f64, eps_c: Complex64) -> [Complex6
     let c_inf = [kk, kk, -ke, -ke, -j * ke, ke];
     let started = k0 * rho.hypot(d) > STARTED_TAIL_FROM;
     let mut out = [Complex64::new(0.0, 0.0); 6];
-    remainder_nodes(rho, d, k0, eps_c, |lambda, kz0, measure, dl| {
-        let kz1 = sqrt_im_neg(kg2 - Complex64::new(lambda * lambda, 0.0));
-        let (r_te, r_tm) = fresnel_spectral(kz0, kz1, eps_c, false);
-        let (r_te, r_tm) = (r_te + kk, r_tm - kk);
-        let p = kz0 / k0;
-        let q = lambda / k0;
-        let phase = (-j * kz0 * d).exp() * measure;
-        let x = lambda * rho;
-        let jn = [bessel_j0(x), bessel_j1(x), bessel_j2(x)];
-        let c = [
-            r_te,
-            r_te,
-            r_tm * p * p,
-            r_tm * p * p,
-            r_tm * p * q,
-            r_tm * q * q,
-        ];
-        let start = if started { 1.0 - (-q).exp() } else { 1.0 };
-        let tail = j * (start * (-lambda * d).exp() * dl);
-        for i in 0..6 {
-            out[i] += (phase * c[i] - tail * c_inf[i]) * jn[SIX_ORDER[i]];
-        }
-    });
+    remainder_nodes(
+        rho,
+        d,
+        k0,
+        eps_c,
+        TailSteps::Coarse,
+        |lambda, kz0, measure, dl| {
+            let kz1 = sqrt_im_neg(kg2 - Complex64::new(lambda * lambda, 0.0));
+            let (r_te, r_tm) = fresnel_spectral(kz0, kz1, eps_c, false);
+            let (r_te, r_tm) = (r_te + kk, r_tm - kk);
+            let p = kz0 / k0;
+            let q = lambda / k0;
+            let phase = (-j * kz0 * d).exp() * measure;
+            let x = lambda * rho;
+            let jn = [bessel_j0(x), bessel_j1(x), bessel_j2(x)];
+            let c = [
+                r_te,
+                r_te,
+                r_tm * p * p,
+                r_tm * p * p,
+                r_tm * p * q,
+                r_tm * q * q,
+            ];
+            let start = if started { 1.0 - (-q).exp() } else { 1.0 };
+            let tail = j * (start * (-lambda * d).exp() * dl);
+            for i in 0..6 {
+                out[i] += (phase * c[i] - tail * c_inf[i]) * jn[SIX_ORDER[i]];
+            }
+        },
+    );
     let laplace = [0, 1, 2].map(|n| {
         if started {
             started_laplace(rho, d, k0, n)
@@ -1319,22 +1358,29 @@ fn remainder_h_integrals(rho: f64, d: f64, k0: f64, eps_c: Complex64) -> [Comple
     let j = Complex64::new(0.0, 1.0);
     let still = 0.5 * k0 * d;
     let mut out = [Complex64::new(0.0, 0.0); 6];
-    remainder_nodes(rho, d, k0, eps_c, |lambda, kz0, measure, dl| {
-        let kz1 = sqrt_im_neg(kg2 - Complex64::new(lambda * lambda, 0.0));
-        let (r_te, r_tm) = fresnel_spectral(kz0, kz1, eps_c, false);
-        let (r_te, r_tm) = (r_te + kk, r_tm - kk);
-        let (p, q) = (kz0 / k0, lambda / k0);
-        let phase = (-j * kz0 * d).exp() * measure;
-        let x = lambda * rho;
-        let jn = [bessel_j0(x), bessel_j1(x), bessel_j2(x)];
-        let tail = kk * ((q + still * (1.0 - (-q).exp())) * (-lambda * d).exp() * dl);
-        out[0] += (phase * r_te * p - tail) * jn[0];
-        out[1] += (phase * r_te * p - tail) * jn[2];
-        out[2] += (phase * r_te * q - j * tail) * jn[1];
-        out[3] += phase * r_tm * p * jn[0];
-        out[4] += phase * r_tm * p * jn[2];
-        out[5] += phase * r_tm * q * jn[1];
-    });
+    remainder_nodes(
+        rho,
+        d,
+        k0,
+        eps_c,
+        TailSteps::Fine,
+        |lambda, kz0, measure, dl| {
+            let kz1 = sqrt_im_neg(kg2 - Complex64::new(lambda * lambda, 0.0));
+            let (r_te, r_tm) = fresnel_spectral(kz0, kz1, eps_c, false);
+            let (r_te, r_tm) = (r_te + kk, r_tm - kk);
+            let (p, q) = (kz0 / k0, lambda / k0);
+            let phase = (-j * kz0 * d).exp() * measure;
+            let x = lambda * rho;
+            let jn = [bessel_j0(x), bessel_j1(x), bessel_j2(x)];
+            let tail = kk * ((q + still * (1.0 - (-q).exp())) * (-lambda * d).exp() * dl);
+            out[0] += (phase * r_te * p - tail) * jn[0];
+            out[1] += (phase * r_te * p - tail) * jn[2];
+            out[2] += (phase * r_te * q - j * tail) * jn[1];
+            out[3] += phase * r_tm * p * jn[0];
+            out[4] += phase * r_tm * p * jn[2];
+            out[5] += phase * r_tm * q * jn[1];
+        },
+    );
     // `∫λe^{−λd}J_n` for J0, J1, J2.
     let r = (rho * rho + d * d).sqrt();
     let (s, r3) = (r + d, r * r * r);
@@ -1581,7 +1627,7 @@ pub(crate) fn remainder_resolves(rho: f64, d: f64, k0: f64, eps_c: Complex64) ->
     let cap = (45.0 / d).min(4.0 * scale);
     let tail = (45.0 / d).min(30.0 * scale);
     let t_cap = (cap / k0).max(1.0).acosh();
-    let most = (t_cap * rho * cap).max((tail - cap) * rho) / 0.5;
+    let most = (t_cap * rho * cap).max((tail - cap) * rho) / TailSteps::Fine.radians();
     most.max(8.0 * k0 * rho) < MAX_REMAINDER_SAMPLES as f64
 }
 
@@ -2930,7 +2976,9 @@ mod remainder_tests {
         let k0 = 2.0 * std::f64::consts::PI * f / C0;
         let c = Complex64::new;
         #[rustfmt::skip]
-        let cases: [(f64, f64, f64, f64, [Complex64; 6]); 6] = [
+        let cases: [(f64, f64, f64, f64, [Complex64; 6]); 8] = [
+            (5.0, 0.004, 13.0, 0.005, [c(7.5064438e-03, 1.5323640e-02), c(2.3379339e-02, 2.6533848e-03), c(-5.1137750e-03, -2.9243993e-02), c(1.8422472e-02, 7.1882960e-02), c(-9.8955195e-02, -6.2832073e-02), c(-1.3617035e-01, -9.8441131e-02)]),
+            (30.0, 0.03, 13.0, 0.005, [c(-1.0001103e-03, -1.3007888e-04), c(2.0556529e-03, 3.7352506e-05), c(4.5049108e-03, 1.2474667e-03), c(-4.6030138e-03, -5.3862826e-03), c(4.1410288e-03, 4.9059806e-03), c(4.4933569e-02, 2.0193091e-02)]),
             (0.4, 0.3, 13.0, 0.005, [c(3.2610726e+00, -1.7629565e+00), c(3.8444109e+00, -2.7621416e-01), c(8.6608444e-01, 4.9797325e+00), c(1.2614831e-01, -5.1925286e-01), c(6.6623440e-02, -2.0808864e-02), c(1.4284463e-01, 1.5808797e-01)]),
             (5.0, 0.05, 13.0, 0.005, [c(9.6601689e-03, 1.3080580e-02), c(2.1460230e-02, 4.1071107e-03), c(-6.6505421e-03, -2.7238700e-02), c(1.8106699e-02, 7.1614313e-02), c(-9.8527895e-02, -6.1730673e-02), c(-1.3499934e-01, -9.6377454e-02)]),
             (10.0265, 0.31, 13.0, 0.005, [c(-9.7584184e-03, -1.1650821e-03), c(1.9507646e-02, -3.1437273e-03), c(1.3912213e-02, 4.8268828e-03), c(-1.2435851e-02, -2.8565819e-02), c(1.2132841e-02, 2.6598832e-02), c(8.9359215e-02, 4.9817438e-02)]),
@@ -2947,9 +2995,8 @@ mod remainder_tests {
                     "ρ {rho} d {d} σ {sigma} six[{i}]: {off:.1e} of the largest, {:.4e} {:.4e}",
                     got[i], want[i]
                 );
-                // Beside the image the steps of `λρ` tell, farther out the grazing end.
-                let most = if rho < 10.0 { 3e-4 } else { 2e-5 };
-                assert!(off < most, "ρ {rho} d {d} σ {sigma} six[{i}]: {off:.1e}");
+                // Most over sea water: 7.7e-5.
+                assert!(off < 1e-4, "ρ {rho} d {d} σ {sigma} six[{i}]: {off:.1e}");
             }
         }
     }
