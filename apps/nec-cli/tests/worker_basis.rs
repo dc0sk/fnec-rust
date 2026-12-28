@@ -226,11 +226,12 @@ fn old_workers_leave_their_tasks_to_one_that_can_solve_them() {
         '\"'\"'hallen-linear'\"'\"' not supported in worker; only hallen is implemented\"}";
     for batch in [true, false] {
         let dir = common::TempDir::new("worker-old-and-new");
-        // Which of the four it is, a worker claims at its first task.
+        // Which of the four it is, a worker claims at its first task: by a file the shell
+        // itself creates or finds (`set -C`). `mkdir` let several win on Ubuntu 26.04.
         let claim = dir.join("claim").display().to_string();
         let answer = format!(
             "    *) if [ -z \"$me\" ]; then me=new; for k in a b c; do\n\
-             if mkdir '{claim}'$k 2>/dev/null; then me=old; break; fi; done; fi\n\
+             if (set -C; : > '{claim}'$k) 2>/dev/null; then me=old; break; fi; done; fi\n\
              if [ $me = old ]; then echo '{refusal}'; else sleep 0.02; echo '{good}'; fi;;"
         );
         let (scripts, one) = stand_in("worker-old-and-new-script", &answer);
@@ -269,8 +270,8 @@ fn a_refused_task_outlives_a_worker_that_dies_holding_it() {
     let dir = common::TempDir::new("worker-old-and-dying");
     let claim = dir.join("claim").display().to_string();
     let answer = format!(
-        "    *) if [ -n \"$me\" ]; then mkdir '{claim}'d 2>/dev/null && exit 1; echo '{good}';\n\
-         elif mkdir '{claim}'o 2>/dev/null; then echo '{refusal}';\n\
+        "    *) if [ -n \"$me\" ]; then (set -C; : > '{claim}'d) 2>/dev/null && exit 1; echo '{good}';\n\
+         elif (set -C; : > '{claim}'o) 2>/dev/null; then echo '{refusal}';\n\
          else me=new; sleep 0.2; echo '{good}'; fi;;"
     );
     let (scripts, one) = stand_in("worker-old-and-dying-script", &answer);
