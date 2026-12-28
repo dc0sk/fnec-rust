@@ -34,7 +34,7 @@ crates/nec_solver/src/hallen_linear_graph.rs  # no-solve: the section graph's ro
 crates/nec_solver/src/hallen_linear_graph_tests.rs  # guarded: every deck is parsed by a helper that asks first; no T and no wire of three radius runs, DJ-t is assembled and not solved
 crates/nec_solver/src/hallen_linear_path_tests.rs  # guarded: solve() asks first
 crates/nec_solver/src/hallen_session.rs  # guarded: routed() and try_solve() ask first; each_route_is_refused_by_its_own_slug and every_reserved_gate_row_is_refused_by_its_class classify reserved antennas and solve none
-crates/nec_worker/src/worker.rs  # deck in a_task_says_how_the_ground_is_solved_and_the_reply_which_it_was: a level 5 m wire at 29.9 MHz with one gap, 0.5 m and 0.1 m over soil and in free space
+crates/nec_worker/src/worker.rs  # decks let deck = format!: a level 5 m wire at 29.9 MHz with one gap, 0.5 m and 0.1 m over soil and in free space
 crates/nec_worker/src/solve.rs  # decks DIPOLE, let pair, let single, fn square: a half-wave wire in free space with one gap, two equal wires 2 m (0.095 wavelengths) apart, and the wire beside a stub with a 2.5 um piece between two bends, refused by route, and a closed 5 m square at 14 MHz and 10 Hz, in free space and 6 m over a perfect ground
 
 # Integration tests.
