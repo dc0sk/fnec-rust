@@ -81,14 +81,7 @@ impl SolverMode {
     }
 }
 
-/// Near-ground impedance model (PH9-CHK-006). `Rcm` is the default scalar-Γ
-/// reflection-coefficient image; `Sommerfeld` adds the surface-wave correction for
-/// straight horizontal wires (accurate below ~0.1 λ, = nec2c GN2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum GroundSolver {
-    Rcm,
-    Sommerfeld,
-}
+pub(super) use nec_solver::surface_wave::GroundSolver;
 
 /// The pulse right-hand side. Its one spelling is [`Self::as_contract_str`]:
 /// the report's `PULSE_RHS` line, the bench CSV and JSON rows, and the stderr
@@ -929,6 +922,8 @@ fn solver_ctx(
             linear_remedy: None,
             loads: nec_solver::validate::RunLoads::NONE,
             hallen_basis,
+            // Not read: the MPIE has the surface wave in every solve.
+            ground_solver: GroundSolver::Rcm,
         }),
         SolverMode::Pulse | SolverMode::Continuity => None,
     }
@@ -1179,12 +1174,10 @@ impl SommerfeldOutcome {
     /// solve (FND-526): `Solved`, or why the deck is solved without it. The ground beyond
     /// the arithmetic is the solve's own error.
     fn in_solve(receives: bool, segs: &[Segment], ground: &GroundModel, freq_hz: f64) -> Self {
-        use nec_solver::surface_wave::SurfaceWaveRefusal as R;
-        match nec_solver::surface_wave::surface_wave_ground(segs, ground) {
-            Ok(g) => Self::Solved(nec_solver::surface_wave::SurfaceWaveLimits::of(
-                segs, g, freq_hz,
-            )),
-            Err(R::Unresolved {
+        use nec_solver::surface_wave::{GroundSolved, SurfaceWaveRefusal};
+        let (asked, basis) = (GroundSolver::Sommerfeld, HallenBasis::Linear);
+        match GroundSolved::plan(asked, basis, segs, ground, freq_hz) {
+            GroundSolved::Declined(SurfaceWaveRefusal::Unresolved {
                 tag,
                 segment,
                 length,
@@ -1197,8 +1190,11 @@ impl SommerfeldOutcome {
                 limit: nec_solver::surface_wave::MAX_SEGMENT_TO_HEIGHT,
                 receives,
             },
-            // Refused before any solve, or by this one, which says why.
-            Err(_) => Self::Solved(nec_solver::surface_wave::SurfaceWaveLimits::default()),
+            GroundSolved::SurfaceWave(limits) => Self::Solved(limits),
+            // Not reached: the caller asks over a real ground, and nothing else declines.
+            GroundSolved::Declined(_) | GroundSolved::Rcm | GroundSolved::NoRealGround => {
+                Self::NotRequested
+            }
         }
     }
 }
@@ -2580,20 +2576,15 @@ pub(super) fn solve_frequency_point(
                 )
             } else {
                 let loads = &stamps.diagonal;
-                let routed = if matches!(in_solve, Some(SommerfeldOutcome::Solved(_))) {
-                    nec_solver::solve_hallen_with_surface_wave(
-                        deck, segs, &mut z_mat, freq_hz, loads,
-                    )
-                } else {
-                    nec_solver::solve_hallen_routed(
-                        deck,
-                        segs,
-                        &mut z_mat,
-                        freq_hz,
-                        loads,
-                        hallen_basis,
-                    )
-                }
+                let (routed, _) = nec_solver::solve_hallen_over_ground(
+                    deck,
+                    segs,
+                    &mut z_mat,
+                    freq_hz,
+                    loads,
+                    hallen_basis,
+                    ground_solver,
+                )
                 .map_err(|e| match e {
                     nec_solver::HallenSessionError::SurfaceWave(e) => format!(
                         "--ground-solver sommerfeld: {e}, or re-run without \

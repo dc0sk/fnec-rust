@@ -30,6 +30,7 @@ use crate::geometry::{
     classify_unsupported_topology, detect_wire_junctions, merge_collinear_wire_endpoints,
     UnsupportedTopology, RADIUS_STEP_RATIO,
 };
+use crate::surface_wave::{GroundSolved, GroundSolver};
 use crate::{GroundModel, Segment};
 use num_complex::Complex64;
 
@@ -724,6 +725,10 @@ pub struct SolverContext<'a> {
     /// error is not printed over a solve in the other (FND-505's short-tip
     /// caveat under `linear`, PR 6 decision D7). `Pulse` on the MPIE.
     pub hallen_basis: crate::HallenBasis,
+    /// The ground [`diagnose`]'s caveats are for: the one the run asks for
+    /// ([`GroundSolver::or_default`]), whose outcome for the deck they describe. Read by
+    /// nothing else: the command line, which words its ground caveats itself, leaves `Rcm`.
+    pub ground_solver: GroundSolver,
 }
 
 /// The remedies a frontend can offer, as the geometry caveats name them.
@@ -836,6 +841,7 @@ impl SolverContext<'static> {
             linear_remedy: Some("re-run with `--hallen-basis linear`"),
             loads: RunLoads::NONE,
             hallen_basis: basis,
+            ground_solver: GroundSolver::Rcm,
         }
     }
 }
@@ -3623,6 +3629,26 @@ fn diagnose_run(
             // conductor caveat added to the producer (FND-162) reached the CLI and
             // not the GUI or the bindings. No Laplace loads: no frontend that
             // diagnoses through here takes `--loads-config` (FND-288).
+            // The lowest frequency is the worst for what the ground's caveats ask, the
+            // highest for the mesh they name.
+            let (ground_hz, highest_hz) = match frequencies {
+                RunFrequencies::Deck => (deck_freq_hz, deck_freq_hz),
+                RunFrequencies::Given { hz, .. } => (
+                    crate::frequency::lowest_usable_hz(hz).unwrap_or(deck_freq_hz),
+                    crate::frequency::highest_usable_hz(hz).unwrap_or(deck_freq_hz),
+                ),
+            };
+            let solved =
+                GroundSolved::plan(ctx.ground_solver, ctx.hallen_basis, segs, ground, ground_hz);
+            // A decline's own caveat says more than the low-ground one, which goes with it.
+            let low_ground_said = matches!(
+                solved,
+                GroundSolved::SurfaceWave(_) | GroundSolved::Declined(_)
+            );
+            let mpie = mpie_compatible_deck(deck).then_some(ctx.mpie_remedy);
+            for w in solved.caveats(segs, highest_hz, mpie) {
+                out.push(ValidationDiagnostic::warning(w));
+            }
             let caveats = match frequencies {
                 RunFrequencies::Deck => hallen_geometry_caveats(
                     deck,
@@ -3630,7 +3656,7 @@ fn diagnose_run(
                     &[],
                     ground,
                     deck_freq_hz,
-                    false,
+                    low_ground_said,
                     ctx.remedies(),
                     ctx.hallen_basis,
                 ),
@@ -3640,7 +3666,7 @@ fn diagnose_run(
                     &[],
                     ground,
                     hz,
-                    false,
+                    low_ground_said,
                     ctx.remedies(),
                     ctx.hallen_basis,
                 ),
@@ -3672,6 +3698,41 @@ mod tests {
         let parsed = parse(src).expect("deck parses");
         let segs = crate::build_geometry(&parsed.deck).expect("geometry builds");
         (parsed.deck, segs)
+    }
+
+    /// The diagnosis a frontend shows follows the ground its run asks for: the low-ground
+    /// caveat over the reflection coefficient, none over a solve with the surface wave, and
+    /// the decline in its place where the mesh cannot take it.
+    #[test]
+    fn the_ground_caveats_follow_the_ground_the_run_asks_for() {
+        let say = |segments: u32, height: f64, asked: GroundSolver, hz: Option<&[f64]>| {
+            let (deck, segs) = deck_and_segs(&format!(
+                "GW 1 {segments} -2.5 0 {height} 2.5 0 {height} 0.001\nGE 0\n\
+                 GN 2 0 0 0 13 0.005\nEX 0 1 1 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n"
+            ));
+            let ctx = SolverContext {
+                ground_solver: asked,
+                ..SolverContext::cli_hallen(crate::HallenBasis::Linear)
+            };
+            let ground = crate::ground_model_from_deck(&deck);
+            let run = hz.map_or(RunFrequencies::Deck, |hz| RunFrequencies::Given {
+                hz,
+                source: "the sweep",
+            });
+            let all: Vec<String> = diagnose_at(&deck, &segs, &ground, run, ctx)
+                .into_iter()
+                .map(|d| d.message)
+                .collect();
+            let has = |t: &str| all.iter().any(|m| m.contains(t));
+            (has("only approximate"), has("without its surface wave"))
+        };
+        let sweep = [29.0e6, 31.0e6];
+        for hz in [None, Some(&sweep[..])] {
+            assert_eq!(say(21, 0.5, GroundSolver::Rcm, hz), (true, false));
+            assert_eq!(say(21, 0.5, GroundSolver::Sommerfeld, hz), (false, false));
+            assert_eq!(say(5, 0.1, GroundSolver::Rcm, hz), (true, false));
+            assert_eq!(say(5, 0.1, GroundSolver::Sommerfeld, hz), (false, true));
+        }
     }
 
     const CLEAN_DIPOLE: &str =
@@ -5273,6 +5334,7 @@ mod tests {
             linear_remedy: None,
             loads: RunLoads::NONE,
             hallen_basis: crate::HallenBasis::Pulse,
+            ground_solver: GroundSolver::Rcm,
         };
         let diags = diagnose(&deck, &segs, &GroundModel::FreeSpace, 14.2e6, ctx);
         assert!(
@@ -6271,6 +6333,7 @@ mod tests {
             linear_remedy: None,
             loads: RunLoads::NONE,
             hallen_basis: crate::HallenBasis::Pulse,
+            ground_solver: GroundSolver::Rcm,
         };
         let diags = diagnose(&parsed.deck, &segs, &GroundModel::FreeSpace, 28.4e6, ctx);
         assert!(
@@ -6354,6 +6417,7 @@ mod run_loads_tests {
                 linear_remedy: None,
                 loads,
                 hallen_basis: crate::HallenBasis::Pulse,
+                ground_solver: GroundSolver::Rcm,
             };
             let cause = negative_resistance_cause(&deck, &segs, ctx);
             assert!(

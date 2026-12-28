@@ -40,7 +40,7 @@ environment in editable mode.
 
 ## API reference
 
-### `solve_deck_str(deck: str, solver: str = "hallen", hallen_basis: str | None = None) -> dict`
+### `solve_deck_str(deck: str, solver: str = "hallen", hallen_basis: str | None = None, ground_solver: str | None = None) -> dict`
 
 Parse a NEC deck string, solve at the **first frequency** defined by the
 deck's `FR` card, and return a dictionary with the feedpoint impedance.
@@ -81,6 +81,7 @@ print(result)
 | `z_arg_deg` | float | ° | Impedance phase angle. |
 | `feedpoints` | list[dict] | — | Every feedpoint, in deck order, each a dict of `tag` … `z_arg_deg` as above (no `freq_mhz`). The keys above are its first element (FND-308). |
 | `hallen_basis` | str | — | The Hallén basis the solve answered in, `"pulse"` or `"linear"` (FND-504). Present for `solver="hallen"` only: the MPIE has no Hallén basis. |
+| `ground_solver` | str | — | How a real ground (`GN 0`, `GN 2`) was solved: `"rcm"`, `"sommerfeld-applied"` or `"sommerfeld-declined-resolution"`. Present for `solver="hallen"` over such a ground only. |
 
 `solver` selects the integral-equation formulation: `"hallen"` (default) or
 `"mpie"`. Any other value raises `ValueError`. The MPIE solver is the one to
@@ -115,9 +116,20 @@ a string given with `solver="mpie"` raises `ValueError("hallen_basis applies to
 solver='hallen' only")`. The same keyword, with the same rules, is on `sweep_deck_str`
 and `solve_currents_deck_str`.
 
+`ground_solver` selects how a real ground (`GN 0`, `GN 2`) is solved, as the CLI's
+`--ground-solver` does: `"rcm"`, one reflection coefficient on the image, which misses the
+surface wave of an antenna below about 0.1 λ; or `"sommerfeld"`, with the surface wave in the
+solve. `None` (the default) is `"rcm"`. Without a real ground it changes nothing. Where a
+segment is longer than five times its height the surface wave cannot be resolved: the answer is
+then the `"rcm"` one, `ground_solver` in the result reads `"sommerfeld-declined-resolution"`, and
+a warning names the wires and, except on a taper, how many segments each needs. Any other string raises `ValueError`, and so
+does the argument with `solver="mpie"`, which has the surface wave in every solve, and
+`"sommerfeld"` with `hallen_basis="pulse"`, which has it in none. The same keyword is on
+`sweep_deck_str` and `solve_currents_deck_str`.
+
 Raises `RuntimeError` on parse or solver failure.
 
-### `sweep_deck_str(deck: str, solver: str = "hallen", hallen_basis: str | None = None) -> list[dict]`
+### `sweep_deck_str(deck: str, solver: str = "hallen", hallen_basis: str | None = None, ground_solver: str | None = None) -> list[dict]`
 
 Solve all frequency points defined by the deck's `FR` card(s) and return a
 list of dicts (one per frequency point), each with the same fields as
@@ -145,7 +157,7 @@ for r in records:
     print(f"{r['freq_mhz']:.1f} MHz  Z = {r['z_re']:.1f} + {r['z_im']:.1f}j Ω")
 ```
 
-### `solve_currents_deck_str(deck: str, solver: str = "hallen", hallen_basis: str | None = None) -> dict`
+### `solve_currents_deck_str(deck: str, solver: str = "hallen", hallen_basis: str | None = None, ground_solver: str | None = None) -> dict`
 
 Solve the deck at its first frequency and return the current on every segment —
 the CLI's `CURRENTS` table:
@@ -157,7 +169,8 @@ the CLI's `CURRENTS` table:
  'hallen_basis': 'linear'}   # rows: one per segment, in geometry order; amperes, degrees
 ```
 
-`hallen_basis` is present for `solver="hallen"` only, as in `solve_deck_str`.
+`hallen_basis` is present for `solver="hallen"` only, as in `solve_deck_str`, and
+`ground_solver` over a real ground only.
 
 This is the entry point for a **plane-wave receive deck** (`EX 1`/`2`/`3`). A
 receiving antenna has no feedpoint, so `solve_deck_str` and `sweep_deck_str` have

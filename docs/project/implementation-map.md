@@ -57,7 +57,7 @@ Serves **FR-001, DEC-010/011, PRT-001/002/008, NFR-004, PH8-CHK-001..006**.
 - `src/frequency.rs` — the frequencies a deck asks for, one derivation for every frontend.
 - `src/validate.rs` — frontend-agnostic pre-solve validation and diagnostics: buried / intersecting wires, ground contact, the junction-feed, low-ground and topology warnings (the checks `apps/nec-cli`'s old `geometry_validation.rs` held).
 - `src/near_ground.rs` — what a finite ground adds to the near field of given currents (FND-562), and which points get none of it
-- `src/surface_wave.rs` — the surface wave of a real ground inside the linear basis's solve (FND-526): the voltages each piece's reflected field puts across the others, a mutual load; what it refuses and where nothing confirms it
+- `src/surface_wave.rs` — how a real ground is asked for and solved (`GroundSolver`, its default, `GroundSolved`), one choice for every frontend through `solve_hallen_over_ground`; the surface wave of a real ground inside the linear basis's solve (FND-526): the voltages each piece's reflected field puts across the others, a mutual load; what it refuses and where nothing confirms it
 - `src/sommerfeld.rs` — the Sommerfeld half-space reflected field (PH9-CHK-006): the feedpoint correction and the reflected-E dyadic.
 - `src/mpie.rs` — the MPIE solver (PH9-CHK-007): triangle basis, free-space fill, the perfect-ground image (`add_pec_image`) and the finite-ground remainder (`add_ground_remainder`, FND-239).
 - `src/mpie_session.rs` — driving the MPIE from a deck: geometry, feeds, loads, the refusals.

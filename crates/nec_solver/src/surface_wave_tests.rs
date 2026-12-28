@@ -516,3 +516,138 @@ fn a_receive_plan_keeps_the_surface_wave_for_every_direction() {
         "{e:?}"
     );
 }
+
+/// The one choice every frontend solves through: what is asked for, in which basis, over
+/// which ground, comes to one of the two solves, exactly, and says which.
+#[test]
+fn the_ground_asked_for_is_the_ground_solved() {
+    use crate::HallenBasis::{Linear, Pulse};
+    use GroundSolver::{Rcm, Sommerfeld};
+    let run = |a: &Antenna, basis, asked| {
+        let ground = crate::ground_model_from_deck(&a.deck);
+        let mut z = crate::assemble_z_matrix_with_ground(&a.segs, F, &ground);
+        let (loads, _) = crate::build_loads(&a.deck, &a.segs, F);
+        let (r, g) =
+            crate::solve_hallen_over_ground(&a.deck, &a.segs, &mut z, F, &loads, basis, asked)
+                .expect("solves");
+        (r.currents, g.label())
+    };
+    let low = level(21, 0.5, 11);
+    let coarse = level(5, 0.1, 3);
+    let plain = |a: &Antenna| a.solved(false).expect("solves").currents;
+    let wave = low.solved(true).expect("solves").currents;
+    assert_ne!(plain(&low), wave);
+    assert_eq!(run(&low, Linear, Rcm), (plain(&low), Some("rcm")));
+    assert_eq!(
+        run(&low, Linear, Sommerfeld),
+        (wave, Some("sommerfeld-applied"))
+    );
+    assert_eq!(
+        run(&coarse, Linear, Sommerfeld),
+        (plain(&coarse), Some("sommerfeld-declined-resolution"))
+    );
+    assert_eq!(
+        run(&low, Pulse, Sommerfeld),
+        run(&low, Pulse, Rcm),
+        "the pulse basis has no surface wave in its solve"
+    );
+    assert_eq!(run(&low, Pulse, Sommerfeld).1, Some("rcm"));
+    for ground in [GroundModel::FreeSpace, GroundModel::PerfectConductor] {
+        let g = GroundSolved::plan(Sommerfeld, Linear, &low.segs, &ground, F);
+        assert_eq!((g, g.label()), (GroundSolved::NoRealGround, None));
+    }
+}
+
+/// A decline names a mesh that is enough and not far more than enough, for every wire that
+/// needs one, and only the remedies the caller has.
+#[test]
+fn a_decline_names_a_mesh_that_resolves_the_surface_wave() {
+    let plan = |a: &Antenna| {
+        let ground = crate::ground_model_from_deck(&a.deck);
+        let (asked, basis) = (GroundSolver::Sommerfeld, crate::HallenBasis::Linear);
+        GroundSolved::plan(asked, basis, &a.segs, &ground, F)
+    };
+    let takes = |a: &Antenna| matches!(plan(a), GroundSolved::SurfaceWave(_));
+    let said = |a: &Antenna, hz, mpie| {
+        assert!(matches!(plan(a), GroundSolved::Declined(_)));
+        let said = plan(a).caveats(&a.segs, hz, mpie);
+        assert_eq!(said.len(), 1, "{said:?}");
+        said[0].clone()
+    };
+    let named = |text: &str, tag: u32| -> u32 {
+        text.split_once(&format!(" {tag}: "))
+            .and_then(|(_, t)| t.split_once(" segments or more"))
+            .and_then(|(n, _)| n.parse().ok())
+            .unwrap_or_else(|| panic!("no count for tag {tag}: {text}"))
+    };
+
+    let text = said(&level(5, 0.05, 3), F, Some("switch the solver to MPIE"));
+    assert!(text.contains("switch the solver to MPIE") && !text.contains("--ground-solver"));
+    let n = named(&text, 1);
+    assert!(takes(&level(n, 0.05, 1)) && !takes(&level(n - 2, 0.05, 1)));
+    // At a higher frequency the wavelength asks for more than the height does.
+    assert_eq!(named(&said(&level(5, 0.05, 3), 10.0 * F, None), 1), 100);
+
+    let sloping = |n: u32| {
+        antenna(&format!(
+            "GW 1 {n} -2.5 0 0.05 2.5 0 0.4 0.001\nGE 0\nEX 0 1 1 0 1 0\n"
+        ))
+    };
+    // At a frequency whose wavelength asks for less, so that the height decides.
+    let text = said(&sloping(3), 0.1 * F, None);
+    assert!(!text.contains("MPIE") && !text.contains("; or "), "{text}");
+    let n = named(&text, 1);
+    assert!(takes(&sloping(n)) && !takes(&sloping(n / 2)));
+
+    // Every wire too coarse, at once, and none that is not.
+    let two = |a: u32, b: u32| {
+        antenna(&format!(
+            "GW 1 {a} -2.4 0 0.05 2.4 0 0.05 0.001\nGW 2 {b} -2.4 1 0.02 2.4 1 0.02 0.001\n\
+             GW 3 5 0 2 3 0 2 5 0.001\nGE 0\nEX 0 1 1 0 1 0\n"
+        ))
+    };
+    let text = said(&two(7, 7), F, None);
+    assert!(takes(&two(named(&text, 1), named(&text, 2))), "{text}");
+    assert!(!text.contains(" 3: "), "{text}");
+    let many: String = (1..=8)
+        .map(|t| format!("GW {t} 5 -2.4 {t} 0.05 2.4 {t} 0.05 0.001\n"))
+        .collect();
+    let text = said(&antenna(&format!("{many}GE 0\nEX 0 1 1 0 1 0\n")), F, None);
+    assert!(
+        text.ends_with("each wire of tags 1, 2, 3, 4, 5, 6 and 2 more: 20 segments or more"),
+        "{text}"
+    );
+
+    // More segments on a taper leave its longest as long, so none are named.
+    for n in [9, 20] {
+        let text = said(
+            &antenna(&format!(
+                "GW 1 {n} -2.4 0 0.1 2.4 0 0.1 0\nGC 0 0 1.3 0.001 0.001\n\
+                 GW 2 7 -2.4 1 0.05 2.4 1 0.05 0.001\nGE 0\nEX 0 1 1 0 1 0\n"
+            )),
+            F,
+            None,
+        );
+        let taper = "tag 1: shorter segments where it is low, or no taper; tag 2: 20 segments";
+        assert!(text.contains(taper), "{text}");
+    }
+    // Wires of one tag and unequal length are no taper: end to end, side by side, or of one
+    // segment each with a gap between.
+    for (wires, n) in [
+        (
+            "GW 1 3 -2.4 0 0.05 0 0 0.05 0.001\nGW 1 2 0 0 0.05 1.4 0 0.05 0.001\n",
+            10,
+        ),
+        (
+            "GW 1 3 -2.4 0 0.05 2.4 0 0.05 0.001\nGW 1 3 -2 1 0.05 2 1 0.05 0.001\n",
+            20,
+        ),
+        (
+            "GW 1 1 -2 0 0.05 -1 0 0.05 0.001\nGW 1 1 0 0 0.05 2 0 0.05 0.001\n",
+            9,
+        ),
+    ] {
+        let text = said(&antenna(&format!("{wires}GE 0\nEX 0 1 1 0 1 0\n")), F, None);
+        assert_eq!(named(&text, 1), n, "{text}");
+    }
+}

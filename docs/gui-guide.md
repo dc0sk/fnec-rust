@@ -86,7 +86,8 @@ their range on the Sweep tab, or run `fnec` on the deck, which solves every poin
 > A Hallén solve's Solve tab ends with `Basis      : linear`, the Hallén current basis
 > it was solved in (FND-504). The window has no control for the basis: for the `pulse`
 > numbers it showed up to v0.26.0, run `fnec --hallen-basis pulse` on the deck. An MPIE
-> solve prints no such line.
+> solve prints no such line. Over a real ground (`GN 0`, `GN 2`) a line `Ground     : rcm` follows:
+> the ground was solved by its reflection coefficient, without the surface wave.
 >
 > The choice applies to **every** tab — Solve, Sweep, Pattern and Currents — so
 > the impedance on screen and the pattern beside it always come from the same

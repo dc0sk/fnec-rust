@@ -5,6 +5,7 @@
 //! by the GUI.  Returns every feedpoint's impedance, in deck order, the first of
 //! which is the one the chart and the headline fields show (FND-336).
 
+use nec_solver::surface_wave::GroundSolver;
 use nec_solver::validate::PivotRatio;
 use std::collections::HashMap;
 use std::path::Path;
@@ -143,6 +144,7 @@ fn gui_ctx(solver: SolverKind) -> nec_solver::validate::SolverContext<'static> {
         loads: nec_solver::validate::RunLoads::NONE,
         // The basis every GUI solve asks for, so the caveats describe that solve.
         hallen_basis: GUI_HALLEN_BASIS,
+        ground_solver: gui_ground_solver(),
     }
 }
 
@@ -191,6 +193,10 @@ pub struct SolveResult {
     /// The Hallén basis the solve answered in, confirmed against the one asked
     /// for — `pulse` or `linear` (FND-504); `None` on the MPIE, which has none.
     pub hallen_basis: Option<&'static str>,
+    /// How a real ground was solved: `rcm`, `sommerfeld-applied`, or
+    /// `sommerfeld-declined-resolution`. `None` without one, and on the MPIE, which has the
+    /// surface wave in every solve.
+    pub ground_solver: Option<&'static str>,
 }
 
 /// One row in the sweep result table.
@@ -230,6 +236,9 @@ pub fn impedance_lines(r: &SolveResult) -> Vec<String> {
     // The Hallén basis the solve answered in, last (FND-504).
     if let Some(basis) = r.hallen_basis {
         lines.push(format!("Basis      : {basis}"));
+    }
+    if let Some(ground) = r.ground_solver {
+        lines.push(format!("Ground     : {ground}"));
     }
     lines
 }
@@ -655,6 +664,7 @@ pub(crate) fn solve_deck_str_at(
         port_voltage,
         quality,
         hallen_basis,
+        ground_solver,
         ..
     } = solve_currents(deck, &segs, &mut z_mat, freq_hz, &ground, solver)?;
 
@@ -707,12 +717,19 @@ pub(crate) fn solve_deck_str_at(
         feeds,
         net_power_w,
         hallen_basis: hallen_basis.map(nec_solver::ConfirmedBasis::label),
+        ground_solver,
     })
 }
 
 /// The Hallén basis every GUI solve asks for (FND-504): the default. The GUI has no
 /// control for it (PR 6 decision D6); `fnec --hallen-basis pulse` solves in the other.
 const GUI_HALLEN_BASIS: HallenBasis = nec_solver::DEFAULT_HALLEN_BASIS;
+
+/// The ground every GUI solve asks for: the default of its basis. No control for it, as for
+/// the basis; the result panel names the one solved.
+fn gui_ground_solver() -> GroundSolver {
+    GroundSolver::or_default(None, GUI_HALLEN_BASIS)
+}
 
 /// The currents for a deck at one frequency, on whichever solver and drive it carries.
 ///
@@ -771,6 +788,7 @@ fn solve_currents(
             port_voltage: None,
             quality: SolveQuality::default(),
             hallen_basis: None,
+            ground_solver: None,
         });
     }
 
@@ -784,9 +802,16 @@ fn solve_currents(
     // (FND-122), so they arrive here as data and are stamped into the matrix that
     // is solved. Deltas, not assignments: this runs once per matrix.
     let loads = nec_solver::build_deck_stamps(deck, segs, freq_hz).diagonal;
-    let routed =
-        nec_solver::solve_hallen_routed(deck, segs, z_mat, freq_hz, &loads, GUI_HALLEN_BASIS)
-            .map_err(|e| e.to_string())?;
+    let (routed, solved_ground) = nec_solver::solve_hallen_over_ground(
+        deck,
+        segs,
+        z_mat,
+        freq_hz,
+        &loads,
+        GUI_HALLEN_BASIS,
+        gui_ground_solver(),
+    )
+    .map_err(|e| e.to_string())?;
     // The output-layer check (FND-504): nothing is shown from a solve that
     // answered in another basis than the one asked for.
     let confirmed =
@@ -800,6 +825,7 @@ fn solve_currents(
             pivot_ratio: routed.pivot_ratio.map(PivotRatio::Hallen),
         },
         hallen_basis: Some(confirmed),
+        ground_solver: solved_ground.label(),
     })
 }
 
@@ -841,6 +867,8 @@ struct SolvedCurrents {
     /// The Hallén basis the solve answered in, confirmed (FND-504); `None` on the
     /// MPIE.
     hallen_basis: Option<nec_solver::ConfirmedBasis>,
+    /// [`nec_solver::surface_wave::GroundSolved::label`]; `None` on the MPIE too.
+    ground_solver: Option<&'static str>,
 }
 
 /// Price every driven segment, in deck order, through the shared seam the CLI, the
@@ -1425,6 +1453,29 @@ fn solve_for_currents(deck_text: &str, solver: SolverKind) -> Result<SolvedDeck,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Over a real ground the Solve tab names how the ground was solved, after the basis; the
+    /// MPIE and a deck without a real ground have no such line.
+    #[test]
+    fn the_impedance_lines_name_the_ground_solved() {
+        let deck = |gn: &str| {
+            format!("CE\nGW 1 21 -5.282 0 2 5.282 0 2 0.001\nGE 0\n{gn}EX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n")
+        };
+        let ground = |gn: &str, solver| {
+            let r = solve_deck_str(&deck(gn), solver).expect("solves");
+            impedance_lines(&r)
+                .into_iter()
+                .find(|l| l.starts_with("Ground"))
+        };
+        let real = "GN 2 0 0 0 13 0.005\n";
+        assert_eq!(
+            ground(real, SolverKind::Hallen).as_deref(),
+            Some("Ground     : rcm")
+        );
+        assert_eq!(ground(real, SolverKind::Mpie), None);
+        assert_eq!(ground("GN 1\n", SolverKind::Hallen), None);
+        assert_eq!(ground("", SolverKind::Hallen), None);
+    }
 
     /// FND-504: the Solve tab prints the Hallén basis the solve answered in,
     /// last; an MPIE solve has none and prints no `Basis` line.
