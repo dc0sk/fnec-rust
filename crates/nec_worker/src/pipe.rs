@@ -310,10 +310,9 @@ fn classify(line: Line, task: &TaskMessage) -> Reading {
                  task; the number is refused"
             ));
         }
-        // Exact: the worker copies the f64 it was sent, and serde_json writes a
-        // finite f64 so that it reads back to the same value. An `Error` is not
-        // checked — it legitimately carries 0.0 when the task was unreadable.
-        if *frequency_hz != task.frequency_hz {
+        // An `Error` is not checked — it legitimately carries 0.0 when the task was
+        // unreadable.
+        if !crate::same_frequency(*frequency_hz, task.frequency_hz) {
             return Reading::Unusable(format!(
                 "it answered task '{}' at {frequency_hz} Hz for a task at {} Hz",
                 task.task_id, task.frequency_hz
@@ -801,6 +800,28 @@ mod tests {
         let shown = Arc::new(Mutex::new(Vec::new()));
         let sink = StderrSink::new("L", shown.clone());
         (WorkerPipe::new(child, sink), shown)
+    }
+
+    /// FND-565: a frequency crosses the wire to the bit, both ways, and an older worker's
+    /// answer a bit or two off is its task's; another frequency's is not.
+    #[test]
+    fn a_frequency_survives_the_wire_to_the_bit() {
+        for k in 0..2000 {
+            let hz = (3.5 + f64::from(k) * 0.006) * 1e6;
+            let line = serde_json::to_string(&task("t1", hz)).expect("a task");
+            let read: TaskMessage = serde_json::from_str(&line).expect("reads back");
+            assert_eq!(read.frequency_hz.to_bits(), hz.to_bits(), "{line}");
+        }
+        // The pair of the finding: 2 of 51 points of a sweep were refused so.
+        let asked = task("t1", 3_764_000.000_000_000_5);
+        let read = |hz: f64| classify(Line::Text(ok_line("t1", hz)), &asked);
+        assert!(matches!(
+            read(3_764_000.000_000_001),
+            Reading::Answer(TaskResult::Ok { .. })
+        ));
+        for other in [3_764_000.001, 3_763_999.999, 0.0, -3_764_000.0] {
+            assert!(matches!(read(other), Reading::Unusable(_)), "{other}");
+        }
     }
 
     /// FND-244: a child that never reads stdin. The write is bounded: it comes

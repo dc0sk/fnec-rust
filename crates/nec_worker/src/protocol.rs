@@ -606,6 +606,14 @@ pub enum ErrorCode {
 /// was closed (FND-536). Change it whenever the mesh a deck builds changes, so a mixed-version pool refuses rather than blends.
 pub const MESH: &str = "end-run-and-step-cuts-laid-tapers";
 
+/// Whether a result at `answered` Hz is the answer of the task at `asked` Hz.
+///
+/// The worker copies the f64 it was sent. One built before FND-565 may have read it a bit or
+/// two off, which is the same frequency to any solve. A NaN answers nothing.
+pub fn same_frequency(answered: f64, asked: f64) -> bool {
+    (answered - asked).abs() <= 1e-14 * asked.abs()
+}
+
 /// A result emitted by the worker for a completed (or failed) task.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]

@@ -17,6 +17,10 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A `--hosts` sweep no longer loses points to a rounding** (FND-565). A frequency such as
+  3.764 MHz in steps of 0.006 could reach the worker one bit off; its answer was then refused as
+  another point's and the run exited 1 (2 of 51 points of `FR 0 51 0 0 3.5 0.006`). Workers of
+  earlier versions answer all points too.
 - **The pattern of a coarse mesh is nearer the antenna's** (FND-511, #862), in the default basis.
   The far field took each segment's current as constant; it now takes two values a segment, from
   the current the near field uses. **Printed gains and far fields change slightly without any

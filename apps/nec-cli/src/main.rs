@@ -1590,15 +1590,17 @@ fn worker_warning_lines(
 /// it (FND-326), so this cannot fire on a pool that works. It is here because
 /// the consumer used to zip outcomes with frequencies by position and drop the
 /// result's `frequency_hz` with `..` — the one field that would have shown a
-/// sweep printing every impedance against the next frequency. Exact `==`: the
-/// worker echoes the `f64` it was sent, and JSON round-trips it exactly. An
+/// sweep printing every impedance against the next frequency. The pool's own
+/// comparison, [`nec_worker::same_frequency`] (FND-565). An
 /// `Error` is not checked; it carries 0.0 when the task was unreadable.
 fn refuse_misattributed_result(
     sent_hz: f64,
     outcome: nec_worker::DispatchOutcome,
 ) -> nec_worker::DispatchOutcome {
     match outcome {
-        Ok((TaskResult::Ok { frequency_hz, .. }, label)) if frequency_hz != sent_hz => {
+        Ok((TaskResult::Ok { frequency_hz, .. }, label))
+            if !nec_worker::same_frequency(frequency_hz, sent_hz) =>
+        {
             Err(format!(
                 "worker '{label}' answered at {frequency_hz} Hz for the point at {sent_hz} Hz; \
                  the number is refused"
@@ -3453,6 +3455,9 @@ mod tests {
     #[test]
     fn a_result_for_its_own_frequency_passes() {
         assert!(refuse_misattributed_result(13.0e6, solved_at(13.0e6)).is_ok());
+        // An older worker's answer, a bit off its own point (FND-565).
+        let (sent, read) = (3_764_000.000_000_000_5, 3_764_000.000_000_001);
+        assert!(refuse_misattributed_result(sent, solved_at(read)).is_ok());
         let error = Ok((
             nec_worker::TaskResult::Error {
                 task_id: "unknown".to_string(),
