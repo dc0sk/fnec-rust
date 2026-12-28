@@ -209,13 +209,13 @@ pub(crate) const NEAR_FIELD_LONGEST_SEGMENT: f64 = 1.0 / 3.0;
 
 /// Half a segment, from a node to the segment's midpoint, with the current
 /// `node·cos k·t + slope·sin k·t` at `t` metres from the node, along `u`.
-struct Stretch {
-    from: [f64; 3],
-    u: [f64; 3],
-    length: f64,
-    radius: f64,
-    node: Complex64,
-    slope: Complex64,
+pub(crate) struct Stretch {
+    pub(crate) from: [f64; 3],
+    pub(crate) u: [f64; 3],
+    pub(crate) length: f64,
+    pub(crate) radius: f64,
+    pub(crate) node: Complex64,
+    pub(crate) slope: Complex64,
 }
 
 /// The halves of every segment, two a segment, each carrying the sinusoid through its
@@ -228,7 +228,7 @@ struct Stretch {
 /// NEC-2's split at a junction: a thick wire holds more charge. One rule for every node: a
 /// free end carries no current, a joint of two like arms lies on the sinusoid through both
 /// midpoints, and a foot on perfect ground meets its image.
-fn stretches(segs: &[Segment], i_vec: &[Complex64], k: f64) -> Vec<Stretch> {
+pub(crate) fn stretches(segs: &[Segment], i_vec: &[Complex64], k: f64) -> Vec<Stretch> {
     let joints = crate::geometry::Joints::of(segs);
     // On a segment of half a wavelength `c_e` is 0 and the rule divides by it. From a third of
     // one the angle stays: such a mesh has no field to give, but it must not be a pole's.
@@ -322,7 +322,7 @@ fn stretch_field(st: &Stretch, p: [f64; 3], k: f64) -> ([Complex64; 3], [Complex
 }
 
 /// The sum over `sts` of one of the two fields of [`stretch_field`], times `scale`.
-fn sum_field(
+pub(crate) fn sum_field(
     sts: &[Stretch],
     p: &NearFieldPoint,
     k: f64,
@@ -374,9 +374,8 @@ pub fn points_inside_wires(segs: &[Segment], points: &[NearFieldPoint]) -> usize
 /// Over PEC ground ([`GroundModel::PerfectConductor`]) the sum includes every
 /// segment's image ([`with_pec_images`]). It once took no ground at all, so a
 /// dipole over GN 1 read 0.0234 V/m where nec2c reads 0.0387 (FND-201). Over a
-/// finite ground the reflected field is NOT included — only the solved currents
-/// see that ground — and the frontends say so
-/// ([`crate::validate::near_field_over_finite_ground_warning`]).
+/// finite ground it includes the field that ground reflects, surface wave and all
+/// ([`crate::near_ground`], FND-562).
 pub fn near_e_field(
     segs: &[Segment],
     i_vec: &[Complex64],
@@ -384,11 +383,12 @@ pub fn near_e_field(
     points: &[NearFieldPoint],
     ground: &GroundModel,
 ) -> Vec<NearFieldE> {
+    use crate::sommerfeld::RemainderField::Electric;
     use rayon::prelude::*;
     let (segs, i_vec) = with_pec_images(segs, i_vec, ground);
     let k = 2.0 * PI * freq_hz / C0;
     let sts = stretches(&segs, &i_vec, k);
-    points
+    let mut fields: Vec<_> = points
         .par_iter()
         .map(|p| NearFieldE {
             x: p.x,
@@ -396,7 +396,14 @@ pub fn near_e_field(
             z: p.z,
             e: sum_field(&sts, p, k, ETA0 / (4.0 * PI), |f| f.0),
         })
-        .collect()
+        .collect();
+    let reflected = crate::near_ground::reflected(&sts, points, freq_hz, ground, Electric);
+    for (f, r) in fields.iter_mut().zip(reflected) {
+        for (e, r) in f.e.iter_mut().zip(r) {
+            *e += r;
+        }
+    }
+    fields
 }
 
 /// The electric field of one Hertzian current element, at displacement
@@ -440,8 +447,7 @@ pub(crate) fn hertzian_element_field(
 }
 
 /// Near magnetic field at each observation point: the companion of [`near_e_field`], of the
-/// same currents and with the same limits and ground treatment (PEC images; no reflected
-/// field over a finite ground).
+/// same currents and with the same limits and ground treatment.
 pub fn near_h_field(
     segs: &[Segment],
     i_vec: &[Complex64],
@@ -449,11 +455,12 @@ pub fn near_h_field(
     points: &[NearFieldPoint],
     ground: &GroundModel,
 ) -> Vec<NearFieldH> {
+    use crate::sommerfeld::RemainderField::Magnetic;
     use rayon::prelude::*;
     let (segs, i_vec) = with_pec_images(segs, i_vec, ground);
     let k = 2.0 * PI * freq_hz / C0;
     let sts = stretches(&segs, &i_vec, k);
-    points
+    let mut fields: Vec<_> = points
         .par_iter()
         .map(|p| NearFieldH {
             x: p.x,
@@ -461,7 +468,14 @@ pub fn near_h_field(
             z: p.z,
             h: sum_field(&sts, p, k, 1.0 / (4.0 * PI), |f| f.1),
         })
-        .collect()
+        .collect();
+    let reflected = crate::near_ground::reflected(&sts, points, freq_hz, ground, Magnetic);
+    for (f, r) in fields.iter_mut().zip(reflected) {
+        for (h, r) in f.h.iter_mut().zip(r) {
+            *h += r;
+        }
+    }
+    fields
 }
 
 /// The direction of a current element's image in the perfectly conducting plane

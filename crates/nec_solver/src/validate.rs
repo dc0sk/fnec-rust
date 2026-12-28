@@ -993,33 +993,6 @@ pub fn radius_step_warning(
     ))
 }
 
-/// `NE`/`NH` over a finite ground: the near field is the sum over the solved
-/// currents, and over a finite ground it does not include the field the ground
-/// reflects — only the currents see that ground. Over PEC the images are summed
-/// exactly (FND-201); here the values near the ground plane can be far off
-/// (a vertical dipole over GN 2: Ex 81 % low 9 m up at 30 m out).
-pub fn near_field_over_finite_ground_warning(
-    deck: &NecDeck,
-    ground: &GroundModel,
-) -> Option<String> {
-    if !matches!(ground, GroundModel::SimpleFiniteGround { .. }) {
-        return None;
-    }
-    if !deck
-        .cards
-        .iter()
-        .any(|c| matches!(c, Card::Ne(_) | Card::Nh(_)))
-    {
-        return None;
-    }
-    Some(
-        "NE/NH near fields over a finite ground omit the field the ground reflects \
-         (the currents include the ground, the near-field sum does not); values near \
-         the ground plane can be far off — over PEC (GN 1) the image is exact"
-            .to_string(),
-    )
-}
-
 /// PH9-CHK-002 / PH9-CHK-005: a **closed loop** or a **degree-3+ (T/Y) junction**
 /// that the section-graph solve refuses ([`crate::hallen_session::graph_route`]:
 /// a load, a current source, a plane wave, a network, ground contact, or a
@@ -2160,6 +2133,12 @@ fn with_low_ground_remedies(
 ) -> String {
     let caveat = if crate::deck_has_plane_wave(deck) {
         caveat.replace(LOW_GROUND_FED, LOW_GROUND_RECEIVING)
+    } else {
+        caveat
+    };
+    let near = |c: &Card| matches!(c, Card::Ne(_) | Card::Nh(_));
+    let caveat = if deck.cards.iter().any(near) {
+        format!("{caveat}; NE and NH are the fields of those currents")
     } else {
         caveat
     };

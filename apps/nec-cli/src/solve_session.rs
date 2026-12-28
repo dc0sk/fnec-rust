@@ -1250,8 +1250,7 @@ pub(crate) fn surface_wave_info_for_run(
 /// What a run solved with the surface wave is told (FND-526).
 const SURFACE_WAVE_SOLVED_INFO: &str =
     "info: --ground-solver sommerfeld: the surface wave is in the solve; the currents and all \
-     that follows from them (Z, input power, gain) include it, near fields (NE, NH) only through the currents \
-     (FND-526)";
+     that follows from them (Z, input power, gain, near fields) include it (FND-526)";
 
 /// The caveats of a run solved with the surface wave where nothing confirms it, each said
 /// once: the thickest wire's and the best conducting ground's.

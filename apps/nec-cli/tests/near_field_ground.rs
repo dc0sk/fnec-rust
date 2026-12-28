@@ -7,8 +7,7 @@
 //! ground the field the ground returns was missing: a vertical dipole over PEC
 //! read |Ez| 0.0234 V/m 30 m out where nec2c reads 0.0387, |Ex| 9 m up 91 % low,
 //! and a ground-mounted monopole lost its whole image half — exit 0, no warning.
-//! Over PEC the images are now summed; over a finite ground, where the reflected
-//! field is not modelled, the CLI says so.
+//! Over PEC the images are now summed; over a finite ground see `near_field_real_ground.rs`.
 
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -122,11 +121,7 @@ fn a_dipole_over_pec_has_nec2c_s_near_field() {
         (5.0, 7.0440e-3, 3.8729e-2),
         (9.0, 9.4274e-3, 3.0515e-2),
     ];
-    let (out, stderr) = run(&d);
-    assert!(
-        !stderr.contains("near fields over a finite ground"),
-        "PEC is not a finite ground:\n{stderr}"
-    );
+    let (out, _) = run(&d);
     let rows = section(&out, "NEAR_FIELD");
     for (z, ex, ez) in NEC2C {
         let r = rows
@@ -144,19 +139,4 @@ fn a_dipole_over_pec_has_nec2c_s_near_field() {
             );
         }
     }
-}
-
-/// Over a finite ground the reflected field is not in the sum, and the user is
-/// told so rather than handed the numbers silently.
-#[test]
-fn near_fields_over_a_finite_ground_carry_a_caveat() {
-    let d = tmp(
-        "gn2.nec",
-        "CE\nGW 1 21 0 0 5 0 0 15 0.001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nNE 0 1 1 1 30 0 5 0 0 0\nEN\n",
-    );
-    let (_, stderr) = run(&d);
-    assert!(
-        stderr.contains("near fields over a finite ground omit the field the ground reflects"),
-        "no finite-ground near-field caveat:\n{stderr}"
-    );
 }

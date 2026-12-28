@@ -23,6 +23,7 @@ pub mod loads;
 pub mod matrix;
 pub mod mpie;
 pub mod mpie_session;
+pub mod near_ground;
 pub mod network;
 pub mod planewave;
 pub mod refine;
@@ -111,6 +112,7 @@ pub use mpie_session::{
     mpie_refusal, mpie_takes_deck, mpie_unsupported, solve_mpie_session, MpieSessionError,
     MpieUnsupported,
 };
+pub use near_ground::{points_without_reflection, WithoutReflection};
 pub use network::{
     build_networks, solve_with_networks, NetworkSolution, NetworkSolveError, Networks, TwoPort,
 };

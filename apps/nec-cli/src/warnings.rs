@@ -16,12 +16,50 @@ as segment count increases. Use --solver hallen or --solver sinusoidal for accur
     );
 }
 
-pub(super) fn warn_near_field_over_finite_ground(
+/// `NE`/`NH` points over a finite ground whose field has nothing of the ground in it
+/// (FND-562), at the highest of the run's frequencies, where the far limit is nearest.
+pub(super) fn warn_near_field_without_reflection(
     deck: &nec_model::deck::NecDeck,
+    segs: &[nec_solver::Segment],
+    freqs_hz: &[f64],
     ground: &GroundModel,
 ) {
-    if let Some(w) = nec_solver::validate::near_field_over_finite_ground_warning(deck, ground) {
-        eprintln!("warning: {w}");
+    let (mut points, magnetic) = super::solve_session::near_field_points(deck);
+    points.extend(magnetic);
+    let highest = freqs_hz.iter().copied().fold(0.0, f64::max);
+    if points.is_empty() || highest <= 0.0 {
+        return;
+    }
+    let n = nec_solver::points_without_reflection(segs, &points, highest, ground);
+    let where_they_are = [
+        (
+            n.below,
+            "below the ground, where the field is another",
+            String::new(),
+        ),
+        (
+            n.at_foot,
+            "at the foot of a wire on the ground",
+            String::new(),
+        ),
+        (
+            n.far,
+            "beyond what the ground's integrals resolve",
+            if freqs_hz.len() > 1 {
+                format!(" at {} MHz, the highest frequency", highest / 1e6)
+            } else {
+                String::new()
+            },
+        ),
+    ];
+    for (count, place, when) in where_they_are {
+        if count > 0 {
+            eprintln!(
+                "warning: {count} of {} NE/NH points are {place}{when}: the field printed there is \
+                 the wires' own, without the ground (FND-562)",
+                points.len()
+            );
+        }
     }
 }
 
