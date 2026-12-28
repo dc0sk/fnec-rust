@@ -802,7 +802,7 @@ mod tests {
         (WorkerPipe::new(child, sink), shown)
     }
 
-    /// FND-565: a frequency crosses the wire to the bit, both ways, and an older worker's
+    /// FND-565: a number crosses the wire to the bit, both ways, and an older worker's
     /// answer a bit or two off is its task's; another frequency's is not.
     #[test]
     fn a_frequency_survives_the_wire_to_the_bit() {
@@ -811,6 +811,30 @@ mod tests {
             let line = serde_json::to_string(&task("t1", hz)).expect("a task");
             let read: TaskMessage = serde_json::from_str(&line).expect("reads back");
             assert_eq!(read.frequency_hz.to_bits(), hz.to_bits(), "{line}");
+            // And back, with the impedance.
+            let sent = TaskResult::Ok {
+                task_id: "t1".to_string(),
+                frequency_hz: hz,
+                impedance: crate::protocol::Impedance {
+                    re_ohm: hz.sqrt() / 31.0,
+                    im_ohm: -hz.ln() * 7.0 / 3.0,
+                },
+                vswr_50: 2.0,
+                feedpoint_current_mag: 0.01,
+                feedpoint_current_phase_deg: -30.0,
+                exec_used: "cpu".to_string(),
+                mesh: crate::protocol::MESH.to_string(),
+                hallen_basis: "pulse".to_string(),
+                warnings: Vec::new(),
+            };
+            let line = serde_json::to_string(&sent).expect("a result");
+            let Reading::Answer(TaskResult::Ok { impedance, .. }) =
+                classify(Line::Text(line.clone()), &task("t1", hz))
+            else {
+                panic!("{line}");
+            };
+            assert_eq!(impedance.re_ohm.to_bits(), (hz.sqrt() / 31.0).to_bits());
+            assert_eq!(impedance.im_ohm.to_bits(), (-hz.ln() * 7.0 / 3.0).to_bits());
         }
         // The pair of the finding: 2 of 51 points of a sweep were refused so.
         let asked = task("t1", 3_764_000.000_000_000_5);
