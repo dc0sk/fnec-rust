@@ -37,7 +37,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 - **An outdated worker no longer fails most of a `--hosts` sweep** (FND-566). It refused at once
   what it does not know, and so took most points from the workers that could solve them: 1 of 12
   solved with one worker of each kind. It is now removed from the run with one warning that says
-  what to do, and the others solve all points. The same for a worker on another mesh.
+  what to do, and the others solve all points. A worker on another mesh or in another basis,
+  which failed its share, is removed too.
 - **The pattern of a coarse mesh is nearer the antenna's** (FND-511, #862), in the default basis.
   The far field took each segment's current as constant; it now takes two values a segment, from
   the current the near field uses. **Printed gains and far fields change slightly without any

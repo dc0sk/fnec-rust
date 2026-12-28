@@ -103,7 +103,7 @@ fn old_worker() -> (common::TempDir, nec_worker::WorkerPool) {
 fn removed(pool: &mut nec_worker::WorkerPool, t: &nec_worker::TaskMessage) -> String {
     let err = pool.dispatch(t).expect_err("no answer to this task");
     assert!(
-        err.starts_with("no worker left; of another version, see the warning: "),
+        err.starts_with("no worker left (of another version of fnec, see the warnings: "),
         "{err}"
     );
     assert_eq!(pool.len(), 0);
@@ -255,6 +255,39 @@ fn old_workers_leave_their_tasks_to_one_that_can_solve_them() {
         assert_eq!(pool.len(), 1, "the one that solves stays");
         pool.shutdown_all();
     }
+}
+
+/// The task an old worker refused has no strike against it: it outlives one worker that dies
+/// holding it, as `MAX_DIED_HOLDING` allows. Three tasks, one a worker: the first refuses,
+/// the other two solve one, and the first asked for the refused one dies.
+#[test]
+fn a_refused_task_outlives_a_worker_that_dies_holding_it() {
+    let good = ok_reply(",\"hallen_basis\":\"linear\"");
+    let refusal = "{\"status\":\"error\",\"task_id\":\"t-basis\",\"frequency_hz\":14200000.0,\
+        \"error_code\":\"unsupported_config\",\"error_message\":\"unsupported config: basis \
+        '\"'\"'hallen-linear'\"'\"' not supported in worker; only hallen is implemented\"}";
+    let dir = common::TempDir::new("worker-old-and-dying");
+    let claim = dir.join("claim").display().to_string();
+    let answer = format!(
+        "    *) if [ -n \"$me\" ]; then mkdir '{claim}'d 2>/dev/null && exit 1; echo '{good}';\n\
+         elif mkdir '{claim}'o 2>/dev/null; then echo '{refusal}';\n\
+         else me=new; sleep 0.2; echo '{good}'; fi;;"
+    );
+    let (scripts, one) = stand_in("worker-old-and-dying-script", &answer);
+    one.shutdown_all();
+    let path = scripts.join("stand-in-fnec");
+    let mut pool = nec_worker::WorkerPool::new_local(3, path.to_str().expect("utf-8"))
+        .expect("the stand-in workers spawn");
+    let tasks: Vec<_> = (0..3).map(|_| task("hallen-linear")).collect();
+    for g in pool.dispatch_batch(&tasks) {
+        assert!(
+            matches!(g, Ok((nec_worker::TaskResult::Ok { .. }, _))),
+            "{g:?}"
+        );
+    }
+    assert!(dir.join("claimd").exists(), "one died holding a task");
+    assert_eq!((pool.len(), pool.other_versions().len()), (1, 1));
+    pool.shutdown_all();
 }
 
 /// A refusal of the deck is that task's result, and the worker stays.
