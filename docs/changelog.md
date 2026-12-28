@@ -58,7 +58,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   - **Gains under this option change**: 4 dB lower on a 5 m wire 0.3 m up at 29.9 MHz, now
     0.01 dB from nec2c's.
   - Segments up to five times their height are taken, once before. Beyond that the run warns
-    and gives the default ground model's result, as before.
+    and gives the reflection coefficient's result, as before.
   - It warns where nothing confirms the result: a wire less than ten radii up, and a low wire
     over sea water.
   - In JSON and on the `diag:` line, `sommerfeld-applied-below-band`, `-applied-uncertain`,
@@ -144,7 +144,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
     by up to 7e-6 of the largest over real ground; nearer they are the same in every printed digit.
 - **A receiving antenna near real ground can be solved with the surface wave** (FND-563, #860):
   `--ground-solver sommerfeld` takes `EX 1` to `3` in the default basis, the current table and
-  the receive pattern. It used to decline them. The default ground model's received current on a
+  the receive pattern. It used to decline them. The reflection coefficient's received current on a
   level 5 m wire at 29.9 MHz is 4 times nec2c's 0.1 m up and twice 0.3 m up; with the option it
   is within 0.1 %.
   - Without the option the currents are unchanged. The low-height warning now speaks of the
