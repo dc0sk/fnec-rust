@@ -59,9 +59,9 @@ fn py_solver_context(
         // The bindings have a solver argument now, so the remedy names it rather
         // than pointing a Python caller at a different program (FND-055).
         mpie_remedy: PY_MPIE_REMEDY,
-        // Not to a call that asked for it (FND-217).
-        sommerfeld_remedy: (ground_solver == GroundSolver::Rcm
-            && basis == nec_solver::HallenBasis::Linear)
+        // Named only where it would apply, so never to a call that asked for it (FND-217);
+        // and refused in the pulse basis.
+        sommerfeld_remedy: (basis == nec_solver::HallenBasis::Linear)
             .then_some("pass ground_solver=\"sommerfeld\""),
         linear_remedy: Some("pass hallen_basis=\"linear\""),
         // The bindings' loads are the deck's own; the negative-resistance sites

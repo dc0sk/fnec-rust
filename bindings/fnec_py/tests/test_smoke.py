@@ -1062,6 +1062,10 @@ def test_the_ground_solver_argument_puts_the_surface_wave_into_the_solve():
     assert "give that wire" in said and 'pass solver="mpie"' in said, said
     assert "ground_solver=" not in said, said
 
+    pulse, said = solve(deck, hallen_basis="pulse")
+    assert pulse["ground_solver"] == "rcm"
+    assert "above" in said and "ground_solver=" not in said, said
+
     assert "ground_solver" not in fnec_py.solve_deck_str(DIPOLE_14MHZ, ground_solver="sommerfeld")
     for kwargs, match in (
         ({"ground_solver": "norton"}, r"unknown ground_solver 'norton' \(expected: rcm\|sommerfeld\)"),
