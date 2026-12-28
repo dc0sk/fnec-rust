@@ -1173,7 +1173,12 @@ impl SommerfeldOutcome {
     /// The outcome of a request in the linear basis, which has the surface wave in the
     /// solve (FND-526): `Solved`, or why the deck is solved without it. The ground beyond
     /// the arithmetic is the solve's own error.
-    fn in_solve(receives: bool, segs: &[Segment], ground: &GroundModel, freq_hz: f64) -> Self {
+    pub(crate) fn in_solve(
+        receives: bool,
+        segs: &[Segment],
+        ground: &GroundModel,
+        freq_hz: f64,
+    ) -> Self {
         use nec_solver::surface_wave::{GroundSolved, SurfaceWaveRefusal};
         let (asked, basis) = (GroundSolver::Sommerfeld, HallenBasis::Linear);
         match GroundSolved::plan(asked, basis, segs, ground, freq_hz) {
@@ -1363,6 +1368,8 @@ pub(crate) enum DeclineSaidBy {
     Run,
     /// `fnec converge`, already a mesh study.
     Converge,
+    /// `--hosts`, which has no `--solver mpie`.
+    Hosts,
 }
 
 /// [`sommerfeld_decline_warning`] in the words of `said_by`.
@@ -1406,10 +1413,13 @@ pub(crate) fn sommerfeld_decline_warning_in(
             } else {
                 "feedpoint impedance is"
             },
-            if receives {
-                ""
-            } else {
-                ", or re-run with `--solver mpie`, which puts the surface wave into the solve itself"
+            match (receives, said_by) {
+                (true, _) => "",
+                (false, DeclineSaidBy::Hosts) =>
+                    ", or run it without `--hosts`, as `fnec --solver mpie`, which puts the surface \
+                     wave into the solve itself",
+                (false, _) =>
+                    ", or re-run with `--solver mpie`, which puts the surface wave into the solve itself",
             },
         )),
         SommerfeldOutcome::DeclinedNonPhysical {
@@ -1455,11 +1465,11 @@ pub(crate) fn fmt_ohms(z: Complex64) -> String {
 /// — and a mesh study always, since such a feed needs a fine mesh on any solver.
 pub(crate) fn nonphysical_remedy(mpie_takes_deck: bool, said_by: DeclineSaidBy) -> &'static str {
     match (mpie_takes_deck, said_by) {
-        (true, DeclineSaidBy::Run) => {
+        (true, DeclineSaidBy::Run | DeclineSaidBy::Hosts) => {
             "Re-run with `--solver mpie`, and check its mesh with `fnec converge --solver mpie`: \
              at such a feed it needs a fine one"
         }
-        (false, DeclineSaidBy::Run) => {
+        (false, DeclineSaidBy::Run | DeclineSaidBy::Hosts) => {
             "The MPIE does not take this deck (a feed at a free wire end, or a current \
              source); check how far the impedance moves with the mesh with `fnec converge`"
         }

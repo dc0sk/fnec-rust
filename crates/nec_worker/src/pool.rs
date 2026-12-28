@@ -67,6 +67,24 @@ impl WorkerHandle {
                 }
             }
         }
+        // And for the ground (FND-526): the surface wave asked for and not solved, or the
+        // reverse. A worker built before the field sends none; it knows only the
+        // reflection coefficient, and refuses to be asked for anything else.
+        if let TaskResult::Ok { ground_solved, .. } = &result {
+            let asked = task.solver_config.ground_model.as_str();
+            let answers = match ground_solved.as_str() {
+                "none" => true,
+                "" | "rcm" => asked != "sommerfeld",
+                other => asked == "sommerfeld" && other.starts_with("sommerfeld-"),
+            };
+            if !answers {
+                return Err(crate::DispatchError::Task(format!(
+                    "worker {} solved the ground as '{ground_solved}' and '{asked}' was asked \
+                     for (FND-526)",
+                    self.label()
+                )));
+            }
+        }
         Ok(result)
     }
 

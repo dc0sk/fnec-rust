@@ -166,3 +166,42 @@ fn a_worker_that_claims_linear_for_pulse_fails() {
     pool.shutdown_all();
     drop(dir);
 }
+
+/// FND-526: the pool holds a reply's ground against the task's, as it does the basis. A
+/// worker that ignored the request, or solved another ground than asked for, fails its task;
+/// a reply without the field is an old worker's, which knows the reflection coefficient only.
+#[test]
+fn a_reply_over_another_ground_than_asked_for_fails_its_task() {
+    for (asked, reply, answers) in [
+        ("none", "", true),
+        ("none", "rcm", true),
+        ("rcm", "rcm", true),
+        ("none", "none", true),
+        ("none", "sommerfeld-applied", false),
+        ("rcm", "sommerfeld-applied", false),
+        ("sommerfeld", "", false),
+        ("sommerfeld", "rcm", false),
+        ("sommerfeld", "none", true),
+        ("sommerfeld", "sommerfeld-applied", true),
+        ("sommerfeld", "sommerfeld-declined-resolution", true),
+        ("sommerfeld", "norton", false),
+    ] {
+        let field = match reply {
+            "" => String::new(),
+            g => format!(",\"ground_solved\":\"{g}\""),
+        };
+        let (dir, mut pool) = stand_in(
+            "worker-ground",
+            &format!("    *) echo '{}';;", ok_reply(&field)),
+        );
+        let mut t = task("hallen");
+        t.solver_config.ground_model = asked.to_string();
+        let got = pool.dispatch(&t);
+        assert_eq!(got.is_ok(), answers, "{asked} answered {reply:?}: {got:?}");
+        if let Err(e) = got {
+            assert!(e.contains("solved the ground as"), "{e}");
+        }
+        pool.shutdown_all();
+        drop(dir);
+    }
+}

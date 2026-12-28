@@ -17,6 +17,11 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Added
 
+- **`--hosts` runs solve with the surface wave of a real ground** (FND-526): `--ground-solver
+  sommerfeld` with `--hosts` was refused, and now gives the local run's impedance (the last bit may differ), in the default
+  basis (it stays refused with `--hallen-basis pulse`). It needs workers of this version: an older
+  one refuses the task and the run says so. Without the flag older workers go on working and no
+  number changes. The `diag: mode=distributed` line has a new field `gsolver`.
 - **`fnec_py` solves with the surface wave of a real ground** (FND-526): `ground_solver="sommerfeld"`
   on `solve_deck_str`, `sweep_deck_str` and `solve_currents_deck_str`, as `--ground-solver` on the
   command line. Without the argument no number changes. Over a real ground the result has a new key

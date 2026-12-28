@@ -33,6 +33,7 @@ mod tests {
             exec_used: "cpu".into(),
             mesh: MESH.into(),
             hallen_basis: "pulse".into(),
+            ground_solved: "none".into(),
             warnings: Vec::new(),
         };
         let json = serde_json::to_string(&result).expect("serialise");
@@ -68,6 +69,7 @@ mod tests {
             exec_used: "cpu".into(),
             mesh: MESH.into(),
             hallen_basis: "pulse".into(),
+            ground_solved: "none".into(),
             warnings: Vec::new(),
         };
         let json = serde_json::to_string(&result).expect("serialise");
@@ -94,6 +96,7 @@ mod tests {
             exec_used: "cpu".into(),
             mesh: MESH.into(),
             hallen_basis: "pulse".into(),
+            ground_solved: "none".into(),
             warnings: vec!["NT card has 8 fields; expected 10".into()],
         };
         let json = serde_json::to_string(&result).unwrap();
@@ -379,18 +382,15 @@ pub struct WorkerSolverConfig {
     /// worker built before FND-504 refuses `"hallen-linear"` too.
     #[serde(default = "default_basis")]
     pub basis: String,
-    /// **Not honoured, and refused if it is not `"none"`** (FND-019).
+    /// How a real ground is solved. The ground itself is the deck's `GN` card's, never this
+    /// field's (FND-019).
     ///
-    /// It reads as though it selects a ground model. It does not: the worker
-    /// derives ground from the deck's own `GN` card via `ground_model_from_deck`,
-    /// which is the authoritative source and the same one the local solve uses.
-    /// A field that looks like a control and is silently ignored is the trap that
-    /// produced FND-013, so the worker now refuses a value it cannot honour
-    /// instead of accepting one it will not apply.
-    ///
-    /// It stays on the wire because removing it is a breaking protocol change for
-    /// a field every current controller already sends as `"none"`, and it feeds
-    /// the result-cache key. Kept, documented, and checked — not quietly dead.
+    /// `"none"`, or no field: by its reflection coefficient, which is what every worker
+    /// ever built does with it, and always will; `"rcm"` says the same by name.
+    /// `"sommerfeld"`: with the surface wave in the solve (FND-526), in the basis
+    /// `"hallen-linear"` only. Any other value is refused, and a worker up to v0.27.1
+    /// refuses all but `"none"`: so a controller that wants the reflection coefficient
+    /// sends `"none"`, and an old worker goes on working.
     #[serde(default = "default_ground")]
     pub ground_model: String,
     /// Execution preference: `"cpu"` | `"gpu"` (PH7-CHK-004). When `"gpu"` and the
@@ -651,6 +651,13 @@ pub enum TaskResult {
         /// for (`pool::WorkerHandle::dispatch`), as it does a mesh mismatch.
         #[serde(default = "pulse_label")]
         hallen_basis: String,
+        /// How the ground was solved: `"none"` (no real ground), `"rcm"`,
+        /// `"sommerfeld-applied"` or `"sommerfeld-declined-resolution"`. Absent, `""`, from
+        /// a worker built before, which solves the reflection coefficient only. The pool
+        /// fails a task whose reply names another ground than it asked for, but takes
+        /// `"none"` for any: whether the deck has a real ground, the caller knows.
+        #[serde(default)]
+        ground_solved: String,
         /// Caveats only the worker can know — a malformed `LD`, `TL` or `NT` card
         /// it skipped while filling the matrix (FND-026).
         ///
