@@ -196,62 +196,91 @@ impl GroundSolved {
     }
 }
 
-/// How many tags [`remesh_advice`] names.
-const TAGS_NAMED: usize = 6;
+/// How many tags [`remesh_advice`] names for one count, and how many counts.
+const NAMED: usize = 6;
 
-/// The segments every wire over [`MAX_SEGMENT_TO_HEIGHT`] needs, by tag.
+/// The segments every wire over [`MAX_SEGMENT_TO_HEIGHT`] needs, by tag; tags that need the
+/// same, a ground plane's radials or the copies of a `GM` card, together.
 fn remesh_advice(segs: &[Segment], highest_hz: f64) -> String {
     let coarse = |s: &Segment| s.length > MAX_SEGMENT_TO_HEIGHT * s.midpoint[2];
     // Each tag with the most any wire of it needs; `None` where no count helps.
     let mut tags: Vec<(u32, Option<usize>)> = Vec::new();
-    let mut rest = segs;
-    while let Some(first) = rest.first() {
+    let mut from = 0;
+    while let Some(first) = segs.get(from) {
         // A wire's segments are one run of the list.
-        let n = rest.iter().take_while(|s| s.wire == first.wire).count();
-        let (wire, after) = rest.split_at(n);
-        rest = after;
-        let Some(tag) = wire.iter().find(|s| coarse(s)).map(|s| s.tag) else {
+        let run = segs[from..].iter().take_while(|s| s.wire == first.wire);
+        let on = from..from + run.count();
+        from = on.end;
+        let wire = &segs[on.clone()];
+        if !wire.iter().any(coarse) {
             continue;
-        };
-        let need = segments_to_resolve(wire, highest_hz).filter(|_| !on_a_drawn_taper(segs, wire));
-        match tags.iter_mut().find(|(t, _)| *t == tag) {
+        }
+        let need = segments_to_resolve(wire, highest_hz).filter(|_| !on_a_drawn_taper(segs, on));
+        match tags.iter_mut().find(|(t, _)| *t == first.tag) {
             Some((_, n)) => *n = n.zip(need).map(|(a, b)| a.max(b)),
-            None => tags.push((tag, need)),
+            None => tags.push((first.tag, need)),
         }
     }
-    let named: Vec<String> = tags
+    let mut counts: Vec<(Option<usize>, Vec<u32>)> = Vec::new();
+    for (tag, need) in tags {
+        match counts.iter_mut().find(|(n, _)| *n == need) {
+            Some((_, same)) => same.push(tag),
+            None => counts.push((need, vec![tag])),
+        }
+    }
+    let rest = |n: usize, what: &str| match n.saturating_sub(NAMED) {
+        0 => String::new(),
+        more => format!(" and {more} more{what}"),
+    };
+    let named: Vec<String> = counts
         .iter()
-        .take(TAGS_NAMED)
-        .map(|(tag, need)| match need {
-            Some(n) => format!("tag {tag}: {n} segments or more"),
-            None => format!("tag {tag}: shorter segments where it is low"),
+        .take(NAMED)
+        .map(|(need, tags)| {
+            let list: Vec<String> = tags.iter().take(NAMED).map(u32::to_string).collect();
+            let what = match need {
+                Some(n) => format!("{n} segments or more"),
+                None => "shorter segments where it is low, or no taper".to_string(),
+            };
+            let s = if tags.len() == 1 { "" } else { "s" };
+            format!("tag{s} {}{}: {what}", list.join(", "), rest(tags.len(), ""))
         })
         .collect();
-    let more = match tags.len().saturating_sub(TAGS_NAMED) {
-        0 => String::new(),
-        n => format!("; and {n} more tags"),
-    };
+    let more = rest(counts.len(), " counts for other tags");
     format!(
         "To resolve it, give each wire of {}{more}",
         named.join("; ")
     )
 }
 
-/// Whether `wire` is one segment of a taper, which a `GC` card draws a wire a segment: a
-/// neighbour of its tag goes on in its direction with another length. More segments on the
-/// card need not shorten the longest of them.
-fn on_a_drawn_taper(segs: &[Segment], wire: &[Segment]) -> bool {
-    let length = |w: u32| -> f64 {
-        let on = segs.iter().filter(|s| s.wire == w);
-        on.map(|s| s.length).sum()
+/// Whether the wire at `on` is one segment of a taper, which a `GC` card draws a wire a
+/// segment: the next or the last segment of its tag is the whole of another wire, goes on
+/// from it in its direction and has another length. More segments on the card need not
+/// shorten the longest of them.
+fn on_a_drawn_taper(segs: &[Segment], on: std::ops::Range<usize>) -> bool {
+    // A wire of one deck segment, whole or cut in three at a free end.
+    let one = |s: &[Segment]| s.iter().all(|p| p.deck_number() == s[0].deck_number());
+    let joined = |a: &[Segment], b: &[Segment]| {
+        let (Some(last), Some(first)) = (a.last(), b.first()) else {
+            return false;
+        };
+        let length = |w: &[Segment]| w.iter().map(|s| s.length).sum::<f64>();
+        let near = |p: [f64; 3], q: [f64; 3]| (0..3).all(|x| (p[x] - q[x]).abs() < 1e-6);
+        one(a)
+            && one(b)
+            && last.tag == first.tag
+            && near(last.end, first.start)
+            && near(last.direction, first.direction)
+            && (length(a) / length(b) - 1.0).abs() > 1e-6
     };
-    let own = wire[0].wire;
-    segs.iter().any(|s| {
-        s.tag == wire[0].tag
-            && s.wire.abs_diff(own) == 1
-            && (0..3).all(|x| (s.direction[x] - wire[0].direction[x]).abs() < 1e-6)
-            && (length(s.wire) / length(own) - 1.0).abs() > 1e-6
-    })
+    let wire = &segs[on.clone()];
+    let (before, after) = (&segs[..on.start], &segs[on.end..]);
+    let start = before
+        .iter()
+        .rposition(|s| Some(s.wire) != before.last().map(|l| l.wire));
+    let last = &before[start.map_or(0, |i| i + 1)..];
+    let end = after.iter().position(|s| s.wire != after[0].wire);
+    let next = &after[..end.unwrap_or(after.len())];
+    joined(last, wire) || joined(wire, next)
 }
 
 /// The equal segments `wire` needs to have none over [`MAX_SEGMENT_TO_HEIGHT`] heights long,

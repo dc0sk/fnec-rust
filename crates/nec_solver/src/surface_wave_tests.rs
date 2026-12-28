@@ -575,7 +575,7 @@ fn a_decline_names_a_mesh_that_resolves_the_surface_wave() {
         said[0].clone()
     };
     let named = |text: &str, tag: u32| -> u32 {
-        text.split_once(&format!("tag {tag}: "))
+        text.split_once(&format!(" {tag}: "))
             .and_then(|(_, t)| t.split_once(" segments or more"))
             .and_then(|(n, _)| n.parse().ok())
             .unwrap_or_else(|| panic!("no count for tag {tag}: {text}"))
@@ -608,13 +608,13 @@ fn a_decline_names_a_mesh_that_resolves_the_surface_wave() {
     };
     let text = said(&two(7, 7), F, None);
     assert!(takes(&two(named(&text, 1), named(&text, 2))), "{text}");
-    assert!(!text.contains("tag 3"), "{text}");
+    assert!(!text.contains(" 3: "), "{text}");
     let many: String = (1..=8)
         .map(|t| format!("GW {t} 5 -2.4 {t} 0.05 2.4 {t} 0.05 0.001\n"))
         .collect();
     let text = said(&antenna(&format!("{many}GE 0\nEX 0 1 1 0 1 0\n")), F, None);
     assert!(
-        text.contains("tag 6: ") && text.ends_with("and 2 more tags"),
+        text.ends_with("each wire of tags 1, 2, 3, 4, 5, 6 and 2 more: 20 segments or more"),
         "{text}"
     );
 
@@ -622,14 +622,32 @@ fn a_decline_names_a_mesh_that_resolves_the_surface_wave() {
     for n in [9, 20] {
         let text = said(
             &antenna(&format!(
-                "GW 1 {n} -2.4 0 0.1 2.4 0 0.1 0\nGC 0 0 1.3 0.001 0.001\nGE 0\nEX 0 1 1 0 1 0\n"
+                "GW 1 {n} -2.4 0 0.1 2.4 0 0.1 0\nGC 0 0 1.3 0.001 0.001\n\
+                 GW 2 7 -2.4 1 0.05 2.4 1 0.05 0.001\nGE 0\nEX 0 1 1 0 1 0\n"
             )),
             F,
             None,
         );
-        assert!(
-            text.ends_with("each wire of tag 1: shorter segments where it is low"),
-            "{text}"
-        );
+        let taper = "tag 1: shorter segments where it is low, or no taper; tag 2: 20 segments";
+        assert!(text.contains(taper), "{text}");
+    }
+    // Wires of one tag and unequal length are no taper: end to end, side by side, or of one
+    // segment each with a gap between.
+    for (wires, n) in [
+        (
+            "GW 1 3 -2.4 0 0.05 0 0 0.05 0.001\nGW 1 2 0 0 0.05 1.4 0 0.05 0.001\n",
+            10,
+        ),
+        (
+            "GW 1 3 -2.4 0 0.05 2.4 0 0.05 0.001\nGW 1 3 -2 1 0.05 2 1 0.05 0.001\n",
+            20,
+        ),
+        (
+            "GW 1 1 -2 0 0.05 -1 0 0.05 0.001\nGW 1 1 0 0 0.05 2 0 0.05 0.001\n",
+            9,
+        ),
+    ] {
+        let text = said(&antenna(&format!("{wires}GE 0\nEX 0 1 1 0 1 0\n")), F, None);
+        assert_eq!(named(&text, 1), n, "{text}");
     }
 }
