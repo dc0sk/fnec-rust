@@ -1,6 +1,9 @@
 //! FND-511: the pattern of a coarse mesh against the same antenna's on a mesh nine times
 //! finer, in the default basis. The feed stays in the middle of the same piece of wire.
 
+mod common;
+
+use common::TempDeck;
 use std::process::Command;
 
 /// The gains of an elevation cut in 1° steps, both sides of the vertical.
@@ -15,16 +18,12 @@ fn gains(name: &str, wires: &[(&str, usize)], feed: (usize, usize), cards: &str)
          RP 0 91 2 1000 0 0 1 90\nEN\n",
         feed.0, feed.1
     );
-    let dir = std::env::temp_dir().join(format!("fnec-pattern-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("d.nec");
-    std::fs::write(&path, deck).unwrap();
+    let path = TempDeck::new(name, &deck);
     let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
         .args(["--exec", "cpu"])
-        .arg(&path)
+        .arg(path.path())
         .output()
         .unwrap();
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(
         out.status.success(),
         "{name}: {}",
