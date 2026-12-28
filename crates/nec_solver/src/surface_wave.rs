@@ -86,6 +86,136 @@ pub enum ReflectedField {
     SurfaceWave,
 }
 
+/// How the ground of a `GN 0` or `GN 2` deck is asked to be solved: `--ground-solver`, the
+/// bindings' `ground_solver`, a worker task's `ground_model`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroundSolver {
+    /// The image times one reflection coefficient.
+    Rcm,
+    /// The surface wave too.
+    Sommerfeld,
+}
+
+impl GroundSolver {
+    /// The values a user may write.
+    pub const FLAG_ALTERNATION: &'static str = "rcm|sommerfeld";
+
+    /// `rcm` or `sommerfeld`.
+    pub fn from_flag(s: &str) -> Option<Self> {
+        match s {
+            "rcm" => Some(Self::Rcm),
+            "sommerfeld" => Some(Self::Sommerfeld),
+            _ => None,
+        }
+    }
+
+    /// What a Hallén solve in `basis` takes when the user asked for `asked`. The one place
+    /// the default is decided: it goes with the basis, so no caller can hold it without one.
+    pub fn or_default(asked: Option<Self>, _basis: crate::HallenBasis) -> Self {
+        asked.unwrap_or(Self::Rcm)
+    }
+}
+
+/// The ground a Hallén solve answers over.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GroundSolved {
+    /// Free space or a perfect conductor.
+    NoRealGround,
+    /// The reflection coefficient, as asked.
+    Rcm,
+    /// With the surface wave in the solve, and what that is not confirmed at.
+    SurfaceWave(SurfaceWaveLimits),
+    /// The surface wave was to be had and these segments cannot take it
+    /// ([`SurfaceWaveRefusal::Unresolved`]): the reflection coefficient.
+    Declined(SurfaceWaveRefusal),
+}
+
+impl GroundSolved {
+    /// What `asked` comes to for these segments in `basis`. The pulse basis has no surface
+    /// wave in its solve and answers over the reflection coefficient. A wire on or below the
+    /// ground, which every frontend refuses before a solve, is left to the solve to refuse.
+    pub fn plan(
+        asked: GroundSolver,
+        basis: crate::HallenBasis,
+        segs: &[Segment],
+        ground: &GroundModel,
+        freq_hz: f64,
+    ) -> Self {
+        if !matches!(ground, GroundModel::SimpleFiniteGround { .. }) {
+            return Self::NoRealGround;
+        }
+        if asked == GroundSolver::Rcm || basis == crate::HallenBasis::Pulse {
+            return Self::Rcm;
+        }
+        match surface_wave_ground(segs, ground) {
+            Ok(g) => Self::SurfaceWave(SurfaceWaveLimits::of(segs, g, freq_hz)),
+            Err(e @ SurfaceWaveRefusal::Unresolved { .. }) => Self::Declined(e),
+            Err(_) => Self::SurfaceWave(SurfaceWaveLimits::default()),
+        }
+    }
+
+    /// The name a result carries, or `None` where there is no real ground.
+    pub fn label(&self) -> Option<&'static str> {
+        match self {
+            Self::NoRealGround => None,
+            Self::Rcm => Some("rcm"),
+            Self::SurfaceWave(_) => Some("sommerfeld-applied"),
+            Self::Declined(_) => Some("sommerfeld-declined-resolution"),
+        }
+    }
+
+    /// What the user is told of it. `mpie` is how the frontend's user reaches the MPIE.
+    pub fn caveats(&self, segs: &[Segment], mpie: Option<&str>) -> Vec<String> {
+        match self {
+            Self::NoRealGround | Self::Rcm => Vec::new(),
+            Self::SurfaceWave(limits) => limits.caveats(),
+            Self::Declined(e) => {
+                let SurfaceWaveRefusal::Unresolved {
+                    tag,
+                    segment,
+                    length,
+                    height,
+                } = *e
+                else {
+                    return vec![format!("solved without the ground's surface wave: {e}")];
+                };
+                let more = segments_to_resolve(segs, tag, segment)
+                    .map(|n| format!("; give that wire {n} segments or more"))
+                    .unwrap_or_default();
+                let mpie = mpie
+                    .map(|m| format!(", or {m}, which takes it at this mesh"))
+                    .unwrap_or_default();
+                vec![format!(
+                    "solved without the ground's surface wave, by the reflection coefficient \
+                     alone, which is far off for a wire this low: tag {tag} segment {segment} is \
+                     {length:.4} m long and {height:.4} m up, {:.1} times its height, and over \
+                     {MAX_SEGMENT_TO_HEIGHT} the surface wave is not resolved{more}{mpie}",
+                    length / height
+                )]
+            }
+        }
+    }
+}
+
+/// The equal segments that wire needs to have none over [`MAX_SEGMENT_TO_HEIGHT`] heights
+/// long: with `n` of them on a wire `len` long from `low` up by `rise`, the lowest is
+/// `len/n` long and `low + rise/2n` up.
+fn segments_to_resolve(segs: &[Segment], tag: u32, segment: u32) -> Option<usize> {
+    let wire = segs
+        .iter()
+        .find(|s| s.tag == tag && s.deck_number() == segment)?
+        .wire;
+    let (mut len, mut low, mut high) = (0.0, f64::INFINITY, f64::NEG_INFINITY);
+    for s in segs.iter().filter(|s| s.wire == wire) {
+        len += s.length;
+        low = low.min(s.start[2]).min(s.end[2]);
+        high = high.max(s.start[2]).max(s.end[2]);
+    }
+    let n = (len / MAX_SEGMENT_TO_HEIGHT - 0.5 * (high - low)) / low;
+    // A hair over, so that rounding in the deck does not leave the wire at the limit.
+    (n.is_finite() && n > 0.0).then(|| (n * 1.001).ceil() as usize)
+}
+
 /// Puts what the ground reflects beyond the scalar image into `route` and its matrix `z`.
 /// Before the loads are stamped and the route is factored.
 pub(crate) fn couple_surface_wave(

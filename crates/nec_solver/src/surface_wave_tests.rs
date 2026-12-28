@@ -516,3 +516,87 @@ fn a_receive_plan_keeps_the_surface_wave_for_every_direction() {
         "{e:?}"
     );
 }
+
+/// The one choice every frontend solves through: what is asked for, in which basis, over
+/// which ground, comes to one of the two solves, exactly, and says which.
+#[test]
+fn the_ground_asked_for_is_the_ground_solved() {
+    use crate::HallenBasis::{Linear, Pulse};
+    use GroundSolver::{Rcm, Sommerfeld};
+    let run = |a: &Antenna, basis, asked| {
+        let ground = crate::ground_model_from_deck(&a.deck);
+        let mut z = crate::assemble_z_matrix_with_ground(&a.segs, F, &ground);
+        let (loads, _) = crate::build_loads(&a.deck, &a.segs, F);
+        let (r, g) =
+            crate::solve_hallen_over_ground(&a.deck, &a.segs, &mut z, F, &loads, basis, asked)
+                .expect("solves");
+        (r.currents, g.label())
+    };
+    let low = level(21, 0.5, 11);
+    let coarse = level(5, 0.1, 3);
+    let plain = |a: &Antenna| a.solved(false).expect("solves").currents;
+    let wave = low.solved(true).expect("solves").currents;
+    assert_ne!(plain(&low), wave);
+    assert_eq!(run(&low, Linear, Rcm), (plain(&low), Some("rcm")));
+    assert_eq!(
+        run(&low, Linear, Sommerfeld),
+        (wave, Some("sommerfeld-applied"))
+    );
+    assert_eq!(
+        run(&coarse, Linear, Sommerfeld),
+        (plain(&coarse), Some("sommerfeld-declined-resolution"))
+    );
+    assert_eq!(
+        run(&low, Pulse, Sommerfeld),
+        run(&low, Pulse, Rcm),
+        "the pulse basis has no surface wave in its solve"
+    );
+    assert_eq!(run(&low, Pulse, Sommerfeld).1, Some("rcm"));
+    for ground in [GroundModel::FreeSpace, GroundModel::PerfectConductor] {
+        let g = GroundSolved::plan(Sommerfeld, Linear, &low.segs, &ground, F);
+        assert_eq!((g, g.label()), (GroundSolved::NoRealGround, None));
+    }
+}
+
+/// A decline names a mesh that is enough and not far more than enough, and only the
+/// remedies the caller has.
+#[test]
+fn a_decline_names_a_mesh_that_resolves_the_surface_wave() {
+    let plan = |a: &Antenna| {
+        let ground = crate::ground_model_from_deck(&a.deck);
+        let (asked, basis) = (GroundSolver::Sommerfeld, crate::HallenBasis::Linear);
+        GroundSolved::plan(asked, basis, &a.segs, &ground, F)
+    };
+    let sloping = |n: u32| {
+        antenna(&format!(
+            "GW 1 {n} -2.5 0 0.05 2.5 0 0.4 0.001\nGE 0\nEX 0 1 1 0 1 0\n"
+        ))
+    };
+    let named = |a: &Antenna, mpie| {
+        let said = plan(a).caveats(&a.segs, mpie);
+        assert_eq!(said.len(), 1, "{said:?}");
+        let n: u32 = said[0]
+            .split_once("give that wire ")
+            .and_then(|(_, t)| t.split_once(" segments or more"))
+            .map(|(n, _)| n.parse().expect("a count"))
+            .unwrap_or_else(|| panic!("no count: {said:?}"));
+        (n, said[0].clone())
+    };
+    let (n, text) = named(&level(5, 0.05, 3), Some("switch the solver to MPIE"));
+    assert!(
+        text.contains("switch the solver to MPIE") && !text.contains("--ground-solver"),
+        "{text}"
+    );
+    assert!(matches!(
+        plan(&level(n, 0.05, 1)),
+        GroundSolved::SurfaceWave(_)
+    ));
+    assert!(matches!(
+        plan(&level(n - 2, 0.05, 1)),
+        GroundSolved::Declined(_)
+    ));
+    let (n, text) = named(&sloping(3), None);
+    assert!(!text.contains("MPIE") && !text.contains(", or "), "{text}");
+    assert!(matches!(plan(&sloping(n)), GroundSolved::SurfaceWave(_)));
+    assert!(matches!(plan(&sloping(n / 2)), GroundSolved::Declined(_)));
+}
