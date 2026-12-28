@@ -101,6 +101,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **A `--hosts` sweep no longer loses points to a rounding** (FND-565). A frequency such as
+  3.764 MHz in steps of 0.006 could reach the worker one bit off; its answer was then refused as
+  another point's and the run exited 1 (2 of 51 points of `FR 0 51 0 0 3.5 0.006`). Workers of
+  earlier versions answer all points too. With this version on both sides an impedance is the local
+  run's to the last bit. The last digit of a number in `fnec match <deck>` can move for the same
+  reason, and a reactance of zero can change its sign.
 - **`sweep --resonance` no longer says it converged where the reactance jumps** past the target
   (FND-567, #867). It closed in on the jump and printed `CONVERGED true` with a reactance tens of
   ohms off. It prints `false` now, and names the two ground models if the jump is between them.

@@ -291,7 +291,8 @@ draining its pool.
   - a line naming the task that is not a readable result, a solved (`ok`)
     result for `"unknown"`, and a solved result whose `frequency_hz` is not the
     task's are the task's **unusable** answer: a task fault, the worker stays
-    (the frequency is compared exactly — the worker echoes the `f64` it was sent;
+    (the frequency is compared to 1e-14 — the worker echoes the `f64` it was sent,
+    which v0.27.1 and earlier read back one bit off at times, FND-565;
     an `error` result is not compared, as it carries `0.0` for an unreadable
     task);
   - 64 strays for one task (`MAX_STRAY_LINES`) is a worker fault, as a timeout
