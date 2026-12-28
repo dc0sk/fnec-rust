@@ -965,6 +965,107 @@ pub fn compute_radiation_pattern(
     compute_radiation_pattern_with_total(segs, i_vec, freq_hz, points, ground, total_radiated)
 }
 
+/// What a pattern is summed from, and what prices its gain: the one step between a solve
+/// and [`radiation_pattern_and_gain_correction`], the same for every frontend (FND-511).
+#[derive(Debug, Clone, Default)]
+pub struct PatternInput {
+    /// The elements the far field sums, each with one current over its length.
+    pub segs: Vec<Segment>,
+    /// The current of each.
+    pub currents: Vec<Complex64>,
+    /// The power the loads take, where it alone separates the input from what is radiated.
+    loss_w: Option<f64>,
+}
+
+impl PatternInput {
+    /// `basis` is the Hallén basis the currents were solved in, `None` for another solver.
+    ///
+    /// The linear basis's currents are read as the near field reads them ([`stretches`]):
+    /// two elements a segment, each with the current at its middle. With one a segment the
+    /// side lobes of a wire of three wavelengths are 1.4 dB off at ten segments a
+    /// wavelength, with two 0.2 dB. Its efficiency is `1 − loss/input` where nothing but
+    /// the loads takes power: no finite ground, and no network, whose loss is not known
+    /// here. Every other solver keeps a segment an element and the pattern's integral as
+    /// its efficiency: measured, the MPIE's patterns get worse this way and the pulse
+    /// basis's do not get better.
+    pub fn of(
+        segs: &[Segment],
+        i_vec: &[Complex64],
+        freq_hz: f64,
+        ground: &GroundModel,
+        basis: Option<crate::HallenBasis>,
+        stamps: &crate::DeckStamps,
+    ) -> Self {
+        if basis != Some(crate::HallenBasis::Linear) {
+            return Self {
+                segs: segs.to_vec(),
+                currents: i_vec.to_vec(),
+                loss_w: None,
+            };
+        }
+        let lossy_ground = matches!(ground, GroundModel::SimpleFiniteGround { .. });
+        let (elements, currents) = half_elements(segs, i_vec, farfield_wavenumber(freq_hz), ground);
+        Self {
+            segs: elements,
+            currents,
+            loss_w: (!lossy_ground && !stamps.has_networks)
+                .then(|| structure_loss_w(i_vec, &stamps.diagonal)),
+        }
+    }
+
+    /// The dB from directivity to gain. `total` is [`integrate_power`]'s value for these
+    /// elements. `None` when no power goes in, or no more than the loads take.
+    ///
+    /// Above 0 dB where a negative resistance feeds the antenna: gain is over the input
+    /// power, and more than that is radiated.
+    pub fn gain_correction_db(&self, total: f64, freq_hz: f64, input_power: f64) -> Option<f64> {
+        match self.loss_w {
+            // A NaN input falls through to the check of η.
+            Some(_) if input_power <= 0.0 => None,
+            Some(loss) => correction_from_efficiency(1.0 - loss / input_power),
+            None => gain_correction_db_from_integral(total, freq_hz, input_power),
+        }
+    }
+}
+
+/// Two elements a segment, each half with the current [`stretches`] gives at its middle.
+///
+/// The stretches are taken with the images in place: a wire's foot on a perfect ground
+/// carries its image's current on, and without them it is a free end with none (a quarter
+/// wave in five segments then has 0.6 dB too little gain). The images' own elements are
+/// left out, because the far field's sums add them.
+fn half_elements(
+    segs: &[Segment],
+    i_vec: &[Complex64],
+    k: f64,
+    ground: &GroundModel,
+) -> (Vec<Segment>, Vec<Complex64>) {
+    let (all, i_all) = with_pec_images(segs, i_vec, ground);
+    let halves = stretches(&all, &i_all, k);
+    halves
+        .iter()
+        .take(2 * segs.len())
+        .enumerate()
+        .map(|(n, st)| {
+            let seg = &segs[n / 2];
+            // The first half runs along the segment, the second against it.
+            let along = if n % 2 == 0 { 1.0 } else { -1.0 };
+            let t = 0.5 * st.length;
+            let at = |t: f64| [0, 1, 2].map(|i| st.from[i] + t * st.u[i]);
+            let mut half = seg.clone();
+            (half.start, half.end) = if n % 2 == 0 {
+                (seg.start, seg.midpoint)
+            } else {
+                (seg.midpoint, seg.end)
+            };
+            half.midpoint = at(t);
+            half.length = st.length;
+            let current = st.node * (k * t).cos() + st.slope * (k * t).sin();
+            (half, current * along)
+        })
+        .unzip()
+}
+
 /// The radiation pattern of one point and its gain correction, from ONE power
 /// integral (FND-412).
 ///
@@ -973,20 +1074,20 @@ pub fn compute_radiation_pattern(
 /// [`compute_radiation_pattern`], once in [`gain_correction_db`]). The CLI's CPU
 /// pattern and both GUI pattern views go through here, so the integral is shared
 /// in one place rather than per frontend. The results are
-/// [`compute_radiation_pattern`]'s, bit for bit; the correction is
-/// [`gain_correction_db`]'s with the far field's `k`.
+/// [`compute_radiation_pattern`]'s of the same elements, bit for bit; the correction is
+/// [`PatternInput::gain_correction_db`]'s.
 pub fn radiation_pattern_and_gain_correction(
-    segs: &[Segment],
-    i_vec: &[Complex64],
+    input: &PatternInput,
     freq_hz: f64,
     points: &[FarFieldPoint],
     ground: &GroundModel,
     input_power: f64,
 ) -> (Vec<FarFieldResult>, Option<f64>) {
+    let (segs, i_vec) = (&input.segs[..], &input.currents[..]);
     let total = integrate_power(segs, i_vec, freq_hz, ground);
     (
         compute_radiation_pattern_with_total(segs, i_vec, freq_hz, points, ground, total),
-        gain_correction_db_from_integral(total, freq_hz, input_power),
+        input.gain_correction_db(total, freq_hz, input_power),
     )
 }
 
@@ -1541,8 +1642,7 @@ mod tests {
         );
         // And the shared helper's correction is the wrapper's.
         let (_, delta) = radiation_pattern_and_gain_correction(
-            &segs,
-            &i_vec,
+            &an_element_a_segment(&segs, &i_vec),
             freq_hz,
             &[FarFieldPoint {
                 theta_deg: 45.0,
@@ -1557,6 +1657,76 @@ mod tests {
             delta.map(f64::to_bits),
             Some((10.0 * want.log10()).to_bits())
         );
+    }
+
+    /// The pattern input of a solver outside the linear basis.
+    fn an_element_a_segment(segs: &[Segment], i_vec: &[Complex64]) -> PatternInput {
+        let none = crate::DeckStamps::default();
+        PatternInput::of(segs, i_vec, 10.0e6, &GroundModel::FreeSpace, None, &none)
+    }
+
+    /// FND-511: only the linear basis's currents are read as halves and priced by their
+    /// loss. The pulse basis's and another solver's go to the sums as they are.
+    #[test]
+    fn only_the_linear_basis_reads_its_pattern_from_halves() {
+        use crate::HallenBasis::{Linear, Pulse};
+        let (segs, i_vec) = hertzian_segment(0.4);
+        let stamps = crate::DeckStamps {
+            diagonal: vec![Complex64::new(3.0, 0.0); segs.len()],
+            ..Default::default()
+        };
+        let free = GroundModel::FreeSpace;
+        let of = |b| PatternInput::of(&segs, &i_vec, 10.0e6, &free, b, &stamps);
+        for basis in [None, Some(Pulse)] {
+            let same = of(basis);
+            assert_eq!(same.currents, i_vec, "{basis:?}");
+            assert_eq!(same.segs.len(), segs.len(), "{basis:?}");
+            assert_eq!(same.loss_w, None, "{basis:?}");
+        }
+        let halves = of(Some(Linear));
+        assert_eq!(halves.segs.len(), 2 * segs.len());
+        assert_eq!(
+            halves.loss_w,
+            Some(structure_loss_w(&i_vec, &stamps.diagonal))
+        );
+        // The ground's share and a network's are not in the loads' loss.
+        let soil = GroundModel::SimpleFiniteGround {
+            eps_r: 13.0,
+            sigma: 0.005,
+        };
+        let over = PatternInput::of(&segs, &i_vec, 10.0e6, &soil, Some(Linear), &stamps);
+        assert_eq!(over.loss_w, None);
+        let net = crate::DeckStamps {
+            has_networks: true,
+            ..stamps.clone()
+        };
+        let with_net = PatternInput::of(&segs, &i_vec, 10.0e6, &free, Some(Linear), &net);
+        assert_eq!(with_net.loss_w, None);
+    }
+
+    /// FND-511: the gain by the loads' loss at its edges. A negative resistance feeds the
+    /// antenna, so the gain is above the directivity; with no input power, or less than
+    /// the loads take, there is no gain to state.
+    #[test]
+    fn a_gain_priced_by_the_loss_holds_at_its_edges() {
+        let of = |loss| PatternInput {
+            loss_w: Some(loss),
+            ..Default::default()
+        };
+        let db = |loss, input| of(loss).gain_correction_db(1.0, 10.0e6, input);
+        assert_eq!(db(0.0, 2.0), Some(0.0));
+        assert!((db(1.0, 2.0).unwrap() + 3.010_299_956_6).abs() < 1e-9);
+        assert!((db(-2.0, 2.0).unwrap() - 3.010_299_956_6).abs() < 1e-9);
+        for (loss, input) in [
+            (0.0, 0.0),
+            (0.0, -1.0),
+            (-1.0, -2.0),
+            (2.0, 2.0),
+            (3.0, 2.0),
+        ] {
+            assert_eq!(db(loss, input), None, "loss {loss}, input {input}");
+        }
+        assert_eq!(db(0.0, f64::NAN), None);
     }
 
     /// FND-412: `compute_radiation_pattern` is `compute_radiation_pattern_with_total`
@@ -1599,8 +1769,9 @@ mod tests {
             let with =
                 compute_radiation_pattern_with_total(&segs, &i_vec, freq_hz, &pts, &ground, total);
             let before = power_integrals_on_this_thread();
+            let input = an_element_a_segment(&segs, &i_vec);
             let (helper, _) =
-                radiation_pattern_and_gain_correction(&segs, &i_vec, freq_hz, &pts, &ground, 1.0);
+                radiation_pattern_and_gain_correction(&input, freq_hz, &pts, &ground, 1.0);
             assert_eq!(power_integrals_on_this_thread() - before, 1, "{ground:?}");
             for ((a, b), c) in plain.iter().zip(&with).zip(&helper) {
                 assert_eq!(bits(a), bits(b), "{ground:?}");

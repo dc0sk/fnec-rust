@@ -199,7 +199,7 @@ use nec_solver::{
     assemble_pocklington_matrix, assemble_z_matrix_with_ground, build_hallen_rhs,
     scale_excitation_for_pulse_rhs, solve, solve_hallen, solve_hallen_sinusoidal_basis,
     solve_with_continuity_basis_per_wire, ConfirmedBasis, FarFieldPoint, GroundModel, HallenBasis,
-    Segment, ZMatrix,
+    PatternInput, Segment, ZMatrix,
 };
 use num_complex::Complex64;
 
@@ -2223,8 +2223,7 @@ struct PointPattern {
 /// field's wavenumber and that integral; it is called only when `gpu_pattern`.
 #[allow(clippy::too_many_arguments)]
 fn point_pattern(
-    segs: &[Segment],
-    i_vec: &[Complex64],
+    input: &PatternInput,
     freq_hz: f64,
     ground: &GroundModel,
     pattern_points: &[FarFieldPoint],
@@ -2249,8 +2248,7 @@ fn point_pattern(
     if !gpu_pattern {
         // The CPU route: the solver's one helper, the GUI's too.
         let (results, delta_db) = nec_solver::radiation_pattern_and_gain_correction(
-            segs,
-            i_vec,
+            input,
             freq_hz,
             pattern_points,
             ground,
@@ -2262,6 +2260,7 @@ fn point_pattern(
             delta_db,
         });
     }
+    let (segs, i_vec) = (&input.segs[..], &input.currents[..]);
     let total = nec_solver::integrate_power(segs, i_vec, freq_hz, ground);
     let k = nec_solver::farfield_wavenumber(freq_hz);
     // The device's pattern is f32; a few of its directions are recomputed in
@@ -2285,7 +2284,7 @@ fn point_pattern(
     Ok(PointPattern {
         rows,
         on_device,
-        delta_db: nec_solver::gain_correction_db_from_integral(total, freq_hz, input_power),
+        delta_db: input.gain_correction_db(total, freq_hz, input_power),
     })
 }
 
@@ -2975,13 +2974,18 @@ pub(super) fn solve_frequency_point(
         nec_solver::feedpoint_input_power(deck, segs, v_vec, &feed_i_vec, current_source_port);
     // The pattern and its gain correction from one power integral (FND-412). The
     // device route hands the kernel the far field's own `k` and the integral.
+    let pattern_input = if pattern_points.is_empty() {
+        PatternInput::default()
+    } else {
+        let basis = confirmed_basis.map(nec_solver::ConfirmedBasis::basis);
+        PatternInput::of(segs, &i_vec, freq_hz, ground, basis, &stamps)
+    };
     let PointPattern {
         rows: mut pattern_table,
         on_device: rp_on_device,
         delta_db: gain_delta_db,
     } = point_pattern(
-        segs,
-        &i_vec,
+        &pattern_input,
         freq_hz,
         ground,
         pattern_points,
@@ -2992,7 +2996,8 @@ pub(super) fn solve_frequency_point(
             // Attempt wgpu RP kernel dispatch (gate G4). The GPU computes
             // radiation intensity components, not normalised gain: the CPU's
             // integral normalises them. Free space only (above).
-            let gpu_segments: Vec<_> = segs
+            let gpu_segments: Vec<_> = pattern_input
+                .segs
                 .iter()
                 .map(|seg| nec_accel::kernel_reference::GpuSegment {
                     midpoint: seg.midpoint,
@@ -3006,7 +3011,7 @@ pub(super) fn solve_frequency_point(
                 .collect();
             pollster::block_on(nec_accel::wgpu_device::run_rp_farfield_batch_wgpu(
                 &gpu_segments,
-                &i_vec,
+                &pattern_input.currents,
                 k,
                 total_radiated,
                 &points_tuples,
@@ -4565,7 +4570,7 @@ mod point_pattern_tests {
     //! FND-412: one power integral per frequency point, on every route.
     use super::{point_pattern, DeviceOrigin};
     use nec_accel::wgpu_device::{RpDeclined, RpGpuResult};
-    use nec_solver::{FarFieldPoint, GroundModel, Segment};
+    use nec_solver::{FarFieldPoint, GroundModel, PatternInput, Segment};
     use num_complex::Complex64;
 
     fn segs_and_currents() -> (Vec<Segment>, Vec<Complex64>) {
@@ -4594,6 +4599,12 @@ mod point_pattern_tests {
             .map(|m| Complex64::new(1.0 - 0.15 * m as f64, 0.1 * m as f64))
             .collect();
         (segs, i_vec)
+    }
+
+    /// Another solver's pattern input: a segment an element.
+    fn as_solved(segs: &[Segment], i_vec: &[Complex64]) -> PatternInput {
+        let (free, none) = (GroundModel::FreeSpace, nec_solver::DeckStamps::default());
+        PatternInput::of(segs, i_vec, FREQ, &free, None, &none)
     }
 
     fn points() -> Vec<FarFieldPoint> {
@@ -4647,8 +4658,7 @@ mod point_pattern_tests {
         };
         let n = integrals(|| {
             let got = point_pattern(
-                &segs,
-                &i_vec,
+                &as_solved(&segs, &i_vec),
                 FREQ,
                 &ground,
                 &pts,
@@ -4676,8 +4686,7 @@ mod point_pattern_tests {
         let want_total = nec_solver::integrate_power(&segs, &i_vec, FREQ, &GroundModel::FreeSpace);
         let n = integrals(|| {
             let got = point_pattern(
-                &segs,
-                &i_vec,
+                &as_solved(&segs, &i_vec),
                 FREQ,
                 &GroundModel::FreeSpace,
                 &pts,
@@ -4710,8 +4719,7 @@ mod point_pattern_tests {
         let pts = points();
         let n = integrals(|| {
             let got = point_pattern(
-                &segs,
-                &i_vec,
+                &as_solved(&segs, &i_vec),
                 FREQ,
                 &GroundModel::FreeSpace,
                 &pts,
