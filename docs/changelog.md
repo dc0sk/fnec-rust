@@ -41,6 +41,10 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
     kernel, fnec goes by the digit: `GN 0` as before, `GN 2`, which was refused, with the surface
     wave. `--output-format nec2d` still refuses `GN 2` with `--ground-solver rcm`, and on a mesh too
     coarse for the surface wave. fnec's `rcm` is not nec2c's `GN 0` either.
+  - Corners and wire ends close to the ground are solved too (FND-570, FND-571): a 40 m loop with
+    its lowest corner 5 cm up reads 105 − j84 Ω for nec2c's 109 − j88, a 20 m V with its corner
+    2 cm up 65 − j63 for 66 − j65. With a corner under 5 % of a segment up, impedances were up to
+    8 % from nec2c; more segments help. Tips a millimetre up are solved as well.
   - Decks close to the ground take up to 3.5 times as long.
   - The text report has a new line `GROUND_SOLVER` before `FNEC_BUILD` over a real ground, and so
     has `sweep --resonance`. JSON records and `converge` name the ground solver over every real

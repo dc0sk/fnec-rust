@@ -121,6 +121,45 @@ fn a_segment_longer_than_its_height_is_cut() {
     assert!(text.contains("over 5 times its height"), "{text}");
 }
 
+/// FND-571: a cut is as long as its own height allows, whatever the segment's slope, and the
+/// cuts are the whole segment, end to end. A level segment is cut in equal parts.
+#[test]
+fn each_cut_of_a_segment_is_sized_by_its_own_height() {
+    let one = |x: f64, z: [f64; 2]| {
+        let [lo, hi] = z;
+        let a = antenna(&format!(
+            "GW 1 3 0 0 {lo} {x} 0 {hi} 0.001\nGE 0\nEX 0 1 2 0 1 0\n"
+        ));
+        a.segs[if lo < hi { 0 } else { 2 }].clone()
+    };
+    for s in [
+        one(3.0, [0.02, 3.2]),
+        one(3.0, [3.2, 0.02]),
+        one(0.0, [0.0002, 2.5]),
+        one(5.0, [0.4, 0.400001]),
+        one(5.0, [0.4, 0.4]),
+        one(5.0, [6.0, 9.0]),
+    ] {
+        let parts = cuts(&s);
+        let mut at = 0.0;
+        for (p, len) in &parts {
+            assert!(
+                *len <= CUT_TO_HEIGHT * p[2] * (1.0 + 1e-9),
+                "{len} at {p:?}"
+            );
+            let mid: [f64; 3] =
+                std::array::from_fn(|x| s.start[x] + (at + 0.5 * len) * s.direction[x]);
+            let off: [f64; 3] = std::array::from_fn(|x| p[x] - mid[x]);
+            assert!(off.iter().all(|v| v.abs() < 1e-9), "{off:?}");
+            at += len;
+        }
+        assert!((at - s.length).abs() < 1e-9 * s.length);
+        // No more than needed: one fewer would be too long.
+        let shortest = CUT_TO_HEIGHT * s.start[2].min(s.end[2]) * 0.5;
+        assert!(parts.len() == 1 || parts.iter().all(|(_, len)| *len > shortest));
+    }
+}
+
 /// What no part of the solve is asked for elsewhere: the solved currents drive the plain
 /// solve with the deck's volts less `D·I` and come back. On a path, on a graph with its node
 /// rows, under loads, and for every feed of two.
