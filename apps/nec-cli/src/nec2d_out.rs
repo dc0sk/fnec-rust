@@ -18,7 +18,7 @@
 //! `OutputFormat::pattern_fields`), so the late field-component check in `render`
 //! is a tripwire, not a path.
 
-use crate::solve_session::{sommerfeld_requested, GroundSolver, SolverMode};
+use crate::solve_session::{sommerfeld_requested, surface_wave_in_solve, GroundSolver, SolverMode};
 use nec_model::card::Card;
 use nec_model::deck::{NecDeck, ProgramCard};
 use nec_report::nec2d::{
@@ -35,6 +35,16 @@ pub(crate) struct RunOptions {
     pub(crate) hosts: bool,
     pub(crate) solver_mode: SolverMode,
     pub(crate) ground_solver: GroundSolver,
+    pub(crate) hallen_basis: nec_solver::HallenBasis,
+}
+
+/// One solved frequency, as the report needs it.
+pub(crate) struct SolvedPoint {
+    pub(crate) report: PointReport,
+    pub(crate) elapsed_s: f64,
+    pub(crate) on_device: bool,
+    /// The ground's surface wave was in the solve.
+    pub(crate) surface_wave: bool,
 }
 
 /// What NEC-2's card machine would execute that fnec's one solve per deck does
@@ -60,7 +70,8 @@ pub(crate) fn check_admissible(deck: &NecDeck, options: &RunOptions) -> Result<(
              echoes the deck's own cards and needs the CPU pattern (PAR-011)"
         ));
     }
-    // The surface-wave correction is a one-port ΔZ added to the feedpoint
+    // Off the linear basis, whose solve has the surface wave in it (FND-526),
+    // the surface-wave correction is a one-port ΔZ added to the feedpoint
     // impedance alone; the currents, the power and the pattern are the
     // reflection-coefficient solve's, and NEC-2's feed row derives Z from V and I.
     // No block printed from that run can be self-consistent, so it is refused on
@@ -68,14 +79,17 @@ pub(crate) fn check_admissible(deck: &NecDeck, options: &RunOptions) -> Result<(
     // geometry-independent: a deck whose request would be declined loses nothing,
     // its result is the plain run (FND-286).
     let ground = nec_solver::ground_model_from_deck(deck);
-    if sommerfeld_requested(options.solver_mode, options.ground_solver, &ground).is_some() {
+    if sommerfeld_requested(options.solver_mode, options.ground_solver, &ground).is_some()
+        && !surface_wave_in_solve(options.solver_mode, options.hallen_basis)
+    {
         return Err(
             "--output-format nec2d cannot be combined with --ground-solver sommerfeld \
-             over a finite ground: the correction adds the surface wave to the feedpoint \
+             over a finite ground in this basis: the correction adds the surface wave to the feedpoint \
              impedance alone, and the NEC-2D report's currents, power and pattern — and the \
              impedance NEC-2 derives from V and I — would describe the uncorrected solve \
              (FND-286). Use --output-format text or json for the corrected impedance, or \
-             --solver mpie, which puts the surface wave into the whole solve"
+             the default basis or --solver mpie, which put the surface wave \
+             into the whole solve"
                 .to_string(),
         );
     }
@@ -484,7 +498,9 @@ fn load_rows(deck: &NecDeck, segs: &[Segment]) -> Vec<LoadRow> {
         .collect()
 }
 
-fn environment(deck: &NecDeck, freq_hz: f64) -> Environment {
+/// The ground a point was solved over; `surface_wave` says that the solve had the whole
+/// Sommerfeld field in it, which NEC-2 heads differently from the `GN 0` of the deck.
+fn environment(deck: &NecDeck, freq_hz: f64, surface_wave: bool) -> Environment {
     let gn = deck.cards.iter().rev().find_map(|c| match c {
         Card::Gn(g) => Some(g),
         _ => None,
@@ -511,7 +527,7 @@ fn environment(deck: &NecDeck, freq_hz: f64) -> Environment {
                 eps_r,
                 sigma: nec_solver::sommerfeld::conductivity_s_per_m(freq_hz, sigma),
                 complex: nec_solver::sommerfeld::complex_permittivity(freq_hz, eps_r, sigma),
-                sommerfeld: g.ground_type == 2,
+                sommerfeld: surface_wave || g.ground_type == 2,
             }
         }
     }
@@ -565,14 +581,15 @@ pub(crate) const DEVICE_SOLVE_NOTE: &str =
 pub(crate) fn render(
     text: &str,
     deck: &NecDeck,
-    points: &[(PointReport, f64, bool)],
+    points: &[SolvedPoint],
     run_time_s: f64,
 ) -> Result<String, String> {
     let (structure, segs) = structure(text, deck)?;
     let (before, after, en_from_end_of_file) = echoes(deck);
     let loads = load_rows(deck, &segs);
     let mut blocks = Vec::new();
-    for (report, elapsed, _) in points {
+    for point in points {
+        let report = &point.report;
         let lambda = nec_solver::constants::C0 / report.frequency_hz;
         let feeds = report
             .rows
@@ -613,10 +630,10 @@ pub(crate) fn render(
         blocks.push(Point {
             report,
             loads: &loads,
-            environment: environment(deck, report.frequency_hz),
+            environment: environment(deck, report.frequency_hz, point.surface_wave),
             // fnec does not time the fill and the factorization apart: the point's
             // whole solve is printed as FILL.
-            fill_s: *elapsed,
+            fill_s: point.elapsed_s,
             factor_s: 0.0,
             feeds,
             currents,
@@ -627,14 +644,14 @@ pub(crate) fn render(
     // Every point of a run solves in one basis, or in a solver that has none (the MPIE).
     let basis = points
         .iter()
-        .find_map(|(r, _, _)| r.hallen_basis)
+        .find_map(|p| p.report.hallen_basis)
         .map(|b| format!(" ({} BASIS)", b.to_uppercase()))
         .unwrap_or_default();
     let mut notes = vec![format!(
         "SOLVED BY FNEC {} (NOT NEC-2): HALLEN/MPIE FORMULATION{basis}, NEC-2D OUTPUT LAYOUT",
         crate::VERSION
     )];
-    if points.iter().any(|(_, _, on_device)| *on_device) {
+    if points.iter().any(|p| p.on_device) {
         notes.push(DEVICE_SOLVE_NOTE.to_string());
     }
     Ok(nec_report::nec2d::render(&Run {
@@ -674,7 +691,7 @@ mod tests {
                 sigma,
                 sommerfeld,
                 ..
-            } = environment(&deck, 29.9e6)
+            } = environment(&deck, 29.9e6, false)
             else {
                 panic!("GN {ground_type} is a finite ground");
             };

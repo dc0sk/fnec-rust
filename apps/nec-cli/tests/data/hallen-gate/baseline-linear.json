@@ -1,7 +1,7 @@
 {
-  "captured_utc": "2026-12-27T15:23:45Z",
-  "commit": "0da60b055b8b253f740899311d39c14b65ffdb28",
-  "fnec_version": "fnec 0.27.0 (0da60b055b8b)",
+  "captured_utc": "2026-12-27T22:47:28Z",
+  "commit": "a2a9eea614d744b3aaad3b761d099d42438c0dd9",
+  "fnec_version": "fnec 0.27.1 (a2a9eea614d7)",
   "rows": {
     "DA-d.U.n15": {
       "route": "plain",
@@ -1154,12 +1154,12 @@
       "scope": "in",
       "stderr": [
         "diag",
-        "info: --ground-solver sommerfeld: Z includes the",
+        "info: --ground-solver sommerfeld: the surface wa",
         "xq"
       ],
       "value": [
-        90.3242179728632,
-        61.07566543642031
+        90.32562501596183,
+        61.07631886242497
       ]
     },
     "F14.U.n31": {
@@ -1179,12 +1179,12 @@
       "scope": "in",
       "stderr": [
         "diag",
-        "info: --ground-solver sommerfeld: Z includes the",
+        "info: --ground-solver sommerfeld: the surface wa",
         "xq"
       ],
       "value": [
-        90.67164637999728,
-        61.18200727585751
+        90.67317590548488,
+        61.18273191044022
       ]
     },
     "F15L.T27.s15": {

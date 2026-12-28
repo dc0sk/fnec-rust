@@ -72,8 +72,8 @@ fn a_yagis_back_gain_is_right_on_a_common_mesh() {
 
 /// The horizontal dipole a quarter wave over ground of the comparison with the converged
 /// values (`hallen-gate`, F13 and F14), at 31 segments: 1.3 and under 2 of the limit's own
-/// uncertainties off, where 3.0 and 3.3 were left. Over real ground with the Sommerfeld
-/// correction: the default ground model is itself 1.6 Ω from the limit there.
+/// uncertainties off, where 3.0 and 3.3 were left. Over real ground with the surface
+/// wave in the solve: the default ground model is itself 1.6 Ω from the limit there.
 #[test]
 fn a_dipole_over_ground_is_near_its_limit_at_31_segments() {
     for (ground, args, limit, unit, most) in [

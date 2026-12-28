@@ -123,12 +123,14 @@ fn emit_sweep_points(
     )],
     output_format: OutputFormat,
     sweep_rows: &mut Vec<SweepPointSummary>,
-    nec2d_points: &mut Vec<(nec_report::PointReport, f64, bool)>,
+    nec2d_points: &mut Vec<nec2d_out::SolvedPoint>,
     enable_benchmarking: bool,
     bench_format: BenchFormat,
     bench_target: &str,
     bench_deck: &str,
     bench_solver: &str,
+    // Whether the MPIE solved the run: it has the surface wave in every solve.
+    mpie: bool,
     // The run's schedule, `run_exec` (FND-478): one value for every record.
     run_exec: &str,
 ) -> Vec<usize> {
@@ -172,11 +174,12 @@ fn emit_sweep_points(
             // on, and a clone beside the original doubled it (FND-332).
             match std::mem::replace(&mut solved_point.report, PointOutput::Text(String::new())) {
                 PointOutput::Tables(point) => {
-                    nec2d_points.push((
-                        *point,
-                        elapsed_ms as f64 / 1000.0,
-                        solved_point.ran_on_gpu,
-                    ));
+                    nec2d_points.push(nec2d_out::SolvedPoint {
+                        report: *point,
+                        elapsed_s: elapsed_ms as f64 / 1000.0,
+                        on_device: solved_point.ran_on_gpu,
+                        surface_wave: mpie || solved_point.sommerfeld_outcome.in_the_solve(),
+                    });
                 }
                 PointOutput::Text(_) => {
                     eprintln!("error: --output-format nec2d: a remote point carries no tables");
@@ -657,6 +660,7 @@ fn main() -> ExitCode {
             hosts: hosts_path.is_some(),
             solver_mode,
             ground_solver,
+            hallen_basis,
         };
         if let Err(e) = nec2d_out::check_admissible(deck, &options) {
             eprintln!("error: {e}");
@@ -1250,7 +1254,7 @@ fn main() -> ExitCode {
     let bench_deck = path.display().to_string();
     let bench_solver = solver_mode.as_str().to_string();
     let mut sweep_rows: Vec<SweepPointSummary> = Vec::new();
-    let mut nec2d_points: Vec<(nec_report::PointReport, f64, bool)> = Vec::new();
+    let mut nec2d_points: Vec<nec2d_out::SolvedPoint> = Vec::new();
     let mut failed: Vec<usize> = Vec::new();
     // What the run-level lines read, kept after each batch's tables are dropped.
     let mut kept: Vec<(
@@ -1286,6 +1290,13 @@ fn main() -> ExitCode {
                 .filter_map(|(_, r, _)| r.as_ref().ok().map(|p| p.sommerfeld_outcome)),
         ) {
             eprintln!("{info}");
+        }
+        for w in solve_session::surface_wave_limits_for_run(
+            solved
+                .iter()
+                .filter_map(|(_, r, _)| r.as_ref().ok().map(|p| p.sommerfeld_outcome)),
+        ) {
+            eprintln!("warning: {w}");
         }
         if let Some(w) = solve_session::uncertain_corrections_for_run(
             solved
@@ -1349,6 +1360,7 @@ fn main() -> ExitCode {
                 &bench_target,
                 &bench_deck,
                 &bench_solver,
+                matches!(solver_mode, SolverMode::Mpie),
                 run_exec_label(execution_mode, gpu_lane),
             ));
             kept.extend(batch);
@@ -2070,7 +2082,7 @@ fn run_distributed_solve(
     let bench_deck = path.display().to_string();
     let bench_solver = solver_mode.as_str().to_string();
     let mut sweep_rows: Vec<SweepPointSummary> = Vec::new();
-    let mut nec2d_points: Vec<(nec_report::PointReport, f64, bool)> = Vec::new();
+    let mut nec2d_points: Vec<nec2d_out::SolvedPoint> = Vec::new();
 
     // ONE copy of this loop, not two. It was 57 lines duplicated byte for byte
     // between the local and distributed sweep paths (verified: identical md5),
@@ -2089,6 +2101,8 @@ fn run_distributed_solve(
         &bench_solver,
         // No lane on the controller: a `--hosts` record is never `hybrid`, so
         // its `ssh-` keys are never merged with a local hybrid run's (FND-478).
+        // `--output-format nec2d`, the reader of this, refuses `--hosts`.
+        false,
         run_exec_label(execution_mode, false),
     );
 

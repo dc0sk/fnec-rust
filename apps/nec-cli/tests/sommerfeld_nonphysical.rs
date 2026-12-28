@@ -44,10 +44,23 @@ fn half_lambda_end_fed(n: u32) -> String {
     wire(5.0135, 0.3, n, 0, 1, "1 0 0 29.9 0", "")
 }
 
+/// `args`, in the pulse basis unless they name a basis or a solver: the correction after
+/// the solve is that basis's. The default basis has the surface wave in the solve
+/// (FND-526, `surface_wave_cli.rs`).
+fn in_pulse<'a>(args: &[&'a str]) -> Vec<&'a str> {
+    let named = args.contains(&"--hallen-basis") || args.contains(&"--solver");
+    let basis: &[&str] = if named {
+        &[]
+    } else {
+        &["--hallen-basis", "pulse"]
+    };
+    [args, basis].concat()
+}
+
 fn fnec(name: &str, args: &[&str], deck: &str) -> Output {
     let path = common::TempDeck::new(name, deck);
     Command::new(env!("CARGO_BIN_EXE_fnec"))
-        .args(args)
+        .args(in_pulse(args))
         .arg(path.path())
         .output()
         .expect("run fnec")
@@ -114,20 +127,19 @@ fn a_correction_that_makes_the_resistance_negative_is_declined() {
     assert_eq!(w.len(), 1, "one warning for one point:\n{err}");
     let w = w[0];
     assert!(
-        w.contains("the feed carries 0.17× the peak current")
+        w.contains("the feed carries 0.16× the peak current")
             && w.contains(MPIE_REMEDY)
             && w.contains(CONVERGE_REMEDY)
             && w.contains("no better trusted")
             && !w.contains("antiresonance"),
         "{w}"
     );
-    // What the correction would have printed (−1952.6 + j2170.3 Ω in the linear
-    // basis; −2296.5 + j2224.2 in pulse) is in the warning, negative.
-    assert!(w.contains("impedance -1952."), "{w}");
+    // What the correction would have printed (−2296.5 + j2224.2 Ω) is in the warning, negative.
+    assert!(w.contains("impedance -2296."), "{w}");
     // One minus sign for R and X, the ASCII one the tables print: the rcm value
-    // here is 2784.3 − j3560.0.
+    // here is 2931.8 − j3592.6.
     assert!(
-        w.contains(" - j3560.") && !w.contains('\u{2212}'),
+        w.contains(" - j3592.") && !w.contains('\u{2212}'),
         "a negative X must read like a negative R: {w}"
     );
 }
@@ -351,9 +363,9 @@ fn converge_calls_a_row_with_mixed_ground_models_not_comparable() {
     assert!(
         meshes.len() == 2
             && meshes[0].contains("SEGMENTS 63")
-            && meshes[0].ends_with("GSOLVER sommerfeld-declined-nonphysical BASIS linear")
+            && meshes[0].ends_with("GSOLVER sommerfeld-declined-nonphysical BASIS pulse")
             && meshes[1].contains("SEGMENTS 189")
-            && meshes[1].ends_with("GSOLVER sommerfeld-applied-uncertain BASIS linear"),
+            && meshes[1].ends_with("GSOLVER sommerfeld-applied-uncertain BASIS pulse"),
         "{out}"
     );
     assert!(

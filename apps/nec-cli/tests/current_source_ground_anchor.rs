@@ -81,16 +81,22 @@ const NEC2C_NEAR_GROUND: (f64, f64) = (97.323, 44.149);
 /// first-order pulse-basis residual every Hallén result has at 51 segments.
 #[test]
 fn a_current_drive_over_ground_tracks_an_independent_kernel() {
+    for basis in ["pulse", "linear"] {
+        tracks_nec2c(basis);
+    }
+}
+
+fn tracks_nec2c(basis: &str) {
     let (r, x) = feedpoint_z_with(
         "dipole-ex4-gn2-near-ground-51seg.nec",
-        &["--ground-solver", "sommerfeld"],
+        &["--ground-solver", "sommerfeld", "--hallen-basis", basis],
     );
     let (r_ref, x_ref) = NEC2C_NEAR_GROUND;
     let rel_r = (r - r_ref).abs() / r_ref;
     let rel_x = (x - x_ref).abs() / x_ref;
     assert!(
         rel_r < 0.015 && (x - x_ref).abs() < 5.5,
-        "the current drive over ground must track nec2c: Hallen EX4 {r:.3} + j{x:.3}, \
+        "{basis}: the current drive over ground must track nec2c: Hallen EX4 {r:.3} + j{x:.3}, \
          nec2c {r_ref} + j{x_ref}, R {:.2}% / X {:.2}% apart. Before FND-118 R was \
          6.5% off; before FND-156 X was 69% off.",
         rel_r * 100.0,
