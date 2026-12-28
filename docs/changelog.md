@@ -66,9 +66,9 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   - `--output-format nec2d` takes the option, and heads its ground `SOMMERFELD SOLUTION`. So
     does `--solver mpie` over a finite ground now: it printed `REFLECTION COEFFICIENT
     APPROXIMATION` above results with the surface wave in them.
-  - Without the option nothing changes but the low-height warning, which now names it for bent
-    and joined wires too. `--hallen-basis pulse` and `--solver sinusoidal` keep the correction
-    as it was.
+  - The low-height warning of a run with `--ground-solver rcm` names the option for bent and
+    joined wires too. `--hallen-basis pulse` and `--solver sinusoidal` keep the correction as it
+    was.
 
 - **The default basis is nearer the truth on a coarse mesh** (FND-529, #855). At a wire's free end
   the current now falls as it does on a real tube, not in a straight line. Twenty dipoles in 21
