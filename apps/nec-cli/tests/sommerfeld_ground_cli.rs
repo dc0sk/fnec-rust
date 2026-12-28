@@ -4,7 +4,7 @@
 // PH9-CHK-006: `fnec --ground-solver sommerfeld` must correct the near-ground
 // feedpoint impedance of a low horizontal dipole to the surface-wave-inclusive
 // (nec2c GN2) value, flipping the radiation-resistance delta positive where the
-// default `--ground-solver rcm` gives the wrong-signed reflection-coefficient result.
+// `--ground-solver rcm` gives the wrong-signed reflection-coefficient result.
 //
 // nec2c reference (14.2 MHz, horizontal λ/2 dipole 0.025 λ over εr=13/σ=0.005),
 // ΔR = R(ground) − R(free space): GN2 (truth) = +9.0, GN0 (RCM) = −24.
@@ -55,7 +55,7 @@ fn ground_solver_sommerfeld_flips_low_dipole_delta_r_positive() {
     let dr_rcm = r_rcm - r_free;
     let dr_somm = r_somm - r_free;
 
-    // Default RCM undershoots: ΔR strongly negative.
+    // RCM undershoots: ΔR strongly negative.
     assert!(
         dr_rcm < -20.0,
         "rcm ΔR should be strongly negative; got {dr_rcm:.1} (free {r_free:.1}, rcm {r_rcm:.1})"

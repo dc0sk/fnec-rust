@@ -2522,7 +2522,8 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
             } else {
                 eprintln!(
                     "warning: resonance search did not converge in {} iterations \
-                     (|z_im - target| = {:.3} Ω)",
+                     (|z_im - target| = {:.3e} Ω): max_iter is too small, the tolerance too \
+                     fine, or the reactance jumps there",
                     result.iterations,
                     (result.final_z_im - cfg.target_reactance_ohm).abs()
                 );

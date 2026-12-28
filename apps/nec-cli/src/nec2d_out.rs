@@ -120,7 +120,7 @@ pub(crate) fn check_admissible(deck: &NecDeck, options: &RunOptions) -> Result<(
                 return Err(
                     "--output-format nec2d: the deck asks for a Sommerfeld ground (GN 2), which \
                      this run solves by its reflection coefficient. Leave out --ground-solver \
-                     rcm and --hallen-basis pulse, or use GN 0"
+                     rcm, --hallen-basis pulse and --solver, or use GN 0"
                         .to_string(),
                 )
             }
@@ -595,6 +595,20 @@ pub(crate) fn render(
     points: &[SolvedPoint],
     run_time_s: f64,
 ) -> Result<String, String> {
+    // NEC-2 solves `GN 2` as Sommerfeld's ground: a mesh too coarse for the surface wave
+    // was solved without it, and is refused as a run that asked for that is.
+    let gn = (deck.cards.iter().rev()).find_map(|c| match c {
+        Card::Gn(g) => Some(g.ground_type),
+        _ => None,
+    });
+    if gn == Some(2) && points.iter().any(|p| !p.surface_wave) {
+        return Err(
+            "--output-format nec2d: the deck asks for a Sommerfeld ground (GN 2), and a wire \
+             has segments more than 5 times as long as it is high above the ground, too long \
+             for it. Give the wire more segments, or use --solver mpie or GN 0"
+                .to_string(),
+        );
+    }
     let (structure, segs) = structure(text, deck)?;
     let (before, after, en_from_end_of_file) = echoes(deck);
     let loads = load_rows(deck, &segs);

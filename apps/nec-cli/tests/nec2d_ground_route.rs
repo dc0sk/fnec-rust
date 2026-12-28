@@ -129,6 +129,18 @@ fn nec2d_heads_the_ground_that_was_solved() {
         .replace("GW 1 21", "GW 1 3")
         .replace("EX 0 1 11", "EX 0 1 2");
     let kernel = &["--deck-bytes"][..];
+    // Over `GN 2` that solve is no answer, and is refused, as the kernel too.
+    for args in [&[][..], kernel] {
+        let args = [args, &["--output-format", "nec2d"]].concat();
+        let (stdout, stderr) = text(&fnec("coarse", &coarse, &args));
+        assert!(stdout.is_empty(), "{stdout}");
+        assert!(
+            stderr.contains("error: --output-format nec2d: the deck asks for a Sommerfeld ground"),
+            "{stderr}"
+        );
+        assert!(stderr.contains("more segments"), "{stderr}");
+    }
+    let coarse = coarse.replace("GN 2", "GN 0");
     let digit_0 = SOM_LOW.replace("GN 2", "GN 0");
     assert!(digit_0.contains("GN 0") && SOM_LOW.contains("GN 2"));
     // Of two `GN` cards the last is the ground.

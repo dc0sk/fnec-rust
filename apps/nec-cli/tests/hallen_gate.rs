@@ -171,7 +171,7 @@ const P9_CLASSES: [&str; 6] = [
 /// neither.
 fn no_reference(row: &Row) -> Option<&'static str> {
     (row.class == "ground-finite" && !row.args.iter().any(|a| a == "sommerfeld")).then_some(
-        "fnec's default finite ground is the reflection-coefficient model: pulse's ladder \
+        "the pulse basis's finite ground is the reflection-coefficient model: its ladder \
          n 15 to 1023 passes nec2c's GN 2 limit and leaves it (14.0, 4.8, 1.7, 3.7, 5.4, 6.5, \
          7.3 u), and is 2 u from its GN 0 limit at n 1023, still drifting",
     )

@@ -3,7 +3,7 @@
 
 //! The surface wave of a real ground inside the solve (FND-526).
 //!
-//! The default ground model images every piece with one reflection coefficient. What the
+//! The simpler ground model (`rcm`) images every piece with one reflection coefficient. What the
 //! ground reflects beyond that is a voltage across each piece, `−Σ_k D_mk·I_k`: a series load
 //! with a mutual part ([`GroundReaction`]). It enters the linear basis's system as a load does
 //! ([`crate::hallen_linear::LinearRoute::couple`]), so the current answers to it, and feeds,

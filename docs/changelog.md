@@ -39,7 +39,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
     centimetres up are the usual case.
   - `GN 0` is solved as `GN 2`, so it is not nec2c's `GN 0`: up to 19 % from it 1 m up. As 4nec2's
     kernel, fnec goes by the digit: `GN 0` as before, `GN 2`, which was refused, with the surface
-    wave. `--output-format nec2d` refuses `GN 2` with `--ground-solver rcm`.
+    wave. `--output-format nec2d` still refuses `GN 2` with `--ground-solver rcm`, and on a mesh too
+    coarse for the surface wave. fnec's `rcm` is not nec2c's `GN 0` either.
   - Decks close to the ground take up to 3.5 times as long.
   - The text report has a new line `GROUND_SOLVER` before `FNEC_BUILD` over a real ground, and so
     has `sweep --resonance`. JSON records and `converge` name the ground solver over every real

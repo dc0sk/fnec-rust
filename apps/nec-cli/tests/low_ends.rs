@@ -43,7 +43,8 @@ fn every_solver_names_an_end_just_above_the_ground_and_the_ways_out_work() {
             );
             // Raised by more than the radius: nearly the same antenna, and no line.
             let (raised, said) = run("fnd539_up.nec", 1.6e-3, tail, args);
-            // With the surface wave the end's height counts for more: 7.5 Ω of 718.
+            // With the surface wave the end's height counts for more: 6.4 to 8.1 Ω of 718 over
+            // three meshes. nec2c's values there still move with the mesh, toward about 5.
             let near = if args.is_empty() && tail.contains("GN 0") {
                 10.0
             } else {
