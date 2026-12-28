@@ -17,6 +17,7 @@ crates/nec_solver/src/farfield.rs  # no-solve: a pattern read from given current
 crates/nec_solver/src/hallen_basis.rs  # no-solve: the type; its tests compare labels
 crates/nec_solver/src/linear.rs  # no-solve: the linear solve itself; its tests see a mismatched matrix refused
 crates/nec_solver/src/matrix.rs  # no-solve: tags a matrix with its basis
+crates/nec_solver/src/surface_wave.rs  # product: the default ground goes with the basis
 crates/nec_solver/src/section_graph.rs  # no-solve: its test sees a linear-tagged matrix refused
 crates/nec_solver/src/validate.rs  # no-solve: its tests read the caveats of a deck and solve nothing
 bindings/fnec_py/src/lib.rs  # no-solve: passes the basis through; its tests ask for the pulse basis
