@@ -131,7 +131,13 @@ fn nec2d_heads_the_ground_that_was_solved() {
     let kernel = &["--deck-bytes"][..];
     let digit_0 = SOM_LOW.replace("GN 2", "GN 0");
     assert!(digit_0.contains("GN 0") && SOM_LOW.contains("GN 2"));
+    // Of two `GN` cards the last is the ground.
+    let two =
+        |deck: &str, first: &str| deck.replace("GN ", &format!("GN {first} 0 0 0 13 0.005\nGN "));
+    let (ends_2, ends_0) = (two(SOM_LOW, "0"), two(&digit_0, "2"));
     for (deck, args, sommerfeld) in [
+        (ends_2.as_str(), kernel, true),
+        (&ends_0, kernel, false),
         (SOM_LOW, &[][..], true),
         (&digit_0, &[][..], true),
         (SOM_LOW, &["--solver", "mpie"][..], true),

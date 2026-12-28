@@ -62,6 +62,9 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **`sweep --resonance` no longer says it converged where the reactance jumps** past the target
+  (FND-567, #867). It closed in on the jump and printed `CONVERGED true` with a reactance tens of
+  ohms off. It prints `false` now, and names the two ground models if the jump is between them.
 - **An outdated worker no longer fails most of a `--hosts` sweep** (FND-566). It refused at once
   what it does not know, and so took most points from the workers that could solve them: 1 of 12
   solved with one worker of each kind. It is now removed from the run with one warning that says

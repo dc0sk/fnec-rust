@@ -100,7 +100,8 @@ pub(crate) fn check_admissible(deck: &NecDeck, options: &RunOptions) -> Result<(
             "--output-format nec2d: {what}, which the NEC-2D output cannot print yet (PAR-011)"
         ))
     };
-    for card in &deck.cards {
+    let last_gn = (deck.cards.iter()).rposition(|c| matches!(c, Card::Gn(_)));
+    for (i, card) in deck.cards.iter().enumerate() {
         match card {
             Card::Ga(_) | Card::Gh(_) | Card::Gc(_) => {
                 return refuse("a wire arc, helix or taper (GA, GH, GC)".to_string())
@@ -114,8 +115,8 @@ pub(crate) fn check_admissible(deck: &NecDeck, options: &RunOptions) -> Result<(
             Card::Pt(_) => return refuse("a current print control (PT)".to_string()),
             Card::Nh(_) => return refuse("a near magnetic field (NH)".to_string()),
             // NEC-2 heads and solves `GN 2` as Sommerfeld's ground, so only a solve
-            // with the surface wave in it may print one.
-            Card::Gn(g) if g.ground_type == 2 && !wave => {
+            // with the surface wave in it may print one. The last `GN` is the ground.
+            Card::Gn(g) if g.ground_type == 2 && !wave && last_gn == Some(i) => {
                 return Err(
                     "--output-format nec2d: the deck asks for a Sommerfeld ground (GN 2), which \
                      this run solves by its reflection coefficient. Leave out --ground-solver \
