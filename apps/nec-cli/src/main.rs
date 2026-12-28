@@ -1895,11 +1895,22 @@ fn run_distributed_solve(
     let solver_config = WorkerSolverConfig {
         basis,
         exec,
-        // Asked for only where it is one: without it, `"none"`, which a worker older than
-        // FND-526 takes too.
-        ground_model: match sommerfeld_requested(solver_mode, ground_solver, &ground) {
-            Some(_) => "sommerfeld".to_string(),
-            None => "none".to_string(),
+        // Asked for only where this build solves with it: on a mesh it declines the answer is
+        // the reflection coefficient's, `"none"`, which a worker older than FND-526 gives too
+        // (FND-569). The segments alone decide, so one frequency speaks for the run.
+        ground_model: if distributed_ground(
+            solver_mode,
+            ground_solver,
+            nec_solver::validate::mpie_compatible_deck(deck),
+            segs,
+            &ground,
+            freqs_hz.first().copied().unwrap_or(0.0),
+        )
+        .in_the_solve()
+        {
+            "sommerfeld".to_string()
+        } else {
+            "none".to_string()
         },
     };
 
@@ -1975,9 +1986,10 @@ fn run_distributed_solve(
                     Err(m) => break 'point Err(remote_failure(m, freq_hz)),
                 };
                 // The pool has refused a ground other than the one asked for; that the
-                // worker sees the ground this build sees, and takes or declines it alike, is
-                // judged here, as every caveat and the record speak of this build's. A worker
-                // older than the field says nothing, and is never asked for the wave.
+                // worker sees the ground this build sees is judged here, as every caveat and
+                // the record speak of this build's. On a mesh this build declines the worker
+                // was not asked for the wave (FND-569). A worker older than the field says
+                // nothing, and is never asked for the wave.
                 let outcome = distributed_ground(
                     solver_mode,
                     ground_solver,
@@ -1987,8 +1999,14 @@ fn run_distributed_solve(
                     freq_hz,
                 );
                 let solved_ground = solve_session::ground_label(solver_mode, &ground, outcome);
-                let here = solved_ground.unwrap_or("none");
-                let silent = ground_solved.is_empty() && outcome.gsolver_label().is_none();
+                let asked = if outcome.in_the_solve() {
+                    outcome
+                } else {
+                    solve_session::SommerfeldOutcome::NotRequested
+                };
+                let here =
+                    solve_session::ground_label(solver_mode, &ground, asked).unwrap_or("none");
+                let silent = ground_solved.is_empty() && !outcome.in_the_solve();
                 if ground_solved != here && !silent {
                     break 'point Err(remote_failure(
                         format!(

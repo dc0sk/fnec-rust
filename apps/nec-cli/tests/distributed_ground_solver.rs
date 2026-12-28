@@ -174,6 +174,21 @@ fn hosts_solve_with_the_surface_wave_as_the_local_run_does() {
     assert!(coarse.3.contains("run it without `--hosts`"));
     assert!(!coarse.3.contains("re-run with `--solver mpie`"));
     assert!(!coarse.3.contains("re-run with `--ground-solver"));
+    // The local run's number; and as no worker is asked for the wave there, one from before
+    // solves it too, and the record still says that it was declined (FND-569).
+    let local = json(&sweep, None, &[]);
+    assert!(same(coarse.0, local.0) && same(coarse.1, local.1));
+    assert_eq!(coarse.2, local.2);
+    let point = deck(5, 0.1, soil);
+    let old = json(&point, Some("old.toml"), &[]);
+    assert_eq!((old.0, old.1), (60.0, -7.0));
+    assert_eq!(old.2.as_deref(), Some("sommerfeld-declined-resolution"));
+    assert_eq!(old.3.matches(said).count(), 1, "{}", old.3);
+    assert!(!old.3.contains("removing from pool"), "{}", old.3);
+    // One that sees no ground there is still refused.
+    let (status, _, err) = run(&point, Some("other.toml"), &[]);
+    assert_eq!(status, Some(1));
+    assert!(err.contains("where this fnec has 'rcm'"), "{err}");
 
     // What nothing confirms is said as locally: a wire six radii up.
     let thick = low
