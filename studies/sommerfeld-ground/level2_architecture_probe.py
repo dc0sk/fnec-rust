@@ -4,6 +4,11 @@
 #
 # PH9-CHK-006 Level 2 ARCHITECTURE PROBE (negative result — records what does NOT work).
 #
+# [2026-12-27, FND-526: route (2)'s negative result is WITHDRAWN. The current printed below is
+# that of sgn = +1, the wrong sign, and the end rows carry FND-156. With 1.5·I0 − 0.5·I1 = 0 at
+# each end and sgn = −1 this script reads 66.44 + j45.11. fnec solves by that route now:
+# crates/nec_solver/src/surface_wave.rs.]
+#
 # Question: can the Sommerfeld surface wave enter fnec's Hallen SOLVE (to correct
 # currents/patterns, not just feedpoint Z), cheaply, by reusing the validated Level-1
 # E-field reflected dyadic? Two routes tested on a low horizontal dipole (0.05 lambda,

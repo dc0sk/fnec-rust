@@ -30,6 +30,7 @@ mod ring;
 pub mod section_graph;
 pub mod sommerfeld;
 pub mod stamps;
+pub mod surface_wave;
 pub mod taper;
 mod tip_current;
 pub mod tl;
@@ -82,8 +83,8 @@ pub use hallen_session::{
     deck_has_current_source, deck_has_plane_wave, gpu_resident_class, gpu_resident_decline,
     hallen_leaves_a_bend_unmodelled, hallen_route, merged_grouping, path_end_rows,
     plan_hallen_planewave, solve_hallen_planewave_planned, solve_hallen_planewave_routed,
-    solve_hallen_routed, HallenDrive, HallenRoute, HallenRouted, HallenSessionError, PlaneWavePlan,
-    ResidualInputs, ResidualRow, JUNCTION_TOL_M,
+    solve_hallen_routed, solve_hallen_with_surface_wave, HallenDrive, HallenRoute, HallenRouted,
+    HallenSessionError, PlaneWavePlan, ResidualInputs, ResidualRow, JUNCTION_TOL_M,
 };
 pub use linear::{
     free_end_row, hallen_constraint_rows, hallen_homogeneous, hallen_homogeneous_paths,

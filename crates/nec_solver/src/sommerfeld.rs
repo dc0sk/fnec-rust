@@ -706,15 +706,7 @@ fn reaction_correction(
     if z_lo.is_nan() || z_lo <= 0.0 || !z_hi.is_finite() {
         return Ok(None);
     }
-    let table = ReflectedRemainder::new(freq_hz, eps_r, sigma, 2.0 * z_lo, 2.0 * z_hi, rho_max);
-    let image_factor = ground_image_factor(freq_hz, eps_r, sigma);
-    let weight = image_factor - scalar_gamma(freq_hz, eps_r, sigma);
-    let k0 = 2.0 * std::f64::consts::PI * freq_hz / C0;
-    let image_dir = crate::farfield::pec_image_direction(axis);
-    // The kernels of this module carry the impedance's sign, `+jωμ0[…]` (see
-    // `eproj_freespace` in the tests), which is the *negative* of the radiated field
-    // `hertzian_element_field` returns: the reaction `⟨I, E⟩` enters `Z` with a minus.
-    let unit_moment = Complex64::new(-ETA0 / (4.0 * std::f64::consts::PI), 0.0);
+    let difference = GroundDifference::new(freq_hz, eps_r, sigma, [z_lo, z_hi], rho_max);
 
     let mut acc = Complex64::new(0.0, 0.0);
     for m in 0..n {
@@ -722,15 +714,7 @@ fn reaction_correction(
             let dx = midpoints[m][0] - midpoints[k][0];
             let dy = midpoints[m][1] - midpoints[k][1];
             let d = midpoints[m][2] + midpoints[k][2];
-            // The image of segment `k` sits at `(x_k, y_k, −z_k)`: the observer's
-            // displacement from it is `(dx, dy, z_m + z_k)`.
-            let image =
-                crate::farfield::hertzian_element_field(image_dir, [dx, dy, d], k0, unit_moment)
-                    .map_or(Complex64::new(0.0, 0.0), |e| {
-                        e[0] * axis[0] + e[1] * axis[1] + e[2] * axis[2]
-                    });
-            let kernel = weight * image + table.kernel(axis, axis, dx, dy, d);
-            acc += kernel * moments[m] * moments[k];
+            acc += difference.kernel(axis, axis, dx, dy, d) * moments[m] * moments[k];
         }
     }
     // FND-416: past the range of f64 the spectral table overflows (`R_TM`'s
@@ -744,6 +728,60 @@ fn reaction_correction(
         });
     }
     Ok(Some(dz))
+}
+
+/// The reflected field of the ground less what the scalar-Γ image of the default ground
+/// model has of it, `(K − Γ)·E_image + remainder` ([`reaction_correction`]): what a solve
+/// over that model still lacks.
+pub(crate) struct GroundDifference {
+    table: ReflectedRemainder,
+    weight: Complex64,
+    k0: f64,
+}
+
+impl GroundDifference {
+    /// For points between the two `heights` (above zero) and at most `rho_max` apart on
+    /// the level.
+    pub(crate) fn new(
+        freq_hz: f64,
+        eps_r: f64,
+        sigma: f64,
+        heights: [f64; 2],
+        rho_max: f64,
+    ) -> Self {
+        let [lo, hi] = heights.map(|z| 2.0 * z);
+        Self {
+            table: ReflectedRemainder::new(freq_hz, eps_r, sigma, lo, hi, rho_max),
+            weight: ground_image_factor(freq_hz, eps_r, sigma)
+                - scalar_gamma(freq_hz, eps_r, sigma),
+            k0: 2.0 * std::f64::consts::PI * freq_hz / C0,
+        }
+    }
+
+    /// The field along `obs_dir` of a unit moment along `src_dir`, in the impedance's sign,
+    /// at the level offset `(dx, dy)` and the height sum `d`.
+    pub(crate) fn kernel(
+        &self,
+        src_dir: [f64; 3],
+        obs_dir: [f64; 3],
+        dx: f64,
+        dy: f64,
+        d: f64,
+    ) -> Complex64 {
+        // The kernels of this module carry the impedance's sign, `+jωμ0[…]` (see
+        // `eproj_freespace` in the tests), which is the *negative* of the radiated field
+        // `hertzian_element_field` returns: the reaction `⟨I, E⟩` enters `Z` with a minus.
+        let unit_moment = Complex64::new(-ETA0 / (4.0 * std::f64::consts::PI), 0.0);
+        let image_dir = crate::farfield::pec_image_direction(src_dir);
+        // The image of the source sits at `(x, y, −z)`: the observer's displacement from
+        // it is `(dx, dy, d)`.
+        let image =
+            crate::farfield::hertzian_element_field(image_dir, [dx, dy, d], self.k0, unit_moment)
+                .map_or(Complex64::new(0.0, 0.0), |e| {
+                    e[0] * obs_dir[0] + e[1] * obs_dir[1] + e[2] * obs_dir[2]
+                });
+        self.weight * image + self.table.kernel(src_dir, obs_dir, dx, dy, d)
+    }
 }
 
 /// `√z` on the sheet `Im ≤ 0` (the upgoing/decaying wave `e^{-j kz z}` decays for

@@ -1200,6 +1200,44 @@ impl<'a> LinearRoute<'a> {
         }
     }
 
+    /// Puts the voltages of `reaction` across the pieces, in the midpoint rows, which are
+    /// `z`'s ([`Self::matrix`]), and in the route's own. Before [`Self::factor`], as the loads.
+    pub(crate) fn couple(
+        &mut self,
+        z: &mut ZMatrix,
+        reaction: &crate::surface_wave::GroundReaction,
+    ) {
+        use rayon::prelude::*;
+        let one = Complex64::new(1.0, 0.0);
+        let (midpoints, k) = match self {
+            Self::Path(p) => (&p.midpoints, p.k),
+            Self::Graph(g) => g.sites(),
+        };
+        let n = midpoints.len();
+        let rows: Vec<Vec<Complex64>> = midpoints
+            .par_iter()
+            .map(|at| {
+                let mut row = vec![Complex64::new(0.0, 0.0); n];
+                reaction.add_to(&mut row, |m| gap_at(midpoints, at, m, one, k));
+                row
+            })
+            .collect();
+        for (i, row) in rows.iter().enumerate() {
+            for (j, &v) in row.iter().enumerate() {
+                z.add_to_entry(i, j, v);
+            }
+        }
+        match self {
+            Self::Path(p) => {
+                let midpoints = &p.midpoints;
+                for (tip, row) in &mut p.tips {
+                    reaction.add_to(row, |m| gap_at(midpoints, tip, m, one, k));
+                }
+            }
+            Self::Graph(g) => g.couple(reaction),
+        }
+    }
+
     /// The matrix of the route, unloaded: `n × n`, row and column `i` at piece `i`'s
     /// midpoint, tagged [`crate::HallenBasis::Linear`]. A graph's system has more columns,
     /// which it keeps ([`GraphLinear`]).

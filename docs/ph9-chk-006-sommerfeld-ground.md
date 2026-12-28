@@ -345,6 +345,16 @@ Hallén solve to correct the currents on a low horizontal dipole (0.05 λ, nec2c
   shape** and is **not rigorous** — it mixes an E-field correction into the A-domain
   Hallén operator. It does not beat Level 1's reaction correction on Z.
 
+> **Withdrawn 2026-12-27 (FND-526): the direct matrix was right, the probe was not.** It
+> printed the current of the wrong sign of the coupling (`Ikeep` is `sgn = +1`), and its end
+> rows put the current's zero at the last midpoints, the defect of FND-156. With the ends put
+> right and the other sign the same script reads 66.4 + j45.1 Ω for nec2c's 67.3 + j52.6. Nor
+> is it a mixture of domains: Hallén's right-hand side takes any field along the wire, as
+> `∫ E(s') sin k|s − s'| ds'`, and the ground's is one. In fnec's linear basis
+> (`crates/nec_solver/src/surface_wave.rs`) the λ/2 dipole at 0.05 λ in 21 segments reads
+> 67.7 + j53.5 Ω, its current within 1.1 % of nec2c's (2.5 % in the end segment). The Born
+> iteration does diverge, as recorded.
+
 So a correct Level 2 needs a *rigorous* formulation, not a perturbative patch on the
 Hallén hybrid: either **(a)** a full EFIE MoM with the Sommerfeld reflected **dyadic**
 in the impedance matrix (a parallel solver path — large), or **(b)** the reflected
