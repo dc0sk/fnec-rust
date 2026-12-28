@@ -278,21 +278,22 @@ fn converge_and_match_carry_the_decline() {
         "no MESH rows:\n{}",
         stdout(&plain)
     );
-    // Under the flag each MESH line names the model it priced (FND-481).
-    let tag = " GSOLVER sommerfeld-declined-resolution";
-    let somm_rows: Vec<String> = mesh_rows(&somm)
-        .iter()
-        .map(|l| {
-            // The tag sits before the line's last field, ` BASIS pulse` (FND-504).
-            l.strip_suffix(" BASIS pulse")
-                .and_then(|l| l.strip_suffix(tag))
-                .map(|l| format!("{l} BASIS pulse"))
-                .unwrap_or_else(|| panic!("no `{tag} BASIS pulse`: {l}"))
-        })
-        .collect();
+    // Each MESH line names the model it priced (FND-481); the numbers are the same.
+    let untagged = |o: &Output, tag: &str| -> Vec<String> {
+        mesh_rows(o)
+            .iter()
+            .map(|l| {
+                // The tag sits before the line's last field, ` BASIS pulse` (FND-504).
+                l.strip_suffix(" BASIS pulse")
+                    .and_then(|l| l.strip_suffix(tag))
+                    .map(|l| format!("{l} BASIS pulse"))
+                    .unwrap_or_else(|| panic!("no `{tag} BASIS pulse`: {l}"))
+            })
+            .collect()
+    };
     assert_eq!(
-        somm_rows,
-        mesh_rows(&plain),
+        untagged(&somm, " GSOLVER sommerfeld-declined-resolution"),
+        untagged(&plain, " GSOLVER rcm"),
         "converge applied a declined correction"
     );
     let declines: Vec<&str> = err
