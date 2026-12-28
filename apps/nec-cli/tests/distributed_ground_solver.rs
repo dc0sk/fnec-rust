@@ -24,10 +24,11 @@ const FAKE_SSH: &str = "#!/bin/sh\n\
 /// A worker of v0.27.1, by its refusal of any ground model but `"none"`, verbatim.
 const OLD_WORKER: &str = r#"#!/bin/sh
 while read -r line; do
+  id=${line#*'"task_id":"'}; id=${id%%'"'*}
   case "$line" in
     *shutdown*) exit 0;;
-    *'"ground_model":"none"'*) echo '{"status":"ok","task_id":"na-0","frequency_hz":29900000.0,"impedance":{"re_ohm":60.0,"im_ohm":-7.0},"vswr_50":1.3,"feedpoint_current_mag":0.01,"feedpoint_current_phase_deg":1.0,"mesh":"MESH","hallen_basis":"linear"}';;
-    *) echo '{"status":"error","task_id":"na-0","frequency_hz":29900000.0,"error_code":"unsupported_config","error_message":"solver_config.ground_model = '"'"'sommerfeld'"'"' is not honoured: the worker takes the ground model from the deck'"'"'s GN card, not from the task. Send '"'"'none'"'"' and put the ground in the deck"}';;
+    *'"ground_model":"none"'*) echo '{"status":"ok","task_id":"'"$id"'","frequency_hz":29900000.0,"impedance":{"re_ohm":60.0,"im_ohm":-7.0},"vswr_50":1.3,"feedpoint_current_mag":0.01,"feedpoint_current_phase_deg":1.0,"mesh":"MESH","hallen_basis":"linear"}';;
+    *) echo '{"status":"error","task_id":"'"$id"'","frequency_hz":29900000.0,"error_code":"unsupported_config","error_message":"solver_config.ground_model = '"'"'sommerfeld'"'"' is not honoured: the worker takes the ground model from the deck'"'"'s GN card, not from the task. Send '"'"'none'"'"' and put the ground in the deck"}';;
   esac
 done
 "#;
@@ -207,6 +208,24 @@ fn hosts_solve_with_the_surface_wave_as_the_local_run_does() {
         err.contains("--ground-solver rcm to keep using it"),
         "{err}"
     );
+
+    // Beside one that solves it, the old one is removed and no point is lost; alone, it is
+    // warned of once, and each point says that none is left.
+    let one = |h: &str| std::fs::read_to_string(dir.join(h)).expect("hosts");
+    let both = one("old.toml").replace("\"w\"", "\"o\"") + &one("hosts.toml");
+    std::fs::write(dir.join("both.toml"), both).expect("write hosts");
+    let sweep = deck(151, 0.5, soil).replace("FR 0 1 0 0 29.9 0", "FR 0 12 0 0 28 0.1");
+    let removed = "warning: worker 'ssh:o' is another version of fnec, removing from pool: ";
+    let (status, out, err) = run(&sweep, Some("both.toml"), &wave);
+    assert_eq!(status, Some(0), "{err}");
+    assert_eq!(out.lines().filter(|l| l.starts_with("Z ")).count(), 12);
+    assert_eq!(err.matches(removed).count(), 1, "{err}");
+    let (status, _, err) = run(&sweep, Some("old.toml"), &wave);
+    assert_eq!(status, Some(1));
+    let removed = removed.replace("ssh:o", "ssh:w");
+    assert_eq!(err.matches(&removed).count(), 1, "{err}");
+    let none = "error: no worker left; of another version, see the warning: ssh:w";
+    assert_eq!(err.matches(none).count(), 12, "{err}");
 
     // One that sees the deck otherwise than this build does: the record would be untrue.
     for (hosts, more, here) in [

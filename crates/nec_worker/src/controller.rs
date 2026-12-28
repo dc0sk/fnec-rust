@@ -62,12 +62,21 @@ pub enum DispatchError {
     /// one, made by reading to the line that names the task (FND-326) — only a
     /// line naming this task, or `"unknown"`, can be its unusable answer.
     Task(String),
+    /// The worker is another version and answers every task of this configuration so: on
+    /// another mesh, in another basis, over another ground, or by refusing the request
+    /// itself (FND-566).
+    ///
+    /// The task is not implicated, as after [`DispatchError::Unreachable`]. Kept in the pool,
+    /// such a worker refuses at once and so takes most of a sweep from the others.
+    AnotherVersion(String),
 }
 
 impl std::fmt::Display for DispatchError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Unreachable(m) | Self::Worker(m) | Self::Task(m) => write!(f, "{m}"),
+            Self::Unreachable(m) | Self::Worker(m) | Self::Task(m) | Self::AnotherVersion(m) => {
+                write!(f, "{m}")
+            }
         }
     }
 }

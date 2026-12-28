@@ -1077,14 +1077,15 @@ point's block ends with `HALLEN_BASIS <basis>`, the basis the worker answered in
 answering in another basis than the task asked for fails that task (FND-504).
 `--ground-solver sommerfeld` is solved by the workers as by a local run (FND-526), in the default
 basis; with `--hallen-basis pulse` it is refused before any host is dialled, and a worker of
-v0.27.1 or earlier refuses it as that task's error.
+v0.27.1 or earlier does not know it and is removed from the run.
 The default basis is decided by the workers, not by the controller: a deck the
 linear basis solves (separate conductors, junctions, loops and radius steps, in free space,
 standing on perfect ground, or over perfect or finite ground) is solved there,
 and any other is refused by each worker as that task's error, after the hosts are dialled
-(a worker of v0.26.0 or earlier refuses the default basis on every deck in its own words, and the
-controller adds `; the worker is older than this fnec: install the same version on it, or use
---hallen-basis pulse to keep using it`). With
+(a worker of v0.26.0 or earlier refuses the default basis on every deck). A worker that shows
+itself another version, by such a refusal or by an answer on another mesh, in another basis or
+over another ground, is removed with one warning that says what to do, and its points go to the
+others; with none left each remaining point fails and the run exits 1 (FND-566). With
 `--exec gpu` and no basis named the controller says once that the workers solve on their CPUs. Field reference and deployment steps:
 `docs/worker-deployment.md`.
 

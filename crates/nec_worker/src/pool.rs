@@ -9,7 +9,7 @@
 
 use crate::controller::LocalWorkerHandle;
 use crate::hosts::HostEntry;
-use crate::protocol::{TaskMessage, TaskResult};
+use crate::protocol::{ErrorCode, TaskMessage, TaskResult, WorkerSolverConfig};
 use crate::ssh_worker::SshWorkerHandle;
 use nec_solver::HallenBasis;
 
@@ -24,68 +24,15 @@ pub enum WorkerHandle {
 
 impl WorkerHandle {
     /// Dispatch a task to this worker and block for the result.
-    ///
-    /// A result on a mesh other than this build's — an fnec from before the
-    /// free-end refinement (FND-227), whose result carries no `mesh` — is that
-    /// task's failure, not an answer: a pool of mixed versions would otherwise
-    /// blend two discretisations of one deck into one sweep. The worker stays.
     fn dispatch(&mut self, task: &TaskMessage) -> Result<TaskResult, crate::DispatchError> {
         let result = match self {
             WorkerHandle::Local(h) => h.dispatch(task),
             WorkerHandle::Ssh(h) => h.dispatch(task),
         }?;
-        if let TaskResult::Ok { mesh, .. } = &result {
-            if mesh != crate::protocol::MESH {
-                return Err(crate::DispatchError::Task(format!(
-                    "it solved on a different mesh ({}) than this fnec ({}) — it is a \
-                     different version; install the same fnec on it",
-                    if mesh.is_empty() {
-                        "unrefined free ends"
-                    } else {
-                        mesh.as_str()
-                    },
-                    crate::protocol::MESH
-                )));
-            }
+        match another_version(&task.solver_config, &result) {
+            Some(why) => Err(crate::DispatchError::AnotherVersion(why)),
+            None => Ok(result),
         }
-        // The same for the Hallén basis (FND-504): a worker that ignored the
-        // task's basis string — or answered in another — fails the task. An old
-        // worker's reply has no field and reads `"pulse"`, which is what it
-        // solves; it refuses `"hallen-linear"` itself.
-        if let TaskResult::Ok { hallen_basis, .. } = &result {
-            if let Some(want) = HallenBasis::from_worker_basis(&task.solver_config.basis) {
-                if HallenBasis::from_flag(hallen_basis) != Some(want) {
-                    return Err(crate::DispatchError::Task(format!(
-                        "worker {} answered in the {hallen_basis} Hallén basis and {} was \
-                         asked for (FND-504)",
-                        self.label(),
-                        match want {
-                            HallenBasis::Pulse => "pulse",
-                            HallenBasis::Linear => "linear",
-                        }
-                    )));
-                }
-            }
-        }
-        // And for the ground (FND-526): the surface wave asked for and not solved, or the
-        // reverse. A worker built before the field sends none; it knows only the
-        // reflection coefficient, and refuses to be asked for anything else.
-        if let TaskResult::Ok { ground_solved, .. } = &result {
-            let asked = task.solver_config.ground_model.as_str();
-            let answers = match ground_solved.as_str() {
-                "none" => true,
-                "" | "rcm" => asked != "sommerfeld",
-                other => asked == "sommerfeld" && other.starts_with("sommerfeld-"),
-            };
-            if !answers {
-                return Err(crate::DispatchError::Task(format!(
-                    "worker {} solved the ground as '{ground_solved}' and '{asked}' was asked \
-                     for (FND-526)",
-                    self.label()
-                )));
-            }
-        }
-        Ok(result)
     }
 
     /// Gracefully shut down this worker.
@@ -109,6 +56,104 @@ impl WorkerHandle {
     }
 }
 
+/// What in `result` shows a worker of another version, which would answer every task with
+/// the configuration `asked` so, and what to do about it. `None` for an answer, and for the
+/// refusal of a deck.
+///
+/// A result on a mesh other than this build's — an fnec from before the free-end refinement
+/// (FND-227), whose result carries no `mesh` — is no answer: a pool of mixed versions would
+/// otherwise blend two discretisations of one deck into one sweep. The same for the Hallén
+/// basis (FND-504) and for the ground (FND-526).
+fn another_version(asked: &WorkerSolverConfig, result: &TaskResult) -> Option<String> {
+    let install = "install the same fnec on it";
+    let (mesh, hallen_basis, ground_solved) = match result {
+        TaskResult::Ok {
+            mesh,
+            hallen_basis,
+            ground_solved,
+            ..
+        } => (mesh, hallen_basis, ground_solved),
+        TaskResult::Error {
+            error_code: ErrorCode::UnsupportedConfig,
+            error_message,
+            ..
+        } => {
+            let keep = refused_request(asked, error_message)?;
+            return Some(format!("{error_message}; {install}{keep}"));
+        }
+        TaskResult::Error { .. } => return None,
+    };
+    if mesh != crate::protocol::MESH {
+        return Some(format!(
+            "it solved on a different mesh ({}) than this fnec ({}); {install}",
+            if mesh.is_empty() {
+                "unrefined free ends"
+            } else {
+                mesh.as_str()
+            },
+            crate::protocol::MESH
+        ));
+    }
+    // An old worker's reply has no field and reads `"pulse"`, which is what it solves.
+    if let Some(want) = HallenBasis::from_worker_basis(&asked.basis) {
+        if HallenBasis::from_flag(hallen_basis) != Some(want) {
+            return Some(format!(
+                "it answered in the {hallen_basis} Hallén basis and {} was asked for; {install}",
+                match want {
+                    HallenBasis::Pulse => "pulse",
+                    HallenBasis::Linear => "linear",
+                }
+            ));
+        }
+    }
+    // The surface wave asked for and not solved, or the reverse. A worker built before the
+    // field sends none: it knows only the reflection coefficient.
+    let ground = asked.ground_model.as_str();
+    let answers = match ground_solved.as_str() {
+        "none" => true,
+        "" | "rcm" => ground != "sommerfeld",
+        other => ground == "sommerfeld" && other.starts_with("sommerfeld-"),
+    };
+    (!answers).then(|| {
+        format!("it solved the ground as '{ground_solved}' and '{ground}' was asked for; {install}")
+    })
+}
+
+/// Whether `message` is a worker's refusal of the request `asked` itself, whatever the deck,
+/// and the option that keeps such a worker in use, if there is one.
+///
+/// By the sentences: a worker of v0.26.0 knows no linear basis and one of v0.27.1 no surface
+/// wave, and a code of their own is what neither can send. A refusal of the deck, or of a
+/// combination this version knows, begins otherwise.
+pub(crate) fn refused_request(asked: &WorkerSolverConfig, message: &str) -> Option<&'static str> {
+    let message = message
+        .strip_prefix("unsupported config: ")
+        .unwrap_or(message);
+    let WorkerSolverConfig {
+        basis,
+        ground_model,
+        ..
+    } = asked;
+    if message.starts_with(&format!("basis '{basis}' not supported in worker")) {
+        return Some(match HallenBasis::from_worker_basis(basis) {
+            Some(HallenBasis::Linear) => ", or use --hallen-basis pulse to keep using it",
+            _ => "",
+        });
+    }
+    let ground = format!("solver_config.ground_model = '{ground_model}' is not honoured");
+    message
+        .starts_with(&ground)
+        .then_some(if ground_model == "sommerfeld" {
+            ", or use --ground-solver rcm to keep using it"
+        } else {
+            ""
+        })
+}
+
+fn warn_of_another_version(label: &str, why: &str) {
+    eprintln!("warning: worker '{label}' is another version of fnec, removing from pool: {why}");
+}
+
 /// One dispatch outcome: the worker's result plus the label of the worker that
 /// served it, or the reason it could not be served.
 pub type DispatchOutcome = Result<(TaskResult, String), String>;
@@ -119,11 +164,15 @@ pub type DispatchOutcome = Result<(TaskResult, String), String>;
 /// or [`WorkerPool::new_ssh_skip_failures`] (the reachable SSH workers from a
 /// config file). A fail-fast `new_ssh` existed with no caller anywhere, its
 /// error path untested; it was removed (FND-073).
-/// Dispatch picks the next worker in sequence; if a worker fails the error
-/// is returned immediately (no automatic retry).
+/// Dispatch picks the next worker in sequence.
+///
+/// One solver configuration a pool: a worker of another version is removed at the first task
+/// it answers as such (FND-566), for the tasks of every later configuration too.
 pub struct WorkerPool {
     workers: Vec<WorkerHandle>,
     next_worker: usize,
+    /// Label and reason of the workers removed as another version.
+    other_versions: Vec<(String, String)>,
 }
 
 impl WorkerPool {
@@ -141,6 +190,7 @@ impl WorkerPool {
         Ok(Self {
             workers,
             next_worker: 0,
+            other_versions: Vec::new(),
         })
     }
 
@@ -164,6 +214,7 @@ impl WorkerPool {
         Self {
             workers,
             next_worker: 0,
+            other_versions: Vec::new(),
         }
     }
 
@@ -195,6 +246,11 @@ impl WorkerPool {
                 WorkerHandle::Ssh(_) => {}
             }
         }
+    }
+
+    /// The workers removed as another version, each with what showed it and what to do.
+    pub fn other_versions(&self) -> &[(String, String)] {
+        &self.other_versions
     }
 
     /// Returns the number of workers in the pool.
@@ -230,7 +286,7 @@ impl WorkerPool {
 
     fn dispatch_with_strikes(&mut self, task: &TaskMessage, mut strikes: u32) -> DispatchOutcome {
         if self.workers.is_empty() {
-            return Err("worker pool is empty — no workers available".to_string());
+            return Err(self.none_left("worker pool is empty — no workers available"));
         }
 
         // Try from next_worker until we find one that works or exhaust the pool.
@@ -259,6 +315,12 @@ impl WorkerPool {
                     self.next_worker = (idx + 1) % self.workers.len();
                     return Err(format!("worker '{label}' returned an unusable result: {e}"));
                 }
+                // Another version answers every task so. The task goes on to the next.
+                Err(crate::DispatchError::AnotherVersion(e)) => {
+                    warn_of_another_version(&label, &e);
+                    self.other_versions.push((label, e));
+                    self.workers.remove(idx).shutdown();
+                }
                 // Never received the task, so the task is not implicated: evict
                 // and keep looking, without spending a strike.
                 Err(crate::DispatchError::Unreachable(e)) => {
@@ -283,7 +345,21 @@ impl WorkerPool {
             }
         }
 
-        Err("all workers in pool failed".to_string())
+        Err(self.none_left("all workers in pool failed"))
+    }
+
+    /// Why no worker is left: the versions among them, whose warnings say what to do, or
+    /// `otherwise`.
+    fn none_left(&self, otherwise: &str) -> String {
+        if self.other_versions.is_empty() {
+            return otherwise.to_string();
+        }
+        let mut labels: Vec<&str> = self.other_versions.iter().map(|o| o.0.as_str()).collect();
+        labels.sort_unstable();
+        format!(
+            "no worker left; of another version, see the warning: {}",
+            labels.join(", ")
+        )
     }
 
     /// Dispatch a batch of tasks across all workers **concurrently**, returning
@@ -312,7 +388,7 @@ impl WorkerPool {
         }
         if self.workers.is_empty() {
             return (0..n)
-                .map(|_| Err("worker pool is empty — no workers available".to_string()))
+                .map(|_| Err(self.none_left("worker pool is empty — no workers available")))
                 .collect();
         }
 
@@ -322,11 +398,13 @@ impl WorkerPool {
         // `(task index, strikes already against it)`.
         let orphaned: Mutex<Vec<(usize, u32)>> = Mutex::new(Vec::new());
         let survivors: Mutex<Vec<WorkerHandle>> = Mutex::new(Vec::new());
+        let others: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
         let workers = std::mem::take(&mut self.workers);
         std::thread::scope(|scope| {
             for mut worker in workers {
-                let (cursor, slots, orphaned, survivors) = (&cursor, &slots, &orphaned, &survivors);
+                let (cursor, slots, orphaned) = (&cursor, &slots, &orphaned);
+                let (survivors, others) = (&survivors, &others);
                 scope.spawn(move || {
                     loop {
                         let i = cursor.fetch_add(1, Ordering::Relaxed);
@@ -349,6 +427,15 @@ impl WorkerPool {
                                 slots.lock().expect("slots lock")[i] = Some(Err(format!(
                                     "worker '{label}' returned an unusable result: {e}"
                                 )));
+                            }
+                            // Another version: it would refuse the next task as fast
+                            // and drain the queue (FND-566). No strike.
+                            Err(crate::DispatchError::AnotherVersion(e)) => {
+                                warn_of_another_version(&label, &e);
+                                others.lock().expect("others lock").push((label, e));
+                                orphaned.lock().expect("orphaned lock").push((i, 0));
+                                worker.shutdown();
+                                return;
                             }
                             // Never received it: this worker is gone but the
                             // task is not implicated, so it goes back in the
@@ -377,6 +464,8 @@ impl WorkerPool {
         });
 
         self.workers = survivors.into_inner().expect("survivors lock");
+        self.other_versions
+            .extend(others.into_inner().expect("others lock"));
         self.next_worker = 0;
         let mut slots = slots.into_inner().expect("slots lock");
 
@@ -434,6 +523,7 @@ mod tests {
         let mut pool = WorkerPool {
             workers: vec![],
             next_worker: 0,
+            other_versions: Vec::new(),
         };
         let task = TaskMessage {
             task_id: "t".into(),
@@ -449,11 +539,72 @@ mod tests {
         assert!(pool.dispatch(&task).is_err());
     }
 
+    /// FND-566: the sentences by which a shipped worker refuses a request, verbatim, and
+    /// this build's own; none of them by a deck's refusal or in another's words.
+    #[test]
+    fn a_refused_request_is_told_from_a_refused_deck() {
+        let asked = |basis: &str, ground: &str| WorkerSolverConfig {
+            basis: basis.to_string(),
+            ground_model: ground.to_string(),
+            exec: "cpu".to_string(),
+        };
+        let default = asked("hallen-linear", "sommerfeld");
+        let basis = "basis 'hallen-linear' not supported in worker; only 'hallen' is implemented";
+        let ground = "solver_config.ground_model = 'sommerfeld' is not honoured: the worker \
+                      takes the ground model from the deck's GN card, not from the task";
+        for (message, flag) in [
+            (basis, "--hallen-basis pulse"),
+            (ground, "--ground-solver rcm"),
+        ] {
+            for m in [
+                message.to_string(),
+                format!("unsupported config: {message}"),
+            ] {
+                let keep = refused_request(&default, &m).expect(message);
+                assert!(keep.contains(flag), "{keep}");
+            }
+            // Not what was asked for, or the sentence inside another.
+            assert_eq!(refused_request(&asked("hallen", "none"), message), None);
+            let within = format!("CM card says: {message}");
+            assert_eq!(refused_request(&default, &within), None);
+        }
+        let refusal = |config: &WorkerSolverConfig, deck: &str| {
+            let task = TaskMessage {
+                task_id: "t".into(),
+                deck_hash: "x".into(),
+                deck_b64: crate::encode_deck(deck),
+                solver_config: config.clone(),
+                frequency_hz: 14.0e6,
+            };
+            let line = serde_json::to_string(&task).expect("a task");
+            match crate::worker::process_task(&line) {
+                TaskResult::Error { error_message, .. } => error_message,
+                other => panic!("{other:?}"),
+            }
+        };
+        let deck = "CE\nGW 1 21 0 0 5 0 0 15 0.001\nGE 0\nGN 2 0 0 0 13 0.005\n\
+                    EX 0 1 11 0 1 0\nEN\n";
+        for unknown in [asked("later", "none"), asked("hallen", "later")] {
+            assert_eq!(
+                refused_request(&unknown, &refusal(&unknown, deck)),
+                Some("")
+            );
+        }
+        let pulse = asked("hallen", "sommerfeld");
+        assert_eq!(refused_request(&pulse, &refusal(&pulse, deck)), None);
+        let receives = deck.replace("EX 0 1 11 0 1 0", "EX 1 1 1 0 0 0 0");
+        assert_eq!(
+            refused_request(&default, &refusal(&default, &receives)),
+            None
+        );
+    }
+
     #[test]
     fn empty_pool_len() {
         let pool = WorkerPool {
             workers: vec![],
             next_worker: 0,
+            other_versions: Vec::new(),
         };
         assert!(pool.is_empty());
         assert_eq!(pool.len(), 0);
