@@ -406,7 +406,8 @@ impl SurfaceWaveLimits {
             format!(
                 "tag {tag} segment {segment} is {radii:.1} wire radii above the ground; below \
                  about {MIN_HEIGHT_TO_RADIUS} the result has no reliable reference and may be \
-                 off by 10 % (FND-526)"
+                 off by 10 %, and by more below 2 (16 % at 1.05, where the MPIE was \
+                 within 3 %) (FND-526)"
             )
         });
         let conductive = self.conductive.map(|ratio| {
