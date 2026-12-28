@@ -36,7 +36,8 @@ inside a `TempDir`, and was not judged worth it for a low finding; the list abov
 is what the tree used, plus the three primitives that did damage. Add a pattern
 the day a new spelling appears, with a self-test case.
 
-Scanned: every `.rs` file under `apps/nec-cli/tests/`. Exempt: `common/mod.rs`,
+Scanned: every `.rs` file under `apps/nec-cli/tests/`, and no other directory: the unit
+tests of `crates/nec_worker` are out of scope. Exempt: `common/mod.rs`,
 the owner, and the files listed in `scripts/scratch-paths-allowlist.txt` (42
 predated this gate; all but `temp_deck_contract.rs`, which tests the guards'
 primitives on known paths, moved onto `TempDeck` / `TempDir` / `TempAlias`,
