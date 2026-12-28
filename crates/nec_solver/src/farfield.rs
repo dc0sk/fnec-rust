@@ -1026,6 +1026,24 @@ impl PatternInput {
             None => gain_correction_db_from_integral(total, freq_hz, input_power),
         }
     }
+
+    /// The dB from the average of the gains to the average power gain that checks the solve.
+    ///
+    /// That average is what the pattern radiates over what goes in: short of the loads' share
+    /// it tells a bad mesh. Gains priced by the loads' loss average to `1 − loss/input` on any
+    /// mesh, so the average is put back on the pattern's integral.
+    pub fn average_gain_shift_db(&self, total: f64, freq_hz: f64, input_power: f64) -> f64 {
+        let by_loss = self
+            .loss_w
+            .and_then(|_| self.gain_correction_db(total, freq_hz, input_power));
+        match (
+            by_loss,
+            gain_correction_db_from_integral(total, freq_hz, input_power),
+        ) {
+            (Some(loss), Some(integral)) => integral - loss,
+            _ => 0.0,
+        }
+    }
 }
 
 /// Two elements a segment, each half with the current [`stretches`] gives at its middle.
@@ -1685,6 +1703,9 @@ mod tests {
         }
         let halves = of(Some(Linear));
         assert_eq!(halves.segs.len(), 2 * segs.len());
+        let pec = GroundModel::PerfectConductor;
+        let over_pec = PatternInput::of(&segs, &i_vec, 10.0e6, &pec, Some(Linear), &stamps);
+        assert_eq!(over_pec.loss_w, halves.loss_w);
         assert_eq!(
             halves.loss_w,
             Some(structure_loss_w(&i_vec, &stamps.diagonal))

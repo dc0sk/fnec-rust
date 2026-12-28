@@ -28,10 +28,16 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
     network (`TL`, `NT`) or over a finite ground it stays the integral, so on 5 segments a lossy
     antenna's gain can step by 0.1 dB between `GN 1` and a finite ground.
   - With a negative resistance the gain can now exceed the directivity, as it should: it was capped.
+  - `AVERAGE_POWER_GAIN` stays the pattern's integral over the input power, so it still tells a bad
+    mesh; on a lossy antenna in a coarse mesh it is no longer the mean of the printed gains.
   - Worse than before, where two errors used to cancel: the top gain of a long level wire over soil
     (three wavelengths, 10 m up: 0.15 dB too high for 0.10 at 10 segments a wavelength, 0.54 for
-    0.16 at 5), and lossy antennas whose loss the coarse solve misjudges (a thick half-wave dipole
-    with 100 Ω at its feed in 21 segments: 0.03 dB off for 0.01).
+    0.16 at 5); lossy antennas whose loss the coarse solve misjudges (a dipole of lossy wire a tenth
+    of a wavelength long in 5 segments: 0.18 dB too low for 0.14 too high); and meshes of 0.3
+    wavelengths a segment and more, which the coarse-mesh warning names (a wire of 1.5 wavelengths
+    in 5 segments: lobes 2.1 dB off for 0.25).
+  - A pattern costs up to twice as much, because twice the elements are summed: 0.68 s for 0.46 on
+    1201 segments and 16,380 directions, 4 s for 2 in a sweep of 51 points with full patterns.
   - `--hallen-basis pulse`, `--solver mpie` and `--solver sinusoidal` print what they did.
 - **Near fields over real ground have the field the ground reflects in them** (FND-562, #861):
   `NE` and `NH` over `GN 0` and `GN 2` printed the wires' own field alone, with a warning. On

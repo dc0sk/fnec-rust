@@ -2208,6 +2208,8 @@ struct PointPattern {
     /// The dB to add to every gain of a card that asks for power gain; `None`
     /// when there is no pattern or no input power to price it by.
     delta_db: Option<f64>,
+    /// What the average power gain takes beside it ([`PatternInput::average_gain_shift_db`]).
+    average_shift_db: f64,
 }
 
 /// The pattern rows of one point and its gain correction, from ONE power integral
@@ -2243,25 +2245,27 @@ fn point_pattern(
             rows: Vec::new(),
             on_device: false,
             delta_db: None,
-        });
-    }
-    if !gpu_pattern {
-        // The CPU route: the solver's one helper, the GUI's too.
-        let (results, delta_db) = nec_solver::radiation_pattern_and_gain_correction(
-            input,
-            freq_hz,
-            pattern_points,
-            ground,
-            input_power,
-        );
-        return Ok(PointPattern {
-            rows: results.iter().map(pattern_row).collect(),
-            on_device: false,
-            delta_db,
+            average_shift_db: 0.0,
         });
     }
     let (segs, i_vec) = (&input.segs[..], &input.currents[..]);
     let total = nec_solver::integrate_power(segs, i_vec, freq_hz, ground);
+    let delta_db = input.gain_correction_db(total, freq_hz, input_power);
+    let average_shift_db = input.average_gain_shift_db(total, freq_hz, input_power);
+    let on_cpu = |pts: &[FarFieldPoint]| -> Vec<PatternRow> {
+        nec_solver::compute_radiation_pattern_with_total(segs, i_vec, freq_hz, pts, ground, total)
+            .iter()
+            .map(pattern_row)
+            .collect()
+    };
+    if !gpu_pattern {
+        return Ok(PointPattern {
+            rows: on_cpu(pattern_points),
+            on_device: false,
+            delta_db,
+            average_shift_db,
+        });
+    }
     let k = nec_solver::farfield_wavenumber(freq_hz);
     // The device's pattern is f32; a few of its directions are recomputed in
     // f64 and compared before it is printed, and its absence says which way it
@@ -2272,19 +2276,13 @@ fn point_pattern(
         pattern_points,
         bound_db,
         || device(k, total),
-        |pts| {
-            nec_solver::compute_radiation_pattern_with_total(
-                segs, i_vec, freq_hz, pts, ground, total,
-            )
-            .iter()
-            .map(pattern_row)
-            .collect()
-        },
+        on_cpu,
     );
     Ok(PointPattern {
         rows,
         on_device,
-        delta_db: input.gain_correction_db(total, freq_hz, input_power),
+        delta_db,
+        average_shift_db,
     })
 }
 
@@ -2984,6 +2982,7 @@ pub(super) fn solve_frequency_point(
         rows: mut pattern_table,
         on_device: rp_on_device,
         delta_db: gain_delta_db,
+        average_shift_db,
     } = point_pattern(
         &pattern_input,
         freq_hz,
@@ -3119,6 +3118,9 @@ pub(super) fn solve_frequency_point(
                     rp.d_theta,
                     rp.d_phi,
                 );
+                if !rp.directive_gain {
+                    avg = avg.map(|a| a * 10f64.powf(average_shift_db / 10.0));
+                }
             }
             offset += n;
         }
@@ -4605,6 +4607,37 @@ mod point_pattern_tests {
     fn as_solved(segs: &[Segment], i_vec: &[Complex64]) -> PatternInput {
         let (free, none) = (GroundModel::FreeSpace, nec_solver::DeckStamps::default());
         PatternInput::of(segs, i_vec, FREQ, &free, None, &none)
+    }
+
+    /// FND-511: the device sums the elements the integral and the CPU's check rows are of,
+    /// two a segment in the linear basis.
+    #[test]
+    fn the_device_route_takes_the_linear_basiss_halves() {
+        let (segs, i_vec) = segs_and_currents();
+        let (free, none) = (GroundModel::FreeSpace, nec_solver::DeckStamps::default());
+        let linear = Some(nec_solver::HallenBasis::Linear);
+        let input = PatternInput::of(&segs, &i_vec, FREQ, &free, linear, &none);
+        assert_eq!(input.segs.len(), 2 * segs.len());
+        let pts = points();
+        let run = |elements: Vec<RpGpuResult>| {
+            point_pattern(
+                &input,
+                FREQ,
+                &free,
+                &pts,
+                true,
+                DeviceOrigin::ExplicitGpu,
+                1e-3,
+                |_, _| Ok(elements),
+            )
+            .expect("pattern")
+            .on_device
+        };
+        assert!(run(device_rows(&input.segs, &input.currents, &pts)));
+        assert!(
+            !run(device_rows(&segs, &i_vec, &pts)),
+            "the pattern of whole segments is not this one's"
+        );
     }
 
     fn points() -> Vec<FarFieldPoint> {

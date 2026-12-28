@@ -57,3 +57,22 @@ fn no_a_digit_no_average_power_gain() {
         "AVERAGE_POWER_GAIN must not appear without the XNDA A digit"
     );
 }
+
+/// FND-511: the average still tells a mesh too coarse for the wire. A lossless wire of three
+/// wavelengths in 7 segments radiates by its pattern a good deal less than goes in, while
+/// its gains, priced by the loads' loss, are those of an antenna without loss.
+#[test]
+fn the_average_power_gain_still_tells_a_bad_mesh() {
+    let apg = |n: usize| {
+        let deck = format!(
+            "CE\nGW 1 {n} 0 0 -15 0 0 15 .001\nGE\nFR 0 1 0 0 29.9792458 0\n\
+             EX 0 1 {} 0 1 0\nRP 0 91 5 1002 0 0 2 90\nEN\n",
+            n.div_ceil(2)
+        );
+        avg_power_gain(&run_fnec(&deck, &format!("mesh{n}"))).expect("AVERAGE_POWER_GAIN line")
+    };
+    let (bad, good) = (apg(7), apg(121));
+    println!("7 segments {bad}, 121 {good}");
+    assert!(bad < 0.9, "7 segments: {bad}");
+    assert!((good - 1.0).abs() < 0.005, "121 segments: {good}");
+}

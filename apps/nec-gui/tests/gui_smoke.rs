@@ -2788,7 +2788,7 @@ fn the_gui_pattern_charges_a_lossy_load_in_free_space() {
         .map(|p| p.gain_total_dbi)
         .fold(f64::MIN, f64::max);
     assert!(
-        (peak - -1.1617).abs() < 0.01,
+        (peak - -1.1617).abs() < 0.005,
         "GUI peak {peak:.4} dBi must match the CLI's -1.1617 for this loaded dipole \
          (-1.2157 in the pulse basis, the default until FND-504); \
          2.17 would mean the load loss is unaccounted for"
