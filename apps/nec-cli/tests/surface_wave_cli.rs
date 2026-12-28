@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Simon Keimer (DC0SK)
 //
-// FND-526, FND-561: `--ground-solver sommerfeld` in the default basis has the surface wave
+// FND-526, FND-561: the default basis has the surface wave of a real ground
 // in the solve, so the impedance, the power and the gain are one antenna's. It corrected
 // the impedance alone, after a solve over the simpler ground.
 //
@@ -13,6 +13,7 @@ use std::process::{Command, Output};
 mod common;
 
 const SOMMERFELD: [&str; 2] = ["--ground-solver", "sommerfeld"];
+const RCM: [&str; 2] = ["--ground-solver", "rcm"];
 const TAIL: &str = "FR 0 1 0 0 29.9 0\nRP 0 3 1 1000 20 90 20 0\nEN\n";
 const SOIL: &str = "GN 2 0 0 0 13 0.005\n";
 
@@ -79,13 +80,15 @@ fn impedance_and_gain_over_real_ground_are_nec2cs() {
             [1.48, 0.28, -2.59],
         ),
     ] {
-        let (out, err) = fnec(&SOMMERFELD, &deck);
+        let (out, err) = fnec(&[], &deck);
         common::assert_diag_field(&err, "gsolver", "sommerfeld-applied");
-        assert_eq!(
-            err.matches("the surface wave is in the solve").count(),
-            1,
-            "{err}"
+        assert!(
+            out.contains("\nGROUND_SOLVER sommerfeld-applied\n"),
+            "{out}"
         );
+        assert_eq!(out, fnec(&SOMMERFELD, &deck).0);
+        let (_, err_rcm) = fnec(&RCM, &deck);
+        common::assert_diag_field(&err_rcm, "gsolver", "rcm");
         assert!(!err.contains("warning"), "{name}: {err}");
         let f = &rows(&out, "FEEDPOINTS", 1)[0];
         let off = (f[6] - z.0).hypot(f[7] - z.1) / z.0.hypot(z.1);
@@ -101,14 +104,23 @@ fn impedance_and_gain_over_real_ground_are_nec2cs() {
     }
 }
 
-/// Beyond five heights a segment the run says so and keeps the simpler ground's result.
+/// Beyond five heights a segment the run says so, once, with the mesh that would do and
+/// the solver that takes this one, and has the simpler ground's result.
 #[test]
 fn a_segment_over_five_heights_long_is_declined() {
     let deck = level(0.02, 0.001, 21, SOIL);
-    let ((out, err), (plain, _)) = (fnec(&SOMMERFELD, &deck), fnec(&[], &deck));
+    let ((out, err), (plain, _)) = (fnec(&[], &deck), fnec(&RCM, &deck));
     common::assert_diag_field(&err, "gsolver", "sommerfeld-declined-resolution");
-    assert!(err.contains("longer than 5× its height"), "{err}");
-    assert_eq!(out, plain);
+    assert!(err.contains("more than 5 times its height"), "{err}");
+    assert!(err.contains("tag 1: 51 segments or more"), "{err}");
+    assert!(err.contains("re-run with `--solver mpie`"), "{err}");
+    assert!(!err.contains("--ground-solver"), "{err}");
+    assert_eq!(err.matches("warning:").count(), 1, "{err}");
+    let numbers = |s: &str| s.split("GROUND_SOLVER").next().unwrap().to_owned();
+    assert_eq!(numbers(&out), numbers(&plain));
+    assert_ne!(out, plain);
+    let (_, err) = fnec(&[], &level(0.02, 0.001, 51, SOIL));
+    common::assert_diag_field(&err, "gsolver", "sommerfeld-applied");
     // 4.0 heights: solved.
     let (_, err) = fnec(&SOMMERFELD, &level(0.02, 0.001, 63, SOIL));
     common::assert_diag_field(&err, "gsolver", "sommerfeld-applied");
@@ -131,13 +143,11 @@ fn an_unconfirmed_result_is_warned_about_and_not_advised() {
         (level(0.1, 0.001, 41, SOIL), None),
     ] {
         let (_, err) = fnec(&SOMMERFELD, &deck);
-        let warned = err
-            .lines()
-            .filter(|l| l.starts_with("warning: --ground-solver"));
+        let warned = err.lines().filter(|l| l.contains("no reliable reference"));
         assert_eq!(warned.count(), usize::from(said.is_some()), "{err}");
         assert!(said.is_none_or(|s| err.contains(s)), "{err}");
         common::assert_diag_field(&err, "gsolver", "sommerfeld-applied");
-        let (_, plain) = fnec(&[], &deck);
+        let (_, plain) = fnec(&RCM, &deck);
         let advice = plain.lines().find(|l| l.contains("above finite ground"));
         if let Some(l) = advice {
             assert_eq!(
@@ -187,7 +197,7 @@ fn a_receiving_antennas_currents_and_pattern_have_the_surface_wave() {
     let mut tables = Vec::new();
     for (args, label) in [
         (&SOMMERFELD[..], "sommerfeld-applied"),
-        (&[][..], "rcm"),
+        (&RCM[..], "rcm"),
         (
             &["--ground-solver", "sommerfeld", "--hallen-basis", "pulse"][..],
             "sommerfeld-declined-receive",
@@ -196,11 +206,6 @@ fn a_receiving_antennas_currents_and_pattern_have_the_surface_wave() {
         let (out, err) = fnec(args, &sweep);
         common::assert_diag_field(&err, "gsolver", label);
         let applied = label == "sommerfeld-applied";
-        assert_eq!(
-            err.contains("the surface wave is in the solve"),
-            applied,
-            "{err}"
-        );
         assert_eq!(err.contains("the received current uses"), !applied, "{err}");
         assert!(!err.contains("feedpoint impedance uses"), "{err}");
         let pattern = rows(&out, "RECEIVE_PATTERN", 3);
@@ -218,11 +223,116 @@ fn a_receiving_antennas_currents_and_pattern_have_the_surface_wave() {
     let (_, err) = fnec(&SOMMERFELD, &coarse);
     common::assert_diag_field(&err, "gsolver", "sommerfeld-declined-resolution");
     assert!(
-        err.contains("the reported currents are the unchanged"),
+        err.contains("solved by the ground's reflection coefficient alone"),
         "{err}"
     );
-    assert!(err.contains("Use more segments"), "{err}");
+    assert!(err.contains("give each wire of tag 1"), "{err}");
     assert!(!err.contains("mpie"), "{err}");
     let moved = (0..3).any(|k| (tables[0][k][2] - tables[1][k][2]).abs() > 0.1);
     assert!(moved, "{tables:?}");
+}
+
+/// FND-570 and FND-571: a corner or an end close to the soil, on the meshes people use.
+/// Each within `limit` of nec2c 1.3.1 (`GN 2`, `EK`, on a mesh up to thirteen times as fine).
+/// Before, the corners and the tips were 34 to 420 % off, most of them unsaid; the
+/// level wire is here because an offset along the wire cures the ends and ruins it.
+#[test]
+fn low_corners_and_ends_read_as_nec2c_does() {
+    let deck = |wires: &str, feed: &str, mhz: f64| {
+        format!("CE\n{wires}GE 0\nGN 2 0 0 0 13 0.005\nEX 0 {feed} 0 1 0\nFR 0 1 0 0 {mhz} 0\nEN\n")
+    };
+    let vee = |n: u32, half: f64, corner: f64, tips: f64, mhz: f64| {
+        let wires = format!(
+            "GW 1 {n} -{half} 0 {tips} 0 0 {corner} 0.001\n\
+             GW 2 {n} 0 0 {corner} {half} 0 {tips} 0.001\n"
+        );
+        deck(&wires, &format!("1 {}", n / 2 + 1), mhz)
+    };
+    let diamond = |n: u32, corner: f64| {
+        let d = 10.7 / 2f64.sqrt();
+        let (mid, top) = (corner + d, corner + 2.0 * d);
+        let wires = format!(
+            "GW 1 {n} 0 0 {corner} {d} 0 {mid} 0.001\nGW 2 {n} {d} 0 {mid} 0 0 {top} 0.001\n\
+             GW 3 {n} 0 0 {top} -{d} 0 {mid} 0.001\nGW 4 {n} -{d} 0 {mid} 0 0 {corner} 0.001\n"
+        );
+        deck(&wires, "1 1", 7.1)
+    };
+    let upright = |n: u32, end: f64, radius: f64, feed: u32| {
+        let wires = format!("GW 1 {n} 0 0 {end} 0 0 {} {radius}\n", end + 2.5);
+        deck(&wires, &format!("1 {feed}"), 29.9)
+    };
+    let delta = "GW 1 57 -7 0 0.05 7 0 0.05 0.001\nGW 2 11 7 0 0.05 0 0 12.17 0.001\n\
+                 GW 3 11 0 0 12.17 -7 0 0.05 0.001\n";
+    let riser = "GW 1 200 -2 0 0.0024 0 0 0.0024 0.001\nGW 2 60 0 0 0.0024 0 0 1.5024 0.001\n";
+    let inverted = "GW 1 7 -4 0 0.001 0 0 3.201 0.001\nGW 2 7 0 0 3.201 4 0 0.001 0.001\n";
+    let sloper = "GW 1 11 0 0 0.001 7.071 0 7.072 0.001\n";
+    let level = "GW 1 501 -2.5 0 0.0024 2.5 0 0.0024 0.001\n";
+    for (name, deck, (r, x), limit) in [
+        (
+            "V, 2 cm",
+            vee(11, 4.0, 0.02, 3.22, 14.2),
+            (65.5, -64.5),
+            0.02,
+        ),
+        (
+            "V, 1.5 mm",
+            vee(100, 1.25, 0.0015, 1.0, 29.9),
+            (19.7, -651.8),
+            0.02,
+        ),
+        ("loop, 2 cm", diamond(6, 0.02), (109.0, -88.5), 0.09),
+        ("loop, 5 cm", diamond(11, 0.05), (108.5, -87.8), 0.045),
+        ("delta, 5 cm", deck(delta, "2 1", 7.1), (258.8, 122.8), 0.05),
+        (
+            "riser, 2.4 mm",
+            deck(riser, "2 20", 29.9),
+            (114.9, -240.5),
+            0.04,
+        ),
+        (
+            "end, 0.5 mm",
+            upright(63, 0.0005, 0.001, 23),
+            (30.0, -720.9),
+            0.015,
+        ),
+        (
+            "end, 0.15 mm",
+            upright(399, 0.00015, 0.001, 143),
+            (30.4, -717.8),
+            0.01,
+        ),
+        (
+            "thick, 2 mm",
+            upright(63, 0.002, 0.01, 23),
+            (32.5, -392.0),
+            0.02,
+        ),
+        (
+            "tips, 1 mm",
+            deck(inverted, "1 7", 14.2),
+            (72.4, 76.3),
+            0.04,
+        ),
+        ("sloper, 1 mm", deck(sloper, "1 6", 14.2), (92.8, 6.1), 0.02),
+        (
+            "level, 2.4 radii",
+            deck(level, "1 251", 29.9),
+            (651.0, 544.7),
+            0.045,
+        ),
+    ] {
+        let (out, err) = fnec(&["--exec", "cpu", "--output-format", "json"], &deck);
+        let v: serde_json::Value = serde_json::from_str(&out).expect("JSON");
+        let z = &v[0];
+        let (a, b) = (
+            z["z_re"].as_f64().expect("R"),
+            z["z_im"].as_f64().expect("X"),
+        );
+        let off = (a - r).hypot(b - x) / r.hypot(x);
+        assert!(off < limit, "{name}: {a:.1} {b:+.1}, {off:.4} from {r} {x}");
+        assert_eq!(
+            common::diag_field(&err, "gsolver"),
+            Some("sommerfeld-applied")
+        );
+    }
 }

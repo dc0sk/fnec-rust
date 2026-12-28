@@ -1019,14 +1019,19 @@ fn caveats_are_each_meshs_own() {
     // Its run is solved at both, so neither is captioned.
     assert!(!stderr.contains("one segment long"), "{stderr}");
 
-    // A caveat true at every mesh — the antenna 0.05 λ over finite ground — is
+    // A caveat true at every mesh — the antenna 0.05 λ over finite ground
+    // solved without its surface wave — is
     // printed under every mesh, not once per study.
     let low = temp_deck(
         "c10-low",
         "CE\nGW 1 21 -5.278 0 1.056 5.278 0 1.056 0.001\nGE 0\nGN 2 0 0 0 13 0.005\n\
          EX 0 1 11 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
     );
-    let out = converge(&low, &["--factors", "1,3"]);
+    // The study solves a real ground as the main command does, with its surface wave.
+    let (stdout, _) = text(&converge(&low, &["--factors", "1,3"]));
+    let waves = stdout.matches(" GSOLVER sommerfeld-applied").count();
+    assert_eq!(waves, 2, "{stdout}");
+    let out = converge(&low, &["--factors", "1,3", "--ground-solver", "rcm"]);
     let (_, stderr) = text(&out);
     assert!(out.status.success(), "{stderr}");
     for mesh in ["1x", "3x"] {

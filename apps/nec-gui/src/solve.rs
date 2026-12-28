@@ -1470,7 +1470,7 @@ mod tests {
         let real = "GN 2 0 0 0 13 0.005\n";
         assert_eq!(
             ground(real, SolverKind::Hallen).as_deref(),
-            Some("Ground     : rcm")
+            Some("Ground     : sommerfeld-applied")
         );
         assert_eq!(ground(real, SolverKind::Mpie), None);
         assert_eq!(ground("GN 1\n", SolverKind::Hallen), None);
@@ -2003,10 +2003,10 @@ mod tests {
         assert!(caveat.contains("PH9-CHK-002"), "{caveat}");
     }
 
-    // Antenna 0.634 m up over `GN 2`, with the deck's `FR` at 60 MHz — where
-    // 0.634 m is 0.127 lambda, comfortably above the 0.1 lambda threshold. Sweeping
-    // down to 14.2 MHz takes it to 0.030 lambda, deep into the caveat's range.
-    const LOW_ONLY_WHEN_SWEPT: &str = "CM low over ground only at the bottom of the sweep\nCE\nGW 1 21 -5.282 0 0.634 5.282 0 0.634 0.001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1.0 0.0\nFR 0 1 0 0 60.0 0\nEN\n";
+    // Antenna 0.634 m up over sea water, with the deck's `FR` at 100 MHz — where
+    // 0.634 m is 0.21 lambda, above the 0.15 lambda below which such a ground is
+    // caveated (FND-555). Sweeping down to 14.2 MHz takes it to 0.030 lambda.
+    const LOW_ONLY_WHEN_SWEPT: &str = "CM low over ground only at the bottom of the sweep\nCE\nGW 1 21 -5.282 0 0.634 5.282 0 0.634 0.001\nGE 1\nGN 2 0 0 0 80 4\nEX 0 1 11 0 1.0 0.0\nFR 0 1 0 0 100.0 0\nEN\n";
 
     #[test]
     fn a_sweep_earns_the_caveats_its_range_deserves_not_the_fr_cards() {
@@ -2016,7 +2016,7 @@ mod tests {
         // bottom of the swept range, so the two answers genuinely differ.
         let at_fr = deck_warnings(LOW_ONLY_WHEN_SWEPT, SolverKind::Hallen);
         assert!(
-            !at_fr.iter().any(|w| w.contains("above finite ground")),
+            !at_fr.iter().any(|w| w.contains("the ground conducts well")),
             "fixture must be clean at its FR frequency or this proves nothing: {at_fr:?}"
         );
 
@@ -2024,19 +2024,10 @@ mod tests {
             .expect("prepare");
         let caveats = job.deck_warnings();
         assert!(
-            caveats.iter().any(|w| w.contains("above finite ground")),
-            "the swept range goes far below 0.1 lambda: {caveats:?}"
-        );
-        assert!(
-            caveats.iter().any(|w| w.contains("worst case, at 14.2")),
-            "must name the frequency the quoted height belongs to: {caveats:?}"
-        );
-        // The same remedy the single solve's `diagnose` names, in this frontend's
-        // terms — the sweep took the bare caveat from another producer, so the two
-        // GUI paths phrased one deck differently.
-        assert!(
-            caveats.iter().any(|w| w.contains(GUI_MPIE_REMEDY)),
-            "the sweep must name the GUI's MPIE remedy: {caveats:?}"
+            caveats
+                .iter()
+                .any(|w| w.contains("the ground conducts well (σ/ωε0 = 5063)")),
+            "the worst of the swept range, at 14.2 MHz: {caveats:?}"
         );
         assert!(
             !caveats.iter().any(|w| w.contains("--")),
@@ -2049,13 +2040,13 @@ mod tests {
         // The geometry caveats that do not vary with frequency — here the bent
         // conductor's — the strip above the tab already shows. Emitting them again
         // in the sweep panel printed the same sentence twice on one screen.
-        // A dipole low over GN 2 and, beside it, wires with a run one segment long and too
+        // A dipole too low over GN 2 for its segments and, beside it, wires with a run one segment long and too
         // short to be split (FND-504), so a frequency-independent caveat (the bent
-        // conductor's: Hallén models none of their bends) sits beside the low-ground one.
+        // conductor's: Hallén models none of their bends) sits beside the ground's.
         // A bend with no such run is modelled and earns no caveat (FND-162), so it would
         // leave the strip without one and prove nothing.
         let low_bent = &format!(
-            "CE\nGW 1 13 -5.2 0 0.634 5.2 0 0.634 0.001\n{STUB_JOG}GE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 7 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nEN\n"
+            "CE\nGW 1 13 -5.2 0 0.1 5.2 0 0.1 0.001\n{STUB_JOG}GE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 7 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nEN\n"
         );
         let range = [13.8e6, 14.0e6, 14.2e6, 14.4e6, 14.6e6];
         let strip = deck_warnings_at(
@@ -2076,8 +2067,8 @@ mod tests {
             "strip must carry the frequency-independent caveats: {strip:?}"
         );
         assert!(
-            strip.iter().any(|w| w.contains("above finite ground")),
-            "and the swept low-ground one: {strip:?}"
+            strip.iter().any(|w| w.contains("without its surface wave")),
+            "and the ground's: {strip:?}"
         );
         let mut seen = std::collections::HashSet::new();
         for w in &strip {
@@ -2391,20 +2382,20 @@ mod tests {
     }
 
     /// The GUI omitted the CLI's low-finite-ground warning, so a user got an
-    /// unreliable near-ground number with nothing said about it.
+    /// unreliable near-ground number with nothing said about it. It is unreliable now
+    /// where the mesh is too coarse for the surface wave (FND-526).
     #[test]
     fn gui_surfaces_the_warnings_the_cli_surfaces() {
-        // 0.05 lambda over GN 2 — inside the band where the reflection-coefficient
-        // ground model is only approximate.
+        // Segments of ten times the height over GN 2, solved by the reflection coefficient.
         let low = solve_deck_str(
-            "GW 1 21 -5.278 0 1.056 5.278 0 1.056 0.001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
+            "GW 1 21 -5.278 0 0.05 5.278 0 0.05 0.001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n",
             SolverKind::Hallen,
         )
         .expect("a low dipole over finite ground still solves");
         assert!(
             low.warnings
                 .iter()
-                .any(|w| w.contains("above finite ground")),
+                .any(|w| w.contains("without its surface wave")),
             "missing the low-ground warning: {:?}",
             low.warnings
         );
@@ -2413,8 +2404,7 @@ mod tests {
             "a low single wire is offered the MPIE, in the GUI's terms: {:?}",
             low.warnings
         );
-        // The CLI names `--ground-solver sommerfeld` on this deck; the GUI has no
-        // such option, so its caveat must not quote the flag (FND-217).
+        // The GUI has no `--ground-solver`, so its caveat must not quote it (FND-217).
         assert!(
             !low.warnings.iter().any(|w| w.contains("--ground-solver")),
             "the GUI must not quote a CLI flag it has no equivalent for: {:?}",
@@ -2449,8 +2439,8 @@ mod tests {
 
     #[test]
     fn deck_warnings_reports_the_same_caveats_the_solve_panel_shows() {
-        // 0.05 lambda over GN 2 — solvable, but only approximately.
-        let low = "GW 1 21 -5.278 0 1.056 5.278 0 1.056 0.001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";
+        // Segments of ten times the height over GN 2 — solvable, but only approximately.
+        let low = "GW 1 21 -5.278 0 0.05 5.278 0 0.05 0.001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1.0 0.0\nFR 0 1 0 0 14.2 0.0\nEN\n";
         let from_panel = solve_deck_str(low, SolverKind::Hallen)
             .expect("solves")
             .warnings;

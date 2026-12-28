@@ -1357,8 +1357,8 @@
       "ground": "finite ground GN0 (simple Fresnel approximation)",
       "reference_source": "fnec Hallen solver with GN=0 simple finite-ground model (regression) (updated 2026-07-08: ground-image current-direction sign fix, PH9-CHK-006; ground-effect delta validated vs nec2c)",
       "feedpoint_impedance": {
-        "real_ohm": 76.786114,
-        "imag_ohm": 45.736903
+        "real_ohm": 76.328293,
+        "imag_ohm": 45.98456
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -1371,10 +1371,10 @@
         "GN type 0 is not yet supported; treating this deck as free-space"
       ],
       "expected_warning_counts": {},
-      "status": "GN=0 simple finite-ground model active. Regression-gated in CI and explicitly forbids the former deferred-ground warning contract. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
+      "status": "GN=0 simple finite-ground model active. Regression-gated in CI and explicitly forbids the former deferred-ground warning contract. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2026-12-28 (FND-526): the surface wave of a real ground is in the default solve; the reflection coefficient's value was 76.79 + j45.74.",
+      "last_produced_on": "2026-12-28",
       "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "0e07a7f4ed0a83803f2b393c77f748df50e163a70e41e892e824a9c3c376465a"
+      "last_produced_fingerprint": "77627c295e45c816258baa3da7152c3f5470de54a2fad92d94b0b677385acd1f"
     },
     "dipole-gn2-deferred": {
       "deck_file": "dipole-gn2-deferred.nec",
@@ -1386,8 +1386,8 @@
       "ground": "finite conductivity GN2 (scoped runtime path; simple finite-ground approximation)",
       "reference_source": "fnec Hallén solver with GN2 scoped finite-ground path (regression) (updated 2026-07-08: ground-image current-direction sign fix, PH9-CHK-006; ground-effect delta validated vs nec2c)",
       "feedpoint_impedance": {
-        "real_ohm": 76.786114,
-        "imag_ohm": 45.736903
+        "real_ohm": 76.328293,
+        "imag_ohm": 45.98456
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -1400,10 +1400,10 @@
         "GN type 2 is not yet supported; treating this deck as free-space"
       ],
       "expected_warning_counts": {},
-      "status": "PAR-002 scoped runtime-ground fixture. GN2 no longer uses deferred free-space fallback; regression values are gated on the active finite-ground approximation and explicitly forbid the old deferred warning contract. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
+      "status": "PAR-002 scoped runtime-ground fixture. GN2 no longer uses deferred free-space fallback; regression values are gated on the active finite-ground approximation and explicitly forbid the old deferred warning contract. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2026-12-28 (FND-526): the surface wave of a real ground is in the default solve; the reflection coefficient's value was 76.79 + j45.74.",
+      "last_produced_on": "2026-12-28",
       "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "daf7074a8fc885a70ca75fa86d5c369e8cc3d67310fc27b1cdfda86b40f35a6f"
+      "last_produced_fingerprint": "387703bd12e4bf8c21948edb88a26e0a58b57eb4d747724ecfd5de3867f70d15"
     },
     "dipole-gn2-buried-unsupported": {
       "deck_file": "dipole-gn2-buried-unsupported.nec",
@@ -1436,8 +1436,8 @@
       "ground": "finite conductivity GN2 near-ground class",
       "reference_source": "fnec Hallén solver with GN2 scoped finite-ground path on low above-ground geometry (regression) (updated 2026-07-08: ground-image current-direction sign fix, PH9-CHK-006; ground-effect delta validated vs nec2c)",
       "feedpoint_impedance": {
-        "real_ohm": 93.772217,
-        "imag_ohm": 46.260957
+        "real_ohm": 97.701863,
+        "imag_ohm": 44.566485
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -1451,10 +1451,10 @@
         "unsupported buried-wire geometry for active ground model"
       ],
       "expected_warning_counts": {},
-      "status": "PH2-CHK-002 supported-class contract: low above-ground GN2 near-ground geometry remains solveable, regression-gated, and explicitly forbids both deferred-ground and buried-wire guardrail text. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
+      "status": "PH2-CHK-002 supported-class contract: low above-ground GN2 near-ground geometry remains solveable, regression-gated, and explicitly forbids both deferred-ground and buried-wire guardrail text. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2026-12-28 (FND-526): the surface wave of a real ground is in the default solve; the reflection coefficient's value was 93.77 + j46.26.",
+      "last_produced_on": "2026-12-28",
       "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "d27958d5ea77a0187d1b5b6be5e80fcc7bf0b1a028e58c4e9cef1a0e92358b7d"
+      "last_produced_fingerprint": "40d40ae7e675d8ed07d14c95beeffae5b0e59406cba78bef77d276e520d8a688"
     },
     "dipole-ex4-gn2-near-ground-51seg": {
       "deck_file": "dipole-ex4-gn2-near-ground-51seg.nec",
@@ -1466,8 +1466,8 @@
       "ground": "finite conductivity GN2 near-ground class",
       "reference_source": "fnec Hallen current-source solve over the GN2 scoped finite-ground path. Since FND-118 a current source is the unit-voltage solve rescaled by i0/I_feed, so this is the SAME number as the voltage-drive row dipole-gn2-near-ground-51seg -- identical by construction, not by coincidence.",
       "feedpoint_impedance": {
-        "real_ohm": 93.772217,
-        "imag_ohm": 46.260957
+        "real_ohm": 97.701863,
+        "imag_ohm": 44.566485
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -1475,18 +1475,16 @@
         "R_absolute_ohm": 0.05,
         "X_absolute_ohm": 0.05
       },
-      "expected_warning_substrings": [
-        "below ~0.1 λ"
-      ],
+      "expected_warning_substrings": [],
       "forbidden_warning_substrings": [
         "GN type 2 is not yet supported; treating this deck as free-space",
         "unsupported buried-wire geometry for active ground model"
       ],
       "expected_warning_counts": {},
-      "status": "FND-118 gate, RE-PINNED. This row was frozen at 86.237810 + j12.681089 to DOCUMENT a defect: the current drive disagreed with the voltage drive by 6.5 percent over ground, and every EX4 fixture was free space so the class was ungated. The defect is now fixed and the row records the corrected answer. The two drives agree to the digit because Z = V/I is a property of the port and not of how it is driven; a current source is the voltage solve scaled by i0/I_feed, exactly, for a linear system. MY FIRST DIAGNOSIS WAS WRONG and the ablation refuted it: I attributed the split to a constraint weight of 1e6 in the bespoke current-source solver, but sweeping that across nine orders of magnitude moves R by 0.28 percent against a 6.5 percent gap, and equalising the weight on both drives leaves the split intact. The real cause is that over finite ground the augmented Hallen system becomes INCONSISTENT -- the free-space homogeneous basis no longer satisfies the ground-modified operator, measured residual rising from 3e-7 to 5.8 percent -- so the port voltage is pinned only to about 4 percent and the two drives minimised slightly different objectives over a nearly flat valley. Which drive to keep was settled by an oracle that is NEITHER: the MPIE solver, a different kernel with a different ground model, answers this geometry R = 91.208. The voltage drive is 1.2 percent away; the old current drive was 5.4 percent away. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
+      "status": "FND-118 gate, RE-PINNED. This row was frozen at 86.237810 + j12.681089 to DOCUMENT a defect: the current drive disagreed with the voltage drive by 6.5 percent over ground, and every EX4 fixture was free space so the class was ungated. The defect is now fixed and the row records the corrected answer. The two drives agree to the digit because Z = V/I is a property of the port and not of how it is driven; a current source is the voltage solve scaled by i0/I_feed, exactly, for a linear system. MY FIRST DIAGNOSIS WAS WRONG and the ablation refuted it: I attributed the split to a constraint weight of 1e6 in the bespoke current-source solver, but sweeping that across nine orders of magnitude moves R by 0.28 percent against a 6.5 percent gap, and equalising the weight on both drives leaves the split intact. The real cause is that over finite ground the augmented Hallen system becomes INCONSISTENT -- the free-space homogeneous basis no longer satisfies the ground-modified operator, measured residual rising from 3e-7 to 5.8 percent -- so the port voltage is pinned only to about 4 percent and the two drives minimised slightly different objectives over a nearly flat valley. Which drive to keep was settled by an oracle that is NEITHER: the MPIE solver, a different kernel with a different ground model, answers this geometry R = 91.208. The voltage drive is 1.2 percent away; the old current drive was 5.4 percent away. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2026-12-28 (FND-526): the surface wave of a real ground is in the default solve; the reflection coefficient's value was 93.77 + j46.26.",
+      "last_produced_on": "2026-12-28",
       "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "f0b48e1806bcc568834bfd690b42c7ade96e58eee5da2d25eebcb94692615717"
+      "last_produced_fingerprint": "12101be3173e03fab86300eb0c3e53dec3da5f4417e50e138785fb41b8316773"
     },
     "dipole-gn-1-null": {
       "deck_file": "dipole-gn-1-null.nec",

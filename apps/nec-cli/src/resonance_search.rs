@@ -205,7 +205,8 @@ where
                 final_z_re: z_re,
                 final_z_im: z_im,
                 iterations: iter,
-                converged: true,
+                // An interval closed on a jump of the reactance is not a root (FND-567).
+                converged: fm.abs() <= tol,
             });
         }
 
@@ -228,11 +229,13 @@ where
 }
 
 /// Emit the structured resonance result to stdout. `hallen_basis` is the basis the
-/// search's solves answered in: the value it finds moves with it (FND-504).
+/// search's solves answered in: the value it finds moves with it (FND-504); `ground_solver`
+/// how the result's real ground was solved.
 pub fn print_result(
     var_name: &str,
     result: &ResonanceResult,
     hallen_basis: Option<nec_solver::ConfirmedBasis>,
+    ground_solver: Option<&'static str>,
 ) {
     println!("RESONANCE_SEARCH_RESULT");
     println!("VAR {var_name}");
@@ -243,5 +246,8 @@ pub fn print_result(
     println!("CONVERGED {}", result.converged);
     if let Some(b) = hallen_basis {
         println!("HALLEN_BASIS {}", b.label());
+    }
+    if let Some(g) = ground_solver {
+        println!("GROUND_SOLVER {g}");
     }
 }

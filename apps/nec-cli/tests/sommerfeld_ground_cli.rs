@@ -4,7 +4,7 @@
 // PH9-CHK-006: `fnec --ground-solver sommerfeld` must correct the near-ground
 // feedpoint impedance of a low horizontal dipole to the surface-wave-inclusive
 // (nec2c GN2) value, flipping the radiation-resistance delta positive where the
-// default `--ground-solver rcm` gives the wrong-signed reflection-coefficient result.
+// `--ground-solver rcm` gives the wrong-signed reflection-coefficient result.
 //
 // nec2c reference (14.2 MHz, horizontal λ/2 dipole 0.025 λ over εr=13/σ=0.005),
 // ΔR = R(ground) − R(free space): GN2 (truth) = +9.0, GN0 (RCM) = −24.
@@ -55,7 +55,7 @@ fn ground_solver_sommerfeld_flips_low_dipole_delta_r_positive() {
     let dr_rcm = r_rcm - r_free;
     let dr_somm = r_somm - r_free;
 
-    // Default RCM undershoots: ΔR strongly negative.
+    // RCM undershoots: ΔR strongly negative.
     assert!(
         dr_rcm < -20.0,
         "rcm ΔR should be strongly negative; got {dr_rcm:.1} (free {r_free:.1}, rcm {r_rcm:.1})"
@@ -74,14 +74,20 @@ fn ground_solver_sommerfeld_flips_low_dipole_delta_r_positive() {
 }
 
 #[test]
-fn ground_solver_rcm_is_the_unchanged_default() {
-    // Omitting --ground-solver must equal --ground-solver rcm (no behavior change).
-    let r_default = feedpoint_r(&[], GROUND);
-    let r_rcm = feedpoint_r(&["--ground-solver", "rcm"], GROUND);
-    assert!(
-        (r_default - r_rcm).abs() < 1e-6,
-        "default must equal rcm; got {r_default:.4} vs {r_rcm:.4}"
+fn the_default_ground_goes_with_the_basis() {
+    // The surface wave where the solve has it, and the reflection coefficient in the pulse
+    // basis, where it would only correct the impedance.
+    let r = |args: &[&str]| feedpoint_r(args, GROUND);
+    let (rcm, wave) = (
+        ["--ground-solver", "rcm"],
+        ["--ground-solver", "sommerfeld"],
     );
+    assert_eq!(r(&[]), r(&wave));
+    assert!((r(&[]) - r(&rcm)).abs() > 50.0);
+    let pulse = ["--hallen-basis", "pulse"];
+    let pulse_with = |g: [&'static str; 2]| r(&[&pulse[..], &g[..]].concat());
+    assert_eq!(r(&pulse), pulse_with(rcm));
+    assert_ne!(r(&pulse), pulse_with(wave));
 }
 
 /// Run a deck and return stderr, for the diagnostics contracts below.
@@ -399,8 +405,7 @@ fn refused_past_f64(somm: [&str; 4], want: (f64, f64)) {
     // The main command's refusal says the reflection-coefficient Z is finite here.
     let out = run_fnec(&somm, &vertical);
     assert!(
-        String::from_utf8_lossy(&out.stderr)
-            .contains("re-run without `--ground-solver sommerfeld`"),
+        String::from_utf8_lossy(&out.stderr).contains("re-run with `--ground-solver rcm`"),
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );

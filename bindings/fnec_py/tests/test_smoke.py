@@ -247,7 +247,7 @@ def test_a_clean_deck_solves_with_no_warnings():
 @pytest.mark.parametrize(
     "deck,basis,fragment",
     [
-        (LOW_OVER_GROUND, None, "above finite ground"),
+        (LOW_OVER_GROUND, "pulse", "above finite ground"),
         # The remedy names the bindings' own argument now, not the CLI's flag:
         # `fnec_py` gained `solver="mpie"` in FND-055, so pointing a Python caller
         # at a different program stopped being the right advice.
@@ -347,7 +347,7 @@ def test_a_warning_can_be_escalated_to_an_error():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         with pytest.raises(UserWarning, match="above finite ground"):
-            fnec_py.solve_deck_str(LOW_OVER_GROUND)
+            fnec_py.solve_deck_str(LOW_OVER_GROUND, hallen_basis="pulse")
 
 
 # --- cross-frontend parity for NT decks (FND-015) ---------------------------
@@ -1033,8 +1033,9 @@ EN
 
 
 def test_the_ground_solver_argument_puts_the_surface_wave_into_the_solve():
-    """``ground_solver="sommerfeld"`` solves with the ground's surface wave, says so, and is
-    nearer nec2c; without it the answer is ``"rcm"``'s, and the warning names the argument."""
+    """A real ground is solved with its surface wave, and the answer says so, near nec2c's
+    70.9 + j47.1 (FND-526); ``ground_solver="rcm"`` is the simpler ground, and its warning
+    names the argument."""
 
     def solve(deck, **kwargs):
         with warnings.catch_warnings(record=True) as caught:
@@ -1043,21 +1044,22 @@ def test_the_ground_solver_argument_puts_the_surface_wave_into_the_solve():
         return got, " ".join(str(w.message) for w in caught)
 
     deck = LOW_WIRE.format(n=21, feed=11, h=0.5)
-    default, said = solve(deck)
+    rcm, said = solve(deck, ground_solver="rcm")
     assert 'pass ground_solver="sommerfeld"' in said, said
-    assert default["ground_solver"] == "rcm"
-    assert default == solve(deck, ground_solver="rcm")[0]
-    wave, said = solve(deck, ground_solver="sommerfeld")
+    assert rcm["ground_solver"] == "rcm"
+    wave, said = solve(deck)
     assert (wave["ground_solver"], said) == ("sommerfeld-applied", "")
-    assert abs(wave["z_re"] - default["z_re"]) > 5, (wave, default)
+    assert wave == solve(deck, ground_solver="sommerfeld")[0]
+    assert abs(complex(wave["z_re"], wave["z_im"]) - (70.9 + 47.1j)) < 0.5, wave
+    assert abs(wave["z_re"] - rcm["z_re"]) > 5, (wave, rcm)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        swept = fnec_py.sweep_deck_str(deck, ground_solver="sommerfeld")
-        currents = fnec_py.solve_currents_deck_str(deck, ground_solver="sommerfeld")
+        swept = fnec_py.sweep_deck_str(deck)
+        currents = fnec_py.solve_currents_deck_str(deck)
     assert [p["z_re"] for p in swept] == [wave["z_re"]]
     assert currents["ground_solver"] == "sommerfeld-applied"
 
-    coarse, said = solve(LOW_WIRE.format(n=5, feed=3, h=0.1), ground_solver="sommerfeld")
+    coarse, said = solve(LOW_WIRE.format(n=5, feed=3, h=0.1))
     assert coarse["ground_solver"] == "sommerfeld-declined-resolution"
     assert "each wire of tag 1: " in said and 'pass solver="mpie"' in said, said
     assert "only approximate" not in said, said
@@ -1088,7 +1090,7 @@ def test_a_sweep_says_once_what_it_says_of_the_deck():
         return [str(w.message) for w in caught]
 
     deck = LOW_WIRE.format(n=41, feed=21, h=0.5).replace("FR 0 1 0 0 29.9 0", "FR 0 4 0 0 20 5")
-    low = said(deck)
+    low = said(deck, ground_solver="rcm")
     assert len(low) == 1 and "at 20.000000 MHz" in low[0], low
-    sea = said(deck.replace("13 0.005", "81 5"), ground_solver="sommerfeld")
+    sea = said(deck.replace("13 0.005", "81 5"))
     assert len(sea) == 1 and "conducts well" in sea[0], sea

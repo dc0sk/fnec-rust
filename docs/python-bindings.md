@@ -119,7 +119,8 @@ and `solve_currents_deck_str`.
 `ground_solver` selects how a real ground (`GN 0`, `GN 2`) is solved, as the CLI's
 `--ground-solver` does: `"rcm"`, one reflection coefficient on the image, which misses the
 surface wave of an antenna below about 0.1 λ; or `"sommerfeld"`, with the surface wave in the
-solve. `None` (the default) is `"rcm"`. Without a real ground it changes nothing. Where a
+solve. `None` (the default) is `"sommerfeld"`, and `"rcm"` with `hallen_basis="pulse"`. Up to
+0.27.1 every real ground was solved as `"rcm"`. Without a real ground it changes nothing. Where a
 segment is longer than five times its height the surface wave cannot be resolved: the answer is
 then the `"rcm"` one, `ground_solver` in the result reads `"sommerfeld-declined-resolution"`, and
 a warning names the wires and, except on a taper, how many segments each needs. Any other string raises `ValueError`, and so

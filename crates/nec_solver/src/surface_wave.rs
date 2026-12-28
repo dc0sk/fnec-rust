@@ -3,7 +3,7 @@
 
 //! The surface wave of a real ground inside the solve (FND-526).
 //!
-//! The default ground model images every piece with one reflection coefficient. What the
+//! The simpler ground model (`rcm`) images every piece with one reflection coefficient. What the
 //! ground reflects beyond that is a voltage across each piece, `−Σ_k D_mk·I_k`: a series load
 //! with a mutual part ([`GroundReaction`]). It enters the linear basis's system as a load does
 //! ([`crate::hallen_linear::LinearRoute::couple`]), so the current answers to it, and feeds,
@@ -23,7 +23,11 @@ use num_complex::Complex64;
 /// 2.5 % at 5.9, against nec2c on nine times the mesh.
 pub const MAX_SEGMENT_TO_HEIGHT: f64 = 5.0;
 
-/// A cut of a segment is at most this many heights of its midpoint long.
+/// A cut of a segment is at most this many of its own heights long ([`cuts`]).
+///
+/// Its own, not the segment's: sized by the segment's midpoint, the cuts at the low end of a
+/// sloping segment were far longer than their height, and a 40 m loop with a corner 5 cm up
+/// read 93 − j3 Ω for nec2c's 109 − j88 (FND-571).
 ///
 /// A row of `D` cancels to a thirtieth of its diagonal, so every pair of segments must be cut
 /// alike: with the cut chosen by the pair's distance, radials 5 cm up read worse than without
@@ -80,7 +84,7 @@ impl std::error::Error for SurfaceWaveRefusal {}
 /// nothing to choose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReflectedField {
-    /// The image times one reflection coefficient, the default ground model.
+    /// The image times one reflection coefficient.
     ScalarImage,
     /// The whole field, the surface wave included (FND-526). In the linear basis only.
     SurfaceWave,
@@ -111,8 +115,15 @@ impl GroundSolver {
 
     /// What a Hallén solve in `basis` takes when the user asked for `asked`. The one place
     /// the default is decided: it goes with the basis, so no caller can hold it without one.
-    pub fn or_default(asked: Option<Self>, _basis: crate::HallenBasis) -> Self {
-        asked.unwrap_or(Self::Rcm)
+    ///
+    /// The surface wave in the linear basis, whose solve has it. The pulse basis can only
+    /// correct a solved impedance by it, and the currents would not be those of the
+    /// impedance: there it is the reflection coefficient.
+    pub fn or_default(asked: Option<Self>, basis: crate::HallenBasis) -> Self {
+        asked.unwrap_or(match basis {
+            crate::HallenBasis::Linear => Self::Sommerfeld,
+            crate::HallenBasis::Pulse => Self::Rcm,
+        })
     }
 }
 
@@ -170,30 +181,41 @@ impl GroundSolved {
         match self {
             Self::NoRealGround | Self::Rcm => Vec::new(),
             Self::SurfaceWave(limits) => limits.caveats(),
-            Self::Declined(e) => {
-                let mpie = mpie
-                    .map(|m| format!("; or {m}, which takes it at this mesh"))
-                    .unwrap_or_default();
-                let what = match *e {
-                    SurfaceWaveRefusal::Unresolved {
-                        tag,
-                        segment,
-                        length,
-                        height,
-                    } => format!(
-                        "tag {tag} segment {segment} is {length:.4} m long and {height:.4} m up, \
-                         more than {MAX_SEGMENT_TO_HEIGHT} times its height"
-                    ),
-                    _ => e.to_string(),
-                };
-                vec![format!(
-                    "solved by the ground's reflection coefficient alone, without its surface \
-                     wave, which is far off for a wire this low: {what}. {}{mpie}",
-                    remesh_advice(segs, highest_hz)
-                )]
-            }
+            Self::Declined(e) => vec![declined_caveat(e, Some((segs, highest_hz)), mpie)],
         }
     }
+}
+
+/// What a solve without the surface wave says, which `why` kept out of it. With the run's
+/// mesh and highest frequency it names the segments that would take it.
+pub fn declined_caveat(
+    why: &SurfaceWaveRefusal,
+    mesh: Option<(&[Segment], f64)>,
+    mpie: Option<&str>,
+) -> String {
+    let mpie = mpie
+        .map(|m| format!("; or {m}, which takes it at this mesh"))
+        .unwrap_or_default();
+    let what = match *why {
+        SurfaceWaveRefusal::Unresolved {
+            tag,
+            segment,
+            length,
+            height,
+        } => format!(
+            "tag {tag} segment {segment} is {length:.4} m long and {height:.4} m up, \
+                         more than {MAX_SEGMENT_TO_HEIGHT} times its height"
+        ),
+        _ => why.to_string(),
+    };
+    let advice = match mesh {
+        Some((segs, highest_hz)) => remesh_advice(segs, highest_hz),
+        None => "Use more segments there".to_string(),
+    };
+    format!(
+        "solved by the ground's reflection coefficient alone, without its surface \
+                     wave, which is far off for a wire this low: {what}. {advice}{mpie}"
+    )
 }
 
 /// How many tags [`remesh_advice`] names for one count, and how many counts.
@@ -384,7 +406,8 @@ impl SurfaceWaveLimits {
             format!(
                 "tag {tag} segment {segment} is {radii:.1} wire radii above the ground; below \
                  about {MIN_HEIGHT_TO_RADIUS} the result has no reliable reference and may be \
-                 off by 10 % (FND-526)"
+                 off by 10 %, and by more below 2 (16 % at 1.05, where the MPIE was \
+                 within 3 %) (FND-526)"
             )
         });
         let conductive = self.conductive.map(|ratio| {
@@ -405,6 +428,69 @@ pub fn surface_wave_recommendable(segs: &[Segment], ground: &GroundModel, freq_h
         .is_ok_and(|g| SurfaceWaveLimits::of(segs, g, freq_hz) == SurfaceWaveLimits::default())
 }
 
+/// A segment cut for the integrals of [`GroundReaction`]: the middle and the length of each
+/// cut, [`CUT_TO_HEIGHT`] of its height at most. The cuts of a sloping segment grow with the
+/// height in a constant ratio; those of a level one are equal.
+fn cuts(s: &Segment) -> Vec<([f64; 3], f64)> {
+    debug_assert!(s.start[2] > 0.0 && s.end[2] > 0.0, "above the ground");
+    let climb = (s.end[2] / s.start[2]).ln();
+    let sloping = climb.abs() > 1e-6;
+    let count = if sloping {
+        // A cut from `z` to `q·z` is `CUT_TO_HEIGHT` of its middle's height long.
+        let half = 0.5 * CUT_TO_HEIGHT * (s.end[2] - s.start[2]).abs() / s.length;
+        climb.abs() / ((1.0 + half) / (1.0 - half)).ln()
+    } else {
+        s.length / (CUT_TO_HEIGHT * s.midpoint[2])
+    };
+    let count = count.ceil().max(1.0);
+    // How far along the segment cut `i` starts.
+    let start = |i: usize| {
+        let share = i as f64 / count;
+        if sloping {
+            (share * climb).exp_m1() / climb.exp_m1()
+        } else {
+            share
+        }
+    };
+    (0..count as usize)
+        .map(|i| {
+            let (from, to) = (start(i), start(i + 1));
+            let off = (0.5 * (from + to) - 0.5) * s.length;
+            (
+                std::array::from_fn(|x| s.midpoint[x] + off * s.direction[x]),
+                (to - from) * s.length,
+            )
+        })
+        .collect()
+}
+
+/// Which ends of each segment, start and end, no other segment meets.
+fn free_ends(segs: &[Segment]) -> Vec<[bool; 2]> {
+    let meets = |p: [f64; 3], t: &Segment| {
+        [t.start, t.end]
+            .iter()
+            .any(|q| (0..3).all(|x| (p[x] - q[x]).abs() < 1e-6))
+    };
+    let free = |i: usize, p: [f64; 3]| {
+        let mut others = segs.iter().enumerate().filter(|(j, _)| *j != i);
+        !others.any(|(_, t)| meets(p, t))
+    };
+    let ends = segs.iter().enumerate();
+    ends.map(|(i, s)| [free(i, s.start), free(i, s.end)])
+        .collect()
+}
+
+/// The level direction square to a segment; any, for an upright one.
+fn sideways(s: &Segment) -> [f64; 2] {
+    let [x, y, _] = s.direction;
+    let level = x.hypot(y);
+    if level > 1e-9 {
+        [-y / level, x / level]
+    } else {
+        [1.0, 0.0]
+    }
+}
+
 /// `D`: `−Σ_k D_mk·I_k` volts is what the ground's reflection beyond the scalar-Γ image puts
 /// across segment `m`, each current in its own segment's sense.
 pub(crate) struct GroundReaction {
@@ -420,39 +506,56 @@ impl GroundReaction {
         (eps_r, sigma): (f64, f64),
     ) -> Result<Self, SurfaceWaveRefusal> {
         use rayon::prelude::*;
-        // The middles of each segment's equal cuts, and the length of one.
-        let cuts: Vec<(Vec<[f64; 3]>, f64)> = segs
-            .iter()
-            .map(|s| {
-                let c = (s.length / (CUT_TO_HEIGHT * s.midpoint[2])).ceil().max(1.0);
-                let at = |i: usize| {
-                    let off = ((i as f64 + 0.5) / c - 0.5) * s.length;
-                    std::array::from_fn(|x| s.midpoint[x] + off * s.direction[x])
-                };
-                ((0..c as usize).map(at).collect(), s.length / c)
-            })
-            .collect();
+        // The current is level along a segment, but falls to zero in a straight line over the
+        // half next to a free end, as the basis has it (without the tube's share of
+        // [`crate::tip_current`]). Level to the end, it left a charge there that a tip a few
+        // millimetres up does not have: an inverted V with such tips was 141 % off (FND-570).
+        // Rows and columns alike: the voltage across a segment is the field weighted by its
+        // current, and `D` stays symmetric.
+        let mut cuts: Vec<_> = segs.iter().map(cuts).collect();
+        for ((s, free), cuts) in segs.iter().zip(free_ends(segs)).zip(&mut cuts) {
+            for (end, _) in [s.start, s.end].iter().zip(free).filter(|(_, free)| *free) {
+                for (p, len) in cuts.iter_mut() {
+                    let off: f64 = (0..3).map(|x| (p[x] - end[x]).powi(2)).sum();
+                    *len *= (off.sqrt() / (0.5 * s.length)).min(1.0);
+                }
+            }
+        }
         let span = |x: usize| {
             cuts.iter()
-                .flat_map(|(at, _)| at)
-                .fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], p| {
+                .flatten()
+                .fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], (p, _)| {
                     [lo.min(p[x]), hi.max(p[x])]
                 })
         };
         let [xs, ys, zs] = [0, 1, 2].map(span);
-        let across = (xs[1] - xs[0]).hypot(ys[1] - ys[0]);
+        let thickest = segs.iter().map(|s| s.radius).fold(0.0, f64::max);
+        let across = (xs[1] - xs[0]).hypot(ys[1] - ys[0]) + thickest;
         let difference = GroundDifference::new(freq_hz, eps_r, sigma, zs, across);
+        // The field is taken on the wire's surface, as the image's is: at a radius to either
+        // side, level and square to the wire, the mean of both segments' sides (which keeps
+        // `D` symmetric). From axis to axis it outgrew the image it corrects where an end is
+        // under a third of a radius up, and the system had a false resonance there: 17.6 −
+        // j790 Ω for 30 − j715 (FND-570). The surface of a level wire is above and below its
+        // axis too; that is left out, so the height sum is the axes' and never below zero.
+        let sides: Vec<_> = segs.iter().map(sideways).collect();
         let entry = |m: usize, k: usize| -> Complex64 {
-            let sum: Complex64 = cuts[m]
-                .0
-                .iter()
-                .flat_map(|p| cuts[k].0.iter().map(move |q| (p, q)))
-                .map(|(p, q)| {
+            let a = segs[m].radius.max(segs[k].radius);
+            let around = [sides[m], sides[k]].map(|[x, y]| [a * x, a * y]);
+            let mut sum = Complex64::new(0.0, 0.0);
+            for (p, p_len) in &cuts[m] {
+                for (q, q_len) in &cuts[k] {
                     let (dx, dy, d) = (p[0] - q[0], p[1] - q[1], p[2] + q[2]);
-                    difference.kernel(segs[k].direction, segs[m].direction, dx, dy, d)
-                })
-                .sum();
-            sum * cuts[m].1 * cuts[k].1
+                    for [x, y] in around {
+                        for (dx, dy) in [(dx + x, dy + y), (dx - x, dy - y)] {
+                            let field =
+                                difference.kernel(segs[k].direction, segs[m].direction, dx, dy, d);
+                            sum += field * (0.25 * p_len * q_len);
+                        }
+                    }
+                }
+            }
+            sum
         };
         // Reciprocal: the lower triangle has it all.
         let n = segs.len();

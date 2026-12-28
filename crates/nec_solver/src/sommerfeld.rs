@@ -79,7 +79,7 @@ pub fn conductivity_s_per_m(freq_hz: f64, sigma: f64) -> f64 {
 }
 
 /// Normal-incidence scalar Fresnel coefficient `Γ = (√εc − 1)/(√εc + 1)` — the
-/// coefficient fnec's default (RCM) ground model applies to the geometric image
+/// coefficient fnec's reflection-coefficient (`rcm`) ground model applies to the geometric image
 /// (mirror of `matrix::fresnel_reflection_scalar`).
 pub fn scalar_gamma(freq_hz: f64, eps_r: f64, sigma: f64) -> Complex64 {
     let sq = complex_permittivity(freq_hz, eps_r, sigma).sqrt();

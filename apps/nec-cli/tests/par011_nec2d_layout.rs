@@ -119,7 +119,8 @@ fn the_nec2d_output_has_the_kernels_layout() {
     for name in &names {
         let inp = fixtures().join(format!("{name}.inp"));
         let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
-            .args(["--exec", "cpu", "--output-format", "nec2d"])
+            // As `nec2d-kernel` runs it: `GN 0` is the reflection coefficient there.
+            .args(["--exec", "cpu", "--output-format", "nec2d", "--deck-bytes"])
             .arg(&inp)
             .output()
             .expect("runs fnec");
@@ -196,21 +197,14 @@ fn the_nec2d_output_has_the_kernels_layout() {
     }
     // What the NEC-2D output cannot print yet, refused before solving: a surface
     // patch (refused by the parser), a network and a line (their loss is not
-    // separated), Sommerfeld ground, two FR/XQ groups, and the kernel's own error
+    // separated), two FR/XQ groups, and the kernel's own error
     // deck (a source on a segment that does not exist).
     assert_eq!(
         refused,
-        [
-            "err_seg",
-            "ex3_gn2_sy",
-            "nt_net",
-            "sp_patch",
-            "tl_pair",
-            "two_fr"
-        ],
+        ["err_seg", "nt_net", "sp_patch", "tl_pair", "two_fr"],
         "refused"
     );
-    assert_eq!(compared, 9);
+    assert_eq!(compared, 10);
 }
 
 /// The tokenizer's own cases: fields that run together, an exponent sign, a
