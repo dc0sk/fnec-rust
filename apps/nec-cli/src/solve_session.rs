@@ -1,6 +1,7 @@
 use super::exec_profile::ExecutionMode;
 use super::warnings::{DeviceOrigin, RunDevice};
 use nec_model::card::Card;
+use nec_solver::surface_wave::ReflectedField;
 use nec_solver::validate::PivotRatio;
 
 use nec_solver::constants::C0;
@@ -460,6 +461,7 @@ pub(super) fn deck_has_plane_wave(deck: &nec_model::deck::NecDeck) -> bool {
 /// pattern by reciprocity, so the normalized response (dB, 0 at the sweep peak) is
 /// the receive pattern. Returns an empty vector for a single incidence
 /// (NTHETA·NPHI ≤ 1).
+#[allow(clippy::too_many_arguments)] // one solve's inputs, as its caller holds them
 fn plane_wave_receive_sweep(
     deck: &nec_model::deck::NecDeck,
     segs: &[Segment],
@@ -468,6 +470,7 @@ fn plane_wave_receive_sweep(
     ground: &GroundModel,
     loads: &[Complex64],
     hallen_basis: HallenBasis,
+    reflected: ReflectedField,
 ) -> Result<Vec<nec_report::ReceivePatternRow>, String> {
     let ex = deck
         .cards
@@ -489,8 +492,9 @@ fn plane_wave_receive_sweep(
     // incident field its reflected wave (FND-170).
     // The loads in full — deck LD and --loads-config — so the plan builds its own
     // loaded matrix and never reads `z_mat`'s stamps (FND-197).
-    let plan = nec_solver::plan_hallen_planewave(segs, freq_hz, ground, loads, hallen_basis)
-        .map_err(|e| e.to_string())?;
+    let plan =
+        nec_solver::plan_hallen_planewave(segs, freq_hz, ground, loads, hallen_basis, reflected)
+            .map_err(|e| e.to_string())?;
     // The output-layer check of this table (FND-504): the plan answers in the basis
     // asked for, or the sweep prints nothing.
     HallenBasis::confirm(hallen_basis, plan.basis()).map_err(|e| e.to_string())?;
@@ -1048,6 +1052,8 @@ pub(crate) enum SommerfeldOutcome {
         height: f64,
         /// The most heights a segment may be long.
         limit: f64,
+        /// A wave from outside drives the deck: no feedpoint, and not the MPIE's.
+        receives: bool,
     },
     /// Selected over finite ground on a plane-wave receive deck: the correction
     /// is a feedpoint-impedance delta, and a receive solve has no feedpoint, so
@@ -1163,6 +1169,7 @@ impl SommerfeldOutcome {
                 length,
                 height,
                 limit: nec_solver::sommerfeld::MAX_SEGMENT_TO_HEIGHT,
+                receives: false, // `DeclinedReceive`
             },
             _ => Self::Declined,
         }
@@ -1171,16 +1178,8 @@ impl SommerfeldOutcome {
     /// The outcome of a request in the linear basis, which has the surface wave in the
     /// solve (FND-526): `Solved`, or why the deck is solved without it. The ground beyond
     /// the arithmetic is the solve's own error.
-    fn in_solve(
-        deck: &nec_model::deck::NecDeck,
-        segs: &[Segment],
-        ground: &GroundModel,
-        freq_hz: f64,
-    ) -> Self {
+    fn in_solve(receives: bool, segs: &[Segment], ground: &GroundModel, freq_hz: f64) -> Self {
         use nec_solver::surface_wave::SurfaceWaveRefusal as R;
-        if deck_has_plane_wave(deck) {
-            return Self::DeclinedReceive;
-        }
         match nec_solver::surface_wave::surface_wave_ground(segs, ground) {
             Ok(g) => Self::Solved(nec_solver::surface_wave::SurfaceWaveLimits::of(
                 segs, g, freq_hz,
@@ -1196,6 +1195,7 @@ impl SommerfeldOutcome {
                 length,
                 height,
                 limit: nec_solver::surface_wave::MAX_SEGMENT_TO_HEIGHT,
+                receives,
             },
             // Refused before any solve, or by this one, which says why.
             Err(_) => Self::Solved(nec_solver::surface_wave::SurfaceWaveLimits::default()),
@@ -1249,8 +1249,8 @@ pub(crate) fn surface_wave_info_for_run(
 
 /// What a run solved with the surface wave is told (FND-526).
 const SURFACE_WAVE_SOLVED_INFO: &str =
-    "info: --ground-solver sommerfeld: the surface wave is in the solve; Z, V, I, the currents, \
-     the input power and the gain include it, near fields (NE, NH) only through the currents \
+    "info: --ground-solver sommerfeld: the surface wave is in the solve; the currents and all \
+     that follows from them (Z, input power, gain) include it, near fields (NE, NH) only through the currents \
      (FND-526)";
 
 /// The caveats of a run solved with the surface wave where nothing confirms it, each said
@@ -1398,14 +1398,24 @@ pub(crate) fn sommerfeld_decline_warning_in(
             length,
             height,
             limit,
+            receives,
         } => Some(format!(
             "--ground-solver sommerfeld declined this deck: tag {tag} segment {segment} is \
              {length:.4} m long {height:.4} m above ground, {:.1}× its height, and the \
              surface wave is unresolved where a segment is longer than {limit}× its \
-             height (FND-325); the reported feedpoint impedance is the unchanged \
-             reflection-coefficient (rcm) result. Use more segments, or re-run with \
-             `--solver mpie`, which puts the surface wave into the solve itself",
-            length / height
+             height (FND-325); the reported {} the unchanged reflection-coefficient \
+             (rcm) result. Use more segments{}",
+            length / height,
+            if receives {
+                "currents are"
+            } else {
+                "feedpoint impedance is"
+            },
+            if receives {
+                ""
+            } else {
+                ", or re-run with `--solver mpie`, which puts the surface wave into the solve itself"
+            },
         )),
         SommerfeldOutcome::DeclinedNonPhysical {
             freq_hz,
@@ -1514,7 +1524,7 @@ fn correction_would_apply(
     if basis == HallenBasis::Linear {
         return nec_solver::validate::low_finite_ground_warning(segs, ground, freq_hz, false)
             .is_some()
-            && nec_solver::surface_wave::surface_wave_recommendable(deck, segs, ground, freq_hz);
+            && nec_solver::surface_wave::surface_wave_recommendable(segs, ground, freq_hz);
     }
     let GroundModel::SimpleFiniteGround { eps_r, sigma } = *ground else {
         return false;
@@ -2356,7 +2366,7 @@ pub(super) fn solve_frequency_point(
     // solve (FND-526); elsewhere it corrects the solved impedance.
     let in_solve = (surface_wave_in_solve(solver_mode, hallen_basis)
         && sommerfeld_requested(solver_mode, ground_solver, ground).is_some())
-    .then(|| SommerfeldOutcome::in_solve(deck, segs, ground, freq_hz));
+    .then(|| SommerfeldOutcome::in_solve(deck_has_plane_wave(deck), segs, ground, freq_hz));
     let mut z_mat = match solver_mode {
         // In f64 on the CPU, a resident point too. The device fills its own f32
         // matrix for its solve; this one is the problem its currents are checked
@@ -3059,6 +3069,12 @@ pub(super) fn solve_frequency_point(
             ground,
             &stamps.diagonal,
             hallen_basis,
+            // The table is of the currents above: over the same ground.
+            if matches!(in_solve, Some(SommerfeldOutcome::Solved(_))) {
+                ReflectedField::SurfaceWave
+            } else {
+                ReflectedField::ScalarImage
+            },
         )?
     } else {
         Vec::new()
@@ -4477,6 +4493,7 @@ mod sommerfeld_outcome_tests {
                 length: 0.238,
                 height: 0.02,
                 limit: 1.0,
+                receives: false,
             },
             SommerfeldOutcome::Solved(Default::default()),
             SommerfeldOutcome::DeclinedReceive,

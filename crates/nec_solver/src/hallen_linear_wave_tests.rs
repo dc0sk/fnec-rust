@@ -364,8 +364,15 @@ fn a_receive_plan_answers_every_direction_as_its_own_solve() {
             let (deck, segs, model) = parse(&text);
             let loads = crate::stamps::build_deck_stamps(&deck, &segs, F).diagonal;
             let new = || {
-                crate::plan_hallen_planewave(&segs, F, &model, &loads, HallenBasis::Linear)
-                    .expect("plans")
+                crate::plan_hallen_planewave(
+                    &segs,
+                    F,
+                    &model,
+                    &loads,
+                    HallenBasis::Linear,
+                    crate::surface_wave::ReflectedField::ScalarImage,
+                )
+                .expect("plans")
             };
             let plan = plan.get_or_insert_with(new);
             assert_eq!(plan.basis(), HallenBasis::Linear);

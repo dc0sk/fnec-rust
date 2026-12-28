@@ -23,7 +23,9 @@
 //! caller despite existing. Routing on the excitation and the topology
 //! independently, as below, is what makes that reachable.
 
-use crate::surface_wave::{surface_wave_ground, GroundReaction, SurfaceWaveRefusal};
+use crate::surface_wave::{
+    couple_surface_wave, surface_wave_ground, ReflectedField, SurfaceWaveRefusal,
+};
 use num_complex::Complex64;
 
 use crate::current_source::CurrentSourceError;
@@ -1533,7 +1535,8 @@ pub fn solve_hallen_planewave_routed(
     loads: &[Complex64],
     basis: HallenBasis,
 ) -> Result<Vec<Complex64>, HallenSessionError> {
-    planewave_routed(deck, segs, z_mat, freq_hz, loads, basis).map(|r| r.currents)
+    let reflected = ReflectedField::ScalarImage;
+    planewave_routed(deck, segs, z_mat, freq_hz, loads, basis, reflected).map(|r| r.currents)
 }
 
 /// One answer of a receive plan.
@@ -1553,6 +1556,7 @@ fn planewave_routed(
     freq_hz: f64,
     loads: &[Complex64],
     basis: HallenBasis,
+    reflected: ReflectedField,
 ) -> Result<HallenRouted, HallenSessionError> {
     let plan = plan_hallen_planewave(
         segs,
@@ -1560,6 +1564,7 @@ fn planewave_routed(
         &crate::ground_model_from_deck(deck),
         loads,
         basis,
+        reflected,
     )?;
     let received = receive_on_plan(deck, segs, z_mat, freq_hz, &plan)?;
     Ok(HallenRouted {
@@ -1734,19 +1739,28 @@ pub(crate) fn planewave_graph(
 /// solve is refused here by its slug, from the same rows a driven deck's is
 /// ([`linear_geometry_unimplemented`]; FND-504). A linear plan holds its own matrix, so
 /// the one a caller hands [`solve_hallen_planewave_planned`], a pulse fill, is not read.
+///
+/// `reflected` is what the antenna's coupling to itself takes of the ground; the wave
+/// arrives with its exact Fresnel reflection either way (FND-526).
 pub fn plan_hallen_planewave(
     segs: &[Segment],
     freq_hz: f64,
     ground: &crate::GroundModel,
     loads: &[Complex64],
     basis: HallenBasis,
+    reflected: ReflectedField,
 ) -> Result<PlaneWavePlan, HallenSessionError> {
+    if reflected == ReflectedField::SurfaceWave && basis == HallenBasis::Pulse {
+        return Err(HallenSessionError::SurfaceWave(
+            SurfaceWaveRefusal::PulseBasis,
+        ));
+    }
     if basis == HallenBasis::Linear {
         if let Some(route) = linear_geometry_unimplemented(segs, ground) {
             return Err(HallenSessionError::BasisUnimplemented { route });
         }
     }
-    plan_checked(segs, freq_hz, ground, loads, basis)
+    plan_checked(segs, freq_hz, ground, loads, basis, reflected)
 }
 
 /// [`plan_hallen_planewave`] once the basis is known to be implemented.
@@ -1756,9 +1770,10 @@ fn plan_checked(
     ground: &crate::GroundModel,
     loads: &[Complex64],
     basis: HallenBasis,
+    reflected: ReflectedField,
 ) -> Result<PlaneWavePlan, HallenSessionError> {
     if !loads.is_empty() && loads.len() != segs.len() {
-        let mut plan = plan_on(segs, freq_hz, ground, ground, &[], basis)?;
+        let mut plan = plan_on(segs, freq_hz, ground, ground, &[], basis, reflected)?;
         plan.load_error = Some(format!(
             "{} loads given for {} segments: the load list must have one entry per segment",
             loads.len(),
@@ -1792,6 +1807,7 @@ fn plan_checked(
             &crate::GroundModel::PerfectConductor,
             &image_loads,
             basis,
+            ReflectedField::ScalarImage,
         )?;
         let inner_basis = inner.basis;
         return Ok(PlaneWavePlan {
@@ -1814,7 +1830,7 @@ fn plan_checked(
             linear: None,
         });
     }
-    plan_on(segs, freq_hz, ground, ground, loads, basis)
+    plan_on(segs, freq_hz, ground, ground, loads, basis, reflected)
 }
 
 /// The plan for `segs` as they stand, its matrix over `matrix_ground` and the
@@ -1826,12 +1842,17 @@ fn plan_on(
     incident_ground: &crate::GroundModel,
     loads: &[Complex64],
     basis: HallenBasis,
+    reflected: ReflectedField,
 ) -> Result<PlaneWavePlan, HallenSessionError> {
     let ground = matrix_ground;
     if basis == HallenBasis::Linear {
-        let route = LinearRoute::new(segs, ground, freq_hz, loads)
+        let mut route = LinearRoute::new(segs, ground, freq_hz, loads)
             .map_err(|route| HallenSessionError::BasisUnimplemented { route })?;
         let mut z = route.matrix();
+        if reflected == ReflectedField::SurfaceWave {
+            couple_surface_wave(&mut route, &mut z, segs, ground, freq_hz)
+                .map_err(HallenSessionError::SurfaceWave)?;
+        }
         crate::stamps::stamp_hallen_load_columns(&mut z, segs, freq_hz, loads, Some(route.paths()));
         return Ok(PlaneWavePlan {
             paths: None,
@@ -2296,7 +2317,15 @@ pub fn solve_hallen_routed(
         Some(img) if basis == HallenBasis::Pulse => {
             solve_ground_contact(deck, segs, &img, z_mat, freq_hz, loads)?
         }
-        _ => solve_hallen_routed_inner(deck, segs, z_mat, freq_hz, loads, basis, None)?,
+        _ => solve_hallen_routed_inner(
+            deck,
+            segs,
+            z_mat,
+            freq_hz,
+            loads,
+            basis,
+            ReflectedField::ScalarImage,
+        )?,
     };
     finish(&mut routed, z_mat)?;
     Ok(routed)
@@ -2316,18 +2345,20 @@ pub fn solve_hallen_with_surface_wave(
     loads: &[Complex64],
 ) -> Result<HallenRouted, HallenSessionError> {
     let refused = HallenSessionError::SurfaceWave;
-    if deck_has_plane_wave(deck) {
-        return Err(refused(SurfaceWaveRefusal::PlaneWave));
-    }
     if let Some(route) = linear_unimplemented(deck, segs) {
         return Err(HallenSessionError::BasisUnimplemented { route });
     }
-    let ground =
-        surface_wave_ground(segs, &crate::ground_model_from_deck(deck)).map_err(refused)?;
-    let reaction = GroundReaction::new(segs, freq_hz, ground).map_err(refused)?;
+    surface_wave_ground(segs, &crate::ground_model_from_deck(deck)).map_err(refused)?;
     let basis = HallenBasis::Linear;
-    let mut routed =
-        solve_hallen_routed_inner(deck, segs, z_mat, freq_hz, loads, basis, Some(&reaction))?;
+    let mut routed = solve_hallen_routed_inner(
+        deck,
+        segs,
+        z_mat,
+        freq_hz,
+        loads,
+        basis,
+        ReflectedField::SurfaceWave,
+    )?;
     finish(&mut routed, z_mat)?;
     Ok(routed)
 }
@@ -2417,7 +2448,8 @@ fn solve_ground_contact(
         // below. With networks it is refused, as everywhere (FND-123).
         HallenDrive::CurrentSource if !has_networks => {}
         HallenDrive::PlaneWave if !has_networks => {
-            return planewave_routed(deck, segs, z_mat, freq_hz, loads, basis);
+            let reflected = ReflectedField::ScalarImage;
+            return planewave_routed(deck, segs, z_mat, freq_hz, loads, basis, reflected);
         }
         HallenDrive::CurrentSource | HallenDrive::PlaneWave => {
             return Err(networks_need_a_gap(route.drive));
@@ -2437,7 +2469,7 @@ fn solve_ground_contact(
         freq_hz,
         &image_loads,
         basis,
-        None,
+        ReflectedField::ScalarImage,
     )?;
     if route.drive == HallenDrive::CurrentSource {
         // The doubled problem was driven by the unit gap pair; scale it so the
@@ -2486,7 +2518,7 @@ fn solve_hallen_routed_inner(
     loads: &[Complex64],
     basis: HallenBasis,
     // Of the linear basis only; `None` leaves the ground to the matrix.
-    reaction: Option<&GroundReaction>,
+    reflected: ReflectedField,
 ) -> Result<HallenRouted, HallenSessionError> {
     let route = hallen_route(deck, segs);
     let ground = crate::ground_model_from_deck(deck);
@@ -2636,8 +2668,9 @@ fn solve_hallen_routed_inner(
         let mut linear = LinearRoute::new(segs, &ground, freq_hz, loads)
             .map_err(|route| HallenSessionError::BasisUnimplemented { route })?;
         *z_mat = linear.matrix();
-        if let Some(reaction) = reaction {
-            linear.couple(z_mat, reaction);
+        if reflected == ReflectedField::SurfaceWave {
+            couple_surface_wave(&mut linear, z_mat, segs, &ground, freq_hz)
+                .map_err(HallenSessionError::SurfaceWave)?;
         }
         Some(linear)
     } else {
@@ -2682,7 +2715,7 @@ fn solve_hallen_routed_inner(
         HallenDrive::PlaneWave => {
             // The arm itself lives in `solve_hallen_planewave_routed`, because
             // the receive sweep needs it without the load stamping above.
-            planewave_routed(deck, segs, z_mat, freq_hz, loads, basis)
+            planewave_routed(deck, segs, z_mat, freq_hz, loads, basis, reflected)
         }
         HallenDrive::CurrentSource => {
             solve_current_source(deck, segs, z_mat, freq_hz, route, &grouped, &linear)
@@ -4037,7 +4070,14 @@ mod basis_tests {
                     );
                 };
                 let linear = HallenBasis::Linear;
-                let plan = plan_hallen_planewave(&segs, F, &ground, &[], linear);
+                let plan = plan_hallen_planewave(
+                    &segs,
+                    F,
+                    &ground,
+                    &[],
+                    linear,
+                    ReflectedField::ScalarImage,
+                );
                 refused(plan.expect_err("no plan"));
                 let mut z = assemble_z_matrix_with_ground(&segs, F, &ground);
                 let solved = solve_hallen_routed(&deck, &segs, &mut z, F, &[], linear);
@@ -4074,7 +4114,14 @@ mod basis_tests {
             let (deck, segs) = own_segments(&text);
             assert!(hallen_route(&deck, &segs).graph, "{text}");
             let ground = ground_model_from_deck(&deck);
-            let plan = plan_hallen_planewave(&segs, F, &ground, &[], HallenBasis::Linear);
+            let plan = plan_hallen_planewave(
+                &segs,
+                F,
+                &ground,
+                &[],
+                HallenBasis::Linear,
+                ReflectedField::ScalarImage,
+            );
             assert!(
                 matches!(plan, Err(HallenSessionError::BasisUnimplemented { route }) if route == "tapered-wire"),
                 "{text}"
@@ -4362,18 +4409,35 @@ mod basis_tests {
                 .expect("a source");
             let (deck, segs, ground) = build(&text.replace(ex, wave));
             assert_eq!(linear_unimplemented(&deck, &segs), Some(want));
-            let e = plan_hallen_planewave(&segs, F, &ground, &[], HallenBasis::Linear)
-                .expect_err("refused");
+            let e = plan_hallen_planewave(
+                &segs,
+                F,
+                &ground,
+                &[],
+                HallenBasis::Linear,
+                ReflectedField::ScalarImage,
+            )
+            .expect_err("refused");
             assert!(
                 matches!(e, HallenSessionError::BasisUnimplemented { route } if route == want),
                 "{want}: {e:?}"
             );
-            plan_hallen_planewave(&segs, F, &ground, &[], HallenBasis::Pulse).expect("pulse plans");
+            plan_hallen_planewave(
+                &segs,
+                F,
+                &ground,
+                &[],
+                HallenBasis::Pulse,
+                ReflectedField::ScalarImage,
+            )
+            .expect("pulse plans");
         }
         let (deck, segs, ground) = build(&r1_with(Some(wave), ""));
         let z = assemble_z_matrix_with_ground(&segs, F, &ground);
         let solved = |basis: HallenBasis, z: &ZMatrix| {
-            let plan = plan_hallen_planewave(&segs, F, &ground, &[], basis).expect("plans");
+            let plan =
+                plan_hallen_planewave(&segs, F, &ground, &[], basis, ReflectedField::ScalarImage)
+                    .expect("plans");
             assert_eq!(plan.basis(), basis);
             solve_hallen_planewave_planned(&deck, &segs, z, F, &plan)
         };
@@ -4417,7 +4481,9 @@ mod basis_tests {
         };
         for basis in [HallenBasis::Pulse, HallenBasis::Linear] {
             let (_, segs, ground) = build(&text(""));
-            let plan = plan_hallen_planewave(&segs, F, &ground, &[], basis).expect("plans");
+            let plan =
+                plan_hallen_planewave(&segs, F, &ground, &[], basis, ReflectedField::ScalarImage)
+                    .expect("plans");
             assert_eq!(plan.image.is_some(), basis == HallenBasis::Pulse);
             for network in ["TL 1 1 2 1 50 3\n", "NT 1 1 2 1 0 .02 0 0 0 .02\n"] {
                 let solve = |cards: &str| {

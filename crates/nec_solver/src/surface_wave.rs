@@ -44,8 +44,8 @@ pub enum SurfaceWaveRefusal {
         length: f64,
         height: f64,
     },
-    /// A plane wave drives the deck.
-    PlaneWave,
+    /// The pulse basis was asked for: it only has the correction after the solve.
+    PulseBasis,
     /// The ground is beyond the range of the arithmetic (FND-416).
     NonFinite(NonFiniteCorrection),
 }
@@ -68,13 +68,37 @@ impl std::fmt::Display for SurfaceWaveRefusal {
                 "tag {tag} segment {segment} is {length:.4} m long and {height:.4} m up, over \
                  {MAX_SEGMENT_TO_HEIGHT} times its height; use more segments"
             ),
-            Self::PlaneWave => write!(f, "a plane wave drives the antenna"),
+            Self::PulseBasis => write!(f, "the pulse basis cannot have it in the solve"),
             Self::NonFinite(e) => write!(f, "{e}"),
         }
     }
 }
 
 impl std::error::Error for SurfaceWaveRefusal {}
+
+/// What a solve takes of the field a real ground reflects. Without a real ground there is
+/// nothing to choose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReflectedField {
+    /// The image times one reflection coefficient, the default ground model.
+    ScalarImage,
+    /// The whole field, the surface wave included (FND-526). In the linear basis only.
+    SurfaceWave,
+}
+
+/// Puts what the ground reflects beyond the scalar image into `route` and its matrix `z`.
+/// Before the loads are stamped and the route is factored.
+pub(crate) fn couple_surface_wave(
+    route: &mut crate::hallen_linear::LinearRoute<'_>,
+    z: &mut crate::ZMatrix,
+    segs: &[Segment],
+    ground: &GroundModel,
+    freq_hz: f64,
+) -> Result<(), SurfaceWaveRefusal> {
+    let reaction = GroundReaction::new(segs, freq_hz, surface_wave_ground(segs, ground)?)?;
+    route.couple(z, &reaction);
+    Ok(())
+}
 
 /// The ground's `(εr, σ)` where `segs` can be solved with the surface wave over it.
 pub fn surface_wave_ground(
@@ -144,14 +168,14 @@ impl SurfaceWaveLimits {
         let thick = self.thick.map(|(tag, segment, radii)| {
             format!(
                 "tag {tag} segment {segment} is {radii:.1} wire radii above the ground; below \
-                 about {MIN_HEIGHT_TO_RADIUS} the impedance has no reliable reference and may be \
+                 about {MIN_HEIGHT_TO_RADIUS} the result has no reliable reference and may be \
                  off by 10 % (FND-526)"
             )
         });
         let conductive = self.conductive.map(|ratio| {
             format!(
                 "the ground conducts well (σ/ωε0 = {ratio:.0}), as sea water does; over such a \
-                 ground, nec2c is no reliable reference for a wire this low, and the impedance \
+                 ground, nec2c is no reliable reference for a wire this low, and the result \
                  is unconfirmed (FND-555)"
             )
         });
@@ -161,15 +185,9 @@ impl SurfaceWaveLimits {
 
 /// Whether a low-ground warning may send this deck to the solve with the surface wave: it
 /// takes the deck, and has been compared with nec2c on its like.
-pub fn surface_wave_recommendable(
-    deck: &nec_model::deck::NecDeck,
-    segs: &[Segment],
-    ground: &GroundModel,
-    freq_hz: f64,
-) -> bool {
-    !crate::deck_has_plane_wave(deck)
-        && surface_wave_ground(segs, ground)
-            .is_ok_and(|g| SurfaceWaveLimits::of(segs, g, freq_hz) == SurfaceWaveLimits::default())
+pub fn surface_wave_recommendable(segs: &[Segment], ground: &GroundModel, freq_hz: f64) -> bool {
+    surface_wave_ground(segs, ground)
+        .is_ok_and(|g| SurfaceWaveLimits::of(segs, g, freq_hz) == SurfaceWaveLimits::default())
 }
 
 /// `D`: `−Σ_k D_mk·I_k` volts is what the ground's reflection beyond the scalar-Γ image puts

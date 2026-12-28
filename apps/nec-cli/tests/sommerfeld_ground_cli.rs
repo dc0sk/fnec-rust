@@ -164,14 +164,14 @@ fn declined_sommerfeld_geometry_is_reported_not_silent() {
 }
 
 /// A plane-wave receive deck over finite ground with `--ground-solver sommerfeld`:
-/// neither the correction nor the solve with the surface wave covers one, and since plane waves over finite ground solve
+/// the pulse basis's correction is of a feedpoint, and a receive solve has none; since plane waves over finite ground solve
 /// (FND-170), that decline must be said, not passed over as "not requested".
 #[test]
 fn a_receive_deck_says_the_sommerfeld_correction_does_not_apply() {
     const RECEIVE: &str = "GW 1 21 -5 0 5 5 0 5 0.001\nGE 1\nGN 2 0 0 0 13 0.005\n\
                            EX 1 1 1 0 45 0 0\nFR 0 1 0 0 14.2 0.0\nEN\n";
     const RECEIVE_DECLINED: &str = "does not cover a plane-wave receive solve";
-    let somm = stderr_of(&["--ground-solver", "sommerfeld"], RECEIVE);
+    let somm = stderr_of(&CORRECTED, RECEIVE);
     assert!(somm.contains(RECEIVE_DECLINED), "{somm}");
     assert!(
         !somm.contains(DECLINED),
@@ -481,7 +481,7 @@ fn a_declined_record_names_its_decline() {
 fn a_receive_deck_has_no_record_to_carry_its_decline() {
     let rx = "CE\nGW 1 21 -5.278 0 1.056 5.278 0 1.056 0.001\nGE 1\nGN 2 0 0 0 13 0.005\n\
               EX 1 1 1 0 45 0 0\nFR 0 1 0 0 14.2 0\nEN\n";
-    let (stdout, stderr) = sommerfeld_json("linear", rx);
+    let (stdout, stderr) = sommerfeld_json("pulse", rx);
     assert_eq!(stdout.trim(), "[]", "{stdout}");
     common::assert_diag_field(&stderr, "gsolver", "sommerfeld-declined-receive");
 }

@@ -15,12 +15,23 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ## [Unreleased]
 
+### Fixed
+
+- **A receiving antenna near real ground can be solved with the surface wave** (FND-563, #860):
+  `--ground-solver sommerfeld` takes `EX 1` to `3` in the default basis, the current table and
+  the receive pattern. It used to decline them. The default ground model's received current on a
+  level 5 m wire at 29.9 MHz is 4 times nec2c's 0.1 m up and twice 0.3 m up; with the option it
+  is within 0.1 %.
+  - Without the option the currents are unchanged. The low-height warning now speaks of the
+    received current there, not of a feedpoint impedance, says how large the error can be, and
+    names the option.
+
 ### Changed
 
 - **`--ground-solver sommerfeld` puts the ground's surface wave into the solve** (FND-526,
   FND-561). It used to correct the feedpoint impedance of one straight wire afterwards; the
   currents, the input power and the gain stayed those of the simpler ground. Now all of them
-  include it, for any driven wires clear of the ground: bent, joined, loops, several feeds, networks.
+  include it, for any wires clear of the ground: bent, joined, loops, several feeds, networks.
   - **Impedances under this option change, by several times on a wire fed far from its current
     maximum.** A 1 λ wire 0.012 λ up fed at its centre reads 1024 − j1304 Ω for nec2c's
     1082 − j1392 on five times the mesh, an antiresonance, where nec2c's own meshes differ

@@ -74,6 +74,7 @@ fn receive_planned(geometry: &str, wave: &str) -> Vec<Complex64> {
         &g,
         &build_deck_stamps(&d, &segs, FREQ).diagonal,
         nec_solver::HallenBasis::Pulse,
+        nec_solver::surface_wave::ReflectedField::ScalarImage,
     )
     .expect("pulse plan");
     let currents =

@@ -249,8 +249,6 @@ fn a_current_source_and_a_network_see_the_ground() {
 #[test]
 fn what_has_no_surface_wave_is_refused_by_name() {
     let text = |a: Antenna| a.solved(true).expect_err("refused").to_string();
-    let wave = antenna(&format!("{VEE}EX 1 1 1 0 45 0 0\n"));
-    assert!(text(wave).contains("a plane wave drives the antenna"));
     let foot = antenna("GW 1 21 0 0 0 0 0 2.5 0.001\nGE 0\nEX 0 1 11 0 1 0\n");
     assert!(text(foot).contains("tag 1 segment 1 touches the ground"));
     for ground in [GroundModel::FreeSpace, GroundModel::PerfectConductor] {
@@ -258,4 +256,263 @@ fn what_has_no_surface_wave_is_refused_by_name() {
         let refusal = surface_wave_ground(&segs, &ground).expect_err("refused");
         assert_eq!(refusal, SurfaceWaveRefusal::NoFiniteGround);
     }
+}
+
+/// The currents a wave from outside drives, at three places of each antenna, over the
+/// largest of the antenna. Without the surface wave they are 4 to 306 % off. Directions near
+/// grazing and elliptic waves of both hands are in the table, the wave's own reflection being
+/// the exact one either way. Measured: 0.1 % at most; of the two wires' share most is nec2c's
+/// own, which on a finer mesh still moves by 0.13 %.
+#[test]
+fn a_receiving_antenna_near_real_ground_reads_as_nec2c_does() {
+    type Row = (&'static str, f64, [(f64, f64); 3]);
+    let table: [(&str, &str, &[Row]); 7] = [
+        (
+            "level 0.1 m",
+            "GW 1 41 -2.5 0 .1 2.5 0 .1 .001\nGE\n",
+            &[
+                (
+                    "EX 1 1 1 0 30 90 90 0 0 0",
+                    8.157e-03,
+                    [
+                        (-5.1311e-03, 2.7773e-03),
+                        (-7.1198e-03, 3.9797e-03),
+                        (-5.1311e-03, 2.7773e-03),
+                    ],
+                ),
+                (
+                    "EX 1 1 1 0 80 35 35 0 0 0",
+                    1.889e-03,
+                    [
+                        (1.0421e-03, -1.0266e-03),
+                        (1.2458e-03, -1.4086e-03),
+                        (7.6584e-04, -9.9901e-04),
+                    ],
+                ),
+            ],
+        ),
+        (
+            "level 0.3 m",
+            "GW 1 41 -2.5 0 .3 2.5 0 .3 .001\nGE\n",
+            &[
+                (
+                    "EX 1 1 1 0 30 90 90 0 0 0",
+                    1.554e-02,
+                    [
+                        (-1.1273e-02, -3.8594e-04),
+                        (-1.5536e-02, -4.1828e-04),
+                        (-1.1273e-02, -3.8594e-04),
+                    ],
+                ),
+                (
+                    "EX 1 1 1 0 80 35 35 0 0 0",
+                    3.020e-03,
+                    [
+                        (1.7043e-03, -1.5370e-03),
+                        (2.1770e-03, -2.0855e-03),
+                        (1.4732e-03, -1.4971e-03),
+                    ],
+                ),
+                (
+                    "EX 2 1 1 0 50 20 25 0 0 0.6",
+                    1.013e-02,
+                    [
+                        (5.4695e-03, -5.3594e-03),
+                        (7.0259e-03, -7.2825e-03),
+                        (4.7908e-03, -5.2150e-03),
+                    ],
+                ),
+                (
+                    "EX 3 1 1 0 50 20 25 0 0 0.6",
+                    8.612e-03,
+                    [
+                        (6.3000e-03, 1.6347e-03),
+                        (8.3826e-03, 1.9255e-03),
+                        (5.8974e-03, 1.2037e-03),
+                    ],
+                ),
+            ],
+        ),
+        (
+            "tilted",
+            "GW 1 41 -2.3 0 .3 2.3 0 2.3 .001\nGE\n",
+            &[
+                (
+                    "EX 1 1 1 0 30 90 90 0 0 0",
+                    3.214e-02,
+                    [
+                        (-2.1146e-02, -1.1901e-02),
+                        (-2.7862e-02, -1.5975e-02),
+                        (-1.9830e-02, -1.1627e-02),
+                    ],
+                ),
+                (
+                    "EX 1 1 1 0 80 35 35 0 0 0",
+                    4.643e-03,
+                    [
+                        (-3.6276e-03, 1.8795e-04),
+                        (-4.6136e-03, 3.4013e-04),
+                        (-3.1824e-03, 3.7008e-04),
+                    ],
+                ),
+                (
+                    "EX 2 1 1 0 50 20 25 0 0 0.6",
+                    6.495e-03,
+                    [
+                        (4.7370e-03, 1.4153e-03),
+                        (6.1815e-03, 1.9591e-03),
+                        (4.3165e-03, 1.4163e-03),
+                    ],
+                ),
+                (
+                    "EX 3 1 1 0 50 20 25 0 0 0.6",
+                    1.165e-02,
+                    [
+                        (-2.8259e-03, 8.4537e-03),
+                        (-3.6064e-03, 1.1059e-02),
+                        (-2.4198e-03, 7.8300e-03),
+                    ],
+                ),
+            ],
+        ),
+        (
+            "upright",
+            "GW 1 41 0 0 .3 0 0 5.3 .001\nGE\n",
+            &[(
+                "EX 1 1 1 0 80 35 35 0 0 0",
+                2.084e-02,
+                [
+                    (-1.5651e-02, 8.3720e-04),
+                    (-2.0811e-02, 9.8466e-04),
+                    (-1.5024e-02, 6.1935e-04),
+                ],
+            )],
+        ),
+        (
+            "inverted V",
+            "GW 1 21 -2.3 0 .3 0 0 1.3 .001\nGW 2 20 0 0 1.3 2.3 0 .3 .001\nGE\n",
+            &[
+                (
+                    "EX 1 1 1 0 30 90 90 0 0 0",
+                    2.674e-02,
+                    [
+                        (-1.8695e-02, -5.7433e-03),
+                        (-2.5528e-02, -7.8993e-03),
+                        (-1.9348e-02, -5.9465e-03),
+                    ],
+                ),
+                (
+                    "EX 1 1 1 0 80 35 35 0 0 0",
+                    3.428e-03,
+                    [
+                        (2.4339e-03, -9.6447e-04),
+                        (3.3168e-03, -8.1195e-04),
+                        (2.2980e-03, -2.0858e-04),
+                    ],
+                ),
+            ],
+        ),
+        (
+            "50 ohm load",
+            "GW 1 41 -2.5 0 .3 2.5 0 .3 .001\nGE\nLD 4 1 21 21 50 0\n",
+            &[
+                (
+                    "EX 1 1 1 0 30 90 90 0 0 0",
+                    1.092e-02,
+                    [
+                        (-7.6609e-03, -2.0513e-03),
+                        (-1.0670e-02, -2.3009e-03),
+                        (-7.6609e-03, -2.0513e-03),
+                    ],
+                ),
+                (
+                    "EX 1 1 1 0 80 35 35 0 0 0",
+                    2.126e-03,
+                    [
+                        (1.4413e-03, -8.1176e-04),
+                        (1.7728e-03, -1.1576e-03),
+                        (1.2102e-03, -7.7186e-04),
+                    ],
+                ),
+            ],
+        ),
+        (
+            "two wires",
+            "GW 1 41 -2.5 0 .3 2.5 0 .3 .001\nGW 2 41 -2 1.5 .6 2.2 1.5 .6 .001\nGE\n",
+            &[
+                (
+                    "EX 1 1 1 0 30 90 90 0 0 0",
+                    1.702e-02,
+                    [
+                        (-1.2198e-02, 1.7551e-03),
+                        (-1.6830e-02, 2.5132e-03),
+                        (1.0942e-02, -1.9577e-03),
+                    ],
+                ),
+                (
+                    "EX 1 1 1 0 80 35 35 0 0 0",
+                    3.104e-03,
+                    [
+                        (1.5011e-03, -1.8008e-03),
+                        (1.9012e-03, -2.4492e-03),
+                        (-5.1758e-04, 1.5048e-03),
+                    ],
+                ),
+            ],
+        ),
+    ];
+    for (name, wires, waves) in table {
+        for (wave, peak, want) in waves {
+            let a = antenna(&format!("{wires}{wave}\n"));
+            let got = a.solved(true).expect("solves").currents;
+            // The deck's segments, whose ends the solve cuts finer.
+            let places = match name {
+                "inverted V" => [(1, 11), (1, 21), (2, 10)],
+                "two wires" => [(1, 11), (1, 21), (2, 21)],
+                _ => [(1, 11), (1, 21), (1, 31)],
+            };
+            let off = places
+                .iter()
+                .zip(want)
+                .map(|(&(tag, segment), w)| {
+                    let at = crate::find_deck_segment(&a.segs, tag, segment).expect("there");
+                    (got[at] - c(w.0, w.1)).norm() / peak
+                })
+                .fold(0.0, f64::max);
+            println!("{name}, {wave}: {:.3} %", 100.0 * off);
+            assert!(off < 0.002, "{name}, {wave}: {:.3} %", 100.0 * off);
+        }
+    }
+}
+
+/// One plan serves every direction of a sweep, and a single run makes its own: the same
+/// currents, of the same ground. Two unlike wires, whose currents the ground changes
+/// differently from every side.
+#[test]
+fn a_receive_plan_keeps_the_surface_wave_for_every_direction() {
+    let wires = "GW 1 21 -2.5 0 .3 2.5 0 .3 .001\nGW 2 21 -2 1.5 .6 2.2 1.5 .6 .001\nGE\n";
+    let at = |wave: &str| antenna(&format!("{wires}{wave}\n"));
+    let first = at("EX 1 1 1 0 30 90 90");
+    let ground = crate::ground_model_from_deck(&first.deck);
+    let plan = |basis, reflected| {
+        crate::plan_hallen_planewave(&first.segs, F, &ground, &[], basis, reflected)
+    };
+    let linear = plan(crate::DEFAULT_HALLEN_BASIS, ReflectedField::SurfaceWave).expect("plans");
+    let z = crate::assemble_z_matrix_with_ground(&first.segs, F, &ground);
+    for wave in ["EX 1 1 1 0 30 90 90", "EX 1 1 1 0 70 20 35"] {
+        let a = at(wave);
+        let planned = crate::solve_hallen_planewave_planned(&a.deck, &a.segs, &z, F, &linear);
+        assert_eq!(
+            planned.expect("solves"),
+            a.solved(true).expect("solves").currents
+        );
+    }
+    let e = plan(crate::HallenBasis::Pulse, ReflectedField::SurfaceWave).expect_err("refused");
+    assert!(
+        matches!(
+            e,
+            HallenSessionError::SurfaceWave(SurfaceWaveRefusal::PulseBasis)
+        ),
+        "{e:?}"
+    );
 }

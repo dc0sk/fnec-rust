@@ -780,7 +780,7 @@ diag: mode=hallen pulse_rhs=Nec2 exec=cpu freq_mhz=14.200000 abs_res=3.456789e-1
 | `contact` | `yes` when the deck touches PEC and solved as its image problem |
 | `drive` | `voltage`, `current` (an `EX 4` source) or `planewave` |
 | `ground` | `free`, `pec`, `finite` |
-| `gsolver` | Over a finite ground: `rcm`, or `sommerfeld-applied` / `-applied-below-band` (applied below the 0.01 λ it is measured accurate to, where the resistance reads low, FND-497) / `-applied-uncertain` (too large for the current the feed carries to be trusted, FND-415) / `-declined` / `-declined-resolution` (a segment longer than its height, FND-325) / `-declined-receive` / `-declined-nonphysical` (the correction would have made the resistance non-positive, FND-481); `mpie-exact` under `--solver mpie`, which fills the exact Sommerfeld kernels itself; `n/a` otherwise. The values are read by prefix: one beginning `sommerfeld-applied` means the impedance includes the correction (a suffix qualifies it); one beginning `sommerfeld-declined` means it is the `rcm` one. In the default basis the only values are `sommerfeld-applied` (the surface wave is in the solve, FND-526), `-declined-resolution` (over five heights) and `-declined-receive`. In the pulse basis only the feedpoint impedance carries it: the row's V and I, the current table and the pattern come from the reflection-coefficient solve, so I ≠ V/Z, and an `info:` line says so once per run (FND-286). Under `--output-format json` each record of a point the correction was requested for carries this value as `gsolver` (FND-488) |
+| `gsolver` | Over a finite ground: `rcm`, or `sommerfeld-applied` / `-applied-below-band` (applied below the 0.01 λ it is measured accurate to, where the resistance reads low, FND-497) / `-applied-uncertain` (too large for the current the feed carries to be trusted, FND-415) / `-declined` / `-declined-resolution` (a segment longer than its height, FND-325) / `-declined-receive` / `-declined-nonphysical` (the correction would have made the resistance non-positive, FND-481); `mpie-exact` under `--solver mpie`, which fills the exact Sommerfeld kernels itself; `n/a` otherwise. The values are read by prefix: one beginning `sommerfeld-applied` means the impedance includes the correction (a suffix qualifies it); one beginning `sommerfeld-declined` means it is the `rcm` one. In the default basis the only values are `sommerfeld-applied` (the surface wave is in the solve, FND-526), and `-declined-resolution` (over five heights). In the pulse basis only the feedpoint impedance carries it: the row's V and I, the current table and the pattern come from the reflection-coefficient solve, so I ≠ V/Z, and an `info:` line says so once per run (FND-286). Under `--output-format json` each record of a point the correction was requested for carries this value as `gsolver` (FND-488) |
 | `loads` | Where the run's loads came from: `none`, `deck` (`LD` cards), `config` (`--loads-config`), `deck+config` |
 | `fill_exec` | Where the host Z-matrix was filled: always `cpu` (in f64) since FND-307. On a resident point (`solve_exec=gpu`) the device fills its own f32 matrix for its solve, and this f64 one is what its currents are checked against (`rel_res`); a point the device declines — before the solve (a load, a bend, a ground; FND-293) or at run time (no adapter, a lost device, a rejected answer) — is solved from it in f64, as `--exec cpu` and a `--hosts` worker do. It read `gpu` at 128 segments or more until FND-307, when the host matrix was the device's f32 fill. The key stays for the parity sweep and the FND-293 record |
 | `current_basis` | The Hallén basis the point was solved in, last on the line (FND-504): `pulse` or `linear`, checked against the one asked for before anything is printed; `n/a` for a solver with no Hallén basis (`mpie`, `pulse`, `continuity`). A `--hosts` run's `diag: mode=distributed` line carries it after `worker=` |
@@ -937,7 +937,7 @@ the sign of what the ground does to the resistance.
 
 In the default basis the surface wave is **in the solve** (FND-526). The impedance, the
 currents, the input power and the gain are those of the antenna over that ground, for any
-driven wires clear of it: bent, joined, loops, several feeds, loads, networks, current sources. An
+wires clear of it: bent, joined, loops, several feeds, loads, networks, current sources. An
 `info:` line says so.
 
 A horizontal λ/2 dipole in 21 segments over `GN 2` average ground (14.2 MHz,
@@ -955,6 +955,19 @@ mesh, measured 2026-12-27:
 The gain follows. A 5 m wire 0.3 m up at 29.9 MHz has −5.30 dB at 40° from the zenith, nec2c
 −5.31; the default model says −1.27, as this option did before FND-526 (FND-561).
 
+A **receiving antenna** (`EX 1` to `3`) is solved the same way, its `CURRENTS` and its
+`RECEIVE_PATTERN` (FND-563). The largest error of the current, as a share of the largest
+current, on 5 m wires in 41 segments at 29.9 MHz against nec2c on nine times the mesh:
+
+| wire | default (`rcm`) | `--ground-solver sommerfeld` |
+|---|---|---|
+| level, 0.1 m up | 306 % | 0.1 % |
+| level, 0.3 m up | 118 % | 0.02 % |
+| level, 0.3 m up, 50 Ω at its middle | 63 % | 0.02 % |
+| tilted, 0.3 to 2.3 m | 11 % | 0.04 % |
+| upright from 0.3 m | 3.8 % | 0.04 % |
+
+
 Limits:
 
 - **A segment longer than five times its height** is declined with a warning
@@ -967,8 +980,6 @@ Limits:
 - **A wire in one line longer than about a wavelength** and below 0.25 λ has no nec2c
   reference either (FND-367). Two 1.5 λ wires were 3 and 5 % from `--solver mpie`.
 - **Near fields** (`NE`, `NH`) see the surface wave only through the currents.
-- A receiving antenna (`EX 1` to `3`) keeps the default model, and a warning says so.
-
 The low-height warning of a run without the option names it wherever it takes the deck and
 none of these limits is met.
 

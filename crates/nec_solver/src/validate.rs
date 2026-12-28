@@ -1943,14 +1943,24 @@ pub fn low_finite_ground_warning(
         return None;
     }
     Some(format!(
-        "antenna is {:.3} λ ({:.3} m) above finite ground (below ~0.1 λ); the \
-         near-ground feedpoint impedance uses a reflection-coefficient approximation and \
-         does not model the Sommerfeld surface wave, so it is only approximate here \
-         (finite-ground impedance is accurate to ~10% for heights ≥ ~0.2 λ — see PH9-CHK-006)",
+        "antenna is {:.3} λ ({:.3} m) above finite ground (below ~0.1 λ); {LOW_GROUND_FED}",
         min_z / lambda,
         min_z
     ))
 }
+
+/// What the low-ground caveat says of a fed antenna.
+const LOW_GROUND_FED: &str =
+    "the near-ground feedpoint impedance uses a reflection-coefficient approximation and does \
+     not model the Sommerfeld surface wave, so it is only approximate here (finite-ground \
+     impedance is accurate to ~10% for heights ≥ ~0.2 λ — see PH9-CHK-006)";
+
+/// What it says of a receiving one, which has no feedpoint. On a level half-wave wire the
+/// current was 4.1 times nec2c's at 0.01 λ, 2.2 times at 0.03 λ and 1.06 times at 0.1 λ.
+const LOW_GROUND_RECEIVING: &str =
+    "the received current uses a reflection-coefficient approximation and does not model the \
+     Sommerfeld surface wave, and can be several times too large here (on a level half-wave \
+     wire 4 times at 0.01 λ, twice at 0.03 λ, FND-526)";
 
 // ---------------------------------------------------------------------------
 // Hallén-path caveats, shared by every frontend that runs one
@@ -2148,13 +2158,18 @@ fn with_low_ground_remedies(
     remedies: Remedies<'_>,
     basis: crate::HallenBasis,
 ) -> String {
+    let caveat = if crate::deck_has_plane_wave(deck) {
+        caveat.replace(LOW_GROUND_FED, LOW_GROUND_RECEIVING)
+    } else {
+        caveat
+    };
     let in_solve = basis == crate::HallenBasis::Linear;
     let mpie = remedies
         .mpie_low_ground
         .filter(|_| mpie_compatible_deck(deck) && mpie_low_ground_measured(deck, segs));
     let sommerfeld = remedies.sommerfeld.filter(|_| {
         if in_solve {
-            crate::surface_wave::surface_wave_recommendable(deck, segs, ground, freq_hz)
+            crate::surface_wave::surface_wave_recommendable(segs, ground, freq_hz)
         } else {
             crate::sommerfeld::correction_verdict(deck, segs, freq_hz).recommendable()
         }
