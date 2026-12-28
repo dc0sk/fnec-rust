@@ -168,14 +168,14 @@ impl SurfaceWaveLimits {
         let thick = self.thick.map(|(tag, segment, radii)| {
             format!(
                 "tag {tag} segment {segment} is {radii:.1} wire radii above the ground; below \
-                 about {MIN_HEIGHT_TO_RADIUS} the impedance has no reliable reference and may be \
+                 about {MIN_HEIGHT_TO_RADIUS} the result has no reliable reference and may be \
                  off by 10 % (FND-526)"
             )
         });
         let conductive = self.conductive.map(|ratio| {
             format!(
                 "the ground conducts well (σ/ωε0 = {ratio:.0}), as sea water does; over such a \
-                 ground, nec2c is no reliable reference for a wire this low, and the impedance \
+                 ground, nec2c is no reliable reference for a wire this low, and the result \
                  is unconfirmed (FND-555)"
             )
         });

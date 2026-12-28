@@ -261,7 +261,8 @@ fn what_has_no_surface_wave_is_refused_by_name() {
 /// The currents a wave from outside drives, at three places of each antenna, over the
 /// largest of the antenna. Without the surface wave they are 4 to 306 % off. Directions near
 /// grazing and elliptic waves of both hands are in the table, the wave's own reflection being
-/// the exact one either way.
+/// the exact one either way. Measured: 0.1 % at most; of the two wires' share most is nec2c's
+/// own, which on a finer mesh still moves by 0.13 %.
 #[test]
 fn a_receiving_antenna_near_real_ground_reads_as_nec2c_does() {
     type Row = (&'static str, f64, [(f64, f64); 3]);
@@ -445,7 +446,7 @@ fn a_receiving_antenna_near_real_ground_reads_as_nec2c_does() {
                     [
                         (-1.2198e-02, 1.7551e-03),
                         (-1.6830e-02, 2.5132e-03),
-                        (-1.2213e-02, 1.7450e-03),
+                        (1.0942e-02, -1.9577e-03),
                     ],
                 ),
                 (
@@ -454,7 +455,7 @@ fn a_receiving_antenna_near_real_ground_reads_as_nec2c_does() {
                     [
                         (1.5011e-03, -1.8008e-03),
                         (1.9012e-03, -2.4492e-03),
-                        (1.2731e-03, -1.7608e-03),
+                        (-5.1758e-04, 1.5048e-03),
                     ],
                 ),
             ],
@@ -467,6 +468,7 @@ fn a_receiving_antenna_near_real_ground_reads_as_nec2c_does() {
             // The deck's segments, whose ends the solve cuts finer.
             let places = match name {
                 "inverted V" => [(1, 11), (1, 21), (2, 10)],
+                "two wires" => [(1, 11), (1, 21), (2, 21)],
                 _ => [(1, 11), (1, 21), (1, 31)],
             };
             let off = places

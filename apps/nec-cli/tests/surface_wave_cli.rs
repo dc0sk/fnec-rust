@@ -212,6 +212,17 @@ fn a_receiving_antennas_currents_and_pattern_have_the_surface_wave() {
         }
         tables.push(pattern);
     }
+    // Too coarse for this height: said of the currents, and without the MPIE, which takes
+    // no wave.
+    let coarse = sweep.replace("GW 1 21", "GW 1 3");
+    let (_, err) = fnec(&SOMMERFELD, &coarse);
+    common::assert_diag_field(&err, "gsolver", "sommerfeld-declined-resolution");
+    assert!(
+        err.contains("the reported currents are the unchanged"),
+        "{err}"
+    );
+    assert!(err.contains("Use more segments"), "{err}");
+    assert!(!err.contains("mpie"), "{err}");
     let moved = (0..3).any(|k| (tables[0][k][2] - tables[1][k][2]).abs() > 0.1);
     assert!(moved, "{tables:?}");
 }

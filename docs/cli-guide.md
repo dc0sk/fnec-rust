@@ -962,8 +962,8 @@ current, on 5 m wires in 41 segments at 29.9 MHz against nec2c on nine times the
 | wire | default (`rcm`) | `--ground-solver sommerfeld` |
 |---|---|---|
 | level, 0.1 m up | 306 % | 0.1 % |
-| level, 0.3 m up | 118 % | 0.01 % |
-| level, 0.3 m up, 50 Ω at its middle | 63 % | 0.01 % |
+| level, 0.3 m up | 118 % | 0.02 % |
+| level, 0.3 m up, 50 Ω at its middle | 63 % | 0.02 % |
 | tilted, 0.3 to 2.3 m | 11 % | 0.04 % |
 | upright from 0.3 m | 3.8 % | 0.04 % |
 
