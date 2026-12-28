@@ -357,7 +357,7 @@ impl WorkerPool {
         let mut labels: Vec<&str> = self.other_versions.iter().map(|o| o.0.as_str()).collect();
         labels.sort_unstable();
         format!(
-            "no worker left; of another version, see the warning: {}",
+            "no worker left (of another version of fnec, see the warnings: {})",
             labels.join(", ")
         )
     }

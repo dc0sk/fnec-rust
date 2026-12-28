@@ -172,7 +172,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `apps/nec-cli/tests/worker_infinite_vswr.rs` | 2 | FND-117 — one unusable result must not destroy the worker pool. | FND-117 |
 | `apps/nec-cli/tests/worker_residual_caveat.rs` | 1 | FND-302 across a real process boundary: `fnec worker --stdio`, inheriting `FNEC_HALLEN_REL_RESIDUAL_CAVEAT=1e-30`, sends the caveat in its `warnings`; unset, it does not (alone in its binary: the variable is process-wide) | FND-302 |
 | `apps/nec-cli/tests/worker_integration.rs` | 13 | Hosts config, capability cache, subprocess round-trip; a worker's feed row priced from the drive the solve applied, equal to the CLI's to 1e-9 and on two `EX` cards on one segment, whose current is half the one-card (1 V) deck's to 1e-9 and within 3 % of nec2c's 5.4722e-3 A — the last card drives the segment (FND-305; the impedance 78.955 + j43.484 Ω is kept as a non-discriminating check), with a one-card control. Sabotage: the worker reading V from the card gives 52.64 + j28.99; FND-290: a task is validated at its wire frequency, not the deck's `FR` (a negative `FR` solves, against nec2c and equal to `--sweep-config`; a `TL` unbuildable at the task's frequency is refused naming `frequency_hz`) | PH6-CHK-006/007, FND-290, FND-297, FND-305 |
-| `apps/nec-cli/tests/worker_basis.rs` | 7 | FND-566 — three old workers beside a good one are removed and all points solved, and a worker that refuses a deck stays; FND-526 — a reply over another ground than the task asked for fails it; FND-504 — the Hallén basis a worker answers in is checked, as its mesh is: a stand-in for a worker from before the field (the old refusal line verbatim, cd698b4) refuses `hallen-linear` and its field-less pulse reply is accepted as `pulse`; a worker that ignores the basis, or claims `linear` for a pulse task, is removed | FND-504, FND-566 |
+| `apps/nec-cli/tests/worker_basis.rs` | 8 | FND-566 — a refused task outlives a worker that dies holding it, three old workers beside a good one are removed and all points solved, and a worker that refuses a deck stays; FND-526 — a reply over another ground than the task asked for fails it; FND-504 — the Hallén basis a worker answers in is checked, as its mesh is: a stand-in for a worker from before the field (the old refusal line verbatim, cd698b4) refuses `hallen-linear` and its field-less pulse reply is accepted as `pulse`; a worker that ignores the basis, or claims `linear` for a pulse task, is removed | FND-504, FND-566 |
 | `apps/nec-cli/tests/worker_mesh.rs` | 2 | FND-227 — a worker on another mesh is refused, not blended into a sweep: a stand-in for a pre-refinement fnec (no `mesh` in its result) is removed with the reason, as it would answer every task so; this build's own worker answers. | FND-227 |
 | `apps/nec-cli/tests/worker_poison_budget.rs` | 3 | FND-102 — one task that kills workers must not kill the pool; FND-244 — a task whose write stalls on workers that stopped reading is not blamed for them, and reaches a live one. | FND-102, FND-244 |
 | `apps/nec-cli/tests/worker_stdin_error.rs` | 2 | FND-446 — `fnec worker --stdio` whose stdin cannot be read (a directory: EISDIR) says so on stderr, exits exactly 1 (never 255, which the SSH handle reads as an unreachable host) and writes nothing on stdout; FND-447 — one whose stdout is `/dev/full` says "writing an answer failed" and exits 1 | FND-446, FND-447 |
@@ -247,7 +247,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/interior_joins.rs` | 4 | FND-192: a T drawn with its stem on a bar joint is the T (equal to the T drawn as halves, against nec2c), an X crossing at a shared joint is four arms, the merged wire list sees the junction, a plane wave on it is received exactly as on the T drawn as halves | FND-192 |
 | `crates/nec_worker/tests/gpu_exec.rs` | 2 | Worker-level GPU execution vs CPU parity | PH7-CHK-004 |
 
-Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1390 --> **1390** test
+Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1391 --> **1391** test
 functions across the `tests/` binaries listed above.
 
 ## Unit tests (in `src/`)
@@ -272,7 +272,7 @@ Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=1296 --> **1296** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=2693 --> **2693** = 1296 unit + 1390 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=2694 --> **2694** = 1296 unit + 1391 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 

@@ -229,7 +229,7 @@ fn hosts_solve_with_the_surface_wave_as_the_local_run_does() {
     assert_eq!(status, Some(1));
     let removed = removed.replace("ssh:o", "ssh:w");
     assert_eq!(err.matches(&removed).count(), 1, "{err}");
-    let none = "error: no worker left; of another version, see the warning: ssh:w";
+    let none = "error: no worker left (of another version of fnec, see the warnings: ssh:w)";
     assert_eq!(err.matches(none).count(), 12, "{err}");
 
     // One that sees the deck otherwise than this build does: the record would be untrue.

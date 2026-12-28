@@ -66,7 +66,7 @@ fn a_worker_on_another_mesh_is_refused_and_removed() {
     let err = pool
         .dispatch(&task())
         .expect_err("a result on another mesh must not be an answer");
-    assert!(err.contains("no worker left; of another version"), "{err}");
+    assert!(err.contains("no worker left (of another version"), "{err}");
     let why = &pool.other_versions()[0].1;
     assert!(
         why.contains("different mesh") && why.contains("unrefined free ends"),
