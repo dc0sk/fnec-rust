@@ -881,15 +881,15 @@ fn main() -> ExitCode {
             );
             return ExitCode::FAILURE;
         }
-        if matches!(ground_solver, GroundSolver::Sommerfeld) {
-            // The worker derives its ground model from the deck alone, so the
-            // surface-wave correction never reaches it. Measured on
-            // `corpus/dipole-gn2-near-ground-51seg.nec`: 95.524 + j12.166 Ω
-            // locally with the correction against 92.266 + j13.617 Ω without it.
+        if ground_solver == GroundSolver::Sommerfeld
+            && !solve_session::surface_wave_in_solve(solver_mode, hallen_basis)
+        {
+            // In the pulse basis the surface wave is a correction of the finished
+            // impedance, which only the local run makes.
             eprintln!(
-                "error: --ground-solver sommerfeld is not supported with --hosts; \
-                 the worker derives its ground model from the deck and never applies \
-                 the surface-wave correction. Run without --hosts."
+                "error: --ground-solver sommerfeld is not supported with --hosts in the \
+                 pulse basis: the worker has the surface wave in the solve of the default \
+                 basis only. Leave out --hallen-basis pulse, or run without --hosts."
             );
             return ExitCode::FAILURE;
         }
@@ -932,6 +932,7 @@ fn main() -> ExitCode {
             &freqs_hz,
             solver_mode,
             hallen_basis,
+            ground_solver,
         ) {
             eprintln!("warning: {w}");
         }
@@ -963,6 +964,7 @@ fn main() -> ExitCode {
             bench_format,
             solver_mode,
             hallen_basis,
+            ground_solver,
             execution_mode,
             exec_flag_explicitly_set,
             &path,
@@ -1447,10 +1449,8 @@ const HOSTS_MPIE_REMEDY: &str = "run it without `--hosts`, as `fnec --solver mpi
 /// as nonsense to someone already running it. The local path gates these three the
 /// same way, so gating is also what "parity with the local path" means.
 ///
-/// `surface_wave_modelled` is `false`: the worker derives its ground from the deck
-/// and has no way to apply the Sommerfeld correction, which is the fact FND-027
-/// records. That holds whether or not the `--ground-solver sommerfeld` rejection
-/// stays in place, so the caveat cannot become a lie if someone removes it.
+/// The ground is the run's own request ([`distributed_ground`]): the workers solve it so or
+/// fail the task, so what the caveats say of it holds.
 fn distributed_pre_solve_caveats(
     deck: &nec_model::deck::NecDeck,
     segs: &[nec_solver::Segment],
@@ -1458,31 +1458,63 @@ fn distributed_pre_solve_caveats(
     freqs_hz: &[f64],
     solver_mode: SolverMode,
     basis: nec_solver::HallenBasis,
+    ground_solver: GroundSolver,
 ) -> Vec<String> {
     if !matches!(solver_mode, SolverMode::Hallen) {
         return Vec::new();
     }
+    // The same at every frequency: the segments decide it.
+    let outcome = distributed_ground(
+        solver_mode,
+        ground_solver,
+        segs,
+        ground,
+        freqs_hz.first().copied().unwrap_or(0.0),
+    );
+    let declined =
+        solve_session::sommerfeld_decline_warning_in(outcome, solve_session::DeclineSaidBy::Hosts);
     // The worst-case frequency choice and its annotation live in the producer, so
     // this path and the GUI sweep cannot describe the same range differently —
     // which they did, until one of them grew an affected-count the other lacked.
-    nec_solver::validate::hallen_geometry_caveats_swept(
+    let caveats = nec_solver::validate::hallen_geometry_caveats_swept(
         deck,
         segs,
         // The controller refuses `--loads-config`, so the run's loads are the deck's.
         &[],
         ground,
         freqs_hz,
-        false,
-        // `--hosts` refuses `--ground-solver sommerfeld` and every solver but
-        // Hallén, so this path may name neither as a rerun of itself (FND-217,
-        // FND-221) — fixed here, like the `false` above, so no caller can get it
-        // wrong. The MPIE is reached without `--hosts`.
-        nec_solver::validate::Remedies::without_sommerfeld(
-            HOSTS_MPIE_REMEDY,
-            solve_session::CLI_LINEAR_REMEDY,
-        ),
+        outcome.applied(),
+        // `--hosts` refuses every solver but Hallén, so the MPIE is reached without it
+        // (FND-221); and the surface wave in the default basis only, and never to a run
+        // that asked for it (FND-217).
+        nec_solver::validate::Remedies {
+            sommerfeld: (ground_solver == GroundSolver::Rcm
+                && solve_session::surface_wave_in_solve(solver_mode, basis))
+            .then_some(solve_session::CLI_SOMMERFELD_REMEDY),
+            ..nec_solver::validate::Remedies::without_sommerfeld(
+                HOSTS_MPIE_REMEDY,
+                solve_session::CLI_LINEAR_REMEDY,
+            )
+        },
         basis,
-    )
+    );
+    declined.into_iter().chain(caveats).collect()
+}
+
+/// What `--ground-solver` comes to on a worker, which solves on this build's mesh or fails
+/// the task: with the surface wave, declined, or not asked for. In the default basis; the
+/// pulse basis is refused with it.
+fn distributed_ground(
+    solver_mode: SolverMode,
+    ground_solver: GroundSolver,
+    segs: &[nec_solver::Segment],
+    ground: &nec_solver::GroundModel,
+    freq_hz: f64,
+) -> solve_session::SommerfeldOutcome {
+    if sommerfeld_requested(solver_mode, ground_solver, ground).is_none() {
+        return solve_session::SommerfeldOutcome::NotRequested;
+    }
+    solve_session::SommerfeldOutcome::in_solve(false, segs, ground, freq_hz)
 }
 
 /// Whether a worker ran this point somewhere other than the user asked for.
@@ -1530,12 +1562,18 @@ fn exec_fallback_warning(
 /// What to add to a worker's error when it does not know the basis it was asked for:
 /// a worker built before the linear basis, which this release asks for by default
 /// (FND-504). Empty for any other error.
-fn old_worker_advice(basis: &str, error_message: &str) -> &'static str {
-    if basis != nec_solver::PULSE_ROUTE_BASIS.worker_basis()
+fn old_worker_advice(asked: &WorkerSolverConfig, error_message: &str) -> &'static str {
+    let basis = &asked.basis;
+    if *basis != nec_solver::PULSE_ROUTE_BASIS.worker_basis()
         && error_message.contains(&format!("basis '{basis}' not supported in worker"))
     {
         "; the worker is older than this fnec: install the same version on it, or use \
          --hallen-basis pulse to keep using it"
+    } else if asked.ground_model == "sommerfeld"
+        && error_message.contains("ground_model = 'sommerfeld' is not honoured")
+    {
+        "; the worker is older than this fnec: install the same version on it, or use \
+         --ground-solver rcm to keep using it"
     } else {
         ""
     }
@@ -1763,6 +1801,7 @@ fn distributed_sweep_summary(
     deck: &nec_model::deck::NecDeck,
     segs: &[nec_solver::Segment],
     hallen_basis: nec_solver::ConfirmedBasis,
+    gsolver: Option<&'static str>,
 ) -> SweepPointSummary {
     let (tag, seg) = distributed_feedpoint(deck, segs).unwrap_or((0, 0));
     let abs_seg = solve_session::feedpoint_abs_segments(deck, segs)
@@ -1787,9 +1826,8 @@ fn distributed_sweep_summary(
             z_re,
             z_im,
         }],
-        // The controller refuses `--ground-solver sommerfeld`, so no correction
-        // is ever requested of a distributed point.
-        gsolver: None,
+        // As the local record: named where the surface wave was asked for.
+        gsolver,
         // The worker's reply, confirmed against the task's basis (FND-504).
         hallen_basis: Some(hallen_basis),
     }
@@ -1813,6 +1851,7 @@ fn run_distributed_solve(
     bench_format: BenchFormat,
     solver_mode: SolverMode,
     hallen_basis: nec_solver::HallenBasis,
+    ground_solver: GroundSolver,
     execution_mode: ExecutionMode,
     // Whether `--exec` was actually passed. Without it the startup probe can
     // select Gpu from the *controller's* adapter, which says nothing about a
@@ -1842,6 +1881,7 @@ fn run_distributed_solve(
         return ExitCode::FAILURE;
     }
 
+    let ground = nec_solver::ground_model_from_deck(deck);
     let deck_b64 = encode_deck(input);
     let deck_hash = "na".to_string(); // informational; worker does not verify
                                       // The Hallén basis travels in the basis string, which a worker older than
@@ -1857,7 +1897,12 @@ fn run_distributed_solve(
     let solver_config = WorkerSolverConfig {
         basis,
         exec,
-        ..WorkerSolverConfig::default()
+        // Asked for only where it is one: without it, `"none"`, which a worker older than
+        // FND-526 takes too.
+        ground_model: match sommerfeld_requested(solver_mode, ground_solver, &ground) {
+            Some(_) => "sommerfeld".to_string(),
+            None => "none".to_string(),
+        },
     };
 
     let n = freqs_hz.len();
@@ -1909,6 +1954,7 @@ fn run_distributed_solve(
                     warnings,
                     exec_used,
                     hallen_basis: reply_basis,
+                    ground_solved,
                     ..
                 },
                 label,
@@ -1930,6 +1976,22 @@ fn run_distributed_solve(
                     Ok(c) => c,
                     Err(m) => break 'point Err(remote_failure(m, freq_hz)),
                 };
+                // The pool has refused a ground other than the one asked for; that the
+                // worker takes or declines it as this build does is judged here, as every
+                // caveat and the record speak of this build's.
+                let outcome =
+                    distributed_ground(solver_mode, ground_solver, segs, &ground, freq_hz);
+                if outcome.gsolver_label().is_some_and(|l| l != ground_solved) {
+                    break 'point Err(remote_failure(
+                        format!(
+                            "worker '{label}' solved the ground as '{ground_solved}', where \
+                             this fnec has '{}': it is a different version; install the same \
+                             fnec on it",
+                            outcome.gsolver_label().unwrap_or("n/a")
+                        ),
+                        freq_hz,
+                    ));
+                }
                 // Caveats the worker raised while filling the matrix — a skipped
                 // `LD`, `TL` or `NT` card. The controller never parses the deck's
                 // stamps, so these exist nowhere else (FND-026). An older worker
@@ -1950,9 +2012,13 @@ fn run_distributed_solve(
                     phase = feedpoint_current_phase_deg,
                 );
                 let diag_line = format!(
-                    "diag: mode=distributed freq_mhz={freq_mhz:.6} z_abs={:.6e} vswr={:.6} worker={label} current_basis={}",
+                    "diag: mode=distributed freq_mhz={freq_mhz:.6} z_abs={:.6e} vswr={:.6} worker={label} gsolver={} current_basis={}",
                     (impedance.re_ohm * impedance.re_ohm + impedance.im_ohm * impedance.im_ohm).sqrt(),
                     vswr_50,
+                    outcome.gsolver_label().unwrap_or(match ground {
+                        nec_solver::GroundModel::SimpleFiniteGround { .. } => "rcm",
+                        _ => "n/a",
+                    }),
                     confirmed.label(),
                 );
                 // The worker already told us which path it took; the controller
@@ -2008,6 +2074,7 @@ fn run_distributed_solve(
                     deck,
                     segs,
                     confirmed,
+                    outcome.gsolver_label(),
                 ));
                 Ok(FrequencySolveResult {
                     hallen_basis: Some(confirmed),
@@ -2022,8 +2089,7 @@ fn run_distributed_solve(
                     negative_r,
                     min_feed_re: Some(impedance.re_ohm),
                     ran_on_gpu: exec_used == "gpu",
-                    // The controller refuses --ground-solver sommerfeld.
-                    sommerfeld_outcome: solve_session::SommerfeldOutcome::NotRequested,
+                    sommerfeld_outcome: outcome,
                     sommerfeld_would_apply: false,
                     // The controller refuses --loads-config, so the worker's
                     // loads are the deck's own.
@@ -2052,7 +2118,7 @@ fn run_distributed_solve(
                 for line in worker_warning_lines(&label, &warnings, &mut seen_worker_warnings) {
                     eprintln!("{line}");
                 }
-                let advice = old_worker_advice(&solver_config.basis, &error_message);
+                let advice = old_worker_advice(&solver_config, &error_message);
                 Err(remote_failure(
                     format!(
                         "worker '{label}' failed at {frequency_hz} Hz: {error_code:?} — \
@@ -2068,6 +2134,19 @@ fn run_distributed_solve(
 
     // Drop pool explicitly to shut down workers before output
     pool.shutdown_all();
+
+    // Once for the run, as the local run says them.
+    let outcomes = || {
+        solved
+            .iter()
+            .filter_map(|(_, r, _)| r.as_ref().ok().map(|p| p.sommerfeld_outcome))
+    };
+    if let Some(info) = solve_session::surface_wave_info_for_run(outcomes()) {
+        eprintln!("{info}");
+    }
+    for w in solve_session::surface_wave_limits_for_run(outcomes()) {
+        eprintln!("warning: {w}");
+    }
 
     // --- output (mirrors local solve path) ---
     solved.sort_by_key(|(idx, _, _)| *idx);
@@ -3114,6 +3193,7 @@ mod tests {
             &[14.2e6],
             SolverMode::Hallen,
             nec_solver::HallenBasis::Pulse,
+            GroundSolver::Rcm,
         );
         assert!(
             distributed
@@ -3178,6 +3258,7 @@ mod tests {
             &[14.2e6],
             SolverMode::Hallen,
             nec_solver::HallenBasis::Pulse,
+            GroundSolver::Rcm,
         );
         assert_eq!(
             distributed, produced,
@@ -3201,7 +3282,8 @@ mod tests {
                 &ground,
                 &[14.2e6],
                 SolverMode::Hallen,
-                nec_solver::HallenBasis::Pulse
+                nec_solver::HallenBasis::Pulse,
+                GroundSolver::Rcm
             )
             .is_empty(),
             "fixture must earn caveats on the Hallén path"
@@ -3213,7 +3295,8 @@ mod tests {
                 &ground,
                 &[14.2e6],
                 SolverMode::Mpie,
-                nec_solver::HallenBasis::Pulse
+                nec_solver::HallenBasis::Pulse,
+                GroundSolver::Rcm
             )
             .is_empty(),
             "the MPIE solves all three correctly; the caveats do not apply"
@@ -3239,6 +3322,7 @@ mod tests {
             &[14.2e6],
             SolverMode::Hallen,
             nec_solver::HallenBasis::Pulse,
+            GroundSolver::Rcm,
         );
         let count = |ws: &[String]| {
             ws.iter()
@@ -3293,6 +3377,7 @@ mod tests {
                     &[14e6],
                     SolverMode::Hallen,
                     basis,
+                    GroundSolver::Rcm,
                 );
                 let n = said.iter().filter(|w| w.contains(what)).count();
                 assert_eq!(n, want, "{what}: {said:?}");
@@ -3320,6 +3405,7 @@ mod tests {
                 &[14.2e6],
                 SolverMode::Hallen,
                 basis,
+                GroundSolver::Rcm,
             );
             let ours: Vec<_> = said.iter().filter(|w| w.contains("three pieces")).collect();
             assert_eq!(ours.len(), want, "{said:?}");
@@ -3346,6 +3432,7 @@ mod tests {
                 &[29.9e6],
                 SolverMode::Hallen,
                 nec_solver::HallenBasis::Pulse,
+                GroundSolver::Rcm,
             )
         };
         let end = caveats(1);
@@ -3430,6 +3517,7 @@ mod tests {
                 exec_used: "cpu".to_string(),
                 mesh: nec_worker::MESH.to_string(),
                 hallen_basis: "pulse".to_string(),
+                ground_solved: "none".to_string(),
                 warnings: Vec::new(),
             },
             "ssh:hostA".to_string(),
@@ -3594,7 +3682,8 @@ mod tests {
             &ground,
             &[14.2e6],
             SolverMode::Hallen,
-            nec_solver::HallenBasis::Pulse
+            nec_solver::HallenBasis::Pulse,
+            GroundSolver::Rcm
         )
         .is_empty());
     }
@@ -3626,6 +3715,7 @@ mod tests {
             &freqs,
             SolverMode::Hallen,
             nec_solver::HallenBasis::Pulse,
+            GroundSolver::Rcm,
         );
         assert!(
             out.iter()
@@ -3663,6 +3753,7 @@ mod tests {
             &descending,
             SolverMode::Hallen,
             nec_solver::HallenBasis::Pulse,
+            GroundSolver::Rcm,
         );
         assert!(
             out.iter().any(|w| w.contains("above finite ground")),

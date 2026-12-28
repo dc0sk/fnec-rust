@@ -235,6 +235,7 @@ fn neutralised(r: TaskResult) -> TaskResult {
             exec_used,
             mesh,
             hallen_basis,
+            ground_solved,
             warnings,
         } => TaskResult::Ok {
             task_id,
@@ -246,6 +247,7 @@ fn neutralised(r: TaskResult) -> TaskResult {
             exec_used: one_line(&exec_used),
             mesh: one_line(&mesh),
             hallen_basis: one_line(&hallen_basis),
+            ground_solved: one_line(&ground_solved),
             warnings: lines(warnings),
         },
         TaskResult::Error {
@@ -882,6 +884,7 @@ mod tests {
             exec_used: "cpu".to_string(),
             mesh: crate::protocol::MESH.to_string(),
             hallen_basis: "pulse".to_string(),
+            ground_solved: "none".to_string(),
             warnings: Vec::new(),
         })
         .expect("serialise")

@@ -6,6 +6,7 @@ use crate::protocol::{
 };
 use crate::protocol::{ErrorCode, Impedance, TaskMessage, TaskResult};
 use crate::solve::SolveError;
+use nec_solver::surface_wave::GroundSolver;
 
 /// The protocol's maximum message size, re-exported from its one owner,
 /// [`crate::protocol::MAX_LINE_BYTES`] — it lived here until the controller's
@@ -231,25 +232,28 @@ fn process_task(line: &str) -> TaskResult {
     let basis = task.solver_config.basis.clone();
     let exec = task.solver_config.exec.clone();
 
-    // `ground_model` reads as though it selects one and does not: the worker
-    // derives ground from the deck's own `GN` card, which is authoritative and is
-    // what the local solve uses. Refusing a value it cannot honour turns a silent
-    // ignore into a statement — the FND-013 trap, which is that a field looking
-    // like a control while being discarded is worse than no field (FND-019).
-    if task.solver_config.ground_model != "none" {
-        return TaskResult::Error {
-            task_id,
-            frequency_hz: freq_hz,
-            error_code: ErrorCode::UnsupportedConfig,
-            error_message: format!(
-                "solver_config.ground_model = '{}' is not honoured: the worker takes the \
-                 ground model from the deck's GN card, not from the task. Send 'none' and \
-                 put the ground in the deck",
-                task.solver_config.ground_model
-            ),
-            warnings: Vec::new(),
-        };
-    }
+    // How the ground is solved; which ground it is, the deck's own `GN` card says. A value
+    // this worker cannot honour is refused and not ignored (FND-013, FND-019).
+    let ground_solver = match task.solver_config.ground_model.as_str() {
+        "none" => GroundSolver::Rcm,
+        named => match GroundSolver::from_flag(named) {
+            Some(g) => g,
+            None => {
+                return TaskResult::Error {
+                    task_id,
+                    frequency_hz: freq_hz,
+                    error_code: ErrorCode::UnsupportedConfig,
+                    error_message: format!(
+                        "solver_config.ground_model = '{named}' is not honoured: the worker \
+                         takes the ground from the deck's GN card, and this field says how it \
+                         is solved: 'none' or 'rcm', the reflection coefficient, or \
+                         'sommerfeld', with the surface wave"
+                    ),
+                    warnings: Vec::new(),
+                };
+            }
+        },
+    };
 
     let deck_bytes = match decode_b64(&task.deck_b64) {
         Ok(b) => b,
@@ -285,8 +289,13 @@ fn process_task(line: &str) -> TaskResult {
 
     // Reporting form: a deck can be both flawed and refused, and the plain
     // `Result` loses the flaw when it reports the refusal (FND-059).
-    let (outcome, warnings) =
-        crate::solve::solve_deck_reporting_warnings(&deck_str, freq_hz, &basis, &exec);
+    let (outcome, warnings) = crate::solve::solve_deck_reporting_warnings(
+        &deck_str,
+        freq_hz,
+        &basis,
+        &exec,
+        ground_solver,
+    );
     match outcome {
         Ok(fp) => {
             // Since FND-429 the shared pricing refuses a non-finite impedance
@@ -323,6 +332,7 @@ fn process_task(line: &str) -> TaskResult {
                 exec_used: fp.exec_used,
                 mesh: crate::protocol::MESH.to_string(),
                 hallen_basis: fp.hallen_basis.to_string(),
+                ground_solved: fp.ground_solved.to_string(),
                 warnings: fp.warnings,
             }
         }
@@ -918,9 +928,8 @@ mod tests {
         assert!(warnings.is_empty(), "{warnings:?}");
     }
 
-    /// FND-019: `ground_model` reads as though it selects one and never did. The
-    /// worker takes ground from the deck's `GN` card, so a controller that set
-    /// this field got its choice silently discarded — the FND-013 trap.
+    /// FND-019: a `ground_model` this worker does not know is refused, not discarded, and the
+    /// refusal says where the ground comes from.
     #[test]
     fn a_ground_model_the_worker_cannot_honour_is_refused_not_ignored() {
         let deck = "CM d\nCE\nGW 1 51 0 0 -5.282 0 0 5.282 0.001\nGE 0\n\
@@ -928,7 +937,7 @@ mod tests {
         let b64 = base64::engine::general_purpose::STANDARD.encode(deck);
         let line = format!(
             r#"{{"task_id":"t1","deck_hash":"a","deck_b64":"{b64}",
-                "solver_config":{{"basis":"hallen","ground_model":"sommerfeld"}},
+                "solver_config":{{"basis":"hallen","ground_model":"perfect"}},
                 "frequency_hz":14.2e6}}"#
         );
         let TaskResult::Error {
@@ -940,7 +949,7 @@ mod tests {
             panic!("a ground model the worker cannot honour must be refused");
         };
         assert_eq!(error_code, ErrorCode::UnsupportedConfig);
-        assert!(error_message.contains("sommerfeld"), "{error_message}");
+        assert!(error_message.contains("'perfect'"), "{error_message}");
         assert!(error_message.contains("GN card"), "{error_message}");
     }
 
