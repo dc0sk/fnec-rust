@@ -70,9 +70,8 @@ pub fn ground_model_from_deck(deck: &NecDeck) -> GroundModel {
         0 | 2 => GroundModel::SimpleFiniteGround {
             // Keep GN0 usable even when medium params are omitted.
             // Values are the same "average ground" defaults commonly
-            // used in NEC workflows. GN2 shares this scoped scalar-Γ
-            // approximation by default; the exact Sommerfeld treatment is
-            // opt-in via `--ground-solver sommerfeld` / `--solver mpie`.
+            // used in NEC workflows. Both digits name the medium only: how it
+            // is solved, `GroundSolver` says.
             eps_r: gn.eps_r.unwrap_or(nec_model::card::AVERAGE_GROUND_EPS_R),
             sigma: gn.sigma.unwrap_or(nec_model::card::AVERAGE_GROUND_SIGMA),
         },

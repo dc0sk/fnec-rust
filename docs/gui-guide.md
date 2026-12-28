@@ -76,8 +76,8 @@ their range on the Sweep tab, or run `fnec` on the deck, which solves every poin
 > **Solver note.** The **Solver** picker above the tabs chooses between:
 >
 > - **Hallén** — the default, and the right answer for most decks.
-> - **MPIE** — the mixed-potential second solver, for near-ground currents over
->   finite ground, which Hallén does not model accurately. It also solves
+> - **MPIE** — the mixed-potential second solver, a second opinion on the same
+>   antenna, independent of the first; close to a finite ground too. It also solves
 >   junctions where three or more wires meet and closed loops — as does Hallén,
 >   on its section graph, for voltage-driven decks without loads, networks or
 >   perfect-ground contact.
@@ -86,15 +86,19 @@ their range on the Sweep tab, or run `fnec` on the deck, which solves every poin
 > A Hallén solve's Solve tab ends with `Basis      : linear`, the Hallén current basis
 > it was solved in (FND-504). The window has no control for the basis: for the `pulse`
 > numbers it showed up to v0.26.0, run `fnec --hallen-basis pulse` on the deck. An MPIE
-> solve prints no such line. Over a real ground (`GN 0`, `GN 2`) a line `Ground     : rcm` follows:
-> the ground was solved by its reflection coefficient, without the surface wave.
+> solve prints no such line. Over a real ground (`GN 0`, `GN 2`) a line `Ground     : sommerfeld-applied`
+> follows: the ground's surface wave is in the solve (FND-526). `sommerfeld-declined-resolution`
+> means a segment is too long for its height, and the ground was solved by its reflection
+> coefficient alone, which is far off there; the warning says how many segments it takes. For
+> the numbers shown up to v0.27.1 run `fnec --ground-solver rcm` on the deck.
 >
 > The choice applies to **every** tab — Solve, Sweep, Pattern and Currents — so
 > the impedance on screen and the pattern beside it always come from the same
 > solver. Changing it clears solved results, because the numbers showing were
 > produced by the other one.
 >
-> On Hallén, a near-ground deck shows a warning naming the MPIE. A straight run
+> On Hallén, a wire with segments too long for its height over a real ground shows a warning
+> naming the segments it needs, and the MPIE. A straight run
 > one segment long between bends, junctions or radius steps is solved in three
 > pieces (FND-504). A radius step, a `GC` taper included, and a closed loop warn that
 > no trusted reference exists for them. A deck with such a run under 3 µm is refused

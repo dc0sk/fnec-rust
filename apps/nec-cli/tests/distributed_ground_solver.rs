@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Simon Keimer (DC0SK)
 
-//! FND-526, end to end: `--ground-solver sommerfeld` through `--hosts`, whose workers solve
+//! FND-526, end to end: a real ground through `--hosts`, whose workers solve
 //! with the surface wave as the local run does, or fail the task. A fake `ssh` stands in for
 //! the connection (see `distributed_fake_ssh.rs`); one test, as the scripts are written
 //! before anything is spawned.
@@ -129,12 +129,13 @@ fn hosts_solve_with_the_surface_wave_as_the_local_run_does() {
         )
     };
     let wave = ["--ground-solver", "sommerfeld"];
+    let rcm = ["--ground-solver", "rcm"];
     let soil = "GN 2 0 0 0 13 0.005\n";
     let low = deck(21, 0.5, soil);
 
     // The local run's number, label, info line and diagnostics.
-    let here = json(&low, None, &wave);
-    let there = json(&low, Some("hosts.toml"), &wave);
+    let here = json(&low, None, &[]);
+    let there = json(&low, Some("hosts.toml"), &[]);
     // To the last digits: a number may lose its last bit on the wire.
     let same = |a: f64, b: f64| (a - b).abs() < 1e-9;
     assert!(
@@ -144,27 +145,31 @@ fn hosts_solve_with_the_surface_wave_as_the_local_run_does() {
     assert_eq!(there.2, here.2);
     assert_eq!(there.2.as_deref(), Some("sommerfeld-applied"));
     for err in [&here.3, &there.3] {
-        assert!(err.contains("the surface wave is in the solve"), "{err}");
         assert!(!err.contains("above finite ground"), "{err}");
         assert_eq!(
             common::diag_field(err, "gsolver"),
             Some("sommerfeld-applied")
         );
     }
-    // Without the flag the reflection coefficient, and the caveat names the flag.
-    let plain = json(&low, Some("hosts.toml"), &[]);
+    // Asked for by name, the same; and the reflection coefficient, whose caveat names it.
+    let named = json(&low, Some("hosts.toml"), &wave);
+    assert_eq!(
+        (named.0, named.1, named.2),
+        (there.0, there.1, there.2.clone())
+    );
+    let plain = json(&low, Some("hosts.toml"), &rcm);
     assert!((plain.0 - there.0).abs() > 5.0, "{plain:?} {there:?}");
-    assert_eq!(plain.2, None);
+    assert_eq!(plain.2.as_deref(), Some("rcm"));
     assert_eq!(common::diag_field(&plain.3, "gsolver"), Some("rcm"));
     assert!(plain.3.contains("re-run with `--ground-solver sommerfeld`"));
 
     // A mesh too coarse for it: the reflection coefficient, said once, with the way out
     // that a run with hosts has.
     let sweep = deck(5, 0.1, soil).replace("FR 0 1 0 0 29.9 0", "FR 0 3 0 0 28 1");
-    let coarse = json(&sweep, Some("hosts.toml"), &wave);
+    let coarse = json(&sweep, Some("hosts.toml"), &[]);
     assert_eq!(coarse.3.matches("gsolver=").count(), 3, "{}", coarse.3);
     assert_eq!(coarse.2.as_deref(), Some("sommerfeld-declined-resolution"));
-    let said = "--ground-solver sommerfeld declined this deck";
+    let said = "solved by the ground's reflection coefficient alone";
     assert_eq!(coarse.3.matches(said).count(), 1, "{}", coarse.3);
     assert!(coarse.3.contains("run it without `--hosts`"));
     assert!(!coarse.3.contains("re-run with `--solver mpie`"));
@@ -177,7 +182,7 @@ fn hosts_solve_with_the_surface_wave_as_the_local_run_does() {
     let thick = json(
         &thick.replace("EX 0 1 11", "EX 0 1 6"),
         Some("hosts.toml"),
-        &wave,
+        &[],
     );
     assert!(
         thick.3.contains("wire radii above the ground"),
@@ -197,11 +202,11 @@ fn hosts_solve_with_the_surface_wave_as_the_local_run_does() {
     assert_eq!(status, Some(1));
     assert!(err.contains("not supported with --hosts in the pulse basis"));
 
-    // A worker from before: without the flag it goes on working; with it the point fails
-    // and says what to do. Without a real ground the flag asks nothing of it.
-    assert_eq!(run(&low, Some("old.toml"), &[]).0, Some(0));
-    assert_eq!(run(&deck(21, 0.5, ""), Some("old.toml"), &wave).0, Some(0));
-    let (status, out, err) = run(&low, Some("old.toml"), &wave);
+    // A worker from before is asked for the surface wave without any flag: the point fails
+    // and says what to do. With that flag, or without a real ground, it goes on working.
+    assert_eq!(run(&low, Some("old.toml"), &rcm).0, Some(0));
+    assert_eq!(run(&deck(21, 0.5, ""), Some("old.toml"), &[]).0, Some(0));
+    let (status, out, err) = run(&low, Some("old.toml"), &[]);
     assert_ne!(status, Some(0));
     assert!(!out.contains("60"), "{out}");
     assert!(
@@ -216,11 +221,11 @@ fn hosts_solve_with_the_surface_wave_as_the_local_run_does() {
     std::fs::write(dir.join("both.toml"), both).expect("write hosts");
     let sweep = deck(151, 0.5, soil).replace("FR 0 1 0 0 29.9 0", "FR 0 12 0 0 28 0.1");
     let removed = "warning: worker 'ssh:o' is another version of fnec, removing from pool: ";
-    let (status, out, err) = run(&sweep, Some("both.toml"), &wave);
+    let (status, out, err) = run(&sweep, Some("both.toml"), &[]);
     assert_eq!(status, Some(0), "{err}");
     assert_eq!(out.lines().filter(|l| l.starts_with("Z ")).count(), 12);
     assert_eq!(err.matches(removed).count(), 1, "{err}");
-    let (status, _, err) = run(&sweep, Some("old.toml"), &wave);
+    let (status, _, err) = run(&sweep, Some("old.toml"), &[]);
     assert_eq!(status, Some(1));
     let removed = removed.replace("ssh:o", "ssh:w");
     assert_eq!(err.matches(&removed).count(), 1, "{err}");
@@ -229,8 +234,8 @@ fn hosts_solve_with_the_surface_wave_as_the_local_run_does() {
 
     // One that sees the deck otherwise than this build does: the record would be untrue.
     for (hosts, more, here) in [
-        ("declining.toml", &wave[..], "'sommerfeld-applied'"),
-        ("other.toml", &[][..], "'rcm'"),
+        ("declining.toml", &[][..], "'sommerfeld-applied'"),
+        ("other.toml", &rcm[..], "'rcm'"),
     ] {
         let (status, out, err) = run(&low, Some(hosts), more);
         assert_ne!(status, Some(0));

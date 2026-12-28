@@ -93,6 +93,8 @@ pub(crate) fn check_admissible(deck: &NecDeck, options: &RunOptions) -> Result<(
                 .to_string(),
         );
     }
+    let wave = options.solver_mode == SolverMode::Mpie
+        || options.ground_solver == GroundSolver::Sommerfeld;
     let refuse = |what: String| {
         Err(format!(
             "--output-format nec2d: {what}, which the NEC-2D output cannot print yet (PAR-011)"
@@ -111,8 +113,15 @@ pub(crate) fn check_admissible(deck: &NecDeck, options: &RunOptions) -> Result<(
             }
             Card::Pt(_) => return refuse("a current print control (PT)".to_string()),
             Card::Nh(_) => return refuse("a near magnetic field (NH)".to_string()),
-            Card::Gn(g) if g.ground_type == 2 => {
-                return refuse("a Sommerfeld ground (GN 2)".to_string())
+            // NEC-2 heads and solves `GN 2` as Sommerfeld's ground, so only a solve
+            // with the surface wave in it may print one.
+            Card::Gn(g) if g.ground_type == 2 && !wave => {
+                return Err(
+                    "--output-format nec2d: the deck asks for a Sommerfeld ground (GN 2), which \
+                     this run solves by its reflection coefficient. Leave out --ground-solver \
+                     rcm and --hallen-basis pulse, or use GN 0"
+                        .to_string(),
+                )
             }
             Card::Ex(ex) if ex.excitation_type != 0 => {
                 return refuse(format!(
@@ -509,7 +518,7 @@ fn environment(deck: &NecDeck, freq_hz: f64, surface_wave: bool) -> Environment 
         None => Environment::FreeSpace,
         Some(g) if g.ground_type == -1 => Environment::FreeSpace,
         Some(g) if g.ground_type == 1 => Environment::PerfectGround,
-        Some(g) => {
+        Some(_) => {
             // The medium the solve uses, from the solver's one reading of the card:
             // this was a second reader with its own default (0, 0) against the
             // solver's (13, 0.005), so the report of a bare `GN 0` named a medium
@@ -527,7 +536,8 @@ fn environment(deck: &NecDeck, freq_hz: f64, surface_wave: bool) -> Environment 
                 eps_r,
                 sigma: nec_solver::sommerfeld::conductivity_s_per_m(freq_hz, sigma),
                 complex: nec_solver::sommerfeld::complex_permittivity(freq_hz, eps_r, sigma),
-                sommerfeld: surface_wave || g.ground_type == 2,
+                // What was solved: a mesh too coarse for the wave is solved without.
+                sommerfeld: surface_wave,
             }
         }
     }
@@ -691,7 +701,7 @@ mod tests {
                 sigma,
                 sommerfeld,
                 ..
-            } = environment(&deck, 29.9e6, false)
+            } = environment(&deck, 29.9e6, ground_type == 2)
             else {
                 panic!("GN {ground_type} is a finite ground");
             };

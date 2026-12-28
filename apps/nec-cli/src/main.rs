@@ -308,9 +308,8 @@ fn json_document(
                 .as_ref()
                 .map(|c| format!(",\"caveat\":{}", json_write::json_str(c)))
                 .unwrap_or_default();
-            // What became of a `--ground-solver sommerfeld` request at this
-            // point, the `diag:` line's value (FND-488). Present only where one
-            // was requested, like `caveat`: every other record is unchanged.
+            // How a real ground was solved at this point, the `diag:` line's value
+            // (FND-488). Absent without one, like `caveat`.
             let gsolver = summary
                 .gsolver
                 .map(|g| format!(",\"gsolver\":{}", json_write::json_str(g)))
@@ -647,6 +646,18 @@ fn main() -> ExitCode {
     }
 
     let deck = &result.deck;
+    // How a real ground is solved, resolved once too. As 4nec2's kernel the deck's own digit
+    // says it, as it does to NEC-2: GN 0 is the reflection coefficient, GN 2 Sommerfeld's.
+    let ground_solver = GroundSolver::or_default(
+        ground_solver.or_else(|| {
+            let gn = deck.cards.iter().rev().find_map(|c| match c {
+                nec_model::card::Card::Gn(g) => Some(g.ground_type),
+                _ => None,
+            });
+            (deck_bytes && gn == Some(0)).then_some(GroundSolver::Rcm)
+        }),
+        hallen_basis,
+    );
 
     let run_start = std::time::Instant::now();
     // PAR-011: the NEC-2D layout prints only what fnec computes, and one solve per
@@ -1467,12 +1478,17 @@ fn distributed_pre_solve_caveats(
     let outcome = distributed_ground(
         solver_mode,
         ground_solver,
+        nec_solver::validate::mpie_compatible_deck(deck),
         segs,
         ground,
         freqs_hz.first().copied().unwrap_or(0.0),
     );
-    let declined =
-        solve_session::sommerfeld_decline_warning_in(outcome, solve_session::DeclineSaidBy::Hosts);
+    let highest_hz = freqs_hz.iter().copied().fold(0.0, f64::max);
+    let declined = solve_session::sommerfeld_decline_warning_in(
+        outcome,
+        solve_session::DeclineSaidBy::Hosts,
+        Some((segs, highest_hz)),
+    );
     // The worst-case frequency choice and its annotation live in the producer, so
     // this path and the GUI sweep cannot describe the same range differently —
     // which they did, until one of them grew an affected-count the other lacked.
@@ -1483,7 +1499,7 @@ fn distributed_pre_solve_caveats(
         &[],
         ground,
         freqs_hz,
-        outcome.applied(),
+        outcome.low_ground_is_said(),
         // `--hosts` refuses every solver but Hallén, so the MPIE is reached without it
         // (FND-221); and the surface wave in the default basis only. A run that asked for it
         // never reads this: applied, it earns no such caveat, and a deck that declines it is
@@ -1507,6 +1523,7 @@ fn distributed_pre_solve_caveats(
 fn distributed_ground(
     solver_mode: SolverMode,
     ground_solver: GroundSolver,
+    mpie_takes_deck: bool,
     segs: &[nec_solver::Segment],
     ground: &nec_solver::GroundModel,
     freq_hz: f64,
@@ -1514,7 +1531,7 @@ fn distributed_ground(
     if sommerfeld_requested(solver_mode, ground_solver, ground).is_none() {
         return solve_session::SommerfeldOutcome::NotRequested;
     }
-    solve_session::SommerfeldOutcome::in_solve(false, segs, ground, freq_hz)
+    solve_session::SommerfeldOutcome::in_solve(mpie_takes_deck, segs, ground, freq_hz)
 }
 
 /// Whether a worker ran this point somewhere other than the user asked for.
@@ -1806,7 +1823,6 @@ fn distributed_sweep_summary(
             z_re,
             z_im,
         }],
-        // As the local record: named where the surface wave was asked for.
         gsolver,
         // The worker's reply, confirmed against the task's basis (FND-504).
         hallen_basis: Some(hallen_basis),
@@ -1960,12 +1976,16 @@ fn run_distributed_solve(
                 // worker sees the ground this build sees, and takes or declines it alike, is
                 // judged here, as every caveat and the record speak of this build's. A worker
                 // older than the field says nothing, and is never asked for the wave.
-                let outcome =
-                    distributed_ground(solver_mode, ground_solver, segs, &ground, freq_hz);
-                let here = outcome.gsolver_label().unwrap_or(match ground {
-                    nec_solver::GroundModel::SimpleFiniteGround { .. } => "rcm",
-                    _ => "none",
-                });
+                let outcome = distributed_ground(
+                    solver_mode,
+                    ground_solver,
+                    nec_solver::validate::mpie_compatible_deck(deck),
+                    segs,
+                    &ground,
+                    freq_hz,
+                );
+                let solved_ground = solve_session::ground_label(solver_mode, &ground, outcome);
+                let here = solved_ground.unwrap_or("none");
                 let silent = ground_solved.is_empty() && outcome.gsolver_label().is_none();
                 if ground_solved != here && !silent {
                     break 'point Err(remote_failure(
@@ -2000,10 +2020,7 @@ fn run_distributed_solve(
                     "diag: mode=distributed freq_mhz={freq_mhz:.6} z_abs={:.6e} vswr={:.6} worker={label} gsolver={} current_basis={}",
                     (impedance.re_ohm * impedance.re_ohm + impedance.im_ohm * impedance.im_ohm).sqrt(),
                     vswr_50,
-                    outcome.gsolver_label().unwrap_or(match ground {
-                        nec_solver::GroundModel::SimpleFiniteGround { .. } => "rcm",
-                        _ => "n/a",
-                    }),
+                    solved_ground.unwrap_or("n/a"),
                     confirmed.label(),
                 );
                 // The worker already told us which path it took; the controller
@@ -2059,7 +2076,7 @@ fn run_distributed_solve(
                     deck,
                     segs,
                     confirmed,
-                    outcome.gsolver_label(),
+                    solved_ground,
                 ));
                 Ok(FrequencySolveResult {
                     hallen_basis: Some(confirmed),
@@ -2367,6 +2384,8 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
         parse(&deck_str).map_err(|e| e.to_string())
     };
     let solved_in = std::cell::Cell::new(None);
+    // Each trial's value and what became of the ground there.
+    let grounds = std::cell::RefCell::new(Vec::new());
     let probe = |val: f64| -> Result<(f64, f64), String> {
         let result = deck_at(val)?;
         let deck = &result.deck;
@@ -2379,7 +2398,8 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
             // `sweep --resonance` takes no solver options: the default basis, which
             // its result names (FND-504).
             hallen_basis: nec_solver::DEFAULT_HALLEN_BASIS,
-            ground_solver: GroundSolver::Rcm,
+            // And the default ground solver of that basis.
+            ground_solver: GroundSolver::or_default(None, nec_solver::DEFAULT_HALLEN_BASIS),
             execution_mode: ExecutionMode::Cpu,
             refusal_mpie_remedy: RESONANCE_REFUSAL_MPIE_REMEDY,
             // `sweep --resonance` takes no option but `--resonance`: not
@@ -2415,6 +2435,11 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
             first,
         )?;
         solved_in.set(points.first().and_then(|p| p.hallen_basis));
+        if let Some(p) = points.first() {
+            grounds
+                .borrow_mut()
+                .push((val, p.ground, p.sommerfeld_outcome));
+        }
         // Exactly one point and one row: the probe refuses a deck with more
         // (FND-417, FND-427), so a second here is a broken refusal, not a pick.
         let row = match points.as_slice() {
@@ -2463,12 +2488,40 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
                     _ => {}
                 }
             }
-            resonance_search::print_result(&cfg.var, &result, solved_in.get());
+            let grounds = grounds.borrow();
+            let at = grounds.iter().rev().find(|g| g.0 == result.converged_value);
+            let ground = at.and_then(|g| g.1);
+            if let Some(&(_, _, outcome)) = at {
+                for w in solve_session::surface_wave_limits_for_run([outcome])
+                    .into_iter()
+                    .chain(solve_session::sommerfeld_decline_warning_in(
+                        outcome,
+                        solve_session::DeclineSaidBy::Resonance,
+                        None,
+                    ))
+                {
+                    eprintln!("warning: {w}");
+                }
+            }
+            // The reactance jumps where the ground model changes, and a search can end there.
+            let other = grounds.iter().find(|g| g.1 != ground);
+            if let Some(other) = other.filter(|_| !result.converged) {
+                eprintln!(
+                    "warning: the search went over two ground models: {} = {} was solved as \
+                     '{}', the result as '{}'; use a mesh that resolves the ground in the \
+                     whole range",
+                    cfg.var,
+                    other.0,
+                    other.1.unwrap_or("none"),
+                    ground.unwrap_or("none"),
+                );
+            }
+            resonance_search::print_result(&cfg.var, &result, solved_in.get(), ground);
             if result.converged {
                 ExitCode::SUCCESS
             } else {
                 eprintln!(
-                    "warning: resonance search did not converge within {} iterations \
+                    "warning: resonance search did not converge in {} iterations \
                      (|z_im - target| = {:.3} Ω)",
                     result.iterations,
                     (result.final_z_im - cfg.target_reactance_ohm).abs()

@@ -28,7 +28,7 @@ mod common;
 
 /// A λ/2 dipole 0.025 λ over a finite ground (`som_low`, FND-286's deck).
 const SOM_LOW: &str = "CE\nGW 1 21 -5.278 0 0.528 5.278 0 0.528 0.001\nGE 0\n\
-                       GN 0 0 0 0 13 0.005\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\n\
+                       GN 2 0 0 0 13 0.005\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\n\
                        RP 0 3 1 1000 0 0 30 0\nEN\n";
 /// The same dipole in free space.
 const FREE: &str = "CE\nGW 1 21 -5.278 0 0.528 5.278 0 0.528 0.001\nGE 0\n\
@@ -121,18 +121,24 @@ fn nec2d_of_the_solve_with_the_surface_wave_holds_together() {
 
 /// The report names the ground that was solved, NEC-2's two headings: over `GN 0` a solve
 /// with the surface wave reads 88.6 Ω and the reflection coefficient's 30.9, a factor of
-/// two in the power. One too long a segment, and the option leaves the simpler ground.
+/// two in the power. One too long a segment, and the solve takes the simpler ground. As
+/// 4nec2's kernel (`--deck-bytes`) the deck's digit says which, as it does to NEC-2.
 #[test]
 fn nec2d_heads_the_ground_that_was_solved() {
     let coarse = SOM_LOW
         .replace("GW 1 21", "GW 1 3")
         .replace("EX 0 1 11", "EX 0 1 2");
-    let option = &["--ground-solver", "sommerfeld"][..];
+    let kernel = &["--deck-bytes"][..];
+    let digit_0 = SOM_LOW.replace("GN 2", "GN 0");
+    assert!(digit_0.contains("GN 0") && SOM_LOW.contains("GN 2"));
     for (deck, args, sommerfeld) in [
-        (SOM_LOW, option, true),
+        (SOM_LOW, &[][..], true),
+        (&digit_0, &[][..], true),
         (SOM_LOW, &["--solver", "mpie"][..], true),
-        (SOM_LOW, &[][..], false),
-        (&coarse, option, false),
+        (&digit_0, &["--ground-solver", "rcm"][..], false),
+        (&coarse, &[][..], false),
+        (SOM_LOW, kernel, true),
+        (&digit_0, kernel, false),
     ] {
         let args = [args, &["--output-format", "nec2d"]].concat();
         let (stdout, stderr) = text(&fnec("heading", deck, &args));
@@ -143,6 +149,20 @@ fn nec2d_heads_the_ground_that_was_solved() {
         );
         let want = (usize::from(sommerfeld), usize::from(!sommerfeld));
         assert_eq!(found, want, "{args:?}: {stderr}");
+    }
+}
+
+/// NEC-2 solves `GN 2` as Sommerfeld's ground, so a run asked for the simpler one does not
+/// print it; `GN 0` in the same words does.
+#[test]
+fn nec2d_refuses_a_sommerfeld_ground_solved_without_the_wave() {
+    for args in [["--ground-solver", "rcm"], ["--hallen-basis", "pulse"]] {
+        let args = [&args[..], &["--output-format", "nec2d"]].concat();
+        let (stdout, stderr) = text(&fnec("gn2-rcm", SOM_LOW, &args));
+        assert!(stdout.is_empty(), "{stdout}");
+        assert!(stderr.contains("asks for a Sommerfeld ground"), "{stderr}");
+        let (stdout, stderr) = text(&fnec("gn0-rcm", &SOM_LOW.replace("GN 2", "GN 0"), &args));
+        assert!(stdout.contains("ANTENNA INPUT PARAMETERS"), "{stderr}");
     }
 }
 
@@ -209,13 +229,14 @@ fn nec2d_with_the_flag_over_free_space_is_not_refused() {
     let _ = nec2d_feed(&stdout);
 }
 
-/// Negative control: the plain run prints the reflection-coefficient solve. A
+/// Negative control: `--ground-solver rcm` prints the reflection-coefficient solve. A
 /// self-pin (fnec's normal-incidence Γ is not nec2c GN 0's angle-dependent one,
 /// the known GN 0 "Partial" row) — what it proves is that the run is not refused
 /// and is the rcm solve, V/I = Z.
 #[test]
-fn nec2d_without_the_flag_prints_the_rcm_solve() {
-    let out = fnec("plain", SOM_LOW, &["--output-format", "nec2d"]);
+fn nec2d_of_the_rcm_solve_prints_it() {
+    let args = ["--ground-solver", "rcm", "--output-format", "nec2d"];
+    let out = fnec("plain", &SOM_LOW.replace("GN 2", "GN 0"), &args);
     let (stdout, stderr) = text(&out);
     assert!(out.status.success(), "{stderr}");
     let [_, _, z] = nec2d_feed(&stdout);
@@ -280,7 +301,7 @@ fn environment(stdout: &str) -> (f64, (f64, f64)) {
 /// it; a positive σ (the control) is unchanged.
 #[test]
 fn nec2d_echoes_a_negative_sigma_ground_as_nec2c_does() {
-    let neg = SOM_LOW.replace("GN 0 0 0 0 13 0.005", "GN 0 0 0 0 13 -5");
+    let neg = SOM_LOW.replace("GN 2 0 0 0 13 0.005", "GN 0 0 0 0 13 -5");
     let out = fnec("negsig", &neg, &["--output-format", "nec2d"]);
     let (stdout, stderr) = text(&out);
     assert!(out.status.success(), "{stderr}");

@@ -415,18 +415,16 @@ fn dipole_over(h: f64, ground: &str) -> String {
     )
 }
 
-/// FND-488: a record carries `gsolver` only where `--ground-solver sommerfeld`
-/// was in play. Absent, not `null` and not the `diag:` line's wider value, on a
-/// finite-ground deck run plain, with `rcm` and under the MPIE (`mpie-exact`,
-/// with the correction asked for), and with the correction asked for over free
-/// space and over a perfect ground, where there is no finite ground to correct.
+/// FND-488: a record carries `gsolver` over a real ground, whatever solved it, and nowhere
+/// else: absent, not `null`, in free space and over a perfect ground, where the option that
+/// names it asks for nothing.
 #[test]
-fn json_carries_no_gsolver_without_the_correction() {
+fn json_names_the_ground_solver_over_a_real_ground_only() {
     let finite = dipole_over(1.056, "GN 2 0 0 0 13 0.005\n");
     let free = dipole_over(0.0, "");
     let pec = dipole_over(1.056, "GN 1\n");
     for (label, deck, args, diag) in [
-        ("finite, plain", &finite, &[][..], "rcm"),
+        ("finite, plain", &finite, &[][..], "sommerfeld-applied"),
         (
             "finite, rcm",
             &finite,
@@ -471,10 +469,9 @@ fn json_carries_no_gsolver_without_the_correction() {
         // The case is the one named: its diag line says so.
         common::assert_diag_field(&stderr, "gsolver", diag);
         let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
-        assert!(!stdout.contains("gsolver"), "{label}: {stdout}");
         assert_eq!(
             common::assert_json_gsolver_matches_diag(&stdout, &stderr),
-            [None],
+            [(diag != "n/a").then(|| diag.to_owned())],
             "{label}"
         );
     }

@@ -174,10 +174,11 @@ fn gn_type2_runs_without_deferred_warning_and_changes_impedance() {
     // FND-156 end-row fix (was 72.86); FND-158 sin homogeneous term (was 77.04);
     // FND-227 free ends refined into thirds (was 75.99);
     // FND-504 the linear basis is the default (was 76.47);
-    // FND-529 the current of a wire's tip (was 76.73).
+    // FND-529 the current of a wire's tip (was 76.73);
+    // FND-526 the surface wave is in the default solve (was 76.79).
     assert!(
-        (z_re - 76.786114).abs() < 0.05,
-        "GN2 regression mismatch: got Z_RE={z_re}, expected ~76.79"
+        (z_re - 76.328293).abs() < 0.05,
+        "GN2 regression mismatch: got Z_RE={z_re}, expected ~76.33"
     );
 }
 
@@ -376,28 +377,30 @@ fn near_ground_wire_with_active_ground_runs_without_deferred_warning() {
         .expect("no feedpoint row in output");
 
     // PH9-CHK-006: corrected after the ground-image sign fix (was 69.44). This
-    // near-ground vertical dipole gains resistance from ground. Under the default
-    // reflection-coefficient model fnec's delta is +14.1 Ω against nec2c's +18.0;
-    // with --ground-solver sommerfeld it is +17.8. (This pin read 97.16, a +18.3
+    // near-ground vertical dipole gains resistance from ground: +18.0 Ω in
+    // nec2c, and +18.0 here since the surface wave is in the default solve (FND-526;
+    // 93.77 Ω by the reflection coefficient, +14.1). (This pin read 97.16, a +18.3
     // delta, between FND-156 and FND-158: the cos-only homogeneous term's error
     // cancelled the RCM model's, and the match was coincidence. 92.73 until
     // FND-227 refined the free ends, 93.37 until the linear basis became the
     // default, FND-504, 93.70 until FND-529's current at a wire's tip.)
     assert!(
-        (z_re - 93.772217).abs() < 0.05,
-        "near-ground GN2 regression mismatch: got Z_RE={z_re}, expected ~93.77"
+        (z_re - 97.701863).abs() < 0.05,
+        "near-ground GN2 regression mismatch: got Z_RE={z_re}, expected ~97.70"
     );
 }
 
 // PH9-CHK-006: low-height finite-ground guard. Below ~0.1 λ the reflection-
 // coefficient impedance is only approximate (the Sommerfeld surface wave is not
-// modelled), so fnec warns; higher antennas and free space stay quiet.
-fn run_deck(deck: &str, name: &str) -> String {
+// modelled), so fnec warns where that solve was asked for; higher antennas and free space
+// stay quiet, and so does the default, which has the wave (FND-526).
+fn run_deck(deck: &str, name: &str, args: &[&str]) -> String {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let deck_path = common::TempDeck::new(&format!("{name}.nec"), deck);
     let output = Command::new(env!("CARGO_BIN_EXE_fnec"))
         .arg("--solver")
         .arg("hallen")
+        .args(args)
         .arg(&deck_path)
         .current_dir(&workspace_root)
         .output()
@@ -409,19 +412,22 @@ fn run_deck(deck: &str, name: &str) -> String {
 fn low_horizontal_dipole_over_finite_ground_warns() {
     // λ/2 horizontal dipole at 0.1 λ (2.11 m) over GN0 average ground.
     let deck = "GW 1 21 -5.28 0 2.11 5.28 0 2.11 0.001\nGN 0 0 0 0 13 0.005\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
-    let stderr = run_deck(deck, "lowground");
+    let rcm = ["--ground-solver", "rcm"];
+    let stderr = run_deck(deck, "lowground", &rcm);
     assert!(
         stderr.contains("above finite ground") && stderr.contains("Sommerfeld"),
         "low antenna over finite ground must warn about the approximate near-ground impedance; \
          stderr:\n{stderr}"
     );
+    let stderr = run_deck(deck, "lowground", &[]);
+    assert!(!stderr.contains("warning"), "{stderr}");
 }
 
 #[test]
 fn high_dipole_over_finite_ground_is_quiet() {
     // Same dipole at 0.25 λ (5.28 m): reflection-coefficient ≈ Sommerfeld here, no warning.
     let deck = "GW 1 21 -5.28 0 5.28 5.28 0 5.28 0.001\nGN 0 0 0 0 13 0.005\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
-    let stderr = run_deck(deck, "highground");
+    let stderr = run_deck(deck, "highground", &["--ground-solver", "rcm"]);
     assert!(
         !stderr.contains("above finite ground"),
         "an antenna ≥ 0.2 λ over finite ground must not trip the low-height guard; stderr:\n{stderr}"
@@ -433,7 +439,7 @@ fn low_dipole_free_space_is_quiet() {
     // No ground → the low-height guard must never fire (free space has no near-ground effect).
     let deck =
         "GW 1 21 -5.28 0 2.11 5.28 0 2.11 0.001\nGE 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
-    let stderr = run_deck(deck, "lowfree");
+    let stderr = run_deck(deck, "lowfree", &[]);
     assert!(
         !stderr.contains("above finite ground"),
         "free-space deck must not trip the finite-ground low-height guard; stderr:\n{stderr}"

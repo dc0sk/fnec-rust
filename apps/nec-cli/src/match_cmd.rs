@@ -371,7 +371,7 @@ fn solve_deck_feedpoints(
                 .filter(|g| SommerfeldOutcome::label_is_decline(g))
             {
                 notes.push(format!(
-                    "the Sommerfeld correction was declined here ({g}): matched the \
+                    "the surface wave was left out here ({g}): matched the \
                      reflection-coefficient impedance"
                 ));
             }

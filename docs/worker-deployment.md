@@ -359,7 +359,7 @@ one.
 | No `EX` card at all | ✗ Refused before solving, `unsupported_config` naming the missing card (FND-145) |
 | Several delta gaps | Superposed; the **first** one's impedance is reported. `fnec --hosts` therefore refuses such a deck before contacting any host (FND-304); a task sent to the worker directly still gets the first |
 | A plane wave beside a driven source, or two `EX 4` | ✗ Refused before solving |
-| Ground | Taken from the deck's `GN` card. `solver_config.ground_model` says how a real ground is solved: `"none"` (or no field) and `"rcm"` by its reflection coefficient, `"sommerfeld"` with the surface wave (`fnec --hosts … --ground-solver sommerfeld`), with `"hallen-linear"` only. Any other value, or `"sommerfeld"` with `"hallen"`, is **refused** with `unsupported_config`. The reply's `ground_solved` says what was done: `"none"` (no real ground), `"rcm"`, `"sommerfeld-applied"` or `"sommerfeld-declined-resolution"` (segments too long for their height, solved by the reflection coefficient) |
+| Ground | Taken from the deck's `GN` card. `solver_config.ground_model` says how a real ground is solved: `"none"` (or no field) and `"rcm"` by its reflection coefficient, `"sommerfeld"` with the surface wave (what a controller asks for unless `--ground-solver rcm` or `--hallen-basis pulse` is given), with `"hallen-linear"` only. Any other value, or `"sommerfeld"` with `"hallen"`, is **refused** with `unsupported_config`. The reply's `ground_solved` says what was done: `"none"` (no real ground), `"rcm"`, `"sommerfeld-applied"` or `"sommerfeld-declined-resolution"` (segments too long for their height, solved by the reflection coefficient) |
 
 **Compatibility.** The default task is `"hallen-linear"` (FND-504). A worker of v0.26.0 or
 earlier refuses it with its own sentence (`basis 'hallen-linear' not supported in worker;
@@ -370,8 +370,9 @@ with the controller.
 
 A worker of v0.27.1 or earlier refuses `"sommerfeld"` (`solver_config.ground_model =
 'sommerfeld' is not honoured`), and the controller says to install the same version on it or
-to run with `--ground-solver rcm`. Without the surface wave the controller sends `"none"`,
-which such a worker solves as before.
+to run with `--ground-solver rcm`. **The controller asks for it on every deck over `GN 0` or
+`GN 2`**, so such a worker solves none of those by default. With `--ground-solver rcm` it sends
+`"none"`, which such a worker solves as before.
 
 A worker that shows itself another version in one of these ways, or by a result on another
 `mesh`, answers every task of the run so. The controller removes it with one warning, and its

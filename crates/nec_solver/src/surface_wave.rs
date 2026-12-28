@@ -80,7 +80,7 @@ impl std::error::Error for SurfaceWaveRefusal {}
 /// nothing to choose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReflectedField {
-    /// The image times one reflection coefficient, the default ground model.
+    /// The image times one reflection coefficient.
     ScalarImage,
     /// The whole field, the surface wave included (FND-526). In the linear basis only.
     SurfaceWave,
@@ -111,8 +111,15 @@ impl GroundSolver {
 
     /// What a Hallén solve in `basis` takes when the user asked for `asked`. The one place
     /// the default is decided: it goes with the basis, so no caller can hold it without one.
-    pub fn or_default(asked: Option<Self>, _basis: crate::HallenBasis) -> Self {
-        asked.unwrap_or(Self::Rcm)
+    ///
+    /// The surface wave in the linear basis, whose solve has it. The pulse basis can only
+    /// correct a solved impedance by it, and the currents would not be those of the
+    /// impedance: there it is the reflection coefficient.
+    pub fn or_default(asked: Option<Self>, basis: crate::HallenBasis) -> Self {
+        asked.unwrap_or(match basis {
+            crate::HallenBasis::Linear => Self::Sommerfeld,
+            crate::HallenBasis::Pulse => Self::Rcm,
+        })
     }
 }
 
@@ -170,30 +177,41 @@ impl GroundSolved {
         match self {
             Self::NoRealGround | Self::Rcm => Vec::new(),
             Self::SurfaceWave(limits) => limits.caveats(),
-            Self::Declined(e) => {
-                let mpie = mpie
-                    .map(|m| format!("; or {m}, which takes it at this mesh"))
-                    .unwrap_or_default();
-                let what = match *e {
-                    SurfaceWaveRefusal::Unresolved {
-                        tag,
-                        segment,
-                        length,
-                        height,
-                    } => format!(
-                        "tag {tag} segment {segment} is {length:.4} m long and {height:.4} m up, \
-                         more than {MAX_SEGMENT_TO_HEIGHT} times its height"
-                    ),
-                    _ => e.to_string(),
-                };
-                vec![format!(
-                    "solved by the ground's reflection coefficient alone, without its surface \
-                     wave, which is far off for a wire this low: {what}. {}{mpie}",
-                    remesh_advice(segs, highest_hz)
-                )]
-            }
+            Self::Declined(e) => vec![declined_caveat(e, Some((segs, highest_hz)), mpie)],
         }
     }
+}
+
+/// What a solve without the surface wave says, which `why` kept out of it. With the run's
+/// mesh and highest frequency it names the segments that would take it.
+pub fn declined_caveat(
+    why: &SurfaceWaveRefusal,
+    mesh: Option<(&[Segment], f64)>,
+    mpie: Option<&str>,
+) -> String {
+    let mpie = mpie
+        .map(|m| format!("; or {m}, which takes it at this mesh"))
+        .unwrap_or_default();
+    let what = match *why {
+        SurfaceWaveRefusal::Unresolved {
+            tag,
+            segment,
+            length,
+            height,
+        } => format!(
+            "tag {tag} segment {segment} is {length:.4} m long and {height:.4} m up, \
+                         more than {MAX_SEGMENT_TO_HEIGHT} times its height"
+        ),
+        _ => why.to_string(),
+    };
+    let advice = match mesh {
+        Some((segs, highest_hz)) => remesh_advice(segs, highest_hz),
+        None => "Use more segments there".to_string(),
+    };
+    format!(
+        "solved by the ground's reflection coefficient alone, without its surface \
+                     wave, which is far off for a wire this low: {what}. {advice}{mpie}"
+    )
 }
 
 /// How many tags [`remesh_advice`] names for one count, and how many counts.

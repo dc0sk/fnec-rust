@@ -996,7 +996,26 @@ pub(super) fn rows_net_power_w(rows: &[FeedpointRow]) -> f64 {
         .sum()
 }
 
-/// Whether the opt-in Sommerfeld surface-wave correction (PH9-CHK-006) actually
+/// How a point's real ground was solved, or `None` without one: the `gsolver` of the `diag:`
+/// line and of a JSON record, and the report's `GROUND_SOLVER`.
+///
+/// The MPIE fills the exact Sommerfeld kernels into its own matrix over a finite ground,
+/// whatever `--ground-solver` says (FND-220).
+pub(crate) fn ground_label(
+    mode: SolverMode,
+    ground: &GroundModel,
+    outcome: SommerfeldOutcome,
+) -> Option<&'static str> {
+    if !matches!(ground, GroundModel::SimpleFiniteGround { .. }) {
+        return None;
+    }
+    if mode == SolverMode::Mpie {
+        return Some("mpie-exact");
+    }
+    Some(outcome.gsolver_label().unwrap_or("rcm"))
+}
+
+/// Whether the Sommerfeld surface-wave correction (PH9-CHK-006) actually
 /// reached the reported feedpoint impedance. The distinction matters for honest
 /// diagnostics: `--ground-solver sommerfeld` is silently declined for geometry the
 /// correction does not cover, and a user who asked for the surface wave and did
@@ -1045,10 +1064,8 @@ pub(crate) enum SommerfeldOutcome {
         segment: u32,
         length: f64,
         height: f64,
-        /// The most heights a segment may be long.
-        limit: f64,
-        /// A wave from outside drives the deck: no feedpoint, and not the MPIE's.
-        receives: bool,
+        /// Whether `--solver mpie` takes the deck, so the sentence may name it.
+        mpie_takes_deck: bool,
     },
     /// Selected over finite ground on a plane-wave receive deck: the correction
     /// is a feedpoint-impedance delta, and a receive solve has no feedpoint, so
@@ -1104,6 +1121,12 @@ impl SommerfeldOutcome {
         a == b || (a.is_some_and(Self::label_is_applied) && b.is_some_and(Self::label_is_applied))
     }
 
+    /// Whether the low-ground caveat has nothing to add: the surface wave is in the result, or
+    /// the decline's own sentence says that it is not, and what to do.
+    pub(crate) fn low_ground_is_said(self) -> bool {
+        self.applied() || matches!(self, Self::DeclinedResolution { .. })
+    }
+
     /// Whether the surface wave was part of the solve (FND-526), and with it of the
     /// currents, the power and the pattern.
     pub(crate) fn in_the_solve(self) -> bool {
@@ -1150,7 +1173,10 @@ impl SommerfeldOutcome {
     /// The outcome the verdict implies before any feed is priced: a request the
     /// verdict declines is a decline of its kind; one it admits becomes
     /// `Applied…` only once a correction comes back.
-    fn of_verdict(verdict: nec_solver::sommerfeld::CorrectionVerdict) -> Self {
+    fn of_verdict(
+        verdict: nec_solver::sommerfeld::CorrectionVerdict,
+        mpie_takes_deck: bool,
+    ) -> Self {
         use nec_solver::sommerfeld::CorrectionVerdict as V;
         match verdict {
             V::Unresolved {
@@ -1163,8 +1189,7 @@ impl SommerfeldOutcome {
                 segment,
                 length,
                 height,
-                limit: nec_solver::sommerfeld::MAX_SEGMENT_TO_HEIGHT,
-                receives: false, // `DeclinedReceive`
+                mpie_takes_deck,
             },
             _ => Self::Declined,
         }
@@ -1174,7 +1199,7 @@ impl SommerfeldOutcome {
     /// solve (FND-526): `Solved`, or why the deck is solved without it. The ground beyond
     /// the arithmetic is the solve's own error.
     pub(crate) fn in_solve(
-        receives: bool,
+        mpie_takes_deck: bool,
         segs: &[Segment],
         ground: &GroundModel,
         freq_hz: f64,
@@ -1192,8 +1217,7 @@ impl SommerfeldOutcome {
                 segment,
                 length,
                 height,
-                limit: nec_solver::surface_wave::MAX_SEGMENT_TO_HEIGHT,
-                receives,
+                mpie_takes_deck,
             },
             GroundSolved::SurfaceWave(limits) => Self::Solved(limits),
             // Not reached: the caller asks over a real ground, and nothing else declines.
@@ -1227,11 +1251,9 @@ pub(crate) fn surface_wave_info_for_run(
     outcomes: impl IntoIterator<Item = SommerfeldOutcome>,
 ) -> Option<String> {
     let mut any = false;
-    let mut solved = false;
     let mut lowest: Option<f64> = None;
     for o in outcomes {
-        any |= o.applied();
-        solved |= matches!(o, SommerfeldOutcome::Solved(_));
+        any |= o.applied() && !matches!(o, SommerfeldOutcome::Solved(_));
         if let SommerfeldOutcome::AppliedBelowMeasuredBand { height_wavelengths }
         | SommerfeldOutcome::AppliedUncertain {
             below_band: Some(height_wavelengths),
@@ -1241,17 +1263,9 @@ pub(crate) fn surface_wave_info_for_run(
             lowest = Some(lowest.map_or(height_wavelengths, |l| l.min(height_wavelengths)));
         }
     }
-    // One basis a run, so its points are all solved with it or all corrected.
-    if solved {
-        return Some(SURFACE_WAVE_SOLVED_INFO.to_string());
-    }
+    // A run solved with the surface wave has it in every number, and the report names it.
     any.then(|| surface_wave_applied_info(lowest))
 }
-
-/// What a run solved with the surface wave is told (FND-526).
-const SURFACE_WAVE_SOLVED_INFO: &str =
-    "info: --ground-solver sommerfeld: the surface wave is in the solve; the currents and all \
-     that follows from them (Z, input power, gain, near fields) include it (FND-526)";
 
 /// The caveats of a run solved with the surface wave where nothing confirms it, each said
 /// once: the thickest wire's and the best conducting ground's.
@@ -1269,11 +1283,7 @@ pub(crate) fn surface_wave_limits_for_run(
             }
         }
     }
-    worst
-        .caveats()
-        .into_iter()
-        .map(|c| format!("--ground-solver sommerfeld: {c}"))
-        .collect()
+    worst.caveats()
 }
 
 /// A sweep's non-physical declines (FND-481), said once for the run: the first
@@ -1347,8 +1357,9 @@ pub(crate) fn uncertain_corrections_for_run(
 /// PH9-CHK-006: `--ground-solver sommerfeld` covers straight wires only, and used
 /// to decline everything else in silence — leaving the user believing they had the
 /// surface wave when they had the reflection-coefficient result. Say so.
-fn warn_if_sommerfeld_declined(outcome: SommerfeldOutcome) {
-    if let Some(w) = sommerfeld_decline_warning(outcome) {
+fn warn_if_sommerfeld_declined(outcome: SommerfeldOutcome, segs: &[Segment], freq_hz: f64) {
+    let mesh = Some((segs, freq_hz));
+    if let Some(w) = sommerfeld_decline_warning_in(outcome, DeclineSaidBy::Run, mesh) {
         eprintln!("warning: {w}");
     }
 }
@@ -1357,7 +1368,7 @@ fn warn_if_sommerfeld_declined(outcome: SommerfeldOutcome) {
 /// where it was not declined. One copy: the main command prints it per point and
 /// `fnec converge` once per run (FND-325).
 pub(crate) fn sommerfeld_decline_warning(outcome: SommerfeldOutcome) -> Option<String> {
-    sommerfeld_decline_warning_in(outcome, DeclineSaidBy::Run)
+    sommerfeld_decline_warning_in(outcome, DeclineSaidBy::Run, None)
 }
 
 /// Who says a decline: its remedy differs, as `fnec converge` cannot tell its
@@ -1370,12 +1381,16 @@ pub(crate) enum DeclineSaidBy {
     Converge,
     /// `--hosts`, which has no `--solver mpie`.
     Hosts,
+    /// `fnec sweep --resonance`, which has none either.
+    Resonance,
 }
 
-/// [`sommerfeld_decline_warning`] in the words of `said_by`.
+/// [`sommerfeld_decline_warning`] in the words of `said_by`. With the mesh and the highest
+/// frequency it is judged at, a decline for the mesh names the segments that would do.
 pub(crate) fn sommerfeld_decline_warning_in(
     outcome: SommerfeldOutcome,
     said_by: DeclineSaidBy,
+    mesh: Option<(&[Segment], f64)>,
 ) -> Option<String> {
     match outcome {
         SommerfeldOutcome::DeclinedReceive => Some(
@@ -1399,28 +1414,22 @@ pub(crate) fn sommerfeld_decline_warning_in(
             segment,
             length,
             height,
-            limit,
-            receives,
-        } => Some(format!(
-            "--ground-solver sommerfeld declined this deck: tag {tag} segment {segment} is \
-             {length:.4} m long {height:.4} m above ground, {:.1}× its height, and the \
-             surface wave is unresolved where a segment is longer than {limit}× its \
-             height (FND-325); the reported {} the unchanged reflection-coefficient \
-             (rcm) result. Use more segments{}",
-            length / height,
-            if receives {
-                "currents are"
-            } else {
-                "feedpoint impedance is"
+            mpie_takes_deck,
+        } => Some(nec_solver::surface_wave::declined_caveat(
+            &nec_solver::surface_wave::SurfaceWaveRefusal::Unresolved {
+                tag,
+                segment,
+                length,
+                height,
             },
-            match (receives, said_by) {
-                (true, _) => "",
-                (false, DeclineSaidBy::Hosts) =>
-                    ", or run it without `--hosts`, as `fnec --solver mpie`, which puts the surface \
-                     wave into the solve itself",
-                (false, _) =>
-                    ", or re-run with `--solver mpie`, which puts the surface wave into the solve itself",
-            },
+            mesh,
+            mpie_takes_deck.then_some(match said_by {
+                DeclineSaidBy::Hosts => "run it without `--hosts`, as `fnec --solver mpie`",
+                DeclineSaidBy::Resonance => {
+                    "solve the deck at the value found with `fnec --solver mpie`"
+                }
+                DeclineSaidBy::Run | DeclineSaidBy::Converge => CLI_MPIE_REMEDY,
+            }),
         )),
         SommerfeldOutcome::DeclinedNonPhysical {
             freq_hz,
@@ -1465,11 +1474,12 @@ pub(crate) fn fmt_ohms(z: Complex64) -> String {
 /// — and a mesh study always, since such a feed needs a fine mesh on any solver.
 pub(crate) fn nonphysical_remedy(mpie_takes_deck: bool, said_by: DeclineSaidBy) -> &'static str {
     match (mpie_takes_deck, said_by) {
-        (true, DeclineSaidBy::Run | DeclineSaidBy::Hosts) => {
+        // Neither `--hosts` nor the search corrects a finished solve, so neither is told this.
+        (true, DeclineSaidBy::Run | DeclineSaidBy::Hosts | DeclineSaidBy::Resonance) => {
             "Re-run with `--solver mpie`, and check its mesh with `fnec converge --solver mpie`: \
              at such a feed it needs a fine one"
         }
-        (false, DeclineSaidBy::Run | DeclineSaidBy::Hosts) => {
+        (false, DeclineSaidBy::Run | DeclineSaidBy::Hosts | DeclineSaidBy::Resonance) => {
             "The MPIE does not take this deck (a feed at a free wire end, or a current \
              source); check how far the impedance moves with the mesh with `fnec converge`"
         }
@@ -1618,10 +1628,10 @@ pub(super) fn build_feedpoint_rows(
     let sommerfeld_applicable =
         verdict.is_some_and(nec_solver::sommerfeld::CorrectionVerdict::applies);
     // Upgraded to `Applied…` only if a correction actually comes back.
-    let mut sommerfeld_outcome = verdict.map_or(
-        in_solve.unwrap_or(SommerfeldOutcome::NotRequested),
-        SommerfeldOutcome::of_verdict,
-    );
+    let mut sommerfeld_outcome = verdict
+        .map_or(in_solve.unwrap_or(SommerfeldOutcome::NotRequested), |v| {
+            SommerfeldOutcome::of_verdict(v, nec_solver::validate::mpie_compatible_deck(deck))
+        });
     let midpoints: Vec<[f64; 3]> = segs.iter().map(|s| s.midpoint).collect();
     let directions: Vec<[f64; 3]> = segs.iter().map(|s| s.direction).collect();
     let lengths: Vec<f64> = segs.iter().map(|s| s.length).collect();
@@ -1683,7 +1693,7 @@ pub(super) fn build_feedpoint_rows(
             )
             .map_err(|e| {
                 let rcm = if z_in.is_finite() {
-                    ", or re-run without `--ground-solver sommerfeld` (the \
+                    ", or re-run with `--ground-solver rcm` (the \
                      reflection-coefficient impedance is finite here)"
                 } else {
                     ""
@@ -1868,6 +1878,8 @@ pub(crate) struct ProbePoint {
     /// What became of a `--ground-solver sommerfeld` request here; the caller
     /// prints its decline, once (FND-325).
     pub(crate) sommerfeld_outcome: SommerfeldOutcome,
+    /// [`ground_label`] of the point.
+    pub(crate) ground: Option<&'static str>,
     /// See [`FrequencySolveResult::sommerfeld_would_apply`].
     pub(crate) sommerfeld_would_apply: bool,
     /// The Hallén basis the point answered in, confirmed (FND-504); `None` for a
@@ -1931,7 +1943,11 @@ pub(crate) fn probe_feedpoints(
     // the correction named only where it applies at every solved frequency: the
     // geometric verdict alone sent an end-fed λ/2 to a correction that declined
     // on the coarse mesh (FND-481). `Some(remedies)` holds the caveat back.
+    // With the surface wave in the solve, or declined for the mesh, the caller says so.
+    let low_ground_said = surface_wave_in_solve(cfg.solver_mode, cfg.hallen_basis)
+        && sommerfeld_requested(cfg.solver_mode, cfg.ground_solver, &ground).is_some();
     let low_ground_after_solve = (print_caveats
+        && !low_ground_said
         && which == ProbeFrequencies::All
         && !matches!(cfg.solver_mode, SolverMode::Mpie)
         && nec_solver::validate::low_ground_caveat_swept(
@@ -1956,7 +1972,7 @@ pub(crate) fn probe_feedpoints(
                 &[],
                 &ground,
                 freqs[0],
-                false,
+                low_ground_said,
                 cfg.remedies,
                 cfg.hallen_basis,
             ),
@@ -1970,7 +1986,7 @@ pub(crate) fn probe_feedpoints(
                     &[],
                     &ground,
                     &freqs,
-                    false,
+                    low_ground_said,
                     cfg.remedies,
                     cfg.hallen_basis,
                 );
@@ -2055,6 +2071,7 @@ pub(crate) fn probe_feedpoints(
             feedpoints,
             diag_line: solved.diag_line,
             sommerfeld_outcome: solved.sommerfeld_outcome,
+            ground: ground_label(cfg.solver_mode, &ground, solved.sommerfeld_outcome),
             sommerfeld_would_apply: solved.sommerfeld_would_apply,
             hallen_basis: solved.hallen_basis,
         });
@@ -2368,7 +2385,14 @@ pub(super) fn solve_frequency_point(
     // solve (FND-526); elsewhere it corrects the solved impedance.
     let in_solve = (surface_wave_in_solve(solver_mode, hallen_basis)
         && sommerfeld_requested(solver_mode, ground_solver, ground).is_some())
-    .then(|| SommerfeldOutcome::in_solve(deck_has_plane_wave(deck), segs, ground, freq_hz));
+    .then(|| {
+        SommerfeldOutcome::in_solve(
+            nec_solver::validate::mpie_compatible_deck(deck),
+            segs,
+            ground,
+            freq_hz,
+        )
+    });
     let mut z_mat = match solver_mode {
         // In f64 on the CPU, a resident point too. The device fills its own f32
         // matrix for its solve; this one is the problem its currents are checked
@@ -2597,8 +2621,8 @@ pub(super) fn solve_frequency_point(
                 )
                 .map_err(|e| match e {
                     nec_solver::HallenSessionError::SurfaceWave(e) => format!(
-                        "--ground-solver sommerfeld: {e}, or re-run without \
-                         `--ground-solver sommerfeld`"
+                        "the surface wave over this ground: {e}, or re-run with \
+                         `--ground-solver rcm`"
                     ),
                     e => e.to_string(),
                 })?;
@@ -2867,7 +2891,7 @@ pub(super) fn solve_frequency_point(
                 laplace_loads,
                 ground,
                 freq_hz,
-                sommerfeld_outcome.applied(),
+                sommerfeld_outcome.low_ground_is_said(),
                 nec_solver::validate::Remedies {
                     mpie: Some(CLI_MPIE_REMEDY),
                     mpie_low_ground: Some(CLI_MPIE_REMEDY),
@@ -2900,7 +2924,7 @@ pub(super) fn solve_frequency_point(
                 SommerfeldOutcome::DeclinedNonPhysical { .. }
             ))
     {
-        warn_if_sommerfeld_declined(sommerfeld_outcome);
+        warn_if_sommerfeld_declined(sommerfeld_outcome, segs, freq_hz);
     }
     let negative_r =
         negative_resistance_warnings(&rows, deck, segs, solver_mode, hallen_basis, run_loads);
@@ -3149,10 +3173,11 @@ pub(super) fn solve_frequency_point(
                 z_im: r.z_in.im,
             })
             .collect(),
-        gsolver: sommerfeld_outcome.gsolver_label(),
+        gsolver: ground_label(solver_mode, ground, sommerfeld_outcome),
         hallen_basis: confirmed_basis,
     });
     let report = PointOutput::Tables(Box::new(PointReport {
+        ground_solver: ground_label(solver_mode, ground, sommerfeld_outcome),
         solver_mode: diag_label.to_string(),
         pulse_rhs: pulse_rhs_mode.as_contract_str().to_string(),
         caveat: matches!(solver_mode, SolverMode::Pulse | SolverMode::Continuity)
@@ -3189,7 +3214,6 @@ pub(super) fn solve_frequency_point(
             segs,
             solver_mode,
             ground,
-            ground_solver,
             sommerfeld_outcome,
             deck_loaded,
             config_loaded: !laplace_loads.is_empty(),
@@ -3248,7 +3272,6 @@ pub(super) struct DecisionInputs<'a> {
     pub(super) segs: &'a [Segment],
     pub(super) solver_mode: SolverMode,
     pub(super) ground: &'a GroundModel,
-    pub(super) ground_solver: GroundSolver,
     pub(super) sommerfeld_outcome: SommerfeldOutcome,
     pub(super) deck_loaded: bool,
     pub(super) config_loaded: bool,
@@ -3290,19 +3313,7 @@ pub(super) fn decision_record(d: &DecisionInputs<'_>) -> String {
         GroundModel::PerfectConductor => "pec",
         GroundModel::SimpleFiniteGround { .. } => "finite",
     };
-    let gsolver = match (d.ground, d.ground_solver, d.sommerfeld_outcome) {
-        // The MPIE fills the exact Sommerfeld kernels into its own matrix over a
-        // finite ground, whatever `--ground-solver` says. It read `rcm` here — the
-        // arm below did not ask the solver — naming the model it does not use
-        // (FND-220).
-        (GroundModel::SimpleFiniteGround { .. }, _, _) if d.solver_mode == SolverMode::Mpie => {
-            "mpie-exact"
-        }
-        (_, _, o) if o.gsolver_label().is_some() => o.gsolver_label().unwrap_or("n/a"),
-        (GroundModel::SimpleFiniteGround { .. }, GroundSolver::Rcm, _) => "rcm",
-        // No finite ground: no ground solver to name.
-        _ => "n/a",
-    };
+    let gsolver = ground_label(d.solver_mode, d.ground, d.sommerfeld_outcome).unwrap_or("n/a");
     let loads = match (d.deck_loaded, d.config_loaded) {
         (false, false) => "none",
         (true, false) => "deck",
@@ -4499,8 +4510,7 @@ mod sommerfeld_outcome_tests {
                 segment: 11,
                 length: 0.238,
                 height: 0.02,
-                limit: 1.0,
-                receives: false,
+                mpie_takes_deck: true,
             },
             SommerfeldOutcome::Solved(Default::default()),
             SommerfeldOutcome::DeclinedReceive,

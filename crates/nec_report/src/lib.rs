@@ -166,6 +166,10 @@ pub struct ReportInput<'a> {
     /// `None` for a solver with no Hallén basis (pulse, continuity, MPIE), and
     /// then omitted.
     pub hallen_basis: Option<&'a str>,
+    /// How a real ground was solved — `sommerfeld-applied`, `rcm`, … — printed as a
+    /// one-line `GROUND_SOLVER` section after the basis (FND-526). `None` without a
+    /// real ground, and then omitted.
+    pub ground_solver: Option<&'a str>,
     pub frequency_hz: f64,
     pub rows: &'a [FeedpointRow],
     /// Source-definition table captured from EX cards.
@@ -222,6 +226,8 @@ pub struct PointReport {
     pub power_budget: Option<PowerBudget>,
     /// [`ReportInput::hallen_basis`].
     pub hallen_basis: Option<&'static str>,
+    /// [`ReportInput::ground_solver`].
+    pub ground_solver: Option<&'static str>,
 }
 
 /// One frequency point's power budget as NEC-2 reports it (PAR-011): watts,
@@ -259,6 +265,7 @@ impl PointReport {
             caveat: self.caveat.as_deref(),
             build: None,
             hallen_basis: self.hallen_basis,
+            ground_solver: self.ground_solver,
             frequency_hz: self.frequency_hz,
             rows: &self.rows,
             source_table: &self.source_table,
@@ -367,6 +374,7 @@ pub trait ResultFilter {
 ///     caveat: None,
 ///     build: None,
 ///     hallen_basis: None,
+///     ground_solver: None,
 ///     frequency_hz: 14_200_000.0,
 ///     rows: &[row],
 ///     source_table: &[],
@@ -415,7 +423,7 @@ pub trait ReportSection {
 ///     z_in: Complex64::new(50.0, 0.0),
 /// };
 /// let input = ReportInput {
-///     solver_mode: "hallen", pulse_rhs: "Nec2", caveat: None, build: None, hallen_basis: None,
+///     solver_mode: "hallen", pulse_rhs: "Nec2", caveat: None, build: None, hallen_basis: None, ground_solver: None,
 ///     frequency_hz: 14e6,
 ///     rows: &[row],
 ///     source_table: &[], load_table: &[],
@@ -573,6 +581,12 @@ pub fn render_text_report(input: &ReportInput<'_>) -> String {
         out.push_str(&format!("HALLEN_BASIS {basis}\n"));
     }
 
+    // How the ground was solved, which decides the numbers of a low antenna.
+    if let Some(ground) = input.ground_solver {
+        out.push('\n');
+        out.push_str(&format!("GROUND_SOLVER {ground}\n"));
+    }
+
     // Last, after a blank line, so no line a positional parser reads moves.
     if let Some(build) = input.build {
         out.push('\n');
@@ -667,6 +681,7 @@ mod tests {
             caveat: None,
             build: None,
             hallen_basis: None,
+            ground_solver: None,
             frequency_hz: 14_200_000.0,
             rows: &rows,
             source_table: &[],
@@ -702,12 +717,13 @@ mod tests {
             current: Complex64::new(0.013471, -0.002522),
             z_in: Complex64::new(74.242874, 13.899516),
         }];
-        let input = |basis| ReportInput {
+        let input = |basis, ground| ReportInput {
             solver_mode: "hallen",
             pulse_rhs: "Nec2",
             caveat: None,
             build: Some("0.0.0 (test)"),
             hallen_basis: basis,
+            ground_solver: ground,
             frequency_hz: 14_200_000.0,
             rows: &rows,
             source_table: &[],
@@ -720,17 +736,24 @@ mod tests {
             normalize_pattern: false,
             avg_power_gain: None,
         };
-        let with = render_text_report(&input(Some("pulse")));
+        let with = render_text_report(&input(Some("pulse"), None));
         assert!(
             with.ends_with("\n\nHALLEN_BASIS pulse\n\nFNEC_BUILD 0.0.0 (test)\n"),
             "{with}"
         );
-        let without = render_text_report(&input(None));
+        let without = render_text_report(&input(None, None));
         assert!(!without.contains("HALLEN_BASIS"), "{without}");
         assert_eq!(
             with.replace("\nHALLEN_BASIS pulse\n", ""),
             without,
             "the section is the only difference"
+        );
+        let over_ground = render_text_report(&input(Some("linear"), Some("rcm")));
+        assert!(
+            over_ground.ends_with(
+                "\n\nHALLEN_BASIS linear\n\nGROUND_SOLVER rcm\n\nFNEC_BUILD 0.0.0 (test)\n"
+            ),
+            "{over_ground}"
         );
     }
 
@@ -761,6 +784,7 @@ mod tests {
             caveat: None,
             build: None,
             hallen_basis: None,
+            ground_solver: None,
             frequency_hz: 14_200_000.0,
             rows: &rows,
             source_table: &[],
@@ -856,6 +880,7 @@ mod tests {
             caveat: None,
             build: None,
             hallen_basis: None,
+            ground_solver: None,
             frequency_hz: 14_200_000.0,
             rows: &rows,
             source_table: &[],
@@ -905,6 +930,7 @@ mod tests {
             caveat: None,
             build: None,
             hallen_basis: None,
+            ground_solver: None,
             frequency_hz: 14_200_000.0,
             rows: &rows,
             source_table: &source_table,
@@ -945,6 +971,7 @@ mod tests {
             caveat: None,
             build: None,
             hallen_basis: None,
+            ground_solver: None,
             frequency_hz: 14_200_000.0,
             rows,
             source_table: &[],
@@ -1061,6 +1088,7 @@ mod tests {
             caveat: None,
             build: None,
             hallen_basis: None,
+            ground_solver: None,
             frequency_hz: 14_200_000.0,
             rows: &[],
             source_table: &[],

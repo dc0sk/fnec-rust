@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-12-27
+last_updated: 2026-12-28
 ---
 
 # Changelog
@@ -15,22 +15,50 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ## [Unreleased]
 
+### Changed
+
+- **A real ground is solved with its surface wave without any option** (FND-526, #867). **Every
+  result over `GN 0` and `GN 2` changes**, in the command line, the GUI, `fnec_py`, `--hosts`,
+  `converge`, `match` and `sweep --resonance`. fnec took one reflection coefficient, which misses
+  the surface wave, and warned about low antennas; the result is now that of a full Sommerfeld
+  ground, within about 1 % of nec2c's refined values in most cases. A level half-wave dipole over
+  average ground at 14.2 MHz, resistance in ohms:
+
+  | height | up to 0.27.1 | now | nec2c, 9× mesh |
+  |---|---|---|---|
+  | 0.025 λ | 30.9 | 88.7 | 88.7 |
+  | 0.05 λ | 35.5 | 67.7 | 67.8 |
+  | 0.1 λ | 48.8 | 60.1 | 60.1 |
+
+  - **For the old numbers: `--ground-solver rcm`**, in `fnec_py` `ground_solver="rcm"`. The pulse
+    basis, `--solver sinusoidal`, free space and `GN 1` do not change.
+  - **Workers of 0.27.1 or older refuse every deck over a real ground**, and are taken out of a
+    `--hosts` run with a warning, unless `--ground-solver rcm` is given.
+  - A wire with a segment longer than five times its height is still solved the old way, far off
+    there. The warning now names the segments it needs, and `--solver mpie`. Radials a few
+    centimetres up are the usual case.
+  - `GN 0` is solved as `GN 2`, so it is not nec2c's `GN 0`: up to 19 % from it 1 m up. As 4nec2's
+    kernel, fnec goes by the digit: `GN 0` as before, `GN 2`, which was refused, with the surface
+    wave. `--output-format nec2d` refuses `GN 2` with `--ground-solver rcm`.
+  - Decks close to the ground take up to 3.5 times as long.
+  - The text report has a new line `GROUND_SOLVER` before `FNEC_BUILD` over a real ground, and so
+    has `sweep --resonance`. JSON records and `converge` name the ground solver over every real
+    ground: `gsolver` was there only with `--ground-solver sommerfeld`. The `info:` line of that
+    option is gone.
+
 ### Added
 
 - **`--hosts` runs solve with the surface wave of a real ground** (FND-526): `--ground-solver
   sommerfeld` with `--hosts` was refused, and now gives the local run's impedance (the last bit may differ), in the default
-  basis (it stays refused with `--hallen-basis pulse`). It needs workers of this version: an older
-  one refuses the task and the run says so. Without the flag older workers go on working and no
-  number changes. The `diag: mode=distributed` line has a new field `gsolver`.
+  basis (it stays refused with `--hallen-basis pulse`). It needs workers of this version. The `diag: mode=distributed` line has a new field `gsolver`.
 - **`fnec_py` solves with the surface wave of a real ground** (FND-526): `ground_solver="sommerfeld"`
   on `solve_deck_str`, `sweep_deck_str` and `solve_currents_deck_str`, as `--ground-solver` on the
-  command line. Without the argument no number changes. Over a real ground the result has a new key
+  command line. Over a real ground the result has a new key
   `ground_solver`, which says how the ground was solved (a comparison of whole result dicts sees
   it), and the warning about a low antenna names the argument.
 - **A sweep in `fnec_py` warns once about the deck**, at its worst frequency: a warning that quotes a
   frequency came once a point.
-- **The GUI's Solve tab says how a real ground was solved**, in a line after the basis: today always
-  `rcm`, the reflection coefficient.
+- **The GUI's Solve tab says how a real ground was solved**, in a line after the basis.
 
 ### Fixed
 
@@ -63,9 +91,9 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 - **Near fields over real ground have the field the ground reflects in them** (FND-562, #861):
   `NE` and `NH` over `GN 0` and `GN 2` printed the wires' own field alone, with a warning. On
   5 m wires 0.1 and 0.5 m up at 29.9 MHz that was 21 to 606 % from nec2c within a wavelength; now
-  E is within 0.4 % at 24 such points with `--ground-solver sommerfeld`. **The printed values
-  change** without it too, whatever the solver, but a low wire's field then keeps the error of
-  its currents: 50 % too much for a level wire 0.5 m up.
+  E is within 0.4 % at 24 such points. **The printed values change** whatever the solver; with
+  `--ground-solver rcm` a low wire's field keeps the error of its currents: 50 % too much for a
+  level wire 0.5 m up.
   - H is the curl of E to 0.2 %, from 5 to 500 m away. nec2c cannot check it: its H over `GN 2` is that
     of a reflection-coefficient image, and its E low over the ground jumps by up to a hundred
     times once a segment's image is a wavelength away.

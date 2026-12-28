@@ -46,7 +46,9 @@ pub struct ParsedArgs {
     /// `None` when the flag is absent; `main` resolves it once to
     /// [`nec_solver::DEFAULT_HALLEN_BASIS`].
     pub hallen_basis: Option<HallenBasis>,
-    pub ground_solver: GroundSolver,
+    /// What `--ground-solver` named, `None` without it: the default goes with the basis
+    /// ([`GroundSolver::or_default`]).
+    pub ground_solver: Option<GroundSolver>,
     pub pulse_rhs_mode: PulseRhsMode,
     pub execution_mode: ExecutionMode,
     pub enable_benchmarking: bool,
@@ -100,7 +102,7 @@ pub(crate) fn hallen_basis_refusal(
 pub fn parse_args(args: &[String]) -> Result<ParsedArgs, String> {
     let mut solver_mode = SolverMode::Hallen;
     let mut hallen_basis: Option<HallenBasis> = None;
-    let mut ground_solver = GroundSolver::Rcm;
+    let mut ground_solver = None;
     let mut pulse_rhs_mode = PulseRhsMode::Nec2;
     let mut execution_mode = ExecutionMode::Cpu;
     let mut enable_benchmarking = false;
@@ -147,15 +149,12 @@ pub fn parse_args(args: &[String]) -> Result<ParsedArgs, String> {
                             .to_string(),
                     );
                 }
-                ground_solver = match args[i].as_str() {
-                    "rcm" => GroundSolver::Rcm,
-                    "sommerfeld" => GroundSolver::Sommerfeld,
-                    other => {
-                        return Err(format!(
-                            "invalid --ground-solver value '{other}' (expected: rcm|sommerfeld)"
-                        ))
-                    }
-                };
+                ground_solver = Some(GroundSolver::from_flag(&args[i]).ok_or_else(|| {
+                    format!(
+                        "invalid --ground-solver value '{}' (expected: rcm|sommerfeld)",
+                        args[i]
+                    )
+                })?);
             }
             "--pulse-rhs" => {
                 i += 1;
