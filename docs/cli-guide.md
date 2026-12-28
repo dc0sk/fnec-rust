@@ -980,7 +980,8 @@ Limits:
 - **A wire in one line longer than about a wavelength** and below 0.25 λ has no nec2c
   reference either (FND-367). Two 1.5 λ wires were 3 and 5 % from `--solver mpie`.
 - **Near fields** (`NE`, `NH`) have the ground's reflection, surface wave included, with and
-  without the option (FND-562); the option gives them the right currents.
+  without the option (FND-562); the option gives them the right currents. Without it the field of a level wire 0.5 m up at
+  29.9 MHz is 50 % too large.
 The low-height warning of a run without the option names it wherever it takes the deck and
 none of these limits is met.
 

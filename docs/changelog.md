@@ -20,8 +20,9 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 - **Near fields over real ground have the field the ground reflects in them** (FND-562, #861):
   `NE` and `NH` over `GN 0` and `GN 2` printed the wires' own field alone, with a warning. On
   5 m wires 0.1 and 0.5 m up at 29.9 MHz that was 21 to 606 % from nec2c within a wavelength; now
-  E is within 0.4 % at 24 such points. **The printed values change**, whatever the solver and
-  with or without `--ground-solver sommerfeld`, which only improves the currents.
+  E is within 0.4 % at 24 such points with `--ground-solver sommerfeld`. **The printed values
+  change** without it too, whatever the solver, but a low wire's field then keeps the error of
+  its currents: 50 % too much for a level wire 0.5 m up.
   - H is the curl of E to 0.2 %, from 5 to 500 m away. nec2c cannot check it: its H over `GN 2` is that
     of a reflection-coefficient image, and its E low over the ground jumps by up to a hundred
     times once a segment's image is a wavelength away.
