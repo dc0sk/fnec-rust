@@ -1059,7 +1059,8 @@ def test_the_ground_solver_argument_puts_the_surface_wave_into_the_solve():
 
     coarse, said = solve(LOW_WIRE.format(n=5, feed=3, h=0.1), ground_solver="sommerfeld")
     assert coarse["ground_solver"] == "sommerfeld-declined-resolution"
-    assert "give that wire" in said and 'pass solver="mpie"' in said, said
+    assert "each wire of tag 1: " in said and 'pass solver="mpie"' in said, said
+    assert "only approximate" not in said, said
     assert "ground_solver=" not in said, said
 
     pulse, said = solve(deck, hallen_basis="pulse")
@@ -1074,3 +1075,20 @@ def test_the_ground_solver_argument_puts_the_surface_wave_into_the_solve():
     ):
         with pytest.raises(ValueError, match=match):
             fnec_py.solve_deck_str(deck, **kwargs)
+
+
+def test_a_sweep_says_once_what_it_says_of_the_deck():
+    """The caveats that quote a frequency are said once for a sweep, at its worst point, and
+    not once a point."""
+
+    def said(deck, **kwargs):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            fnec_py.sweep_deck_str(deck, **kwargs)
+        return [str(w.message) for w in caught]
+
+    deck = LOW_WIRE.format(n=41, feed=21, h=0.5).replace("FR 0 1 0 0 29.9 0", "FR 0 4 0 0 20 5")
+    low = said(deck)
+    assert len(low) == 1 and "at 20.000000 MHz" in low[0], low
+    sea = said(deck.replace("13 0.005", "81 5"), ground_solver="sommerfeld")
+    assert len(sea) == 1 and "conducts well" in sea[0], sea

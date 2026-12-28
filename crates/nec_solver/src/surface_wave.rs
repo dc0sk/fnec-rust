@@ -164,54 +164,110 @@ impl GroundSolved {
         }
     }
 
-    /// What the user is told of it. `mpie` is how the frontend's user reaches the MPIE.
-    pub fn caveats(&self, segs: &[Segment], mpie: Option<&str>) -> Vec<String> {
+    /// What the user is told of it. `mpie` is how the frontend's user reaches the MPIE, and
+    /// `highest_hz` the run's highest frequency, whose wavelength the mesh must resolve too.
+    pub fn caveats(&self, segs: &[Segment], highest_hz: f64, mpie: Option<&str>) -> Vec<String> {
         match self {
             Self::NoRealGround | Self::Rcm => Vec::new(),
             Self::SurfaceWave(limits) => limits.caveats(),
             Self::Declined(e) => {
-                let SurfaceWaveRefusal::Unresolved {
-                    tag,
-                    segment,
-                    length,
-                    height,
-                } = *e
-                else {
-                    return vec![format!("solved without the ground's surface wave: {e}")];
-                };
-                let more = segments_to_resolve(segs, tag, segment)
-                    .map(|n| format!("; give that wire {n} segments or more"))
-                    .unwrap_or_default();
                 let mpie = mpie
-                    .map(|m| format!(", or {m}, which takes it at this mesh"))
+                    .map(|m| format!("; or {m}, which takes it at this mesh"))
                     .unwrap_or_default();
+                let what = match *e {
+                    SurfaceWaveRefusal::Unresolved {
+                        tag,
+                        segment,
+                        length,
+                        height,
+                    } => format!(
+                        "tag {tag} segment {segment} is {length:.4} m long and {height:.4} m up, \
+                         more than {MAX_SEGMENT_TO_HEIGHT} times its height"
+                    ),
+                    _ => e.to_string(),
+                };
                 vec![format!(
-                    "solved without the ground's surface wave, by the reflection coefficient \
-                     alone, which is far off for a wire this low: tag {tag} segment {segment} is \
-                     {length:.4} m long and {height:.4} m up, {:.1} times its height, and over \
-                     {MAX_SEGMENT_TO_HEIGHT} the surface wave is not resolved{more}{mpie}",
-                    length / height
+                    "solved by the ground's reflection coefficient alone, without its surface \
+                     wave, which is far off for a wire this low: {what}. {}{mpie}",
+                    remesh_advice(segs, highest_hz)
                 )]
             }
         }
     }
 }
 
-/// The equal segments that wire needs to have none over [`MAX_SEGMENT_TO_HEIGHT`] heights
-/// long: with `n` of them on a wire `len` long from `low` up by `rise`, the lowest is
-/// `len/n` long and `low + rise/2n` up.
-fn segments_to_resolve(segs: &[Segment], tag: u32, segment: u32) -> Option<usize> {
-    let wire = segs
+/// How many tags [`remesh_advice`] names.
+const TAGS_NAMED: usize = 6;
+
+/// The segments every wire over [`MAX_SEGMENT_TO_HEIGHT`] needs, by tag.
+fn remesh_advice(segs: &[Segment], highest_hz: f64) -> String {
+    let coarse = |s: &Segment| s.length > MAX_SEGMENT_TO_HEIGHT * s.midpoint[2];
+    // Each tag with the most any wire of it needs; `None` where no count helps.
+    let mut tags: Vec<(u32, Option<usize>)> = Vec::new();
+    let mut rest = segs;
+    while let Some(first) = rest.first() {
+        // A wire's segments are one run of the list.
+        let n = rest.iter().take_while(|s| s.wire == first.wire).count();
+        let (wire, after) = rest.split_at(n);
+        rest = after;
+        let Some(tag) = wire.iter().find(|s| coarse(s)).map(|s| s.tag) else {
+            continue;
+        };
+        let need = segments_to_resolve(wire, highest_hz).filter(|_| !on_a_drawn_taper(segs, wire));
+        match tags.iter_mut().find(|(t, _)| *t == tag) {
+            Some((_, n)) => *n = n.zip(need).map(|(a, b)| a.max(b)),
+            None => tags.push((tag, need)),
+        }
+    }
+    let named: Vec<String> = tags
         .iter()
-        .find(|s| s.tag == tag && s.deck_number() == segment)?
-        .wire;
+        .take(TAGS_NAMED)
+        .map(|(tag, need)| match need {
+            Some(n) => format!("tag {tag}: {n} segments or more"),
+            None => format!("tag {tag}: shorter segments where it is low"),
+        })
+        .collect();
+    let more = match tags.len().saturating_sub(TAGS_NAMED) {
+        0 => String::new(),
+        n => format!("; and {n} more tags"),
+    };
+    format!(
+        "To resolve it, give each wire of {}{more}",
+        named.join("; ")
+    )
+}
+
+/// Whether `wire` is one segment of a taper, which a `GC` card draws a wire a segment: a
+/// neighbour of its tag goes on in its direction with another length. More segments on the
+/// card need not shorten the longest of them.
+fn on_a_drawn_taper(segs: &[Segment], wire: &[Segment]) -> bool {
+    let length = |w: u32| -> f64 {
+        let on = segs.iter().filter(|s| s.wire == w);
+        on.map(|s| s.length).sum()
+    };
+    let own = wire[0].wire;
+    segs.iter().any(|s| {
+        s.tag == wire[0].tag
+            && s.wire.abs_diff(own) == 1
+            && (0..3).all(|x| (s.direction[x] - wire[0].direction[x]).abs() < 1e-6)
+            && (length(s.wire) / length(own) - 1.0).abs() > 1e-6
+    })
+}
+
+/// The equal segments `wire` needs to have none over [`MAX_SEGMENT_TO_HEIGHT`] heights long,
+/// nor over the length the coarse-mesh warning allows. With `n` of them on a wire `len` long
+/// from `low` up by `rise`, the lowest is `len/n` long and `low + rise/2n` up.
+fn segments_to_resolve(wire: &[Segment], highest_hz: f64) -> Option<usize> {
     let (mut len, mut low, mut high) = (0.0, f64::INFINITY, f64::NEG_INFINITY);
-    for s in segs.iter().filter(|s| s.wire == wire) {
+    for s in wire {
         len += s.length;
         low = low.min(s.start[2]).min(s.end[2]);
         high = high.max(s.start[2]).max(s.end[2]);
     }
-    let n = (len / MAX_SEGMENT_TO_HEIGHT - 0.5 * (high - low)) / low;
+    let by_height = (len / MAX_SEGMENT_TO_HEIGHT - 0.5 * (high - low)) / low;
+    let by_wave =
+        len * highest_hz / crate::constants::C0 * crate::geometry::COARSE_SEGMENTS_PER_WAVELENGTH;
+    let n = by_height.max(by_wave);
     // A hair over, so that rounding in the deck does not leave the wire at the limit.
     (n.is_finite() && n > 0.0).then(|| (n * 1.001).ceil() as usize)
 }

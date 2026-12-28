@@ -122,7 +122,7 @@ surface wave of an antenna below about 0.1 λ; or `"sommerfeld"`, with the surfa
 solve. `None` (the default) is `"rcm"`. Without a real ground it changes nothing. Where a
 segment is longer than five times its height the surface wave cannot be resolved: the answer is
 then the `"rcm"` one, `ground_solver` in the result reads `"sommerfeld-declined-resolution"`, and
-a warning names a number of segments that is enough. Any other string raises `ValueError`, and so
+a warning names the wires and, except on a taper, how many segments each needs. Any other string raises `ValueError`, and so
 does the argument with `solver="mpie"`, which has the surface wave in every solve, and
 `"sommerfeld"` with `hallen_basis="pulse"`, which has it in none. The same keyword is on
 `sweep_deck_str` and `solve_currents_deck_str`.

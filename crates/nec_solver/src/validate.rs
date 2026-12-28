@@ -725,8 +725,9 @@ pub struct SolverContext<'a> {
     /// error is not printed over a solve in the other (FND-505's short-tip
     /// caveat under `linear`, PR 6 decision D7). `Pulse` on the MPIE.
     pub hallen_basis: crate::HallenBasis,
-    /// The ground the run asks for ([`GroundSolver::or_default`]): what it comes to for
-    /// the deck decides the ground's caveats.
+    /// The ground [`diagnose`]'s caveats are for: the one the run asks for
+    /// ([`GroundSolver::or_default`]), whose outcome for the deck they describe. Read by
+    /// nothing else: the command line, which words its ground caveats itself, leaves `Rcm`.
     pub ground_solver: GroundSolver,
 }
 
@@ -3628,18 +3629,24 @@ fn diagnose_run(
             // conductor caveat added to the producer (FND-162) reached the CLI and
             // not the GUI or the bindings. No Laplace loads: no frontend that
             // diagnoses through here takes `--loads-config` (FND-288).
-            // The lowest frequency is the worst for what the ground's caveats ask.
-            let ground_hz = match frequencies {
-                RunFrequencies::Deck => deck_freq_hz,
-                RunFrequencies::Given { hz, .. } => {
-                    crate::frequency::lowest_usable_hz(hz).unwrap_or(deck_freq_hz)
-                }
+            // The lowest frequency is the worst for what the ground's caveats ask, the
+            // highest for the mesh they name.
+            let (ground_hz, highest_hz) = match frequencies {
+                RunFrequencies::Deck => (deck_freq_hz, deck_freq_hz),
+                RunFrequencies::Given { hz, .. } => (
+                    crate::frequency::lowest_usable_hz(hz).unwrap_or(deck_freq_hz),
+                    crate::frequency::highest_usable_hz(hz).unwrap_or(deck_freq_hz),
+                ),
             };
             let solved =
                 GroundSolved::plan(ctx.ground_solver, ctx.hallen_basis, segs, ground, ground_hz);
-            let surface_wave = matches!(solved, GroundSolved::SurfaceWave(_));
+            // A decline's own caveat says more than the low-ground one, which goes with it.
+            let low_ground_said = matches!(
+                solved,
+                GroundSolved::SurfaceWave(_) | GroundSolved::Declined(_)
+            );
             let mpie = mpie_compatible_deck(deck).then_some(ctx.mpie_remedy);
-            for w in solved.caveats(segs, mpie) {
+            for w in solved.caveats(segs, highest_hz, mpie) {
                 out.push(ValidationDiagnostic::warning(w));
             }
             let caveats = match frequencies {
@@ -3649,7 +3656,7 @@ fn diagnose_run(
                     &[],
                     ground,
                     deck_freq_hz,
-                    surface_wave,
+                    low_ground_said,
                     ctx.remedies(),
                     ctx.hallen_basis,
                 ),
@@ -3659,7 +3666,7 @@ fn diagnose_run(
                     &[],
                     ground,
                     hz,
-                    surface_wave,
+                    low_ground_said,
                     ctx.remedies(),
                     ctx.hallen_basis,
                 ),
@@ -3695,7 +3702,7 @@ mod tests {
 
     /// The diagnosis a frontend shows follows the ground its run asks for: the low-ground
     /// caveat over the reflection coefficient, none over a solve with the surface wave, and
-    /// the decline beside the low-ground caveat where the mesh cannot take it.
+    /// the decline in its place where the mesh cannot take it.
     #[test]
     fn the_ground_caveats_follow_the_ground_the_run_asks_for() {
         let say = |segments: u32, height: f64, asked: GroundSolver, hz: Option<&[f64]>| {
@@ -3717,17 +3724,14 @@ mod tests {
                 .map(|d| d.message)
                 .collect();
             let has = |t: &str| all.iter().any(|m| m.contains(t));
-            (
-                has("reflection-coefficient"),
-                has("solved without the ground's surface wave"),
-            )
+            (has("only approximate"), has("without its surface wave"))
         };
         let sweep = [29.0e6, 31.0e6];
         for hz in [None, Some(&sweep[..])] {
             assert_eq!(say(21, 0.5, GroundSolver::Rcm, hz), (true, false));
             assert_eq!(say(21, 0.5, GroundSolver::Sommerfeld, hz), (false, false));
             assert_eq!(say(5, 0.1, GroundSolver::Rcm, hz), (true, false));
-            assert_eq!(say(5, 0.1, GroundSolver::Sommerfeld, hz), (true, true));
+            assert_eq!(say(5, 0.1, GroundSolver::Sommerfeld, hz), (false, true));
         }
     }
 

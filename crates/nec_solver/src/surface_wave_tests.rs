@@ -558,8 +558,8 @@ fn the_ground_asked_for_is_the_ground_solved() {
     }
 }
 
-/// A decline names a mesh that is enough and not far more than enough, and only the
-/// remedies the caller has.
+/// A decline names a mesh that is enough and not far more than enough, for every wire that
+/// needs one, and only the remedies the caller has.
 #[test]
 fn a_decline_names_a_mesh_that_resolves_the_surface_wave() {
     let plan = |a: &Antenna| {
@@ -567,36 +567,69 @@ fn a_decline_names_a_mesh_that_resolves_the_surface_wave() {
         let (asked, basis) = (GroundSolver::Sommerfeld, crate::HallenBasis::Linear);
         GroundSolved::plan(asked, basis, &a.segs, &ground, F)
     };
+    let takes = |a: &Antenna| matches!(plan(a), GroundSolved::SurfaceWave(_));
+    let said = |a: &Antenna, hz, mpie| {
+        assert!(matches!(plan(a), GroundSolved::Declined(_)));
+        let said = plan(a).caveats(&a.segs, hz, mpie);
+        assert_eq!(said.len(), 1, "{said:?}");
+        said[0].clone()
+    };
+    let named = |text: &str, tag: u32| -> u32 {
+        text.split_once(&format!("tag {tag}: "))
+            .and_then(|(_, t)| t.split_once(" segments or more"))
+            .and_then(|(n, _)| n.parse().ok())
+            .unwrap_or_else(|| panic!("no count for tag {tag}: {text}"))
+    };
+
+    let text = said(&level(5, 0.05, 3), F, Some("switch the solver to MPIE"));
+    assert!(text.contains("switch the solver to MPIE") && !text.contains("--ground-solver"));
+    let n = named(&text, 1);
+    assert!(takes(&level(n, 0.05, 1)) && !takes(&level(n - 2, 0.05, 1)));
+    // At a higher frequency the wavelength asks for more than the height does.
+    assert_eq!(named(&said(&level(5, 0.05, 3), 10.0 * F, None), 1), 100);
+
     let sloping = |n: u32| {
         antenna(&format!(
             "GW 1 {n} -2.5 0 0.05 2.5 0 0.4 0.001\nGE 0\nEX 0 1 1 0 1 0\n"
         ))
     };
-    let named = |a: &Antenna, mpie| {
-        let said = plan(a).caveats(&a.segs, mpie);
-        assert_eq!(said.len(), 1, "{said:?}");
-        let n: u32 = said[0]
-            .split_once("give that wire ")
-            .and_then(|(_, t)| t.split_once(" segments or more"))
-            .map(|(n, _)| n.parse().expect("a count"))
-            .unwrap_or_else(|| panic!("no count: {said:?}"));
-        (n, said[0].clone())
+    // At a frequency whose wavelength asks for less, so that the height decides.
+    let text = said(&sloping(3), 0.1 * F, None);
+    assert!(!text.contains("MPIE") && !text.contains("; or "), "{text}");
+    let n = named(&text, 1);
+    assert!(takes(&sloping(n)) && !takes(&sloping(n / 2)));
+
+    // Every wire too coarse, at once, and none that is not.
+    let two = |a: u32, b: u32| {
+        antenna(&format!(
+            "GW 1 {a} -2.4 0 0.05 2.4 0 0.05 0.001\nGW 2 {b} -2.4 1 0.02 2.4 1 0.02 0.001\n\
+             GW 3 5 0 2 3 0 2 5 0.001\nGE 0\nEX 0 1 1 0 1 0\n"
+        ))
     };
-    let (n, text) = named(&level(5, 0.05, 3), Some("switch the solver to MPIE"));
+    let text = said(&two(7, 7), F, None);
+    assert!(takes(&two(named(&text, 1), named(&text, 2))), "{text}");
+    assert!(!text.contains("tag 3"), "{text}");
+    let many: String = (1..=8)
+        .map(|t| format!("GW {t} 5 -2.4 {t} 0.05 2.4 {t} 0.05 0.001\n"))
+        .collect();
+    let text = said(&antenna(&format!("{many}GE 0\nEX 0 1 1 0 1 0\n")), F, None);
     assert!(
-        text.contains("switch the solver to MPIE") && !text.contains("--ground-solver"),
+        text.contains("tag 6: ") && text.ends_with("and 2 more tags"),
         "{text}"
     );
-    assert!(matches!(
-        plan(&level(n, 0.05, 1)),
-        GroundSolved::SurfaceWave(_)
-    ));
-    assert!(matches!(
-        plan(&level(n - 2, 0.05, 1)),
-        GroundSolved::Declined(_)
-    ));
-    let (n, text) = named(&sloping(3), None);
-    assert!(!text.contains("MPIE") && !text.contains(", or "), "{text}");
-    assert!(matches!(plan(&sloping(n)), GroundSolved::SurfaceWave(_)));
-    assert!(matches!(plan(&sloping(n / 2)), GroundSolved::Declined(_)));
+
+    // More segments on a taper leave its longest as long, so none are named.
+    for n in [9, 20] {
+        let text = said(
+            &antenna(&format!(
+                "GW 1 {n} -2.4 0 0.1 2.4 0 0.1 0\nGC 0 0 1.3 0.001 0.001\nGE 0\nEX 0 1 1 0 1 0\n"
+            )),
+            F,
+            None,
+        );
+        assert!(
+            text.ends_with("each wire of tag 1: shorter segments where it is low"),
+            "{text}"
+        );
+    }
 }

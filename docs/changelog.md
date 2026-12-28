@@ -20,8 +20,10 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 - **`fnec_py` solves with the surface wave of a real ground** (FND-526): `ground_solver="sommerfeld"`
   on `solve_deck_str`, `sweep_deck_str` and `solve_currents_deck_str`, as `--ground-solver` on the
   command line. Without the argument no number changes. Over a real ground the result has a new key
-  `ground_solver`, which says how the ground was solved, and the warning about a low antenna names
-  the argument.
+  `ground_solver`, which says how the ground was solved (a comparison of whole result dicts sees
+  it), and the warning about a low antenna names the argument.
+- **A sweep in `fnec_py` warns once about the deck**, at its worst frequency: a warning that quotes a
+  frequency came once a point.
 - **The GUI's Solve tab says how a real ground was solved**, in a line after the basis: today always
   `rcm`, the reflection coefficient.
 
