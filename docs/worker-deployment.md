@@ -363,7 +363,7 @@ one.
 
 **Compatibility.** The default task is `"hallen-linear"` (FND-504). A worker of v0.26.0 or
 earlier refuses it with its own sentence (`basis 'hallen-linear' not supported in worker;
-only 'hallen' is implemented`), and the controller adds what to do: install the same version
+only 'hallen' is implemented`), and the controller says what to do: install the same version
 on that worker, or run with `--hallen-basis pulse` to keep using it. Pulse replies of such a
 worker carry no `hallen_basis` and are accepted; they read `"pulse"`. Upgrade the workers
 with the controller.
@@ -372,6 +372,10 @@ A worker of v0.27.1 or earlier refuses `"sommerfeld"` (`solver_config.ground_mod
 'sommerfeld' is not honoured`), and the controller says to install the same version on it or
 to run with `--ground-solver rcm`. Without the surface wave the controller sends `"none"`,
 which such a worker solves as before.
+
+A worker that shows itself another version in one of these ways, or by a result on another
+`mesh`, answers every task of the run so. The controller removes it with one warning, and its
+points go to the workers that are left; with none left they fail and the run exits 1 (FND-566).
 
 Until v0.18.0 this table said every excitation but `EX 0` was rejected and that
 ground came from the `GE` card. `EX 4` and `EX 5` have been supported since

@@ -6,7 +6,7 @@
 //! A task carries its basis as a string (`"hallen"` is the pulse basis,
 //! `"hallen-linear"` the linear one), and a worker's `ok` reply names the basis it
 //! solved in (`hallen_basis`, `"pulse"` when absent). The pool refuses a reply in
-//! another basis than the task's: that task fails, naming the worker. A worker that
+//! another basis than the task's and removes the worker (FND-566). A worker that
 //! predates the field refuses `"hallen-linear"` itself, and its pulse replies, which
 //! carry no field, read as `"pulse"` — what it solved.
 //!
@@ -98,20 +98,32 @@ fn old_worker() -> (common::TempDir, nec_worker::WorkerPool) {
     )
 }
 
+/// Dispatch `t` to a pool of one worker of another version: it is removed (FND-566), the
+/// task says that none is left, and what the pool noted of the worker is returned.
+fn removed(pool: &mut nec_worker::WorkerPool, t: &nec_worker::TaskMessage) -> String {
+    let err = pool.dispatch(t).expect_err("no answer to this task");
+    assert!(
+        err.starts_with("no worker left (of another version of fnec, see the warnings: "),
+        "{err}"
+    );
+    assert_eq!(pool.len(), 0);
+    let [(label, why)] = pool.other_versions() else {
+        panic!("{:?}", pool.other_versions());
+    };
+    assert!(err.contains(label.as_str()), "{err}");
+    why.clone()
+}
+
 #[test]
 fn an_old_worker_refuses_the_linear_basis() {
     let (dir, mut pool) = old_worker();
-    // The worker's refusal is that task's result, an `error` reply, not a pool error.
-    match pool.dispatch(&task("hallen-linear")) {
-        Ok((nec_worker::TaskResult::Error { error_message, .. }, _)) => {
-            assert!(
-                error_message.contains("not supported in worker"),
-                "{error_message}"
-            );
-        }
-        Ok((other, _)) => panic!("an old worker must refuse hallen-linear: {other:?}"),
-        Err(e) => assert!(e.contains("not supported in worker"), "{e}"),
-    }
+    // It refuses the request and not the deck, so it would refuse every task.
+    let err = removed(&mut pool, &task("hallen-linear"));
+    assert!(err.contains("not supported in worker"), "{err}");
+    assert!(
+        err.contains("install the same fnec on it, or use --hallen-basis pulse"),
+        "{err}"
+    );
     pool.shutdown_all();
     drop(dir);
 }
@@ -137,11 +149,8 @@ fn a_worker_that_ignores_the_basis_fails_its_task() {
         "worker-basis-ignores",
         &format!("    *) echo '{}';;", ok_reply("")),
     );
-    let err = pool
-        .dispatch(&task("hallen-linear"))
-        .expect_err("a pulse answer to a linear task is not an answer");
+    let err = removed(&mut pool, &task("hallen-linear"));
     assert!(err.contains("answered in the pulse Hallén basis"), "{err}");
-    assert_eq!(pool.len(), 1, "the worker stays: the task failed");
     pool.shutdown_all();
     drop(dir);
 }
@@ -156,9 +165,7 @@ fn a_worker_that_claims_linear_for_pulse_fails() {
             ok_reply(",\"hallen_basis\":\"linear\"")
         ),
     );
-    let err = pool
-        .dispatch(&task("hallen"))
-        .expect_err("a linear answer to a pulse task is not an answer");
+    let err = removed(&mut pool, &task("hallen"));
     assert!(
         err.contains("answered in the linear Hallén basis and pulse was asked for"),
         "{err}"
@@ -196,12 +203,109 @@ fn a_reply_over_another_ground_than_asked_for_fails_its_task() {
         );
         let mut t = task("hallen");
         t.solver_config.ground_model = asked.to_string();
-        let got = pool.dispatch(&t);
-        assert_eq!(got.is_ok(), answers, "{asked} answered {reply:?}: {got:?}");
-        if let Err(e) = got {
-            assert!(e.contains("solved the ground as"), "{e}");
+        if answers {
+            let got = pool.dispatch(&t);
+            assert!(got.is_ok(), "{asked} answered {reply:?}: {got:?}");
+        } else {
+            let e = removed(&mut pool, &t);
+            assert!(e.contains("solved the ground as"), "{asked} {reply}: {e}");
         }
         pool.shutdown_all();
         drop(dir);
     }
+}
+
+/// FND-566: three workers that refuse the linear basis beside one that solves it. The old
+/// ones refuse at once and took most of the queue; now each is removed at its first task,
+/// which goes on to the next with no strike against it (`MAX_DIED_HOLDING` is two).
+#[test]
+fn old_workers_leave_their_tasks_to_one_that_can_solve_them() {
+    let good = ok_reply(",\"hallen_basis\":\"linear\"");
+    let refusal = "{\"status\":\"error\",\"task_id\":\"t-basis\",\"frequency_hz\":14200000.0,\
+        \"error_code\":\"unsupported_config\",\"error_message\":\"unsupported config: basis \
+        '\"'\"'hallen-linear'\"'\"' not supported in worker; only hallen is implemented\"}";
+    for batch in [true, false] {
+        let dir = common::TempDir::new("worker-old-and-new");
+        // Which of the four it is, a worker claims at its first task: by a file the shell
+        // itself creates or finds (`set -C`). `mkdir` let several win on Ubuntu 26.04.
+        let claim = dir.join("claim").display().to_string();
+        let answer = format!(
+            "    *) if [ -z \"$me\" ]; then me=new; for k in a b c; do\n\
+             if (set -C; : > '{claim}'$k) 2>/dev/null; then me=old; break; fi; done; fi\n\
+             if [ $me = old ]; then echo '{refusal}'; else sleep 0.02; echo '{good}'; fi;;"
+        );
+        let (scripts, one) = stand_in("worker-old-and-new-script", &answer);
+        one.shutdown_all();
+        let path = scripts.join("stand-in-fnec");
+        let mut pool = nec_worker::WorkerPool::new_local(4, path.to_str().expect("utf-8"))
+            .expect("the stand-in workers spawn");
+        let n = if batch { 12 } else { 1 };
+        let tasks: Vec<_> = (0..n).map(|_| task("hallen-linear")).collect();
+        let got = if batch {
+            pool.dispatch_batch(&tasks)
+        } else {
+            vec![pool.dispatch(&tasks[0])]
+        };
+        for g in &got {
+            assert!(
+                matches!(g, Ok((nec_worker::TaskResult::Ok { .. }, _))),
+                "{g:?}"
+            );
+        }
+        assert_eq!(pool.other_versions().len(), 3);
+        assert_eq!(pool.len(), 1, "the one that solves stays");
+        pool.shutdown_all();
+    }
+}
+
+/// The task an old worker refused has no strike against it: it outlives one worker that dies
+/// holding it, as `MAX_DIED_HOLDING` allows. Three tasks, one a worker: the first refuses,
+/// the other two solve one, and the first asked for the refused one dies.
+#[test]
+fn a_refused_task_outlives_a_worker_that_dies_holding_it() {
+    let good = ok_reply(",\"hallen_basis\":\"linear\"");
+    let refusal = "{\"status\":\"error\",\"task_id\":\"t-basis\",\"frequency_hz\":14200000.0,\
+        \"error_code\":\"unsupported_config\",\"error_message\":\"unsupported config: basis \
+        '\"'\"'hallen-linear'\"'\"' not supported in worker; only hallen is implemented\"}";
+    let dir = common::TempDir::new("worker-old-and-dying");
+    let claim = dir.join("claim").display().to_string();
+    let answer = format!(
+        "    *) if [ -n \"$me\" ]; then (set -C; : > '{claim}'d) 2>/dev/null && exit 1; echo '{good}';\n\
+         elif (set -C; : > '{claim}'o) 2>/dev/null; then echo '{refusal}';\n\
+         else me=new; sleep 0.2; echo '{good}'; fi;;"
+    );
+    let (scripts, one) = stand_in("worker-old-and-dying-script", &answer);
+    one.shutdown_all();
+    let path = scripts.join("stand-in-fnec");
+    let mut pool = nec_worker::WorkerPool::new_local(3, path.to_str().expect("utf-8"))
+        .expect("the stand-in workers spawn");
+    let tasks: Vec<_> = (0..3).map(|_| task("hallen-linear")).collect();
+    for g in pool.dispatch_batch(&tasks) {
+        assert!(
+            matches!(g, Ok((nec_worker::TaskResult::Ok { .. }, _))),
+            "{g:?}"
+        );
+    }
+    assert!(dir.join("claimd").exists(), "one died holding a task");
+    assert_eq!((pool.len(), pool.other_versions().len()), (1, 1));
+    pool.shutdown_all();
+}
+
+/// A refusal of the deck is that task's result, and the worker stays.
+#[test]
+fn a_worker_that_refuses_a_deck_stays() {
+    let (dir, mut pool) = stand_in(
+        "worker-refuses-deck",
+        "    *) echo '{\"status\":\"error\",\"task_id\":\"t-basis\",\"frequency_hz\":14200000.0,\
+         \"error_code\":\"unsupported_config\",\"error_message\":\"unsupported config: a deck of \
+         which basis hallen-linear is not supported in worker\"}';;",
+    );
+    let got = pool.dispatch(&task("hallen-linear"));
+    assert!(
+        matches!(&got, Ok((nec_worker::TaskResult::Error { .. }, _))),
+        "{got:?}"
+    );
+    assert_eq!((pool.len(), pool.other_versions().len()), (1, 0));
+    pool.shutdown_all();
+    drop(dir);
 }

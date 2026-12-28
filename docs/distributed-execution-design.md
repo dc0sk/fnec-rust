@@ -248,6 +248,14 @@ draining its pool.
   received the task — does not count against the task, which may keep looking for
   a live node.
 
+- **Another version** (FND-566): a worker that answers on another mesh, in another
+  basis or over another ground than asked, or refuses the request itself (`basis
+  '…' not supported in worker`, `solver_config.ground_model = '…' is not
+  honoured`), would answer every task of the run so. It is removed with one
+  warning, and the task goes on without a strike. Kept, it refused at once and
+  took most of a sweep from the workers that could solve it. A refusal of the
+  deck is the task's, and the worker stays.
+
 - **Worker panic**: An unwinding panic is caught and emitted as
   `error_code: "internal"`, so it takes the hard-failure path above rather than
   closing the channel.  An abort, an OOM kill or a hung GPU device still closes

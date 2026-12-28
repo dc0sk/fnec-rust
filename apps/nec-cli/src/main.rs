@@ -1559,26 +1559,6 @@ fn exec_fallback_warning(
     ))
 }
 
-/// What to add to a worker's error when it does not know the basis it was asked for:
-/// a worker built before the linear basis, which this release asks for by default
-/// (FND-504). Empty for any other error.
-fn old_worker_advice(asked: &WorkerSolverConfig, error_message: &str) -> &'static str {
-    let basis = &asked.basis;
-    if *basis != nec_solver::PULSE_ROUTE_BASIS.worker_basis()
-        && error_message.contains(&format!("basis '{basis}' not supported in worker"))
-    {
-        "; the worker is older than this fnec: install the same version on it, or use \
-         --hallen-basis pulse to keep using it"
-    } else if asked.ground_model == "sommerfeld"
-        && error_message.contains("ground_model = 'sommerfeld' is not honoured")
-    {
-        "; the worker is older than this fnec: install the same version on it, or use \
-         --ground-solver rcm to keep using it"
-    } else {
-        ""
-    }
-}
-
 /// What `exec` the controller asks each worker for (PH7-CHK-004).
 ///
 /// A named function rather than a conditional inside `run_distributed_solve`,
@@ -2123,11 +2103,10 @@ fn run_distributed_solve(
                 for line in worker_warning_lines(&label, &warnings, &mut seen_worker_warnings) {
                     eprintln!("{line}");
                 }
-                let advice = old_worker_advice(&solver_config, &error_message);
                 Err(remote_failure(
                     format!(
                         "worker '{label}' failed at {frequency_hz} Hz: {error_code:?} — \
-                         {error_message}{advice}"
+                         {error_message}"
                     ),
                     freq_hz,
                 ))
@@ -2517,7 +2496,7 @@ mod tests {
         auto_off_the_device, auto_select_execution_mode, basis_off_the_device,
         detect_compatibility_profile, distributed_feedpoint,
         distributed_negative_resistance_warnings, distributed_pre_solve_caveats,
-        distributed_sweep_summary, exec_fallback_warning, json_document, old_worker_advice,
+        distributed_sweep_summary, exec_fallback_warning, json_document,
         refuse_misattributed_result, utf8_args, worker_exec_preference, worker_warning_lines,
         CompatibilityProfile, ExecutionMode, DEVICE_BASIS_REMEDY,
     };
@@ -3605,44 +3584,6 @@ mod tests {
         assert_eq!(
             exec_fallback_warning(ExecutionMode::Gpu, false, "cpu", "node-2"),
             None
-        );
-    }
-
-    /// FND-504: a worker from before the linear basis refuses this release's default
-    /// task, and the controller says what to do about it. The message is v0.26.0's.
-    #[test]
-    fn a_worker_older_than_the_linear_basis_is_said_to_be_old() {
-        let asked = |basis: &str, ground: &str| nec_worker::WorkerSolverConfig {
-            basis: basis.to_string(),
-            ground_model: ground.to_string(),
-            ..nec_worker::WorkerSolverConfig::default()
-        };
-        let old = "unsupported config: basis 'hallen-linear' not supported in worker; only \
-                   'hallen' is implemented";
-        assert_eq!(
-            old_worker_advice(&asked("hallen-linear", "none"), old),
-            "; the worker is older than this fnec: install the same version on it, or use \
-             --hallen-basis pulse to keep using it"
-        );
-        // Another refusal of the same task is not the worker's age.
-        let route = "unsupported config: the linear Hallén basis is not implemented for this \
-                     deck's route (one-segment-section) yet";
-        assert_eq!(
-            old_worker_advice(&asked("hallen-linear", "none"), route),
-            ""
-        );
-        assert_eq!(old_worker_advice(&asked("hallen", "none"), old), "");
-        // FND-526: v0.27.1 refuses the surface wave, in these words.
-        let ground = "solver_config.ground_model = 'sommerfeld' is not honoured: the worker \
-                      takes the ground model from the deck's GN card, not from the task";
-        assert_eq!(
-            old_worker_advice(&asked("hallen-linear", "sommerfeld"), ground),
-            "; the worker is older than this fnec: install the same version on it, or use \
-             --ground-solver rcm to keep using it"
-        );
-        assert_eq!(
-            old_worker_advice(&asked("hallen-linear", "none"), ground),
-            ""
         );
     }
 

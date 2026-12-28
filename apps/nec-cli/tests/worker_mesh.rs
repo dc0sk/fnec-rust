@@ -47,7 +47,7 @@ fn old_worker() -> (common::TempDir, std::path::PathBuf) {
 }
 
 #[test]
-fn a_worker_on_another_mesh_is_refused_and_kept() {
+fn a_worker_on_another_mesh_is_refused_and_removed() {
     let (old_dir, old) = old_worker();
     // A test thread forking while the script was being written can still hold it
     // open for writing ("Text file busy"); that clears within moments.
@@ -66,15 +66,13 @@ fn a_worker_on_another_mesh_is_refused_and_kept() {
     let err = pool
         .dispatch(&task())
         .expect_err("a result on another mesh must not be an answer");
+    assert!(err.contains("no worker left (of another version"), "{err}");
+    let why = &pool.other_versions()[0].1;
     assert!(
-        err.contains("different mesh") && err.contains("unrefined free ends"),
-        "{err}"
+        why.contains("different mesh") && why.contains("unrefined free ends"),
+        "{why}"
     );
-    assert_eq!(
-        pool.len(),
-        1,
-        "the worker stays: the task failed, not the host"
-    );
+    assert_eq!(pool.len(), 0, "it would answer every task so (FND-566)");
     pool.shutdown_all();
     drop(old_dir);
 }

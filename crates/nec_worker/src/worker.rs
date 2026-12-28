@@ -193,7 +193,7 @@ fn process_task_caught(line: &str) -> TaskResult {
     }
 }
 
-fn process_task(line: &str) -> TaskResult {
+pub(crate) fn process_task(line: &str) -> TaskResult {
     // Test-only, and the only way to exercise the loop's panic path: nothing a
     // deck can contain panics the solver today, which is the point of the eight
     // hostile decks the audit drove through it.
