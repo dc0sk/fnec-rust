@@ -826,6 +826,7 @@ fn cells() -> Vec<Cell> {
     // cells run both bases: `hallen-linear` is a controller's default task, against a
     // local run that names no basis.
     const PULSE: &[&str] = &["--hallen-basis", "pulse"];
+    const RCM: &[&str] = &["--ground-solver", "rcm"];
     for (g, gr) in placements() {
         for (exec, task_basis, named, col) in [
             ("cpu", "hallen", PULSE, "cpu"),
@@ -1005,24 +1006,33 @@ fn cells() -> Vec<Cell> {
         ),
         (
             "low-dipole-gn2",
-            &[],
+            RCM,
             "CE\nGW 1 21 -5.28 0 0.6 5.28 0 0.6 .001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n".into(),
             vec![],
             // Both put the surface wave into the solve (FND-526).
             &["--ground-solver sommerfeld", "--solver mpie"],
         ),
+        // The same dipole, too low for its segments: solved without the surface wave, and the
+        // way out is more of them, or the solver that takes this mesh.
+        (
+            "coarse-low-dipole-gn2-default",
+            &[],
+            "CE\nGW 1 21 -5.28 0 0.05 5.28 0 0.05 .001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n".into(),
+            vec![],
+            &["--solver mpie"],
+        ),
         // Two decks the correction after the solve declines (FND-217) and the solve with
         // the surface wave takes (FND-526): a bent wire and a straight wire fed twice.
         (
             "low-inverted-v-gn2",
-            &[],
+            RCM,
             "CE\nGW 1 11 0 0 1.6 -3.7 0 0.6 .001\nGW 2 11 0 0 1.6 3.7 0 0.6 .001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 1 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n".into(),
             vec![],
             &["--ground-solver sommerfeld", "--solver mpie"],
         ),
         (
             "low-two-fed-gn2",
-            &[],
+            RCM,
             "CE\nGW 1 41 -10 0 0.6 10 0 0.6 .001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1 0\nEX 0 1 31 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n".into(),
             vec![],
             // The MPIE is not measured with several feeds.
@@ -1213,6 +1223,10 @@ fn cells() -> Vec<Cell> {
         (
             "low-dipole-gn2",
             "GW 1 21 -$HALF_LEN 0 0.6 $HALF_LEN 0 0.6 .001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n".to_string(),
+        ),
+        (
+            "coarse-low-dipole-gn2",
+            "GW 1 21 -$HALF_LEN 0 0.05 $HALF_LEN 0 0.05 .001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n".to_string(),
         ),
     ] {
         let id = format!("R-remedy/resonance/{name}");
@@ -1712,11 +1726,20 @@ fn run_raw(cell: &str, deck: &str, args: &[&str], files: &[(&str, &str)]) -> Raw
 fn worker(deck: &str, exec: &str, basis: &str) -> Result<(f64, f64, String), String> {
     use base64::Engine;
     use std::io::Write;
+    // The default ground of the basis, over a real one.
+    let real = deck
+        .lines()
+        .any(|l| l.starts_with("GN 0") || l.starts_with("GN 2"));
+    let ground = if real && basis == "hallen-linear" {
+        "sommerfeld"
+    } else {
+        "none"
+    };
     let task = serde_json::json!({
         "task_id": "parity",
         "deck_hash": "-",
         "deck_b64": base64::engine::general_purpose::STANDARD.encode(deck),
-        "solver_config": {"basis": basis, "ground_model": "none", "exec": exec},
+        "solver_config": {"basis": basis, "ground_model": ground, "exec": exec},
         "frequency_hz": FREQ_MHZ * 1e6,
     });
     let mut child = Command::new(env!("CARGO_BIN_EXE_fnec"))

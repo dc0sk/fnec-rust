@@ -92,7 +92,7 @@ fn rel(z: (f64, f64), r: (f64, f64)) -> f64 {
     (z.0 - r.0).hypot(z.1 - r.1) / r.0.hypot(r.1)
 }
 
-const DECLINED_RESOLUTION: &str = "--ground-solver sommerfeld declined this deck: tag";
+const DECLINED_RESOLUTION: &str = "solved by the ground's reflection coefficient alone";
 const SOMMERFELD_REMEDY: &str = "`--ground-solver sommerfeld`";
 const MPIE_REMEDY: &str = "re-run with `--solver mpie`";
 const BAND_CAVEAT: &str = "below the 0.01 λ the correction is measured accurate to";
@@ -118,7 +118,7 @@ fn assert_declines(label: &str, deck: &str) {
         .find(|l| l.contains(DECLINED_RESOLUTION))
         .unwrap();
     assert!(
-        decline.contains("re-run with `--solver mpie`") && decline.contains("FND-325"),
+        decline.contains("re-run with `--solver mpie`"),
         "{label}: the decline must name the MPIE: {decline}"
     );
     assert!(
@@ -278,26 +278,27 @@ fn converge_and_match_carry_the_decline() {
         "no MESH rows:\n{}",
         stdout(&plain)
     );
-    // Under the flag each MESH line names the model it priced (FND-481).
-    let tag = " GSOLVER sommerfeld-declined-resolution";
-    let somm_rows: Vec<String> = mesh_rows(&somm)
-        .iter()
-        .map(|l| {
-            // The tag sits before the line's last field, ` BASIS pulse` (FND-504).
-            l.strip_suffix(" BASIS pulse")
-                .and_then(|l| l.strip_suffix(tag))
-                .map(|l| format!("{l} BASIS pulse"))
-                .unwrap_or_else(|| panic!("no `{tag} BASIS pulse`: {l}"))
-        })
-        .collect();
+    // Each MESH line names the model it priced (FND-481); the numbers are the same.
+    let untagged = |o: &Output, tag: &str| -> Vec<String> {
+        mesh_rows(o)
+            .iter()
+            .map(|l| {
+                // The tag sits before the line's last field, ` BASIS pulse` (FND-504).
+                l.strip_suffix(" BASIS pulse")
+                    .and_then(|l| l.strip_suffix(tag))
+                    .map(|l| format!("{l} BASIS pulse"))
+                    .unwrap_or_else(|| panic!("no `{tag} BASIS pulse`: {l}"))
+            })
+            .collect()
+    };
     assert_eq!(
-        somm_rows,
-        mesh_rows(&plain),
+        untagged(&somm, " GSOLVER sommerfeld-declined-resolution"),
+        untagged(&plain, " GSOLVER rcm"),
         "converge applied a declined correction"
     );
     let declines: Vec<&str> = err
         .lines()
-        .filter(|l| l.contains("declined this deck"))
+        .filter(|l| l.contains(DECLINED_RESOLUTION))
         .collect();
     assert_eq!(declines.len(), 1, "one decline per run:\n{err}");
     assert!(

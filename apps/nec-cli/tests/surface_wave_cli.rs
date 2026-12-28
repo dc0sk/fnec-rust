@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Simon Keimer (DC0SK)
 //
-// FND-526, FND-561: `--ground-solver sommerfeld` in the default basis has the surface wave
+// FND-526, FND-561: the default basis has the surface wave of a real ground
 // in the solve, so the impedance, the power and the gain are one antenna's. It corrected
 // the impedance alone, after a solve over the simpler ground.
 //
@@ -13,6 +13,7 @@ use std::process::{Command, Output};
 mod common;
 
 const SOMMERFELD: [&str; 2] = ["--ground-solver", "sommerfeld"];
+const RCM: [&str; 2] = ["--ground-solver", "rcm"];
 const TAIL: &str = "FR 0 1 0 0 29.9 0\nRP 0 3 1 1000 20 90 20 0\nEN\n";
 const SOIL: &str = "GN 2 0 0 0 13 0.005\n";
 
@@ -79,13 +80,15 @@ fn impedance_and_gain_over_real_ground_are_nec2cs() {
             [1.48, 0.28, -2.59],
         ),
     ] {
-        let (out, err) = fnec(&SOMMERFELD, &deck);
+        let (out, err) = fnec(&[], &deck);
         common::assert_diag_field(&err, "gsolver", "sommerfeld-applied");
-        assert_eq!(
-            err.matches("the surface wave is in the solve").count(),
-            1,
-            "{err}"
+        assert!(
+            out.contains("\nGROUND_SOLVER sommerfeld-applied\n"),
+            "{out}"
         );
+        assert_eq!(out, fnec(&SOMMERFELD, &deck).0);
+        let (_, err_rcm) = fnec(&RCM, &deck);
+        common::assert_diag_field(&err_rcm, "gsolver", "rcm");
         assert!(!err.contains("warning"), "{name}: {err}");
         let f = &rows(&out, "FEEDPOINTS", 1)[0];
         let off = (f[6] - z.0).hypot(f[7] - z.1) / z.0.hypot(z.1);
@@ -101,14 +104,23 @@ fn impedance_and_gain_over_real_ground_are_nec2cs() {
     }
 }
 
-/// Beyond five heights a segment the run says so and keeps the simpler ground's result.
+/// Beyond five heights a segment the run says so, once, with the mesh that would do and
+/// the solver that takes this one, and has the simpler ground's result.
 #[test]
 fn a_segment_over_five_heights_long_is_declined() {
     let deck = level(0.02, 0.001, 21, SOIL);
-    let ((out, err), (plain, _)) = (fnec(&SOMMERFELD, &deck), fnec(&[], &deck));
+    let ((out, err), (plain, _)) = (fnec(&[], &deck), fnec(&RCM, &deck));
     common::assert_diag_field(&err, "gsolver", "sommerfeld-declined-resolution");
-    assert!(err.contains("longer than 5× its height"), "{err}");
-    assert_eq!(out, plain);
+    assert!(err.contains("more than 5 times its height"), "{err}");
+    assert!(err.contains("tag 1: 51 segments or more"), "{err}");
+    assert!(err.contains("re-run with `--solver mpie`"), "{err}");
+    assert!(!err.contains("--ground-solver"), "{err}");
+    assert_eq!(err.matches("warning:").count(), 1, "{err}");
+    let numbers = |s: &str| s.split("GROUND_SOLVER").next().unwrap().to_owned();
+    assert_eq!(numbers(&out), numbers(&plain));
+    assert_ne!(out, plain);
+    let (_, err) = fnec(&[], &level(0.02, 0.001, 51, SOIL));
+    common::assert_diag_field(&err, "gsolver", "sommerfeld-applied");
     // 4.0 heights: solved.
     let (_, err) = fnec(&SOMMERFELD, &level(0.02, 0.001, 63, SOIL));
     common::assert_diag_field(&err, "gsolver", "sommerfeld-applied");
@@ -131,13 +143,11 @@ fn an_unconfirmed_result_is_warned_about_and_not_advised() {
         (level(0.1, 0.001, 41, SOIL), None),
     ] {
         let (_, err) = fnec(&SOMMERFELD, &deck);
-        let warned = err
-            .lines()
-            .filter(|l| l.starts_with("warning: --ground-solver"));
+        let warned = err.lines().filter(|l| l.contains("no reliable reference"));
         assert_eq!(warned.count(), usize::from(said.is_some()), "{err}");
         assert!(said.is_none_or(|s| err.contains(s)), "{err}");
         common::assert_diag_field(&err, "gsolver", "sommerfeld-applied");
-        let (_, plain) = fnec(&[], &deck);
+        let (_, plain) = fnec(&RCM, &deck);
         let advice = plain.lines().find(|l| l.contains("above finite ground"));
         if let Some(l) = advice {
             assert_eq!(
@@ -187,7 +197,7 @@ fn a_receiving_antennas_currents_and_pattern_have_the_surface_wave() {
     let mut tables = Vec::new();
     for (args, label) in [
         (&SOMMERFELD[..], "sommerfeld-applied"),
-        (&[][..], "rcm"),
+        (&RCM[..], "rcm"),
         (
             &["--ground-solver", "sommerfeld", "--hallen-basis", "pulse"][..],
             "sommerfeld-declined-receive",
@@ -196,11 +206,6 @@ fn a_receiving_antennas_currents_and_pattern_have_the_surface_wave() {
         let (out, err) = fnec(args, &sweep);
         common::assert_diag_field(&err, "gsolver", label);
         let applied = label == "sommerfeld-applied";
-        assert_eq!(
-            err.contains("the surface wave is in the solve"),
-            applied,
-            "{err}"
-        );
         assert_eq!(err.contains("the received current uses"), !applied, "{err}");
         assert!(!err.contains("feedpoint impedance uses"), "{err}");
         let pattern = rows(&out, "RECEIVE_PATTERN", 3);
@@ -218,10 +223,10 @@ fn a_receiving_antennas_currents_and_pattern_have_the_surface_wave() {
     let (_, err) = fnec(&SOMMERFELD, &coarse);
     common::assert_diag_field(&err, "gsolver", "sommerfeld-declined-resolution");
     assert!(
-        err.contains("the reported currents are the unchanged"),
+        err.contains("solved by the ground's reflection coefficient alone"),
         "{err}"
     );
-    assert!(err.contains("Use more segments"), "{err}");
+    assert!(err.contains("give each wire of tag 1"), "{err}");
     assert!(!err.contains("mpie"), "{err}");
     let moved = (0..3).any(|k| (tables[0][k][2] - tables[1][k][2]).abs() > 0.1);
     assert!(moved, "{tables:?}");

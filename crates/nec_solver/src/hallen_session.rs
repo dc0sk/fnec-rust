@@ -24,7 +24,8 @@
 //! independently, as below, is what makes that reachable.
 
 use crate::surface_wave::{
-    couple_surface_wave, surface_wave_ground, ReflectedField, SurfaceWaveRefusal,
+    couple_surface_wave, surface_wave_ground, GroundSolved, GroundSolver, ReflectedField,
+    SurfaceWaveRefusal,
 };
 use num_complex::Complex64;
 
@@ -2361,6 +2362,30 @@ pub fn solve_hallen_with_surface_wave(
     )?;
     finish(&mut routed, z_mat)?;
     Ok(routed)
+}
+
+/// [`solve_hallen_routed`] over the ground `asked` comes to ([`GroundSolved::plan`]): with the
+/// surface wave where it was asked for and the segments take it. The one choice between the
+/// two solves, for every frontend.
+#[allow(clippy::too_many_arguments)] // one solve's inputs and the ground asked for
+pub fn solve_hallen_over_ground(
+    deck: &NecDeck,
+    segs: &[Segment],
+    z_mat: &mut ZMatrix,
+    freq_hz: f64,
+    loads: &[Complex64],
+    basis: HallenBasis,
+    asked: GroundSolver,
+) -> Result<(HallenRouted, GroundSolved), HallenSessionError> {
+    let ground = crate::ground_model_from_deck(deck);
+    let solved = GroundSolved::plan(asked, basis, segs, &ground, freq_hz);
+    let routed = match solved {
+        GroundSolved::SurfaceWave(_) => {
+            solve_hallen_with_surface_wave(deck, segs, z_mat, freq_hz, loads)?
+        }
+        _ => solve_hallen_routed(deck, segs, z_mat, freq_hz, loads, basis)?,
+    };
+    Ok((routed, solved))
 }
 
 /// What every routed solve leaves through: the check of its currents, and its residual

@@ -423,6 +423,7 @@ mod tests {
     }
 }
 
+use nec_solver::surface_wave::GroundSolver;
 use nec_solver::{
     assemble_z_matrix_with_ground, build_geometry, build_hallen_rhs, ground_model_from_deck,
     HallenBasis,
@@ -448,6 +449,8 @@ pub struct FeedpointResult {
     /// The Hallén basis the solve answered in, confirmed against the one the
     /// task asked for: `"pulse"` | `"linear"` (FND-504).
     pub hallen_basis: &'static str,
+    /// How the ground was solved, as the wire's `ground_solved` names it.
+    pub ground_solved: &'static str,
 }
 
 // The shared floor below which the GPU-resident solve is not attempted.
@@ -531,7 +534,7 @@ pub fn solve_deck_at_frequency_with_exec(
     basis: &str,
     exec: &str,
 ) -> Result<FeedpointResult, SolveError> {
-    solve_deck_reporting_warnings(deck_str, freq_hz, basis, exec).0
+    solve_deck_reporting_warnings(deck_str, freq_hz, basis, exec, GroundSolver::Rcm).0
 }
 
 /// The solve, plus the caveats the deck earned **whether or not it succeeded**.
@@ -545,9 +548,10 @@ pub fn solve_deck_reporting_warnings(
     freq_hz: f64,
     basis: &str,
     exec: &str,
+    ground_solver: GroundSolver,
 ) -> (Result<FeedpointResult, SolveError>, Vec<String>) {
     let mut warnings = Vec::new();
-    let result = solve_inner(deck_str, freq_hz, basis, exec, &mut warnings);
+    let result = solve_inner(deck_str, freq_hz, basis, exec, ground_solver, &mut warnings);
     (result, warnings)
 }
 
@@ -559,6 +563,7 @@ fn solve_inner(
     freq_hz: f64,
     basis: &str,
     exec: &str,
+    ground_solver: GroundSolver,
     warnings: &mut Vec<String>,
 ) -> Result<FeedpointResult, SolveError> {
     // `"hallen"` is the pulse basis, as it always was; `"hallen-linear"` asks for
@@ -569,6 +574,15 @@ fn solve_inner(
             "basis '{basis}' not supported in worker; only 'hallen' and 'hallen-linear' are known"
         )));
     };
+
+    // The pulse basis has the surface wave only as a correction of the finished impedance,
+    // which the worker does not make: refused, where the local solve would correct.
+    if ground_solver == GroundSolver::Sommerfeld && requested == HallenBasis::Pulse {
+        return Err(SolveError::UnsupportedConfig(
+            "solver_config.ground_model = 'sommerfeld' needs basis 'hallen-linear' (FND-526)"
+                .to_string(),
+        ));
+    }
 
     // 1. Parse
     let parse_result =
@@ -789,6 +803,8 @@ fn solve_inner(
         None
     };
 
+    // The device takes no real ground.
+    let mut ground_solved = "none";
     let (currents, exec_used, solved) = if let Some(x) = device_currents {
         // No FND-302 caveat on the device's answer, by the shared predicate and
         // not by omission: it was judged above against the f64 problem at
@@ -807,16 +823,18 @@ fn solve_inner(
         // device's fallback is this branch too, not a second, plainer solve.
         // A route the requested basis is not implemented on is refused here, the
         // session's sentence verbatim (FND-504).
-        let routed = nec_solver::solve_hallen_routed(
+        let (routed, over) = nec_solver::solve_hallen_over_ground(
             &deck,
             &segs,
             &mut z_mat,
             freq_hz,
             &stamps.diagonal,
             requested,
+            ground_solver,
         )
         .map_err(|e| SolveError::UnsupportedConfig(e.to_string()))?;
         current_source_port = routed.port_voltage;
+        ground_solved = over.label().unwrap_or("none");
         // The one residual predicate, so a worker's answer carries the caveat
         // the local CLI prints for the same solve (FND-302).
         // `FNEC_HALLEN_REL_RESIDUAL_CAVEAT` reaches the worker too, so the
@@ -879,6 +897,7 @@ fn solve_inner(
             current_phase_deg: feed.current.im.atan2(feed.current.re).to_degrees(),
             exec_used: exec_used.to_string(),
             hallen_basis: confirmed.label(),
+            ground_solved,
         });
     }
 

@@ -220,9 +220,9 @@ mod tests {
             .collect()
     }
 
-    // 0.634 m over GN 2: 0.030 lambda at 14.2 MHz, well below the 0.1 lambda
-    // threshold, so every point of this sweep earns the low-ground caveat.
-    const LOW_DIPOLE: &str = "CM low over ground\nCE\nGW 1 21 -5.282 0 0.634 5.282 0 0.634 0.001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nEN\n";
+    // Segments of ten times the height over GN 2, so every point of this sweep is solved
+    // without the surface wave, with the caveat that says so.
+    const LOW_DIPOLE: &str = "CM low over ground\nCE\nGW 1 21 -5.282 0 0.05 5.282 0 0.05 0.001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nEN\n";
     const CLEAN: &str = "CM plain dipole\nCE\nGW 1 21 0 0 -5.282 0 0 5.282 0.001\nGE 0\nEX 0 1 11 0 1.0 0.0\nFR 0 1 0 0 14.2 0\nEN\n";
 
     #[test]
@@ -247,7 +247,7 @@ mod tests {
         assert!(
             strips(&msgs)[0]
                 .iter()
-                .any(|w| w.contains("above finite ground")),
+                .any(|w| w.contains("without its surface wave")),
             "{:?}",
             strips(&msgs)[0]
         );
@@ -255,7 +255,7 @@ mod tests {
         // the low-ground line the strip carries.
         assert!(caveats(&msgs)
             .iter()
-            .all(|c| c.iter().all(|w| !w.contains("above finite ground"))));
+            .all(|c| c.iter().all(|w| !w.contains("without its surface wave"))));
     }
 
     #[test]

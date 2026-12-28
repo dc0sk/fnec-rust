@@ -6,6 +6,7 @@ use crate::protocol::{
 };
 use crate::protocol::{ErrorCode, Impedance, TaskMessage, TaskResult};
 use crate::solve::SolveError;
+use nec_solver::surface_wave::GroundSolver;
 
 /// The protocol's maximum message size, re-exported from its one owner,
 /// [`crate::protocol::MAX_LINE_BYTES`] — it lived here until the controller's
@@ -192,7 +193,7 @@ fn process_task_caught(line: &str) -> TaskResult {
     }
 }
 
-fn process_task(line: &str) -> TaskResult {
+pub(crate) fn process_task(line: &str) -> TaskResult {
     // Test-only, and the only way to exercise the loop's panic path: nothing a
     // deck can contain panics the solver today, which is the point of the eight
     // hostile decks the audit drove through it.
@@ -231,25 +232,28 @@ fn process_task(line: &str) -> TaskResult {
     let basis = task.solver_config.basis.clone();
     let exec = task.solver_config.exec.clone();
 
-    // `ground_model` reads as though it selects one and does not: the worker
-    // derives ground from the deck's own `GN` card, which is authoritative and is
-    // what the local solve uses. Refusing a value it cannot honour turns a silent
-    // ignore into a statement — the FND-013 trap, which is that a field looking
-    // like a control while being discarded is worse than no field (FND-019).
-    if task.solver_config.ground_model != "none" {
-        return TaskResult::Error {
-            task_id,
-            frequency_hz: freq_hz,
-            error_code: ErrorCode::UnsupportedConfig,
-            error_message: format!(
-                "solver_config.ground_model = '{}' is not honoured: the worker takes the \
-                 ground model from the deck's GN card, not from the task. Send 'none' and \
-                 put the ground in the deck",
-                task.solver_config.ground_model
-            ),
-            warnings: Vec::new(),
-        };
-    }
+    // How the ground is solved; which ground it is, the deck's own `GN` card says. A value
+    // this worker cannot honour is refused and not ignored (FND-013, FND-019).
+    let ground_solver = match task.solver_config.ground_model.as_str() {
+        "none" => GroundSolver::Rcm,
+        named => match GroundSolver::from_flag(named) {
+            Some(g) => g,
+            None => {
+                return TaskResult::Error {
+                    task_id,
+                    frequency_hz: freq_hz,
+                    error_code: ErrorCode::UnsupportedConfig,
+                    error_message: format!(
+                        "solver_config.ground_model = '{named}' is not honoured: the worker \
+                         takes the ground from the deck's GN card, and this field says how it \
+                         is solved: 'none' or 'rcm', the reflection coefficient, or \
+                         'sommerfeld', with the surface wave"
+                    ),
+                    warnings: Vec::new(),
+                };
+            }
+        },
+    };
 
     let deck_bytes = match decode_b64(&task.deck_b64) {
         Ok(b) => b,
@@ -285,8 +289,13 @@ fn process_task(line: &str) -> TaskResult {
 
     // Reporting form: a deck can be both flawed and refused, and the plain
     // `Result` loses the flaw when it reports the refusal (FND-059).
-    let (outcome, warnings) =
-        crate::solve::solve_deck_reporting_warnings(&deck_str, freq_hz, &basis, &exec);
+    let (outcome, warnings) = crate::solve::solve_deck_reporting_warnings(
+        &deck_str,
+        freq_hz,
+        &basis,
+        &exec,
+        ground_solver,
+    );
     match outcome {
         Ok(fp) => {
             // Since FND-429 the shared pricing refuses a non-finite impedance
@@ -323,6 +332,7 @@ fn process_task(line: &str) -> TaskResult {
                 exec_used: fp.exec_used,
                 mesh: crate::protocol::MESH.to_string(),
                 hallen_basis: fp.hallen_basis.to_string(),
+                ground_solved: fp.ground_solved.to_string(),
                 warnings: fp.warnings,
             }
         }
@@ -918,9 +928,8 @@ mod tests {
         assert!(warnings.is_empty(), "{warnings:?}");
     }
 
-    /// FND-019: `ground_model` reads as though it selects one and never did. The
-    /// worker takes ground from the deck's `GN` card, so a controller that set
-    /// this field got its choice silently discarded — the FND-013 trap.
+    /// FND-019: a `ground_model` this worker does not know is refused, not discarded, and the
+    /// refusal says where the ground comes from.
     #[test]
     fn a_ground_model_the_worker_cannot_honour_is_refused_not_ignored() {
         let deck = "CM d\nCE\nGW 1 51 0 0 -5.282 0 0 5.282 0.001\nGE 0\n\
@@ -928,7 +937,7 @@ mod tests {
         let b64 = base64::engine::general_purpose::STANDARD.encode(deck);
         let line = format!(
             r#"{{"task_id":"t1","deck_hash":"a","deck_b64":"{b64}",
-                "solver_config":{{"basis":"hallen","ground_model":"sommerfeld"}},
+                "solver_config":{{"basis":"hallen","ground_model":"perfect"}},
                 "frequency_hz":14.2e6}}"#
         );
         let TaskResult::Error {
@@ -940,7 +949,7 @@ mod tests {
             panic!("a ground model the worker cannot honour must be refused");
         };
         assert_eq!(error_code, ErrorCode::UnsupportedConfig);
-        assert!(error_message.contains("sommerfeld"), "{error_message}");
+        assert!(error_message.contains("'perfect'"), "{error_message}");
         assert!(error_message.contains("GN card"), "{error_message}");
     }
 
@@ -954,6 +963,60 @@ mod tests {
             process_task(&task_line(deck)).is_ok(),
             "the ordinary distributed path must be unaffected"
         );
+    }
+
+    /// FND-526: the task's `ground_model` decides how the deck's real ground is solved, and
+    /// the reply names it: `"none"`, `"rcm"` and no field at all are one solve.
+    #[test]
+    fn a_task_says_how_the_ground_is_solved_and_the_reply_which_it_was() {
+        let run = |up: f64, n: u32, basis: &str, field: &str, gn: &str| {
+            let deck = format!(
+                "CE\nGW 1 {n} -2.5 0 {up} 2.5 0 {up} 0.001\nGE 0\n{gn}EX 0 1 {} 0 1 0\n\
+                 FR 0 1 0 0 29.9 0\nEN\n",
+                n.div_ceil(2)
+            );
+            let b64 = base64::engine::general_purpose::STANDARD.encode(deck);
+            process_task(&format!(
+                r#"{{"task_id":"t1","deck_hash":"a","deck_b64":"{b64}",
+                    "solver_config":{{"basis":"{basis}"{field}}},"frequency_hz":29.9e6}}"#
+            ))
+        };
+        let solved = |up: f64, n: u32, basis: &str, field: &str, gn: &str| match run(
+            up, n, basis, field, gn,
+        ) {
+            TaskResult::Ok {
+                impedance,
+                ground_solved,
+                ..
+            } => (impedance.re_ohm, ground_solved),
+            other => panic!("{other:?}"),
+        };
+        let (soil, linear) = ("GN 2 0 0 0 13 0.005\n", "hallen-linear");
+        let wave = r#","ground_model":"sommerfeld""#;
+        let absent = solved(0.5, 21, linear, "", soil);
+        assert_eq!(absent.1, "rcm");
+        for same in ["none", "rcm"] {
+            let field = format!(r#","ground_model":"{same}""#);
+            assert_eq!(solved(0.5, 21, linear, &field, soil), absent);
+        }
+        let with = solved(0.5, 21, linear, wave, soil);
+        assert_eq!(with.1, "sommerfeld-applied");
+        assert!((with.0 - absent.0).abs() > 5.0, "{with:?} {absent:?}");
+        assert_eq!(
+            solved(0.1, 5, linear, wave, soil).1,
+            "sommerfeld-declined-resolution"
+        );
+        assert_eq!(solved(0.5, 21, linear, wave, "").1, "none");
+        let TaskResult::Error {
+            error_code,
+            error_message,
+            ..
+        } = run(0.5, 21, "hallen", wave, soil)
+        else {
+            panic!("the pulse basis has no surface wave to give");
+        };
+        assert_eq!(error_code, ErrorCode::UnsupportedConfig);
+        assert!(error_message.contains("needs basis 'hallen-linear'"));
     }
 
     /// FND-060: a transport fault and a deck fault shared `ErrorCode::ParseError`

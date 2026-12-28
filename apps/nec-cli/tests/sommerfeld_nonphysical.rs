@@ -497,7 +497,7 @@ fn json_names_each_points_ground_solver() {
 
 /// The `fnec match` note a declined block carries (FND-488).
 const MATCH_DECLINE_NOTE: &str =
-    "the Sommerfeld correction was declined here (sommerfeld-declined-nonphysical)";
+    "the surface wave was left out here (sommerfeld-declined-nonphysical)";
 
 /// `fnec match` prices the rcm impedance with exit 0 and the child's warning on
 /// stderr (FND-325 G3), and a declined block says so in its notes (FND-488).

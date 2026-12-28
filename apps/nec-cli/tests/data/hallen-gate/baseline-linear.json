@@ -1,7 +1,7 @@
 {
-  "captured_utc": "2026-12-27T22:47:28Z",
-  "commit": "a2a9eea614d744b3aaad3b761d099d42438c0dd9",
-  "fnec_version": "fnec 0.27.1 (a2a9eea614d7)",
+  "captured_utc": "2026-12-28T14:31:48Z",
+  "commit": "2cfb89ed5e9ac48593197bc78968b7bff9634cd2",
+  "fnec_version": "fnec 0.27.1 (2cfb89ed5e9a)",
   "rows": {
     "DA-d.U.n15": {
       "route": "plain",
@@ -1145,8 +1145,8 @@
         "xq"
       ],
       "value": [
-        91.14580364285275,
-        62.685605348116646
+        90.32562501596183,
+        61.07631886242497
       ]
     },
     "F14.U.n15.somm": {
@@ -1154,7 +1154,6 @@
       "scope": "in",
       "stderr": [
         "diag",
-        "info: --ground-solver sommerfeld: the surface wa",
         "xq"
       ],
       "value": [
@@ -1170,8 +1169,8 @@
         "xq"
       ],
       "value": [
-        91.49233097614356,
-        62.78903526262156
+        90.67317590548488,
+        61.18273191044022
       ]
     },
     "F14.U.n31.somm": {
@@ -1179,7 +1178,6 @@
       "scope": "in",
       "stderr": [
         "diag",
-        "info: --ground-solver sommerfeld: the surface wa",
         "xq"
       ],
       "value": [

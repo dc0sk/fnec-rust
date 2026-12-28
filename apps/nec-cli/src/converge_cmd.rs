@@ -55,7 +55,7 @@ struct Args {
     /// `--hallen-basis`, or `None` when absent (FND-504); resolved in
     /// [`probe_config`].
     hallen_basis: Option<nec_solver::HallenBasis>,
-    ground_solver: GroundSolver,
+    ground_solver: Option<GroundSolver>,
     execution_mode: ExecutionMode,
     vars_path: Option<PathBuf>,
     output_format: OutputFormat,
@@ -122,7 +122,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut tol_ohm = 0.5;
     let mut solver_mode = SolverMode::Hallen;
     let mut hallen_basis = None;
-    let mut ground_solver = GroundSolver::Rcm;
+    let mut ground_solver = None;
     let mut execution_mode = ExecutionMode::Cpu;
     let mut vars_path = None;
     let mut output_format = OutputFormat::Text;
@@ -180,15 +180,9 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             }
             "--ground-solver" => {
                 let v = value(&mut i, "--ground-solver", "rcm|sommerfeld")?;
-                ground_solver = match v.as_str() {
-                    "rcm" => GroundSolver::Rcm,
-                    "sommerfeld" => GroundSolver::Sommerfeld,
-                    other => {
-                        return Err(format!(
-                            "invalid --ground-solver value '{other}' (expected: rcm|sommerfeld)"
-                        ))
-                    }
-                };
+                ground_solver = Some(GroundSolver::from_flag(&v).ok_or_else(|| {
+                    format!("invalid --ground-solver value '{v}' (expected: rcm|sommerfeld)")
+                })?);
             }
             "--exec" => {
                 let v = value(&mut i, "--exec", "cpu|hybrid|gpu")?;
@@ -834,7 +828,7 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
                         (
                             p.freq_hz,
                             route_of(&p.diag_line),
-                            p.sommerfeld_outcome.gsolver_label(),
+                            p.ground,
                             // The basis the probe confirmed, never the flag (FND-504).
                             p.hallen_basis.map(nec_solver::ConfirmedBasis::label),
                             rows,
@@ -968,6 +962,8 @@ fn warn_sommerfeld_once(outcomes: &[(u32, f64, solve_session::SommerfeldOutcome)
         let Some(w) = solve_session::sommerfeld_decline_warning_in(
             *o,
             solve_session::DeclineSaidBy::Converge,
+            // One sentence for all its meshes, so no mesh's own counts.
+            None,
         ) else {
             continue;
         };
@@ -1029,16 +1025,18 @@ fn warn_sommerfeld_once(outcomes: &[(u32, f64, solve_session::SommerfeldOutcome)
 
 /// The main command's solve, its remedies, and this mesh's stderr prefix.
 fn probe_config<'a>(args: &Args, prefix: &'a str) -> ProbeConfig<'a> {
+    let hallen_basis = solve_session::mode_basis(args.solver_mode, args.hallen_basis);
+    let ground_solver = GroundSolver::or_default(args.ground_solver, hallen_basis);
     ProbeConfig {
         solver_mode: args.solver_mode,
-        hallen_basis: solve_session::mode_basis(args.solver_mode, args.hallen_basis),
-        ground_solver: args.ground_solver,
+        hallen_basis,
+        ground_solver,
         execution_mode: args.execution_mode,
         refusal_mpie_remedy: CLI_MPIE_REMEDY,
         remedies: nec_solver::validate::Remedies {
             mpie: Some(CLI_MPIE_REMEDY),
             mpie_low_ground: Some(CLI_MPIE_REMEDY),
-            sommerfeld: (args.ground_solver == GroundSolver::Rcm).then_some(CLI_SOMMERFELD_REMEDY),
+            sommerfeld: (ground_solver == GroundSolver::Rcm).then_some(CLI_SOMMERFELD_REMEDY),
             linear: Some(solve_session::cli_linear_remedy(args.solver_mode)),
         },
         no_frequency_remedy: "Add an `FR` card to the deck.",

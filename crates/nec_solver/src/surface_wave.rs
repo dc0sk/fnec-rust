@@ -3,7 +3,7 @@
 
 //! The surface wave of a real ground inside the solve (FND-526).
 //!
-//! The default ground model images every piece with one reflection coefficient. What the
+//! The simpler ground model (`rcm`) images every piece with one reflection coefficient. What the
 //! ground reflects beyond that is a voltage across each piece, `−Σ_k D_mk·I_k`: a series load
 //! with a mutual part ([`GroundReaction`]). It enters the linear basis's system as a load does
 //! ([`crate::hallen_linear::LinearRoute::couple`]), so the current answers to it, and feeds,
@@ -80,10 +80,243 @@ impl std::error::Error for SurfaceWaveRefusal {}
 /// nothing to choose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReflectedField {
-    /// The image times one reflection coefficient, the default ground model.
+    /// The image times one reflection coefficient.
     ScalarImage,
     /// The whole field, the surface wave included (FND-526). In the linear basis only.
     SurfaceWave,
+}
+
+/// How the ground of a `GN 0` or `GN 2` deck is asked to be solved: `--ground-solver`, the
+/// bindings' `ground_solver`, a worker task's `ground_model`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroundSolver {
+    /// The image times one reflection coefficient.
+    Rcm,
+    /// The surface wave too.
+    Sommerfeld,
+}
+
+impl GroundSolver {
+    /// The values a user may write.
+    pub const FLAG_ALTERNATION: &'static str = "rcm|sommerfeld";
+
+    /// `rcm` or `sommerfeld`.
+    pub fn from_flag(s: &str) -> Option<Self> {
+        match s {
+            "rcm" => Some(Self::Rcm),
+            "sommerfeld" => Some(Self::Sommerfeld),
+            _ => None,
+        }
+    }
+
+    /// What a Hallén solve in `basis` takes when the user asked for `asked`. The one place
+    /// the default is decided: it goes with the basis, so no caller can hold it without one.
+    ///
+    /// The surface wave in the linear basis, whose solve has it. The pulse basis can only
+    /// correct a solved impedance by it, and the currents would not be those of the
+    /// impedance: there it is the reflection coefficient.
+    pub fn or_default(asked: Option<Self>, basis: crate::HallenBasis) -> Self {
+        asked.unwrap_or(match basis {
+            crate::HallenBasis::Linear => Self::Sommerfeld,
+            crate::HallenBasis::Pulse => Self::Rcm,
+        })
+    }
+}
+
+/// The ground a Hallén solve answers over.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GroundSolved {
+    /// Free space or a perfect conductor.
+    NoRealGround,
+    /// The reflection coefficient, as asked.
+    Rcm,
+    /// With the surface wave in the solve, and what that is not confirmed at.
+    SurfaceWave(SurfaceWaveLimits),
+    /// The surface wave was to be had and these segments cannot take it
+    /// ([`SurfaceWaveRefusal::Unresolved`]): the reflection coefficient.
+    Declined(SurfaceWaveRefusal),
+}
+
+impl GroundSolved {
+    /// What `asked` comes to for these segments in `basis`. The pulse basis has no surface
+    /// wave in its solve and answers over the reflection coefficient. A wire on or below the
+    /// ground, which every frontend refuses before a solve, is left to the solve to refuse.
+    pub fn plan(
+        asked: GroundSolver,
+        basis: crate::HallenBasis,
+        segs: &[Segment],
+        ground: &GroundModel,
+        freq_hz: f64,
+    ) -> Self {
+        if !matches!(ground, GroundModel::SimpleFiniteGround { .. }) {
+            return Self::NoRealGround;
+        }
+        if asked == GroundSolver::Rcm || basis == crate::HallenBasis::Pulse {
+            return Self::Rcm;
+        }
+        match surface_wave_ground(segs, ground) {
+            Ok(g) => Self::SurfaceWave(SurfaceWaveLimits::of(segs, g, freq_hz)),
+            Err(e @ SurfaceWaveRefusal::Unresolved { .. }) => Self::Declined(e),
+            Err(_) => Self::SurfaceWave(SurfaceWaveLimits::default()),
+        }
+    }
+
+    /// The name a result carries, or `None` where there is no real ground.
+    pub fn label(&self) -> Option<&'static str> {
+        match self {
+            Self::NoRealGround => None,
+            Self::Rcm => Some("rcm"),
+            Self::SurfaceWave(_) => Some("sommerfeld-applied"),
+            Self::Declined(_) => Some("sommerfeld-declined-resolution"),
+        }
+    }
+
+    /// What the user is told of it. `mpie` is how the frontend's user reaches the MPIE, and
+    /// `highest_hz` the run's highest frequency, whose wavelength the mesh must resolve too.
+    pub fn caveats(&self, segs: &[Segment], highest_hz: f64, mpie: Option<&str>) -> Vec<String> {
+        match self {
+            Self::NoRealGround | Self::Rcm => Vec::new(),
+            Self::SurfaceWave(limits) => limits.caveats(),
+            Self::Declined(e) => vec![declined_caveat(e, Some((segs, highest_hz)), mpie)],
+        }
+    }
+}
+
+/// What a solve without the surface wave says, which `why` kept out of it. With the run's
+/// mesh and highest frequency it names the segments that would take it.
+pub fn declined_caveat(
+    why: &SurfaceWaveRefusal,
+    mesh: Option<(&[Segment], f64)>,
+    mpie: Option<&str>,
+) -> String {
+    let mpie = mpie
+        .map(|m| format!("; or {m}, which takes it at this mesh"))
+        .unwrap_or_default();
+    let what = match *why {
+        SurfaceWaveRefusal::Unresolved {
+            tag,
+            segment,
+            length,
+            height,
+        } => format!(
+            "tag {tag} segment {segment} is {length:.4} m long and {height:.4} m up, \
+                         more than {MAX_SEGMENT_TO_HEIGHT} times its height"
+        ),
+        _ => why.to_string(),
+    };
+    let advice = match mesh {
+        Some((segs, highest_hz)) => remesh_advice(segs, highest_hz),
+        None => "Use more segments there".to_string(),
+    };
+    format!(
+        "solved by the ground's reflection coefficient alone, without its surface \
+                     wave, which is far off for a wire this low: {what}. {advice}{mpie}"
+    )
+}
+
+/// How many tags [`remesh_advice`] names for one count, and how many counts.
+const NAMED: usize = 6;
+
+/// The segments every wire over [`MAX_SEGMENT_TO_HEIGHT`] needs, by tag; tags that need the
+/// same, a ground plane's radials or the copies of a `GM` card, together.
+fn remesh_advice(segs: &[Segment], highest_hz: f64) -> String {
+    let coarse = |s: &Segment| s.length > MAX_SEGMENT_TO_HEIGHT * s.midpoint[2];
+    // Each tag with the most any wire of it needs; `None` where no count helps.
+    let mut tags: Vec<(u32, Option<usize>)> = Vec::new();
+    let mut from = 0;
+    while let Some(first) = segs.get(from) {
+        // A wire's segments are one run of the list.
+        let run = segs[from..].iter().take_while(|s| s.wire == first.wire);
+        let on = from..from + run.count();
+        from = on.end;
+        let wire = &segs[on.clone()];
+        if !wire.iter().any(coarse) {
+            continue;
+        }
+        let need = segments_to_resolve(wire, highest_hz).filter(|_| !on_a_drawn_taper(segs, on));
+        match tags.iter_mut().find(|(t, _)| *t == first.tag) {
+            Some((_, n)) => *n = n.zip(need).map(|(a, b)| a.max(b)),
+            None => tags.push((first.tag, need)),
+        }
+    }
+    let mut counts: Vec<(Option<usize>, Vec<u32>)> = Vec::new();
+    for (tag, need) in tags {
+        match counts.iter_mut().find(|(n, _)| *n == need) {
+            Some((_, same)) => same.push(tag),
+            None => counts.push((need, vec![tag])),
+        }
+    }
+    let rest = |n: usize, what: &str| match n.saturating_sub(NAMED) {
+        0 => String::new(),
+        more => format!(" and {more} more{what}"),
+    };
+    let named: Vec<String> = counts
+        .iter()
+        .take(NAMED)
+        .map(|(need, tags)| {
+            let list: Vec<String> = tags.iter().take(NAMED).map(u32::to_string).collect();
+            let what = match need {
+                Some(n) => format!("{n} segments or more"),
+                None => "shorter segments where it is low, or no taper".to_string(),
+            };
+            let s = if tags.len() == 1 { "" } else { "s" };
+            format!("tag{s} {}{}: {what}", list.join(", "), rest(tags.len(), ""))
+        })
+        .collect();
+    let more = rest(counts.len(), " counts for other tags");
+    format!(
+        "To resolve it, give each wire of {}{more}",
+        named.join("; ")
+    )
+}
+
+/// Whether the wire at `on` is one segment of a taper, which a `GC` card draws a wire a
+/// segment: the next or the last segment of its tag is the whole of another wire, goes on
+/// from it in its direction and has another length. More segments on the card need not
+/// shorten the longest of them.
+fn on_a_drawn_taper(segs: &[Segment], on: std::ops::Range<usize>) -> bool {
+    // A wire of one deck segment, whole or cut in three at a free end.
+    let one = |s: &[Segment]| s.iter().all(|p| p.deck_number() == s[0].deck_number());
+    let joined = |a: &[Segment], b: &[Segment]| {
+        let (Some(last), Some(first)) = (a.last(), b.first()) else {
+            return false;
+        };
+        let length = |w: &[Segment]| w.iter().map(|s| s.length).sum::<f64>();
+        let near = |p: [f64; 3], q: [f64; 3]| (0..3).all(|x| (p[x] - q[x]).abs() < 1e-6);
+        one(a)
+            && one(b)
+            && last.tag == first.tag
+            && near(last.end, first.start)
+            && near(last.direction, first.direction)
+            && (length(a) / length(b) - 1.0).abs() > 1e-6
+    };
+    let wire = &segs[on.clone()];
+    let (before, after) = (&segs[..on.start], &segs[on.end..]);
+    let start = before
+        .iter()
+        .rposition(|s| Some(s.wire) != before.last().map(|l| l.wire));
+    let last = &before[start.map_or(0, |i| i + 1)..];
+    let end = after.iter().position(|s| s.wire != after[0].wire);
+    let next = &after[..end.unwrap_or(after.len())];
+    joined(last, wire) || joined(wire, next)
+}
+
+/// The equal segments `wire` needs to have none over [`MAX_SEGMENT_TO_HEIGHT`] heights long,
+/// nor over the length the coarse-mesh warning allows. With `n` of them on a wire `len` long
+/// from `low` up by `rise`, the lowest is `len/n` long and `low + rise/2n` up.
+fn segments_to_resolve(wire: &[Segment], highest_hz: f64) -> Option<usize> {
+    let (mut len, mut low, mut high) = (0.0, f64::INFINITY, f64::NEG_INFINITY);
+    for s in wire {
+        len += s.length;
+        low = low.min(s.start[2]).min(s.end[2]);
+        high = high.max(s.start[2]).max(s.end[2]);
+    }
+    let by_height = (len / MAX_SEGMENT_TO_HEIGHT - 0.5 * (high - low)) / low;
+    let by_wave =
+        len * highest_hz / crate::constants::C0 * crate::geometry::COARSE_SEGMENTS_PER_WAVELENGTH;
+    let n = by_height.max(by_wave);
+    // A hair over, so that rounding in the deck does not leave the wire at the limit.
+    (n.is_finite() && n > 0.0).then(|| (n * 1.001).ceil() as usize)
 }
 
 /// Puts what the ground reflects beyond the scalar image into `route` and its matrix `z`.

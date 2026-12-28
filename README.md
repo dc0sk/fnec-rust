@@ -19,8 +19,8 @@ fnec-rust is a Rust-native antenna modeling workspace targeting near-100% practi
 - Hallén MoM solver — physically accurate feedpoint impedance for thin-wire antennas
   - Validated: 51-segment λ/2 dipole at 14.2 MHz → **79.33 + j45.04 Ω** (nec2c 79.35 + j46.22 Ω on the same mesh, 79.656 + j46.647 at 9 × the mesh, the corpus's converged reference; every free wire end refined into thirds, FND-227)
 	- GN 1 (perfect ground at z=0) is supported via image method; `dipole-ground-51seg` regression is **74.76 + j42.78 Ω** (nec2c 74.79 + j43.94 Ω on the same mesh, 75.073 + j44.377 at 9 ×)
-	- GN 0 (simple finite-ground reflection coefficient path) is supported; `dipole-gn0-fresnel-51seg` is regression-gated
-	- GN 2 low above-ground finite-conductivity cases are supported on the current scoped path; the supported subset is strictly above-ground (`z > 0`); `dipole-gn2-deferred` and `dipole-gn2-near-ground-51seg` are regression-gated
+	- GN 0 (finite ground) is solved as GN 2, not by NEC-2's reflection coefficients; `dipole-gn0-fresnel-51seg` is regression-gated
+	- GN 2 (finite ground) is solved with its surface wave, for wires clear of the ground (`z > 0`); `dipole-gn2-deferred` and `dipole-gn2-near-ground-51seg` are regression-gated
 	- Wires standing on perfect ground (GN 1) — the ground-mounted monopole — are solved by explicit images (FND-082; `monopole-pec-26seg` 39.53 + j22.65 Ω vs nec2c 39.58 + j23.21 on the same mesh, 39.678 + j23.448 at 9 ×). Wires touching finite ground, or lying in or below the ground plane, fail fast with an actionable error
 	- The ground comes from the last `GN` card alone, as in nec2c; a `GN` type outside `-1..=2` is refused by name (FND-241)
 	- `GE I1` says, as NEC-2 reads it, whether a wire end at z = 0 joins its image: `1` joins it (the ground-mounted monopole), `0` and `-1` leave it open, so a wire standing on the ground under `GE 0` is refused naming `GE 1` (FND-242); `GE` outside `-1..=1`, and `GE 1` with no `GN` ground, are refused (FND-241)
@@ -35,8 +35,8 @@ fnec-rust is a Rust-native antenna modeling workspace targeting near-100% practi
 - CLI binary `fnec` with selectable solver and RHS modes
 - FR sweep support in CLI output and corpus validation gating
 - Residual diagnostics printed to stderr on every run
-- **Second solver: `--solver mpie`** (subsectional mixed-potential EFIE) — handles near-ground currents and patterns, which the Hallen formulation does not, and also solves degree-3 (T/Y) junctions and closed loops; it is an alternative to the default Hallén solve for those. Opt-in and additive; the Hallen corpus is untouched. See [`docs/mpie-solver-scope.md`](docs/mpie-solver-scope.md)
-- **Sommerfeld surface-wave ground: `--ground-solver sommerfeld`** — puts the surface wave of a real ground, which the default ground model leaves out, into the solve: impedance, currents, input power and gain of any wires clear of the ground, transmitting or receiving, within about 1 % of nec2c's refined values in most cases (FND-526). `--solver mpie` is a second, independent way to it
+- **Second solver: `--solver mpie`** (subsectional mixed-potential EFIE) — an independent way to antennas near real ground, which also solves degree-3 (T/Y) junctions and closed loops; it is an alternative to the default Hallén solve for those. Opt-in and additive; the Hallen corpus is untouched. See [`docs/mpie-solver-scope.md`](docs/mpie-solver-scope.md)
+- **Real ground with its Sommerfeld surface wave, by default** — in the solve, not a correction after it: impedance, currents, input power and gain of any wires clear of the ground, transmitting or receiving, within about 1 % of nec2c's refined values in most cases (FND-526). `--solver mpie` is a second, independent way to it
 - Modular crate workspace: parser, model, solver, accel, report, project, CLI, GUI
 
 ## Quick start

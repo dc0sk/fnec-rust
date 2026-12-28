@@ -139,23 +139,24 @@ fn a_deck_the_mpie_refuses_by_its_geometry_names_no_remedy() {
     }
 }
 
-/// The caveats ask the same predicate. A dipole 0.6 m over `GN 2` fed at its end
-/// solves on Hallén with the low-ground caveat, which named `--solver mpie`; the
+/// The caveats ask the same predicate. A dipole 0.6 m over `GN 2` fed at its end solves
+/// on Hallén by the reflection coefficient with the low-ground caveat, which named `--solver mpie`; the
 /// MPIE refuses the end feed, so only the solve with the surface wave is (FND-526). Fed at its centre (the control) both are.
 #[test]
 fn a_caveat_names_the_mpie_only_where_the_mpie_takes_the_deck() {
+    let rcm = ["--ground-solver", "rcm"];
     let low = |seg: u32| {
         format!(
             "CE\nGW 1 21 0 -2.5 .6 0 2.5 .6 .001\nGE 0\nGN 2 0 0 0 13 .005\n\
              EX 0 1 {seg} 0 1 0\nFR 0 1 0 0 28.4 0\nEN\n"
         )
     };
-    let (code, err) = stderr_of(&["--solver", "hallen"], &low(1), "fnec-remedy-low-end.nec");
+    let (code, err) = stderr_of(&rcm, &low(1), "fnec-remedy-low-end.nec");
     assert_eq!(code, Some(0), "{err}");
     assert!(err.contains("above finite ground"), "{err}");
     assert!(err.contains("--ground-solver sommerfeld"), "{err}");
     assert!(!err.contains(CLI), "{err}");
-    let (code, err) = stderr_of(&["--solver", "hallen"], &low(11), "fnec-remedy-low-mid.nec");
+    let (code, err) = stderr_of(&rcm, &low(11), "fnec-remedy-low-mid.nec");
     assert_eq!(code, Some(0), "{err}");
     assert!(err.contains("--ground-solver sommerfeld"), "{err}");
     assert!(err.contains(CLI), "{err}");

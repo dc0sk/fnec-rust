@@ -43,7 +43,7 @@ is a usage error naming it; rename the file.
 |--------|--------|---------|-------------|
 | `--solver` | `hallen` \| `pulse` \| `continuity` \| `sinusoidal` \| `mpie` | `hallen` | MoM solver to use (see below) |
 | `--hallen-basis` | `linear` \| `pulse` | `linear` | The current basis of the Hallén solve (FND-504). `linear` is the default since FND-504's last step (#827); **`pulse` is the basis every release up to v0.26.0 solved in, and naming it gives those releases' method** and the only one the graphics card solves (see `--exec`). The basis never changes silently: a deck `linear` cannot solve is refused, not solved in `pulse`. `linear` solves **one or more separate conductors, straight or bent, in free space, standing on perfect ground (`GN 1`), or over perfect or finite ground without touching it** — an array, a wire beside a bent one, a pair of verticals; each conductor is one wire, or several `GW` cards that join end to end into one, written in any order and either direction — fed by voltage sources (`EX 0`/`EX 5`) or a current source (`EX 4`), or receiving an incident plane wave (`EX 1`/`2`/`3`, a sweep of directions included), with any loads (`LD`, `--loads-config`) and with `TL`/`NT` networks between any two segments, on one wire or on two (with voltage sources only, as in `pulse`). Loads, `EX 4` and networks on a bent or a grounded wire or on one of several, two or more grounded wires, and a bent wire beside another are covered by identity tests, not by a nec2c-referenced gate family. **It also solves junctions of three or more wires, closed loops, and wires that change radius** (`route=graph`) in every arrangement above: in free space, over any ground, standing on perfect ground, and receiving. Over or on a ground and under a wave these rest on identity tests (the antenna against itself and its image written out, against the separate-conductor route, and by symmetry), not on a nec2c-referenced gate family. On five practice antennas with three or four arms at one point it is 0.36 to 1.21 Ω from nec2c's converged value at two meshes each, `pulse` 1.5 to 6.5 Ω. Two of them 1.5 m over a perfect ground read 0.42 to 0.92 Ω from nec2c's converged value there, `pulse` 1.8 to 6.3; over a finite ground 0.42 to 0.95 Ω from nec2c's with its reflection-coefficient ground (`GN 0`), `pulse` 1.8 to 6.4, but 2.1 to 2.9 Ω from nec2c's Sommerfeld ground (`GN 2`), where the ground model decides and `pulse` is the nearer on the finer mesh (1.5 and 1.9). Closed loops rest on exact self-checks and convergence, because no trusted reference value exists for them; where wires of different radius meet, a junction of unequal wires included, the results are not checked against a reference at all. `linear` prints a warning on both, over and on the ground too, and on a loop that only the ground closes (two legs standing on it and a bar across them); `pulse` prints the one on radius. It also warns when the system it solved is nearly singular (`the linear system is nearly singular`), on every route: it happens when a closed loop is far smaller than a wavelength (5 m square at 10 Hz). The numbers look plausible there and may be unreliable; it can also be printed where they are still good. A large load does not cause it, nor do segments shorter than the wire's radius since FND-524 (the fed one must be 2 radii long). Conductors are separate when their ends do not meet: a wire end that touches the inside of another wire's segment, and wires that pass within a few radii of each other at an angle, solve as separate conductors. `linear` resolves such a crossing and says nothing; `pulse` can be off by tens of percent or more where the gap is under 0.05 of a segment, and warns (FND-532). A grounded wire is solved with its image as one free-space wire, so a sloped one is a bent one, and its `diag:` line prints `rel_res=n/a`, as under `pulse`. The two bases differ most on a coarse mesh and close on each other as it is refined: on a 21-segment λ/2 dipole at 14 MHz `linear` reads 79.27 + j45.53 Ω where `pulse` reads 78.75 + j42.33. On thick wire in short segments `linear` is the one to use: its kernel is averaged round the wire's surface (FND-524), and a half-wave dipole of 6 mm wire is 0.5 to 0.1 % from an exact tube's conductance at 10 to 2 radii a segment, where `pulse` and `--solver mpie` have no limit in the mesh (FND-530). In 21 segments a dipole of 0.4 to 0.72 wavelengths is within 0.25 % of an exact tube, one a full wave long within 0.6 %: at a free end the current follows an open tube's (FND-529). The distances from nec2c on practice antennas given in this entry were measured before that change. Every other deck is refused with `error: the linear Hallén basis is not implemented for this deck's route (<route>) yet …` and `--hallen-basis pulse`, naming the route: `unsupported-topology`, or `one-segment-section` (a straight run of one segment under 3 µm, which is too short to be split; see "Straight runs one segment long" under `hallen`). A `GC` radius taper solves, as the wires of one radius each that it stands for. Over a finite ground it uses the same model as `pulse`, the scalar reflection coefficient (not nec2c's `GN 2`), with the same warnings about low height, and `--ground-solver sommerfeld` puts the surface wave into its solve (FND-526). On practice antennas over ground (level, sloped, a bent V, and one with the Sommerfeld correction) it is 0.55 to 1.13 Ω from nec2c's converged value at two meshes each, `pulse` 2.2 to 4.9 Ω. Two receiving practice antennas in free space, a straight λ/2 wire and an inverted V, read a current 0.6 to 1.8 % of its size from nec2c's converged value, `pulse` 2.8 to 10 %; several wires, loads, elliptic waves and a ground under a wave are covered by identity tests, not by a nec2c-referenced family. FND-505's short-tip caveat and FND-278's joined-gaps caveat are pulse-basis caveats and are not printed under `linear`; so is the warning about parallel wires, or a wire and its image in perfect ground, under 0.1 of a segment apart. The one about wires under 3 times the sum of their radii apart, where opposite currents crowd to the facing sides, is printed under both and by `--solver mpie` (FND-274). Applies to `--solver hallen` only: with any other solver it is a usage error (exit 2). `--solver sinusoidal` goes on solving on the pulse matrix. Not the same thing as `--solver pulse`, the Pocklington pulse solver, which has no Hallén basis (`current_basis=n/a`). The basis a run answered in is printed: `current_basis=` on the `diag:` line, `HALLEN_BASIS` in the text report, `hallen_basis` in JSON |
-| `--ground-solver` | `rcm` \| `sommerfeld` | `rcm` | Near-ground model for a `GN` finite ground. `rcm` uses the normal-incidence scalar reflection coefficient; `sommerfeld` adds the exact Sommerfeld–Norton surface wave (PH9-CHK-006), which is what matters below ~0.1 λ. In the default basis it is part of the solve: impedance, currents, input power and gain include it, for any wires clear of the ground (FND-526). A segment longer than five times its height is declined with a warning and keeps the `rcm` result. With `--hallen-basis pulse`, and with `--solver sinusoidal`, it only corrects the feedpoint impedance of one straight wire: see [below](#sommerfeld-surface-wave-ground) |
+| `--ground-solver` | `rcm` \| `sommerfeld` | `sommerfeld` in the `linear` basis, else `rcm` | How a real ground (`GN 0` or `GN 2`) is solved. `sommerfeld` has the ground's surface wave in the solve: impedance, currents, input power and gain include it, for any wires clear of the ground (FND-526). It is the default since the release after v0.27.1. `rcm` uses one reflection coefficient on the image and is what every release up to v0.27.1 did unasked; below about 0.1 λ it is far off. A wire with a segment longer than five times its height is solved as `rcm`, with a warning that names the segments it needs. With `--hosts` the workers solve the same way. With `--hallen-basis pulse` and `--solver sinusoidal`, naming `sommerfeld` only corrects the feedpoint impedance of one straight wire. The report's `GROUND_SOLVER` line says what was done: see [below](#sommerfeld-surface-wave-ground) |
 | `--pulse-rhs` | `raw` \| `nec2` | `nec2` | RHS scaling for pulse/continuity modes |
 | `--experimental-solver` | flag | off | Required to run `--solver pulse` or `continuity`, which are unvalidated (FND-080). Without it those modes are refused; with it every result carries a `CAVEAT` line (text) or `caveat` field (JSON) |
 | `--exec` | `cpu` \| `hybrid` \| `gpu` | `auto` (`cpu`; with `--hallen-basis pulse`, `gpu` for a supported deck past this host's calibrated crossover — `fnec calibrate`; see the Execution modes notes) | Execution backend preference. **The device solves `--hallen-basis pulse` only** (FND-504): `gpu` or `hybrid` without it solves on the CPU in the default basis `linear`, prints one line that says so and names the flag, and exits as any declined device run does; a radiation pattern may still run on the device under `gpu`. `cpu` solves the FR points of a sweep in parallel (rayon; `RAYON_NUM_THREADS` bounds it) with deterministic ordered output, and from 128 segments fills, forms the normal matrix and factorises each point across the same threads (FND-404): the digits are the one-thread route's, bit for bit. `hybrid` does that and runs a GPU lane beside the CPU pool, both taking points from one counter, for a deck the GPU solves when a hardware GPU is present (otherwise it says why and runs on the CPU only). `gpu` runs real wgpu kernels for the RP far-field and takes the **GPU-resident dense solve** on a free-space deck with no `LD`/`TL`/`NT` stamps and ≥ **16** segments; for such a point of ≥ 128 segments the host's Z-matrix is filled on the device too (a point the resident solve declines is filled in f64 on the CPU, FND-293; `fill_exec` in the `diag:` line says which), which warns, once, when the deck is below this host's calibrated crossover, where the device loses to the CPU (FND-185) — a sweep's crossover for a sweep, the single point's for one point, as the pick judges it (FND-402); nothing is said on an uncalibrated host, or from a calibration the pick would not use (another GPU, driver or CPU, or a sweep measured on another thread count). |
@@ -202,9 +202,9 @@ the last two ratios both in 0.7–1.3) or `diverging` (the last step over 1.3 ti
 before AND over the tolerance, so it depends on `--tol-ohm` and `--tol-pct`). Three meshes
 cannot show a series that turns round after the third: it can read `settling` and move on.
 Pass `--factors 1,3,9,27` where that matters. Two meshes give a step and
-`SETTLED undecided`. Under
-`--ground-solver sommerfeld` each `MESH` line ends `GSOLVER <value>` (the `diag:`
-line's), and a row whose meshes differ there — the correction applied on one and
+`SETTLED undecided`. Over a
+real ground each `MESH` line ends `GSOLVER <value>` (the `diag:`
+line's), and a row whose meshes differ there — the surface wave solved on one and
 declined on another — is `SETTLED not-comparable`, with no tail, class or
 extrapolation, and a warning: its steps measure the change of model, not of mesh
 (FND-481; such a row was judged as a series before). A Hallén mesh's `MESH` line
@@ -404,7 +404,7 @@ The current is expanded in one of two bases (FND-504), printed as `current_basis
 `diag:` line and `HALLEN_BASIS` in the report. **`linear`**, the default, is piecewise
 linear; it solves separate conductors, straight or bent, junctions, closed loops and radius
 steps, in free space, standing on perfect ground, or over perfect or finite ground,
-`--ground-solver sommerfeld` included, driven or receiving a plane wave, and refuses every
+its surface wave included, driven or receiving a plane wave, and refuses every
 other deck, naming its route. **`pulse`** (`--hallen-basis pulse`) has one constant per
 segment; it was the only basis up to v0.26.0, is what the graphics card solves, and is less
 accurate at the same mesh. Nearly every Hallén impedance changed with the default: a plain
@@ -721,7 +721,9 @@ N_POINTS <n>
 FREQ_MHZ Z_RE Z_IM Z_ABS Z_PHASE_DEG ZN_RE ZN_IM ZN_ABS
 ...
 
-HALLEN_BASIS <pulse|linear>   (Hallén and sinusoidal solves; immediately before FNEC_BUILD)
+HALLEN_BASIS <pulse|linear>   (Hallén and sinusoidal solves)
+
+GROUND_SOLVER <value>   (over a real ground; immediately before FNEC_BUILD)
 
 FNEC_BUILD <version> (<commit>)   (last in each point's report)
 ```
@@ -748,7 +750,8 @@ Formatting and ordering rules:
 - `LOADS` appears when one or more `LD` cards are present, with load definitions in deck/card order
 - `SWEEP_POINTS` is emitted once, after the last per-frequency report block, on every multi-frequency text run — one row per solved point, so a sweep can be read without parsing each block. It is pinned by `apps/nec-cli/tests/report_contract.rs`; this guide simply never mentioned it (FND-086).
 - `INPUT_IMPEDANCE` is NEC-2's INPUT IMPEDANCE DATA table (FND-309), emitted once after `SWEEP_POINTS` when the last voltage-source `EX` card (type 0 or 5) has I4's units digit 1 and the run solved two or more frequencies — nec2c prints no table for one, and the rule is on the solved points, so `--sweep-config` decides it as it decides the sweep. Each point's impedance (`Z_ABS`, and `Z_PHASE_DEG` in degrees) and the same impedance divided by `NORMALIZATION_OHMS` (`ZN_*`, in E notation; the phase is not normalized): that card's F3 when F3 > 0 (`NORMALIZED_TO F3`), otherwise the largest `|Z|` of the sweep (`NORMALIZED_TO MAX`). The source is nec2c's: the last `EX 5`, or else the last `EX 0` — found by the segment it resolves to, so an overridden card earlier in the deck does not shift it (FND-305) — not necessarily the card carrying the digit, and not necessarily `SWEEP_POINTS`'s row, which is always the first feedpoint (on a deck fed `EX 0 1 …` then `EX 0 2 …`, `SWEEP_POINTS` lists tag 1 and `INPUT_IMPEDANCE` tag 2). `SOURCE_SEGMENT` is the absolute segment number nec2c's header prints. A deck with several `FR` cards solves the last (see the superseded-FR warning), so fnec prints one table where nec2c prints one per `FR`. Omitted, with a warning naming the failed frequency, when a point fails. A units digit of 2–9, or units 1 with a negative F3, is refused: NEC-2 does not define them. `--output-format json` carries it as each record's `input_impedance` (FND-314, see `docs/json-output-schema.md`); `--output-format nec2d` refuses the deck; the GUI and `fnec_py` do not carry it
-- `HALLEN_BASIS` is the Hallén basis the point was solved in (FND-504): its own one-line section, after a blank line, immediately before `FNEC_BUILD`, which stays the last. Absent for `--solver mpie`, `pulse` and `continuity`, which have no Hallén basis. It is a section of its own rather than a header line so that no line of the `FORMAT_VERSION 1` layout moves
+- `HALLEN_BASIS` is the Hallén basis the point was solved in (FND-504): its own one-line section, after a blank line, before `GROUND_SOLVER` and `FNEC_BUILD`, which stays the last. Absent for `--solver mpie`, `pulse` and `continuity`, which have no Hallén basis. It is a section of its own rather than a header line so that no line of the `FORMAT_VERSION 1` layout moves
+- `GROUND_SOLVER` is how a real ground (`GN 0`, `GN 2`) was solved (FND-526), the `diag:` line's `gsolver`: `sommerfeld-applied` with its surface wave, `rcm` by one reflection coefficient, `sommerfeld-declined-resolution` as `rcm` because a segment is too long for its height, `mpie-exact`, or one of the pulse basis's `sommerfeld-…` values. Absent in free space and over a perfect ground. `sweep --resonance` prints it too
 - `RADIATION_PATTERN` appears only when at least one `RP` card is present in the deck
 - `RADIATION_PATTERN` gains (`GAIN_DB`, `GAIN_V_DB`, `GAIN_H_DB`) are **gain** in dBi, not directivity: the directivity scaled by the radiation efficiency η = P_radiated / P_input, so the power lost in lossy loads (`LD` or `--loads-config`), lossy networks and a lossy ground all count, over every ground (FND-200). In the default basis, in free space or over `GN 1` and without a network, η is 1 less the loads' loss over P_input; otherwise P_radiated is the pattern's integral, which a coarse mesh gets too high: by 0.15 dB on a wire of three wavelengths at 10 segments a wavelength, by 0.5 at 5 (FND-511). `AVERAGE_POWER_GAIN` is always from the integral, so that it tells a bad mesh
 - `NORMALIZED_PATTERN` appears when an `RP` card's `XNDA` field requests normalization (non-zero `N`, hundreds, digit, as nec2c splits XNDA; the `X` digit that every 4nec2 deck sets with `1000` picks only nec2c's column labels — fnec before 0.26 read it as normalize, FND-298); `GAIN_NORM_DB` is the total gain relative to the pattern peak (0 dB)
@@ -928,23 +931,33 @@ picks the GPU below 100 segments and a "no" is final for the host.
 ### Sommerfeld surface-wave ground
 
 ```bash
-fnec --ground-solver sommerfeld low-dipole-gn2.nec
+fnec low-dipole-gn2.nec                      # with the surface wave: the default
+fnec --ground-solver rcm low-dipole-gn2.nec  # as every release up to v0.27.1
 ```
 
-Adds the exact Sommerfeld–Norton surface wave to the default normal-incidence
-reflection-coefficient ground (PH9-CHK-006): below ~0.1 λ that model misses it, and with it
-the sign of what the ground does to the resistance.
+A real ground (`GN 0`, `GN 2`) answers a wire near it with a surface wave. One reflection
+coefficient on the image (`rcm`) misses it, and below ~0.1 λ with it the sign of what the
+ground does to the resistance (PH9-CHK-006).
 
-In the default basis the surface wave is **in the solve** (FND-526). The impedance, the
+In the default basis the surface wave is **in the solve** (FND-526), without any option. The impedance, the
 currents, the input power and the gain are those of the antenna over that ground, for any
-wires clear of it: bent, joined, loops, several feeds, loads, networks, current sources. An
-`info:` line says so.
+wires clear of it: bent, joined, loops, several feeds, loads, networks, current sources. The
+report says so in `GROUND_SOLVER sommerfeld-applied`, the `diag:` line in `gsolver=`.
+
+`GN 0` and `GN 2` are solved alike. In NEC-2 `GN 0` asks for the simpler ground: nec2c's own
+`GN 0` is an angle-dependent coefficient that fnec does not have, and a level wire 1 m up at
+29.9 MHz over average ground reads up to 19 % from it. fnec's result there is that of nec2c's
+`GN 2`. As 4nec2's kernel (`fnec nec2d-kernel`) the deck's digit decides: `GN 0` is solved as
+`rcm` and headed `REFLECTION COEFFICIENT APPROXIMATION`, `GN 2` with the surface wave.
+
+It costs time where segments are close to the ground: up to 3.5 times that of `rcm` (1251
+segments 5 cm up: 1.66 s for 0.48), and little from about a wavelength up.
 
 A horizontal λ/2 dipole in 21 segments over `GN 2` average ground (14.2 MHz,
 `GW 1 21 -5.278 0 h 5.278 0 h 0.001` fed at segment 11), against nec2c on nine times the
 mesh, measured 2026-12-27:
 
-| height | default (`rcm`) | `--ground-solver sommerfeld` | `--solver mpie` | nec2c, 9× mesh |
+| height | `--ground-solver rcm` | default | `--solver mpie` | nec2c, 9× mesh |
 |---|---|---|---|---|
 | 0.005 λ | 28.35 + j27.16 | 142.23 + j176.57 | 136.50 + j171.70 | 141.60 + j173.84 |
 | 0.01 λ | 28.87 + j29.84 | 119.33 + j120.01 | 116.37 + j118.66 | 119.41 + j120.14 |
@@ -953,13 +966,13 @@ mesh, measured 2026-12-27:
 | 0.1 λ | 48.80 + j63.81 | 60.05 + j59.18 | 59.27 + j57.10 | 60.13 + j59.06 |
 
 The gain follows. A 5 m wire 0.3 m up at 29.9 MHz has −5.30 dB at 40° from the zenith, nec2c
-−5.31; the default model says −1.27, as this option did before FND-526 (FND-561).
+−5.31; `rcm` says −1.27 (FND-561).
 
 A **receiving antenna** (`EX 1` to `3`) is solved the same way, its `CURRENTS` and its
 `RECEIVE_PATTERN` (FND-563). The largest error of the current, as a share of the largest
 current, on 5 m wires in 41 segments at 29.9 MHz against nec2c on nine times the mesh:
 
-| wire | default (`rcm`) | `--ground-solver sommerfeld` |
+| wire | `--ground-solver rcm` | default |
 |---|---|---|
 | level, 0.1 m up | 306 % | 0.1 % |
 | level, 0.3 m up | 118 % | 0.02 % |
@@ -979,10 +992,10 @@ Limits:
   10 and 6 % from it.
 - **A wire in one line longer than about a wavelength** and below 0.25 λ has no nec2c
   reference either (FND-367). Two 1.5 λ wires were 3 and 5 % from `--solver mpie`.
-- **Near fields** (`NE`, `NH`) have the ground's reflection, surface wave included, with and
-  without the option (FND-562); the option gives them the right currents. Without it the field of a level wire 0.5 m up at
+- **Near fields** (`NE`, `NH`) have the ground's reflection, surface wave included,
+  under `rcm` too (FND-562), but there from the wrong currents: the field of a level wire 0.5 m up at
   29.9 MHz is 50 % too large.
-The low-height warning of a run without the option names it wherever it takes the deck and
+The low-height warning of an `rcm` run names `sommerfeld` wherever it takes the deck and
 none of these limits is met.
 
 #### With `--hallen-basis pulse` or `--solver sinusoidal`
@@ -1075,13 +1088,18 @@ deck: a `FEEDPOINTS` block per frequency and the `SWEEP_POINTS` summary, with no
 or `CURRENTS` section (a 3-frequency, 21-segment dipole: 24 lines against 129, FND-403). Each
 point's block ends with `HALLEN_BASIS <basis>`, the basis the worker answered in; a worker
 answering in another basis than the task asked for fails that task (FND-504).
+A real ground is solved by the workers as by a local run, with its surface wave (FND-526). **A
+worker of v0.27.1 or earlier does not know that request and is removed from the run on every
+deck over `GN 0` or `GN 2`**: install the same version on it, or run with `--ground-solver rcm`.
+With `--hallen-basis pulse`, naming `sommerfeld` is refused before any host is dialled.
 The default basis is decided by the workers, not by the controller: a deck the
 linear basis solves (separate conductors, junctions, loops and radius steps, in free space,
 standing on perfect ground, or over perfect or finite ground) is solved there,
 and any other is refused by each worker as that task's error, after the hosts are dialled
-(a worker of v0.26.0 or earlier refuses the default basis on every deck in its own words, and the
-controller adds `; the worker is older than this fnec: install the same version on it, or use
---hallen-basis pulse to keep using it`). With
+(a worker of v0.26.0 or earlier refuses the default basis on every deck). A worker that shows
+itself another version, by such a refusal or by an answer on another mesh, in another basis or
+over another ground, is removed with one warning that says what to do, and its points go to the
+others; with none left each remaining point fails and the run exits 1 (FND-566). With
 `--exec gpu` and no basis named the controller says once that the workers solve on their CPUs. Field reference and deployment steps:
 `docs/worker-deployment.md`.
 
@@ -1189,7 +1207,7 @@ It is also refused with `--sweep-config`, `--loads-config` and `--hosts`.
 
 Under `--exec gpu`, under `--exec hybrid`'s GPU lane, and without `--exec` on a host whose calibration picks the device, a NEC-2D run with `--hallen-basis pulse` may be solved on the GPU (FND-357); in the default basis it is solved on the CPU. Its pattern always runs on the CPU, from the device's currents, because the report prints the field components (E_θ, E_φ) that the device's far-field kernel does not keep; an `info:` line says so, and the `diag:` line reads `solve_exec=gpu rp_exec=cpu`. The device solve is single precision, so a report with any point it solved carries the line `SOLVED ON THE GPU IN SINGLE PRECISION: THE LAST DIGITS PRINTED ARE NOT SIGNIFICANT` before `RUN TIME`. Measured against the CPU report on 2026-12-06 (RX 9070 XT): the feed impedance within 3e-5 relative at 2401 segments (1e-5 at 1201, 2e-6 or less on the PAR-011 fixtures), the currents within 1e-4 of the largest current, a field that is zero by symmetry printing about 5e-7 of the largest field where the CPU prints about 1e-9. `--exec cpu` gives the CPU's digits.
 
-With `--hallen-basis pulse` it is refused with `--ground-solver sommerfeld` over a finite ground (FND-286). That correction adds the surface wave to the feedpoint impedance only. NEC-2 derives the feed row's impedance from V and I, and the report's currents, power and pattern come from the uncorrected solve, so no block printed from that run would be consistent. For the corrected impedance use `--output-format text` or `json`. The default basis has the surface wave in the solve (FND-526), as `--solver mpie` has; both reports print, and their `ENVIRONMENT` block says `SOMMERFELD SOLUTION`, NEC-2's heading for that ground. Over free space or a perfect ground the flag requests nothing, and the report prints.
+With `--hallen-basis pulse` it is refused with `--ground-solver sommerfeld` over a finite ground (FND-286). That correction adds the surface wave to the feedpoint impedance only. NEC-2 derives the feed row's impedance from V and I, and the report's currents, power and pattern come from the uncorrected solve, so no block printed from that run would be consistent. For the corrected impedance use `--output-format text` or `json`. The default basis has the surface wave in the solve (FND-526), as `--solver mpie` has; both reports print, and their `ENVIRONMENT` block says `SOMMERFELD SOLUTION`, NEC-2's heading for that ground. Over free space or a perfect ground the flag requests nothing, and the report prints. NEC-2 solves `GN 2` as Sommerfeld's ground, so a `GN 2` deck is refused when the run solves it as `rcm` (`--ground-solver rcm`, or `--hallen-basis pulse`), and when its mesh is too coarse for the surface wave. Such a mesh over `GN 0` is printed under the heading `REFLECTION COEFFICIENT APPROXIMATION`.
 
 The `ENVIRONMENT` block prints the ground the solve uses. For a negative `GN` conductivity, which NEC-2 reads as the imaginary part of the permittivity, it prints the conductivity that value stands for and εr − j·|σ|, as nec2c does: 3.950E-03 and 13 − j5 for `GN 0 0 0 0 13 -5` at 14.2 MHz (FND-303).
 
@@ -1556,19 +1574,19 @@ Quick reference:
 | GH | Partial | A helix or spiral (nec2c's `helix`), read as NEC-2 / nec2c reads it; `--solver mpie` only, as `GA` |
 | GC | Full | The taper of the `GW` directly before it, whose radius is 0: `GC 0 0 RDEL RAD1 RAD2`, each segment `RDEL` times the one before, radii geometric from `RAD1` to `RAD2`, as nec2c's `wire` builds it. Both solvers take each segment's radius; the Hallén solve takes the taper as one wire a segment, each step a joint, and warns that no trusted reference value exists for radius steps (FND-504). A segment tapered under 2 radii (or 3 µm) is refused |
 | GN type −1 | Full | Explicit free space (same as omitting `GN`) |
-| GN type 0 | Partial | Finite ground via a normal-incidence scalar reflection coefficient on the image; accurate for heights ≥ ~0.2 λ. Below 0.1 λ it misses the surface wave and warns — use `--ground-solver sommerfeld` (FND-526) or `--solver mpie` |
+| GN type 0 | Partial | Finite ground, solved as `GN 2`: with the surface wave (FND-526), so not NEC-2's reflection-coefficient result. `--ground-solver rcm` and `--hallen-basis pulse` take one normal-incidence reflection coefficient on the image, accurate for heights ≥ ~0.2 λ, and warn below 0.1 λ |
 | GN type 1 | Full | Perfect-conductor (PEC) image method; ground-mounted wires (monopoles) solved by explicit images on `--solver hallen` (FND-082) — with voltage or current sources, loads, `TL`/`NT` networks and plane waves |
-| GN type 2 | Partial | Aliases the GN 0 path by default; the true Sommerfeld surface wave comes from `--ground-solver sommerfeld` (in the solve, any wires clear of the ground, FND-526) or `--solver mpie` |
+| GN type 2 | Partial | Finite ground with its Sommerfeld surface wave in the solve, any wires clear of the ground (FND-526); `--solver mpie` is a second, independent way to it |
 | GN fields | — | Read by position, `GN I1 I2 I3 I4 F1 F2 F3 F4 F5 F6` (FND-283). A radial-wire screen (`I2` ≠ 0) over `GN 0` or `GN 2` is refused — nec2c's currents change with it and fnec does not model one; over `GN 1`/`GN -1` it is ignored with a warning, as nec2c ignores it. A finite `GN 0` or `GN 2` with F1 = F2 = 0 names no medium, and takes average ground (ε_r 13, σ 0.005 S/m) with a warning, where nec2c computes NAN; `--output-format nec2d` prints the same medium the solve uses (FND-338). `I3`/`I4` (never read by NEC-2) and a second medium in `F3`–`F6` (read only by `RP` modes 2/3/5/6) are ignored with a warning |
 | EX type 0 | Full | Applied-field voltage-gap source, on every solver path. I4's units digit 1 prints the input impedance over a sweep, normalized to F3 (`INPUT_IMPEDANCE`, FND-309); 2–9 are refused |
-| EX type 1 | Partial | Incident plane wave, linear polarization — solves on `--solver hallen` (receiving antenna → induced currents, no feedpoint), in both Hallén bases (the default, `linear`: junctions, loops and radius steps included, which rest on identity tests under a wave), including degree-2 junctioned geometry, and degree-3+ junctions and closed loops on the section graph (FND-162 stage 5; loads included, FND-197); in free space and over perfect or finite ground, with the ground-reflected wave (FND-170; `--ground-solver sommerfeld` does not apply to a receive solve, and says so), including wires touching perfect ground — from below the ground plane refused. `--solver pulse` fails fast |
+| EX type 1 | Partial | Incident plane wave, linear polarization — solves on `--solver hallen` (receiving antenna → induced currents, no feedpoint), in both Hallén bases (the default, `linear`: junctions, loops and radius steps included, which rest on identity tests under a wave), including degree-2 junctioned geometry, and degree-3+ junctions and closed loops on the section graph (FND-162 stage 5; loads included, FND-197); in free space and over perfect or finite ground, with the ground-reflected wave (FND-170; in the default basis the surface wave is in the solve too, FND-563), including wires touching perfect ground — from below the ground plane refused. `--solver pulse` fails fast |
 | EX type 2 | Partial | Incident plane wave, right-hand elliptic; solves on `--solver hallen` via the complex polarization vector |
 | EX type 3 | Partial | Incident plane wave, left-hand elliptic (type 2 with opposite handedness). The legacy `--ex3-i4-mode` flag is an obsolete no-op |
 | EX type 4 | Partial | Current source — solves on `--solver hallen`, forcing the specified current and reporting `Z = V/i0`; degree-2 junctions included, and degree-3+ junctions and loops on the section graph (the unit-gap solve scaled to `i0`, FND-162 stage 5) |
 | EX type 5 | Partial | Voltage source (current-slope discontinuity) — solves as a voltage source, same result as type 0, with a warning that says so (once per deck, FND-339). NEC's current-slope source is not modelled, and nec2c's own EX 5 differs from its EX 0 by an amount that depends on the mesh: R +7.7 % at 21 segments, +19 % at 401 (half-wave dipole), so no fixed bound is quoted |
 | FR | Full | `FR I1 I2 I3 I4 F1 F2`, read by position: the frequency is `F1`, the fifth field (`FR 0 1 0 0 14.2 0`); every step solved. fnec's old 4-field shorthand `FR 0 1 14.2 0` is refused with that rewrite (FND-287) |
 | RP | Partial | `RP 0 NTH NPH XNDA θ0 φ0 Δθ Δφ`, read by position (FND-284): the far-field pattern. `XNDA` digits as nec2c splits them (FND-298): `N` (hundreds) adds `NORMALIZED_PATTERN`, `D` (tens) reports directive gain, `A` (units) adds `AVERAGE_POWER_GAIN`, `X` (thousands) picks column labels only. Modes 1–6 (fields near the ground, cliffs, radial screens) are refused (FND-285), and so is a real XNDA, fnec's retired 7-field form `RP 0 37 73 0.0 0.0 5.0 5.0` — write `RP 0 37 73 0 0.0 0.0 5.0 5.0` |
-| NE / NH | Partial | Near electric / magnetic field, rectangular (`I1=0`) and spherical (`I1=1`) grids; emits `NEAR_FIELD` / `NEAR_H_FIELD`. Good to a few percent close to the wires too (FND-558). Over PEC ground the images are included; over a finite ground the reflected field is not, and a warning says so (FND-201) |
+| NE / NH | Partial | Near electric / magnetic field, rectangular (`I1=0`) and spherical (`I1=1`) grids; emits `NEAR_FIELD` / `NEAR_H_FIELD`. Good to a few percent close to the wires too (FND-558). Over PEC ground the images are included, and over a finite ground the reflected field (FND-562) |
 | LD type 0–5 | Full | Lumped series and parallel RLC (types 0, 1), series and parallel RLC per metre of segment (2, 3, FND-280), a lumped impedance (4) and wire conductivity (5). Tag 0 makes the segment fields absolute segment numbers, as NEC-2 reads them (FND-282); a negative type is refused (FND-292). Arbitrary rational `Z(s)` loads come from `--loads-config` |
 | TL | Partial | NEC-2 layout `TL I1 I2 I3 I4 F1 F2 F3 F4 F5 F6 [F7] [F8]`, solved as a two-port network across the port gaps (see below). fnec's retired `… NSEG TYPE Z0 LEN [VF]` layout is refused with the NEC-2 rewrite in the error |
 | PT | Partial | Print control as NEC-2 reads it (FND-299): `I1 ≤ −1` suppresses current output; `I3 = 0` prints all whatever `I1`/`I2`; a range prints segments `I3..I4` of tag `I2`, or absolute segments `I3..I4` when `I2` is 0 (FND-282); `I1 = 1..3` print the same rows with a warning. Last `PT` wins |

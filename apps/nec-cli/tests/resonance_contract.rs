@@ -244,9 +244,9 @@ fn search_ex(prefix: &str, extra: &str, ex: &str, fr: &str) -> std::process::Out
         .expect("runs fnec")
 }
 
-/// The dipole raised to stand low over the ground of [`LOW_GROUND_FR`]: solved, with the
-/// low-ground caveat.
-const LOW_OVER_GROUND: &str = "GM 0 0 0 0 0 0 0 6.05\n";
+/// The dipole laid level 3 cm over the ground of [`LOW_GROUND_FR`], its segments too long
+/// for that height: solved without the surface wave, with the caveat that says so.
+const LOW_OVER_GROUND: &str = "GM 0 0 0 90 0 0 0 0.03\n";
 const LOW_GROUND_FR: &str = "GN 2 0 0 0 13 .005\nFR 0 1 0 0 14.2 0";
 
 /// The route called none of `pre_solve_error`'s refusals: an unsupported load
@@ -308,7 +308,7 @@ fn a_resonance_search_names_only_remedies_it_can_take() {
     let low_err = String::from_utf8_lossy(&low.stderr);
     assert!(low.status.success(), "the search must run: {low_err}");
     assert_eq!(
-        low_err.matches("above finite ground").count(),
+        low_err.matches("without its surface wave").count(),
         1,
         "{low_err}"
     );
@@ -535,4 +535,49 @@ fn a_resonance_search_refuses_a_template_of_several_feedpoints() {
         assert!(stderr.contains(needle), "{name}: {stderr}");
         assert!(!stderr.contains("tunes one feedpoint"), "{name}: {stderr}");
     }
+}
+
+/// The search solves with the surface wave as every other run does (FND-526), and its result
+/// names the ground. Where a trial's segments are too long for the wire's height the solve
+/// leaves the wave out, and says so of the result; a search that ends at that jump says why.
+#[test]
+fn a_resonance_search_over_real_ground_has_the_surface_wave() {
+    let search = |lo: f64, hi: f64, target: f64, up: f64| {
+        let toml = temp_nec_toml(
+            "ground",
+            &format!(
+                "[search]\nvar = \"L\"\nlo = {lo}\nhi = {hi}\ntarget_reactance_ohm = {target}\n\
+                 tolerance_ohm = 0.5\nmax_iter = 30\n\n[deck]\ntemplate = \"\"\"\n\
+                 GW 1 21 -$L 0 {up} $L 0 {up} .001\nGE 0\nGN 2 0 0 0 13 0.005\n\
+                 EX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n\"\"\"\n"
+            ),
+        );
+        let out = Command::new(env!("CARGO_BIN_EXE_fnec"))
+            .args(["sweep", "--resonance"])
+            .arg(&toml)
+            .output()
+            .expect("run fnec");
+        (
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let ground = |out: &str| field_value("GROUND_SOLVER", out).map(str::to_owned);
+    // 75.5 Ω at 5.038 m; the reflection coefficient's resonance is another antenna's.
+    let (out, err) = search(4.5, 6.0, 0.0, 0.6);
+    assert_eq!(ground(&out).as_deref(), Some("sommerfeld-applied"));
+    let r: f64 = field_value("Z_RE", &out).expect("R").parse().expect("R");
+    assert!((r - 75.5).abs() < 0.5, "{out}");
+    assert!(!err.contains("warning"), "{err}");
+    // Too coarse at every length.
+    let (out, err) = search(4.5, 6.0, 0.0, 0.05);
+    let declined = Some("sommerfeld-declined-resolution");
+    assert_eq!(ground(&out).as_deref(), declined);
+    assert_eq!(err.matches("without its surface wave").count(), 1, "{err}");
+    assert!(err.contains("`fnec --solver mpie`"), "{err}");
+    assert!(!err.contains("re-run with"), "{err}");
+    // Solved below 5.25 m and declined above: no length has the reactance asked for.
+    let (out, err) = search(5.2, 5.3, 60.0, 0.1);
+    assert_eq!(field_value("CONVERGED", &out), Some("false"), "{out}{err}");
+    assert!(err.contains("over two ground models"), "{out}{err}");
 }

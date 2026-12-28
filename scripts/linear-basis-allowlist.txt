@@ -17,12 +17,15 @@ crates/nec_solver/src/farfield.rs  # no-solve: a pattern read from given current
 crates/nec_solver/src/hallen_basis.rs  # no-solve: the type; its tests compare labels
 crates/nec_solver/src/linear.rs  # no-solve: the linear solve itself; its tests see a mismatched matrix refused
 crates/nec_solver/src/matrix.rs  # no-solve: tags a matrix with its basis
+crates/nec_solver/src/surface_wave.rs  # no-solve: the default ground goes with the basis; its own tests are in surface_wave_tests.rs
 crates/nec_solver/src/section_graph.rs  # no-solve: its test sees a linear-tagged matrix refused
 crates/nec_solver/src/validate.rs  # no-solve: its tests read the caveats of a deck and solve nothing
+bindings/fnec_py/src/lib.rs  # no-solve: passes the basis through; its tests ask for the pulse basis
 crates/nec_worker/src/pool.rs  # no-solve: compares the basis a worker's reply names
 crates/nec_worker/src/protocol.rs  # no-solve: the wire strings; its tests round-trip messages
 
 # Unit tests that solve in the linear basis.
+crates/nec_solver/src/surface_wave_tests.rs  # decks level, sloping: a 5 m wire (half a wavelength) 5 cm to 0.5 m over average soil at 29.9 MHz, level or rising to 0.4 m
 crates/nec_solver/src/hallen_linear.rs  # guarded: one routed solve, guarded; the_linear_solve_refuses_an_excitation_in_the_homogeneous_span solves one free wire with one gap from bare segments
 crates/nec_solver/src/hallen_linear_array_tests.rs  # guarded: solve() asks first
 crates/nec_solver/src/hallen_linear_contact_tests.rs  # guarded: solve() asks first; the one antenna is DC-L
@@ -32,6 +35,7 @@ crates/nec_solver/src/hallen_linear_graph.rs  # no-solve: the section graph's ro
 crates/nec_solver/src/hallen_linear_graph_tests.rs  # guarded: every deck is parsed by a helper that asks first; no T and no wire of three radius runs, DJ-t is assembled and not solved
 crates/nec_solver/src/hallen_linear_path_tests.rs  # guarded: solve() asks first
 crates/nec_solver/src/hallen_session.rs  # guarded: routed() and try_solve() ask first; each_route_is_refused_by_its_own_slug and every_reserved_gate_row_is_refused_by_its_class classify reserved antennas and solve none
+crates/nec_worker/src/worker.rs  # decks let deck = format!: a level 5 m wire at 29.9 MHz with one gap, 0.5 m and 0.1 m over soil and in free space
 crates/nec_worker/src/solve.rs  # decks DIPOLE, let pair, let single, fn square: a half-wave wire in free space with one gap, two equal wires 2 m (0.095 wavelengths) apart, and the wire beside a stub with a 2.5 um piece between two bends, refused by route, and a closed 5 m square at 14 MHz and 10 Hz, in free space and 6 m over a perfect ground
 
 # Integration tests.

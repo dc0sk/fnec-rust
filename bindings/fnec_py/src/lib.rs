@@ -24,6 +24,7 @@
 //! can be filtered or escalated with the standard `warnings` module.
 
 use nec_parser::parse;
+use nec_solver::surface_wave::GroundSolver;
 use nec_solver::validate;
 use nec_solver::{assemble_z_matrix_with_ground, build_excitation, ground_model_from_deck};
 use num_complex::Complex64;
@@ -51,21 +52,34 @@ const PY_MPIE_REMEDY: &str = "pass solver=\"mpie\"";
 fn py_solver_context(
     kind: nec_solver::validate::SolverKind,
     basis: nec_solver::HallenBasis,
+    ground_solver: GroundSolver,
 ) -> nec_solver::validate::SolverContext<'static> {
     nec_solver::validate::SolverContext {
         kind,
         // The bindings have a solver argument now, so the remedy names it rather
         // than pointing a Python caller at a different program (FND-055).
         mpie_remedy: PY_MPIE_REMEDY,
-        // The bindings have no Sommerfeld option, so their caveats name none (FND-217).
-        sommerfeld_remedy: None,
+        // Named only where it would apply, so never to a call that asked for it (FND-217);
+        // and refused in the pulse basis.
+        sommerfeld_remedy: (basis == nec_solver::HallenBasis::Linear)
+            .then_some("pass ground_solver=\"sommerfeld\""),
         linear_remedy: Some("pass hallen_basis=\"linear\""),
         // The bindings' loads are the deck's own; the negative-resistance sites
         // describe them with `with_loads` (FND-209).
         loads: nec_solver::validate::RunLoads::NONE,
         // The basis the solve is asked for; the MPIE reads none.
         hallen_basis: basis,
+        ground_solver,
     }
+}
+
+/// Who says what is to be said of the deck itself ([`validate::diagnose`]).
+#[derive(Clone, Copy, PartialEq)]
+enum DeckCaveats {
+    /// The solve.
+    Here,
+    /// The sweep it is a point of, once ([`sweep_caveats`]).
+    SaidByTheSweep,
 }
 
 /// A deck solved for its currents at one frequency.
@@ -84,6 +98,8 @@ struct SolvedStructure {
     /// The Hallén basis the solve answered in, confirmed against the one asked
     /// for (FND-504); `None` for the MPIE, which has none.
     hallen_basis: Option<nec_solver::ConfirmedBasis>,
+    /// How a real ground was solved ([`nec_solver::surface_wave::GroundSolved::label`]).
+    ground_solver: Option<&'static str>,
 }
 
 /// Validate and solve a deck at one frequency, for every drive the shared routed
@@ -102,6 +118,8 @@ fn solve_structure(
     freq_hz: f64,
     solver: nec_solver::validate::SolverKind,
     basis: nec_solver::HallenBasis,
+    ground_solver: GroundSolver,
+    deck_caveats: DeckCaveats,
 ) -> Result<SolvedStructure, String> {
     let segs =
         nec_solver::geometry_for(deck, solver).map_err(|e| e.with_mpie_remedy(PY_MPIE_REMEDY))?;
@@ -114,11 +132,14 @@ fn solve_structure(
     // the excitation is built, so a deck with two faults names the same one on
     // every frontend (FND-180).
     let mut warnings = Vec::new();
-    let ctx = py_solver_context(solver, basis);
+    let ctx = py_solver_context(solver, basis, ground_solver);
     for d in validate::diagnose(deck, &segs, &ground, freq_hz, ctx) {
         match d.level {
             nec_model::DiagnosticLevel::Error => return Err(d.message),
-            nec_model::DiagnosticLevel::Warning => warnings.push(d.message),
+            nec_model::DiagnosticLevel::Warning if deck_caveats == DeckCaveats::Here => {
+                warnings.push(d.message)
+            }
+            nec_model::DiagnosticLevel::Warning => {}
         }
     }
     let v_vec = build_excitation(deck, &segs).map_err(|e| e.to_string())?;
@@ -152,17 +173,24 @@ fn solve_structure(
     // one decision shared by every frontend (FND-121). This branch used to end in
     // a plain `solve_hallen` with no paths arm, so a bent or split geometry was
     // answered on the wrong basis, silently, exactly as in the worker and the GUI.
-    let (wire, source, port_voltage, hallen_basis) = if mpie {
+    let (wire, source, port_voltage, hallen_basis, solved_ground) = if mpie {
         // Its refusals travel inside `solve_mpie_session` (#414), so this branch
         // cannot hand it a deck it would answer with a card silently ignored.
         let currents = nec_solver::solve_mpie_session(deck, &segs, &ground, freq_hz, &[])
             .map_err(|e| e.to_string())?;
-        (currents.clone(), currents, None, None)
+        (currents.clone(), currents, None, None, None)
     } else {
         let loads = nec_solver::build_deck_stamps(deck, &segs, freq_hz).diagonal;
-        let routed =
-            nec_solver::solve_hallen_routed(deck, &segs, &mut z_mat, freq_hz, &loads, basis)
-                .map_err(|e| e.to_string())?;
+        let (routed, solved_ground) = nec_solver::solve_hallen_over_ground(
+            deck,
+            &segs,
+            &mut z_mat,
+            freq_hz,
+            &loads,
+            basis,
+            ground_solver,
+        )
+        .map_err(|e| e.to_string())?;
         // The output-layer check (FND-504): nothing is returned from a solve that
         // answered in another basis than the one asked for.
         let confirmed =
@@ -184,6 +212,7 @@ fn solve_structure(
             source,
             routed.port_voltage,
             Some(confirmed),
+            solved_ground.label(),
         )
     };
     Ok(SolvedStructure {
@@ -194,6 +223,7 @@ fn solve_structure(
         port_voltage,
         warnings,
         hallen_basis,
+        ground_solver: solved_ground,
     })
 }
 
@@ -217,6 +247,8 @@ struct ImpedanceRecord {
     /// The Hallén basis the solve answered in (FND-504); the dict's
     /// `hallen_basis`, absent for the MPIE.
     hallen_basis: Option<nec_solver::ConfirmedBasis>,
+    /// How a real ground was solved ([`nec_solver::surface_wave::GroundSolved::label`]).
+    ground_solver: Option<&'static str>,
 }
 
 impl ImpedanceRecord {
@@ -261,6 +293,9 @@ impl ImpedanceRecord {
         if let Some(b) = self.hallen_basis {
             d.set_item("hallen_basis", b.label())?;
         }
+        if let Some(g) = self.ground_solver {
+            d.set_item("ground_solver", g)?;
+        }
         Ok(d)
     }
 }
@@ -282,6 +317,8 @@ fn solve_at_freq(
     freq_hz: f64,
     solver: nec_solver::validate::SolverKind,
     basis: nec_solver::HallenBasis,
+    ground_solver: GroundSolver,
+    deck_caveats: DeckCaveats,
 ) -> Result<(ImpedanceRecord, Vec<String>), String> {
     let SolvedStructure {
         segs,
@@ -290,15 +327,13 @@ fn solve_at_freq(
         port_voltage,
         mut warnings,
         hallen_basis,
+        ground_solver: solved_ground,
         ..
-    } = solve_structure(deck, freq_hz, solver, basis)?;
+    } = solve_structure(deck, freq_hz, solver, basis, ground_solver, deck_caveats)?;
     let loads = || {
-        py_solver_context(solver, basis).with_loads(nec_solver::validate::RunLoads::of_run(
-            deck,
-            &segs,
-            &[],
-            &[freq_hz],
-        ))
+        py_solver_context(solver, basis, ground_solver).with_loads(
+            nec_solver::validate::RunLoads::of_run(deck, &segs, &[], &[freq_hz]),
+        )
     };
 
     // One row per driven segment, as the CLI's FEEDPOINTS (FND-305): two `EX`
@@ -358,6 +393,7 @@ fn solve_at_freq(
             feeds,
             net_power_w,
             hallen_basis,
+            ground_solver: solved_ground,
         },
         warnings,
     ))
@@ -401,6 +437,27 @@ fn solver_from_name(name: &str) -> PyResult<nec_solver::validate::SolverKind> {
     }
 }
 
+/// The caveats on `deck` over all of a sweep's frequencies. No refusal: each point's solve
+/// makes its own.
+fn sweep_caveats(
+    deck: &nec_model::deck::NecDeck,
+    freqs_hz: &[f64],
+    ctx: nec_solver::validate::SolverContext<'_>,
+) -> Vec<String> {
+    let Ok(segs) = nec_solver::geometry_for(deck, ctx.kind) else {
+        return Vec::new();
+    };
+    let run = validate::RunFrequencies::Given {
+        hz: freqs_hz,
+        source: "the sweep",
+    };
+    validate::diagnose_at(deck, &segs, &ground_model_from_deck(deck), run, ctx)
+        .into_iter()
+        .filter(|d| d.level == nec_model::DiagnosticLevel::Warning)
+        .map(|d| d.message)
+        .collect()
+}
+
 /// The Hallén basis a call asks for (FND-504): the `hallen_basis=` keyword,
 /// `pulse` or `linear`, or [`nec_solver::DEFAULT_HALLEN_BASIS`] when it is not
 /// given. It applies to `solver="hallen"` alone: the MPIE has no Hallén basis.
@@ -425,6 +482,34 @@ fn hallen_basis_from_args(
     Ok(basis)
 }
 
+/// The ground a call asks for: the `ground_solver=` keyword, `rcm` or `sommerfeld`, or its
+/// basis's default ([`GroundSolver::or_default`]) when it is not given. Refused where it
+/// would be ignored: the MPIE has the surface wave in every solve, and the pulse basis has
+/// it in none.
+fn ground_solver_from_args(
+    solver: nec_solver::validate::SolverKind,
+    basis: nec_solver::HallenBasis,
+    ground_solver: Option<&str>,
+) -> PyResult<GroundSolver> {
+    let refuse = |m: String| Err(pyo3::exceptions::PyValueError::new_err(m));
+    let Some(s) = ground_solver else {
+        return Ok(GroundSolver::or_default(None, basis));
+    };
+    let Some(asked) = GroundSolver::from_flag(s) else {
+        return refuse(format!(
+            "unknown ground_solver '{s}' (expected: {})",
+            GroundSolver::FLAG_ALTERNATION
+        ));
+    };
+    if solver != nec_solver::validate::SolverKind::Hallen {
+        return refuse("ground_solver applies to solver='hallen' only".to_string());
+    }
+    if asked == GroundSolver::Sommerfeld && basis == nec_solver::HallenBasis::Pulse {
+        return refuse("ground_solver='sommerfeld' needs hallen_basis='linear'".to_string());
+    }
+    Ok(asked)
+}
+
 /// The frequency a single-point entry point solves at: the deck's first.
 fn first_frequency_hz(deck: &nec_model::deck::NecDeck) -> PyResult<f64> {
     let freqs = frequencies_from_deck(deck);
@@ -447,20 +532,29 @@ fn first_frequency_hz(deck: &nec_model::deck::NecDeck) -> PyResult<f64> {
 ///
 /// Raises ``RuntimeError`` on parse or solver errors.
 #[pyfunction]
-#[pyo3(signature = (deck, solver = "hallen", hallen_basis = None))]
+#[pyo3(signature = (deck, solver = "hallen", hallen_basis = None, ground_solver = None))]
 fn solve_deck_str(
     py: Python<'_>,
     deck: &str,
     solver: &str,
     hallen_basis: Option<&str>,
+    ground_solver: Option<&str>,
 ) -> PyResult<PyObject> {
     let solver = solver_from_name(solver)?;
     let basis = hallen_basis_from_args(solver, hallen_basis)?;
+    let ground_solver = ground_solver_from_args(solver, basis, ground_solver)?;
     let result = parse(deck)
         .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(format!("parse error: {e}")))?;
     let freq_hz = first_frequency_hz(&result.deck)?;
-    let (rec, mut warnings) = solve_at_freq(&result.deck, freq_hz, solver, basis)
-        .map_err(pyo3::exceptions::PyRuntimeError::new_err)?;
+    let (rec, mut warnings) = solve_at_freq(
+        &result.deck,
+        freq_hz,
+        solver,
+        basis,
+        ground_solver,
+        DeckCaveats::Here,
+    )
+    .map_err(pyo3::exceptions::PyRuntimeError::new_err)?;
     let mut seen = Vec::new();
     let parse_warnings: Vec<String> = result.warnings.iter().map(ToString::to_string).collect();
     emit_warnings(py, &parse_warnings, &mut seen)?;
@@ -479,15 +573,17 @@ fn solve_deck_str(
 ///
 /// Raises ``RuntimeError`` on parse or solver errors.
 #[pyfunction]
-#[pyo3(signature = (deck, solver = "hallen", hallen_basis = None))]
+#[pyo3(signature = (deck, solver = "hallen", hallen_basis = None, ground_solver = None))]
 fn sweep_deck_str(
     py: Python<'_>,
     deck: &str,
     solver: &str,
     hallen_basis: Option<&str>,
+    ground_solver: Option<&str>,
 ) -> PyResult<PyObject> {
     let solver = solver_from_name(solver)?;
     let basis = hallen_basis_from_args(solver, hallen_basis)?;
+    let ground_solver = ground_solver_from_args(solver, basis, ground_solver)?;
     let result = parse(deck)
         .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(format!("parse error: {e}")))?;
     let freqs = frequencies_from_deck(&result.deck);
@@ -508,9 +604,19 @@ fn sweep_deck_str(
 
     let mut records = Vec::with_capacity(freqs.len());
     let mut z_res: Vec<f64> = Vec::with_capacity(freqs.len());
+    // What is said of the deck is said once, of the whole sweep, as the GUI does: the
+    // sentences quote a frequency, so one a point were as many warnings.
+    let mut deck_caveats = Some(sweep_caveats(
+        &result.deck,
+        &freqs,
+        py_solver_context(solver, basis, ground_solver),
+    ));
     for freq_hz in freqs {
-        let (rec, mut warnings) = solve_at_freq(&result.deck, freq_hz, solver, basis)
-            .map_err(pyo3::exceptions::PyRuntimeError::new_err)?;
+        let said = DeckCaveats::SaidByTheSweep;
+        let (rec, mut warnings) =
+            solve_at_freq(&result.deck, freq_hz, solver, basis, ground_solver, said)
+                .map_err(pyo3::exceptions::PyRuntimeError::new_err)?;
+        warnings.extend(deck_caveats.take().unwrap_or_default());
         // The lowest feedpoint resistance of the point, as the CLI's swept caveat
         // reads it (`min_feed_re`).
         z_res.push(rec.min_z_re());
@@ -535,12 +641,14 @@ fn sweep_deck_str(
         &z_res,
         &result.deck,
         &segs,
-        py_solver_context(solver, basis).with_loads(nec_solver::validate::RunLoads::of_run(
-            &result.deck,
-            &segs,
-            &[],
-            &nec_solver::frequencies_hz(&result.deck),
-        )),
+        py_solver_context(solver, basis, ground_solver).with_loads(
+            nec_solver::validate::RunLoads::of_run(
+                &result.deck,
+                &segs,
+                &[],
+                &nec_solver::frequencies_hz(&result.deck),
+            ),
+        ),
     ) {
         emit_warnings(py, &[w], &mut seen)?;
     }
@@ -564,20 +672,29 @@ fn sweep_deck_str(
 ///
 /// Raises ``RuntimeError`` on parse or solver errors.
 #[pyfunction]
-#[pyo3(signature = (deck, solver = "hallen", hallen_basis = None))]
+#[pyo3(signature = (deck, solver = "hallen", hallen_basis = None, ground_solver = None))]
 fn solve_currents_deck_str(
     py: Python<'_>,
     deck: &str,
     solver: &str,
     hallen_basis: Option<&str>,
+    ground_solver: Option<&str>,
 ) -> PyResult<PyObject> {
     let solver = solver_from_name(solver)?;
     let basis = hallen_basis_from_args(solver, hallen_basis)?;
+    let ground_solver = ground_solver_from_args(solver, basis, ground_solver)?;
     let result = parse(deck)
         .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(format!("parse error: {e}")))?;
     let freq_hz = first_frequency_hz(&result.deck)?;
-    let mut solved = solve_structure(&result.deck, freq_hz, solver, basis)
-        .map_err(pyo3::exceptions::PyRuntimeError::new_err)?;
+    let mut solved = solve_structure(
+        &result.deck,
+        freq_hz,
+        solver,
+        basis,
+        ground_solver,
+        DeckCaveats::Here,
+    )
+    .map_err(pyo3::exceptions::PyRuntimeError::new_err)?;
     let mut seen = Vec::new();
     let parse_warnings: Vec<String> = result.warnings.iter().map(ToString::to_string).collect();
     emit_warnings(py, &parse_warnings, &mut seen)?;
@@ -606,6 +723,9 @@ fn solve_currents_deck_str(
     d.set_item("currents", rows)?;
     if let Some(b) = solved.hallen_basis {
         d.set_item("hallen_basis", b.label())?;
+    }
+    if let Some(g) = solved.ground_solver {
+        d.set_item("ground_solver", g)?;
     }
     Ok(d.into())
 }
@@ -643,6 +763,8 @@ mod tests {
             14.2e6,
             nec_solver::validate::SolverKind::Hallen,
             nec_solver::HallenBasis::Pulse,
+            GroundSolver::Rcm,
+            DeckCaveats::Here,
         )
         .expect_err("a deck nothing drives must be refused");
         assert!(err.contains("no EX card"), "{err}");
@@ -665,6 +787,8 @@ mod tests {
             14.2e6,
             nec_solver::validate::SolverKind::Hallen,
             nec_solver::HallenBasis::Pulse,
+            GroundSolver::Rcm,
+            DeckCaveats::Here,
         )
         .expect_err("two current sources must be refused");
         assert!(err.contains("2 current sources"), "{err}");
@@ -678,12 +802,26 @@ mod tests {
         let deck_src = "CE\nGW 1 21 0 0 -2.5 0 0 2.5 0.001\nGW 2 21 1 0 -2.5 1 0 2.5 0.001\nGE 0\nEX 0 1 11 0 1 0\nEX 0 1 11 0 0.5 0\nTL 1 11 2 11 50 0 0 0 0 0\nFR 0 1 0 0 29.9 0\nEN\n";
         let parsed = parse(deck_src).expect("deck parses");
         let kind = nec_solver::validate::SolverKind::Hallen;
-        let err = solve_at_freq(&parsed.deck, 29.9e6, kind, nec_solver::HallenBasis::Pulse)
-            .expect_err("must be refused");
+        let err = solve_at_freq(
+            &parsed.deck,
+            29.9e6,
+            kind,
+            nec_solver::HallenBasis::Pulse,
+            GroundSolver::Rcm,
+            DeckCaveats::Here,
+        )
+        .expect_err("must be refused");
         assert!(err.contains("TL/NT: a port on tag 1 segment 11"), "{err}");
         let one = parse(&deck_src.replace("EX 0 1 11 0 1 0\n", "")).expect("parses");
-        solve_at_freq(&one.deck, 29.9e6, kind, nec_solver::HallenBasis::Pulse)
-            .expect("one card solves");
+        solve_at_freq(
+            &one.deck,
+            29.9e6,
+            kind,
+            nec_solver::HallenBasis::Pulse,
+            GroundSolver::Rcm,
+            DeckCaveats::Here,
+        )
+        .expect("one card solves");
     }
 
     /// FND-305 on the bindings: two `EX 0` cards on one segment are one feed
@@ -696,11 +834,24 @@ mod tests {
         let kind = nec_solver::validate::SolverKind::Hallen;
         let two = parse(&deck("EX 0 1 11 0 1 0\nEX 0 1 11 0 0.5 0\n")).expect("parses");
         let half = parse(&deck("EX 0 1 11 0 0.5 0\n")).expect("parses");
-        let (r_two, w_two) =
-            solve_at_freq(&two.deck, 14.2e6, kind, nec_solver::HallenBasis::Pulse).expect("solves");
-        let (r_half, w_half) =
-            solve_at_freq(&half.deck, 14.2e6, kind, nec_solver::HallenBasis::Pulse)
-                .expect("solves");
+        let (r_two, w_two) = solve_at_freq(
+            &two.deck,
+            14.2e6,
+            kind,
+            nec_solver::HallenBasis::Pulse,
+            GroundSolver::Rcm,
+            DeckCaveats::Here,
+        )
+        .expect("solves");
+        let (r_half, w_half) = solve_at_freq(
+            &half.deck,
+            14.2e6,
+            kind,
+            nec_solver::HallenBasis::Pulse,
+            GroundSolver::Rcm,
+            DeckCaveats::Here,
+        )
+        .expect("solves");
         assert_eq!(r_two.feeds.len(), 1, "one row per driven segment");
         assert!((r_two.feeds[0].z - r_half.feeds[0].z).norm() < 1e-9);
         assert!(
@@ -722,14 +873,28 @@ mod tests {
             "CE\nGW 1 51 0 0 -5.282 0 0 5.282 0.001\nGE\nEX 1 1 1 0 30 0 0\nFR 0 1 0 0 14.2 0\nEN\n";
         let parsed = parse(deck_src).expect("deck parses");
         let kind = nec_solver::validate::SolverKind::Hallen;
-        let solved = solve_structure(&parsed.deck, 14.2e6, kind, nec_solver::HallenBasis::Pulse)
-            .expect("a receive deck solves");
+        let solved = solve_structure(
+            &parsed.deck,
+            14.2e6,
+            kind,
+            nec_solver::HallenBasis::Pulse,
+            GroundSolver::Rcm,
+            DeckCaveats::Here,
+        )
+        .expect("a receive deck solves");
         // nec2c's centre current for this deck, -2.6778e-2 + j1.6886e-2 A.
         let centre = solved.wire[25];
         let want = Complex64::new(-2.6778e-2, 1.6886e-2);
         assert!((centre - want).norm() < 0.06 * want.norm(), "{centre}");
-        let err = solve_at_freq(&parsed.deck, 14.2e6, kind, nec_solver::HallenBasis::Pulse)
-            .expect_err("no feedpoint");
+        let err = solve_at_freq(
+            &parsed.deck,
+            14.2e6,
+            kind,
+            nec_solver::HallenBasis::Pulse,
+            GroundSolver::Rcm,
+            DeckCaveats::Here,
+        )
+        .expect_err("no feedpoint");
         assert!(err.contains("solve_currents_deck_str"), "{err}");
     }
 
@@ -743,6 +908,8 @@ mod tests {
             14.2e6,
             nec_solver::validate::SolverKind::Hallen,
             nec_solver::HallenBasis::Pulse,
+            GroundSolver::Rcm,
+            DeckCaveats::Here,
         )
         .expect("a single current source is the supported case");
         // A current source at the centre of a 21-segment half-wave element:
@@ -769,9 +936,16 @@ mod tests {
         ] {
             let solve = |src: &str| {
                 let parsed = parse(src).expect("deck parses");
-                solve_at_freq(&parsed.deck, 29.9e6, kind, nec_solver::HallenBasis::Pulse)
-                    .expect("solves")
-                    .0
+                solve_at_freq(
+                    &parsed.deck,
+                    29.9e6,
+                    kind,
+                    nec_solver::HallenBasis::Pulse,
+                    GroundSolver::Rcm,
+                    DeckCaveats::Here,
+                )
+                .expect("solves")
+                .0
             };
             let abs = solve(&two("EX 0 0 32 0 1 0\n"));
             let tagged = solve(&two("EX 0 2 11 0 1 0\n"));
@@ -799,6 +973,8 @@ mod tests {
             29.9e6,
             nec_solver::validate::SolverKind::Hallen,
             nec_solver::HallenBasis::Pulse,
+            GroundSolver::Rcm,
+            DeckCaveats::Here,
         )
         .expect("solves");
         assert_eq!(rec.feeds.len(), 2, "{rec:?}");
@@ -817,6 +993,8 @@ mod tests {
             29.9e6,
             nec_solver::validate::SolverKind::Hallen,
             nec_solver::HallenBasis::Pulse,
+            GroundSolver::Rcm,
+            DeckCaveats::Here,
         )
         .expect("solves");
         assert_eq!(rec.feeds.len(), 1, "{rec:?}");
