@@ -71,7 +71,12 @@ case("fail: hard_link(", {A: "std::fs::hard_link(&s, &p).unwrap();\n"}, "", 1)
 case("fail: fs::copy(", {A: "std::fs::copy(&s, &p).unwrap();\n"}, "", 1)
 case("pass: an allowlisted file matching only a new pattern",
      {A: "std::fs::copy(&s, &p).unwrap();\n"}, f"{A}  # r\n", 0)
+case("fail: a role claimed by mkdir", {A: 'let s = "if mkdir \'{claim}\'$k 2>/dev/null; then me=old; fi";\n'}, "", 1)
+case("fail: mkdir on a continued line", {A: 'let s = "#!/bin/sh\\n\\\n  mkdir \\"$0.t\\" && exit 1\\n";\n'}, "", 1)
 # Known-pass: what must stay legal.
+case("pass: a role claimed by the shell", {A: 'let s = "(set -C; : > \'{claim}\'$k) 2>/dev/null";\n'}, "", 0)
+case("pass: mkdir -p", {A: 'let s = "mkdir -p out";\n'}, "", 0)
+case("pass: mkdir in a comment", {A: "/// by a `mkdir` race, mkdir f\nfn f() {}\n"}, "", 0)
 case("pass: the manifest dir for a fixture", {A: 'let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");\n'}, "", 0)
 case("pass: the manifest dir for the corpus", {A: 'let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../corpus");\n'}, "", 0)
 case("pass: a new pattern inside a comment", {A: "// CARGO_TARGET_TMPDIR, symlink( and fs::copy( are banned\nfn f() {}\n"}, "", 0)
