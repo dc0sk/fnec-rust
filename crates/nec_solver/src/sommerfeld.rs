@@ -1114,8 +1114,8 @@ pub fn ground_image_factor(freq_hz: f64, eps_r: f64, sigma: f64) -> Complex64 {
 const SIX_ORDER: [usize; 6] = [0, 2, 0, 2, 1, 0];
 
 /// How closely [`remainder_nodes`] follows `J_n(λρ)` past `λ_cap`. The electric integrands
-/// are down as `1/λ²` there; the magnetic ones as `1/λ`, and coarse steps cost them 5e-3 of
-/// the largest at `ρ/d = 1250` (FND-562).
+/// fall faster than the magnetic ones, which coarse steps cost 5e-3 of the largest at
+/// `ρ/d = 1250` (FND-562).
 #[derive(Clone, Copy)]
 enum TailSteps {
     Coarse,
@@ -1347,16 +1347,15 @@ const SIX_H_ORDER: [usize; 6] = [0, 2, 1, 0, 2, 1];
 /// `∫ (λ/kz0) e^{−j kz0 d} c(λ) J_n(λρ) dλ`: `c = (R_TE + K)·P` (J0, J2), `(R_TE + K)·Q`
 /// (J1), `(R_TM − K)·P` (J0, J2), `(R_TM − K)·Q` (J1), with `P = kz0/k0`, `Q = λ/k0`.
 ///
-/// `P` and `Q` make the first three grow with `λ`: they tend to `K·(λ/k0 + k0·d/2)·e^{−λd}`,
-/// `j` times that for `Q`. The constant is the growing term's share of
-/// `e^{−j kz0 d} ≈ e^{−λd}(1 + k0²d/2λ)`; both are taken out of the integrand and added
-/// back in closed form, as [`remainder_integrals`] does with its constants and for the same
-/// reason; the constant starts as theirs do ([`started_laplace`]). The other three fall as `1/λ` and need nothing.
+/// `P` and `Q` make the first three grow with `λ`: they tend to `K·λ/k0·e^{−λd}`, `j` times
+/// that for `Q`, which is taken out of the integrand and added back in closed form, as
+/// [`remainder_integrals`] does with its constants. What is left of them falls with
+/// `e^{−λd}` alone and is followed in fine steps ([`TailSteps`]). The other three fall as `1/λ`
+/// besides.
 fn remainder_h_integrals(rho: f64, d: f64, k0: f64, eps_c: Complex64) -> [Complex64; 6] {
     let kg2 = Complex64::new(k0 * k0, 0.0) * eps_c;
     let kk = (eps_c - 1.0) / (eps_c + 1.0);
     let j = Complex64::new(0.0, 1.0);
-    let still = 0.5 * k0 * d;
     let mut out = [Complex64::new(0.0, 0.0); 6];
     remainder_nodes(
         rho,
@@ -1372,7 +1371,7 @@ fn remainder_h_integrals(rho: f64, d: f64, k0: f64, eps_c: Complex64) -> [Comple
             let phase = (-j * kz0 * d).exp() * measure;
             let x = lambda * rho;
             let jn = [bessel_j0(x), bessel_j1(x), bessel_j2(x)];
-            let tail = kk * ((q + still * (1.0 - (-q).exp())) * (-lambda * d).exp() * dl);
+            let tail = kk * (q * (-lambda * d).exp() * dl);
             out[0] += (phase * r_te * p - tail) * jn[0];
             out[1] += (phase * r_te * p - tail) * jn[2];
             out[2] += (phase * r_te * q - j * tail) * jn[1];
@@ -1385,7 +1384,7 @@ fn remainder_h_integrals(rho: f64, d: f64, k0: f64, eps_c: Complex64) -> [Comple
     let r = (rho * rho + d * d).sqrt();
     let (s, r3) = (r + d, r * r * r);
     let growing = [d / r3, rho / r3, rho * rho * (r + s) / (r3 * s * s)];
-    let back = |n: usize| kk * (growing[n] / k0 + still * started_laplace(rho, d, k0, n));
+    let back = |n: usize| kk * (growing[n] / k0);
     out[0] += back(0);
     out[1] += back(2);
     out[2] += j * back(1);
