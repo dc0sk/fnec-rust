@@ -542,7 +542,7 @@ fn a_distributed_hallen_run_still_reaches_the_hosts() {
 
 /// The sibling of the test above, and the reason the class matters more than the
 /// instance: `--ground-solver sommerfeld` was dropped by `--hosts` exactly as the
-/// Laplace loads were. The worker derives its ground model from the deck alone,
+/// Laplace loads were. The worker derived its ground model from the deck alone,
 /// so the PH9-CHK-006 surface-wave correction never reached it and the run
 /// returned the uncorrected reflection-coefficient impedance — measured locally
 /// on this deck as 92.266 + j13.617 Ω against 95.524 + j12.166 Ω with the
@@ -550,6 +550,9 @@ fn a_distributed_hallen_run_still_reaches_the_hosts() {
 ///
 /// Found by the strong-model review of the FND-025 fix, which pointed out that
 /// FND-025 was one member of a class and asked which others were live.
+///
+/// In the pulse basis only: in the default one the workers solve with the surface wave
+/// (`distributed_ground_solver.rs`, FND-526).
 #[test]
 fn distributed_run_refuses_sommerfeld_before_contacting_any_host() {
     let hosts = common::TempDeck::new(
@@ -562,6 +565,7 @@ fn distributed_run_refuses_sommerfeld_before_contacting_any_host() {
         .arg(&hosts)
         .arg("--ground-solver")
         .arg("sommerfeld")
+        .args(["--hallen-basis", "pulse"])
         .arg(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../corpus/dipole-gn2-near-ground-51seg.nec"

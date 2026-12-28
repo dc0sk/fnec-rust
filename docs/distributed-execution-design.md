@@ -151,7 +151,7 @@ Each task message is a JSON object with the following mandatory fields:
   "deck_bytes": "<base64>",        // full deck, base64-encoded
   "solver_config": {               // serialised SolverConfig struct
     "basis": "hallen-linear",      // the default (FND-504) | "hallen" (the pulse basis, and what an absent field means)
-    "ground_model": "sommerfeld",  // "perfect" | "sommerfeld" | "none"
+    "ground_model": "none",        // how a real ground is solved: "none" or "rcm" | "sommerfeld" (FND-526)
     "excitation_mode": "voltage_source"
   },
   "frequency_hz": 14.175e6         // single frequency point for this task
@@ -179,6 +179,7 @@ A successful result message:
   "feedpoint_current_mag": 0.01384,
   "feedpoint_current_phase_deg": -1.34,
   "exec_used": "cpu",                 // optional; absent from an older worker
+  "ground_solved": "rcm",             // optional likewise: "none" | "rcm" | "sommerfeld-applied" | "sommerfeld-declined-resolution"
   "warnings": []                      // optional; caveats the deck earned
 }
 ```
@@ -212,7 +213,7 @@ Defined `error_code` values:
 |:-----|:--------|
 | `singular_matrix` | Z-matrix factorisation failed (NaN/Inf or zero pivot) |
 | `parse_error` | Deck failed to parse on the worker — a card the parser recognises carrying a field it cannot read. Free text is *not* this: it parses cleanly and is refused later as `unsupported_config`. Also used for a task line or base64 payload the worker cannot decode. That is a transport fault rather than a deck fault, and the code cannot distinguish them without a new `ErrorCode` — so those messages open with `transport:` and state that **no deck was read** (FND-060) |
-| `unsupported_config` | The deck parsed but the worker will not solve it, **or the task asked for something it cannot honour** — a `solver_config.ground_model` other than `"none"`, which the worker refuses rather than discarding, since ground comes from the deck's `GN` card (FND-019). Also: a solver config it does not offer, geometry outside the supported class (FND-013) **or that fails to build at all**, an `EX` naming a segment the geometry lacks (FND-021), or **no feedpoint to price** — a plane-wave (`EX 1`/`2`/`3`) receive deck, refused before the matrix fill with a message naming where it solves: the CLI, the GUI's Currents tab, or `fnec_py.solve_currents_deck_str` (FND-049, FND-108). A current source is priced, not refused (FND-051) |
+| `unsupported_config` | The deck parsed but the worker will not solve it, **or the task asked for something it cannot honour** — a `solver_config.ground_model` it does not know, which the worker refuses rather than discarding (FND-019), or `"sommerfeld"` in the pulse basis (FND-526). Also: a solver config it does not offer, geometry outside the supported class (FND-013) **or that fails to build at all**, an `EX` naming a segment the geometry lacks (FND-021), or **no feedpoint to price** — a plane-wave (`EX 1`/`2`/`3`) receive deck, refused before the matrix fill with a message naming where it solves: the CLI, the GUI's Currents tab, or `fnec_py.solve_currents_deck_str` (FND-049, FND-108). A current source is priced, not refused (FND-051) |
 | `resource_exhausted` | Worker ran out of memory |
 | `internal` | Catch-all for unexpected panics |
 

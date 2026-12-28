@@ -965,6 +965,60 @@ mod tests {
         );
     }
 
+    /// FND-526: the task's `ground_model` decides how the deck's real ground is solved, and
+    /// the reply names it: `"none"`, `"rcm"` and no field at all are one solve.
+    #[test]
+    fn a_task_says_how_the_ground_is_solved_and_the_reply_which_it_was() {
+        let run = |up: f64, n: u32, basis: &str, field: &str, gn: &str| {
+            let deck = format!(
+                "CE\nGW 1 {n} -2.5 0 {up} 2.5 0 {up} 0.001\nGE 0\n{gn}EX 0 1 {} 0 1 0\n\
+                 FR 0 1 0 0 29.9 0\nEN\n",
+                n.div_ceil(2)
+            );
+            let b64 = base64::engine::general_purpose::STANDARD.encode(deck);
+            process_task(&format!(
+                r#"{{"task_id":"t1","deck_hash":"a","deck_b64":"{b64}",
+                    "solver_config":{{"basis":"{basis}"{field}}},"frequency_hz":29.9e6}}"#
+            ))
+        };
+        let solved = |up: f64, n: u32, basis: &str, field: &str, gn: &str| match run(
+            up, n, basis, field, gn,
+        ) {
+            TaskResult::Ok {
+                impedance,
+                ground_solved,
+                ..
+            } => (impedance.re_ohm, ground_solved),
+            other => panic!("{other:?}"),
+        };
+        let (soil, linear) = ("GN 2 0 0 0 13 0.005\n", "hallen-linear");
+        let wave = r#","ground_model":"sommerfeld""#;
+        let absent = solved(0.5, 21, linear, "", soil);
+        assert_eq!(absent.1, "rcm");
+        for same in ["none", "rcm"] {
+            let field = format!(r#","ground_model":"{same}""#);
+            assert_eq!(solved(0.5, 21, linear, &field, soil), absent);
+        }
+        let with = solved(0.5, 21, linear, wave, soil);
+        assert_eq!(with.1, "sommerfeld-applied");
+        assert!((with.0 - absent.0).abs() > 5.0, "{with:?} {absent:?}");
+        assert_eq!(
+            solved(0.1, 5, linear, wave, soil).1,
+            "sommerfeld-declined-resolution"
+        );
+        assert_eq!(solved(0.5, 21, linear, wave, "").1, "none");
+        let TaskResult::Error {
+            error_code,
+            error_message,
+            ..
+        } = run(0.5, 21, "hallen", wave, soil)
+        else {
+            panic!("the pulse basis has no surface wave to give");
+        };
+        assert_eq!(error_code, ErrorCode::UnsupportedConfig);
+        assert!(error_message.contains("needs basis 'hallen-linear'"));
+    }
+
     /// FND-060: a transport fault and a deck fault shared `ErrorCode::ParseError`
     /// *and* a message shape, so a truncated SSH payload read to the user as a
     /// typo in their antenna file. The code cannot change — a new `ErrorCode`

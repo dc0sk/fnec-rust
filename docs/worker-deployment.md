@@ -359,7 +359,7 @@ one.
 | No `EX` card at all | ✗ Refused before solving, `unsupported_config` naming the missing card (FND-145) |
 | Several delta gaps | Superposed; the **first** one's impedance is reported. `fnec --hosts` therefore refuses such a deck before contacting any host (FND-304); a task sent to the worker directly still gets the first |
 | A plane wave beside a driven source, or two `EX 4` | ✗ Refused before solving |
-| Ground | Taken from the deck's `GN` card. A task whose `solver_config.ground_model` is anything but `"none"` is **refused** with `unsupported_config`, rather than having the field silently ignored |
+| Ground | Taken from the deck's `GN` card. `solver_config.ground_model` says how a real ground is solved: `"none"` (or no field) and `"rcm"` by its reflection coefficient, `"sommerfeld"` with the surface wave (`fnec --hosts … --ground-solver sommerfeld`), with `"hallen-linear"` only. Any other value, or `"sommerfeld"` with `"hallen"`, is **refused** with `unsupported_config`. The reply's `ground_solved` says what was done: `"none"` (no real ground), `"rcm"`, `"sommerfeld-applied"` or `"sommerfeld-declined-resolution"` (segments too long for their height, solved by the reflection coefficient) |
 
 **Compatibility.** The default task is `"hallen-linear"` (FND-504). A worker of v0.26.0 or
 earlier refuses it with its own sentence (`basis 'hallen-linear' not supported in worker;
@@ -367,6 +367,11 @@ only 'hallen' is implemented`), and the controller adds what to do: install the 
 on that worker, or run with `--hallen-basis pulse` to keep using it. Pulse replies of such a
 worker carry no `hallen_basis` and are accepted; they read `"pulse"`. Upgrade the workers
 with the controller.
+
+A worker of v0.27.1 or earlier refuses `"sommerfeld"` (`solver_config.ground_model =
+'sommerfeld' is not honoured`), and the controller says to install the same version on it or
+to run with `--ground-solver rcm`. Without the surface wave the controller sends `"none"`,
+which such a worker solves as before.
 
 Until v0.18.0 this table said every excitation but `EX 0` was rejected and that
 ground came from the `GE` card. `EX 4` and `EX 5` have been supported since

@@ -39,8 +39,8 @@ use nec_worker::{
     encode_deck, HostsConfig, TaskMessage, TaskResult, WorkerPool, WorkerSolverConfig,
 };
 use solve_session::{
-    frequencies_from_fr, solve_frequency_point, BenchRecord, FrequencySolveResult, GroundSolver,
-    PointOutput, SolverMode, SweepFeedpoint, SweepPointSummary,
+    frequencies_from_fr, solve_frequency_point, sommerfeld_requested, BenchRecord,
+    FrequencySolveResult, GroundSolver, PointOutput, SolverMode, SweepFeedpoint, SweepPointSummary,
     SINUSOIDAL_REL_RESIDUAL_MAX_DEFAULT,
 };
 use std::process::ExitCode;
@@ -2575,7 +2575,7 @@ mod tests {
         let (deck, segs) = deck_and_segs(
             "GW 1 21 0 0 -2.5 0 0 2.5 0.001\nGE 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 29.9 1\nEN\n",
         );
-        let mut row = distributed_sweep_summary(29.9, 3.0, 4.0, &deck, &segs, pulse());
+        let mut row = distributed_sweep_summary(29.9, 3.0, 4.0, &deck, &segs, pulse(), None);
         let fields = "\"tag\":1,\"seg\":11,\"z_re\":3.0,\"z_im\":4.0,\"z_abs\":5.0,\
                       \"z_arg_deg\":53.13010235415598";
         row.gsolver = Some("sommerfeld");
@@ -2767,7 +2767,7 @@ mod tests {
         // The record the JSON writer gets: that segment, at the top level and in
         // the one-element `feedpoints`, with the worker's impedance.
         let (deck, segs) = two("EX 0 0 32 0 1 0\n");
-        let s = distributed_sweep_summary(29.9, 70.5, -3.25, &deck, &segs, pulse());
+        let s = distributed_sweep_summary(29.9, 70.5, -3.25, &deck, &segs, pulse(), None);
         assert_eq!((s.tag, s.seg, s.z_re, s.z_im), (2, 11, 70.5, -3.25));
         assert_eq!(s.feedpoints.len(), 1);
         let f = &s.feedpoints[0];
@@ -2788,8 +2788,8 @@ mod tests {
         let deck = nec_parser::parse(text).expect("parses").deck;
         let segs = nec_solver::build_geometry(&deck).expect("geometry");
         let rows = [
-            distributed_sweep_summary(29.9, 70.5, -3.25, &deck, &segs, pulse()),
-            distributed_sweep_summary(30.9, 80.0, 20.0, &deck, &segs, pulse()),
+            distributed_sweep_summary(29.9, 70.5, -3.25, &deck, &segs, pulse(), None),
+            distributed_sweep_summary(30.9, 80.0, 20.0, &deck, &segs, pulse(), None),
         ];
         let (doc, warnings) = json_document(&deck, &segs, &rows, &[], &[29.9e6, 30.9e6]);
         assert!(warnings.is_empty(), "{warnings:?}");
@@ -2841,7 +2841,7 @@ mod tests {
         let (deck, segs) = deck_and_segs(
             "GW 1 21 0 0 -2.5 0 0 2.5 0.001\nGE 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 29.9 1\nEN\n",
         );
-        let mut row = distributed_sweep_summary(29.9, 3.0, 4.0, &deck, &segs, pulse());
+        let mut row = distributed_sweep_summary(29.9, 3.0, 4.0, &deck, &segs, pulse(), None);
         assert_eq!(row.gsolver, None);
         // This test pins `gsolver`'s neighbours; the basis has its own below.
         row.hallen_basis = None;
@@ -3160,7 +3160,7 @@ mod tests {
     /// producer offered the remedy DOES name it here, so the fixture earns it, and
     /// the distributed path does not.
     #[test]
-    fn the_distributed_caveats_do_not_name_the_sommerfeld_remedy() {
+    fn the_distributed_caveats_name_the_sommerfeld_remedy_in_the_default_basis_only() {
         let (deck, segs) = deck_and_segs(
             "GW 1 21 -5.28 0 0.6 5.28 0 0.6 .001\nGE 1\nGN 2 0 0 0 13 0.005\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n",
         );
@@ -3186,25 +3186,27 @@ mod tests {
                 .any(|w| w.contains("--ground-solver sommerfeld")),
             "the fixture must earn the remedy: {offered:?}"
         );
-        let distributed = distributed_pre_solve_caveats(
-            &deck,
-            &segs,
-            &ground,
-            &[14.2e6],
-            SolverMode::Hallen,
-            nec_solver::HallenBasis::Pulse,
-            GroundSolver::Rcm,
-        );
-        assert!(
-            distributed
-                .iter()
-                .any(|w| w.contains("above finite ground")),
-            "the caveat itself must still come: {distributed:?}"
-        );
-        assert!(
-            !distributed.iter().any(|w| w.contains("--ground-solver")),
-            "--hosts refuses the flag, so its caveat must not name it: {distributed:?}"
-        );
+        let distributed = |basis, asked| {
+            distributed_pre_solve_caveats(
+                &deck,
+                &segs,
+                &ground,
+                &[14.2e6],
+                SolverMode::Hallen,
+                basis,
+                asked,
+            )
+        };
+        let low = |w: &[String]| w.iter().any(|w| w.contains("above finite ground"));
+        let named = |w: &[String]| w.iter().any(|w| w.contains("--ground-solver sommerfeld"));
+        // `--hosts` refuses the flag in the pulse basis, so its caveat must not name it.
+        let pulse = distributed(nec_solver::HallenBasis::Pulse, GroundSolver::Rcm);
+        assert!(low(&pulse) && !named(&pulse), "{pulse:?}");
+        // In the default basis it takes it, and a run that took it has no such caveat.
+        let linear = distributed(nec_solver::HallenBasis::Linear, GroundSolver::Rcm);
+        assert!(low(&linear) && named(&linear), "{linear:?}");
+        let asked = distributed(nec_solver::HallenBasis::Linear, GroundSolver::Sommerfeld);
+        assert!(!low(&asked) && !named(&asked), "{asked:?}");
     }
 
     /// Low over a finite ground, with two arms slanted 45° meeting a one-segment top run:
@@ -3605,18 +3607,38 @@ mod tests {
     /// task, and the controller says what to do about it. The message is v0.26.0's.
     #[test]
     fn a_worker_older_than_the_linear_basis_is_said_to_be_old() {
+        let asked = |basis: &str, ground: &str| nec_worker::WorkerSolverConfig {
+            basis: basis.to_string(),
+            ground_model: ground.to_string(),
+            ..nec_worker::WorkerSolverConfig::default()
+        };
         let old = "unsupported config: basis 'hallen-linear' not supported in worker; only \
                    'hallen' is implemented";
         assert_eq!(
-            old_worker_advice("hallen-linear", old),
+            old_worker_advice(&asked("hallen-linear", "none"), old),
             "; the worker is older than this fnec: install the same version on it, or use \
              --hallen-basis pulse to keep using it"
         );
         // Another refusal of the same task is not the worker's age.
         let route = "unsupported config: the linear Hallén basis is not implemented for this \
                      deck's route (one-segment-section) yet";
-        assert_eq!(old_worker_advice("hallen-linear", route), "");
-        assert_eq!(old_worker_advice("hallen", old), "");
+        assert_eq!(
+            old_worker_advice(&asked("hallen-linear", "none"), route),
+            ""
+        );
+        assert_eq!(old_worker_advice(&asked("hallen", "none"), old), "");
+        // FND-526: v0.27.1 refuses the surface wave, in these words.
+        let ground = "solver_config.ground_model = 'sommerfeld' is not honoured: the worker \
+                      takes the ground model from the deck's GN card, not from the task";
+        assert_eq!(
+            old_worker_advice(&asked("hallen-linear", "sommerfeld"), ground),
+            "; the worker is older than this fnec: install the same version on it, or use \
+             --ground-solver rcm to keep using it"
+        );
+        assert_eq!(
+            old_worker_advice(&asked("hallen-linear", "none"), ground),
+            ""
+        );
     }
 
     /// The device solves the pulse basis only (FND-504), and a run in the other says so
