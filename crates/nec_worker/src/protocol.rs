@@ -654,7 +654,8 @@ pub enum TaskResult {
         /// How the ground was solved: `"none"` (no real ground), `"rcm"`,
         /// `"sommerfeld-applied"` or `"sommerfeld-declined-resolution"`. Absent, `""`, from
         /// a worker built before, which solves the reflection coefficient only. The pool
-        /// fails a task whose reply names another ground than it asked for.
+        /// fails a task whose reply names another ground than it asked for, but takes
+        /// `"none"` for any: whether the deck has a real ground, the caller knows.
         #[serde(default)]
         ground_solved: String,
         /// Caveats only the worker can know — a malformed `LD`, `TL` or `NT` card

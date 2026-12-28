@@ -1485,12 +1485,12 @@ fn distributed_pre_solve_caveats(
         freqs_hz,
         outcome.applied(),
         // `--hosts` refuses every solver but Hallén, so the MPIE is reached without it
-        // (FND-221); and the surface wave in the default basis only, and never to a run
-        // that asked for it (FND-217).
+        // (FND-221); and the surface wave in the default basis only. A run that asked for it
+        // never reads this: applied, it earns no such caveat, and a deck that declines it is
+        // not offered it (FND-217).
         nec_solver::validate::Remedies {
-            sommerfeld: (ground_solver == GroundSolver::Rcm
-                && solve_session::surface_wave_in_solve(solver_mode, basis))
-            .then_some(solve_session::CLI_SOMMERFELD_REMEDY),
+            sommerfeld: solve_session::surface_wave_in_solve(solver_mode, basis)
+                .then_some(solve_session::CLI_SOMMERFELD_REMEDY),
             ..nec_solver::validate::Remedies::without_sommerfeld(
                 HOSTS_MPIE_REMEDY,
                 solve_session::CLI_LINEAR_REMEDY,
@@ -1498,7 +1498,7 @@ fn distributed_pre_solve_caveats(
         },
         basis,
     );
-    declined.into_iter().chain(caveats).collect()
+    caveats.into_iter().chain(declined).collect()
 }
 
 /// What `--ground-solver` comes to on a worker, which solves on this build's mesh or fails
@@ -1977,17 +1977,22 @@ fn run_distributed_solve(
                     Err(m) => break 'point Err(remote_failure(m, freq_hz)),
                 };
                 // The pool has refused a ground other than the one asked for; that the
-                // worker takes or declines it as this build does is judged here, as every
-                // caveat and the record speak of this build's.
+                // worker sees the ground this build sees, and takes or declines it alike, is
+                // judged here, as every caveat and the record speak of this build's. A worker
+                // older than the field says nothing, and is never asked for the wave.
                 let outcome =
                     distributed_ground(solver_mode, ground_solver, segs, &ground, freq_hz);
-                if outcome.gsolver_label().is_some_and(|l| l != ground_solved) {
+                let here = outcome.gsolver_label().unwrap_or(match ground {
+                    nec_solver::GroundModel::SimpleFiniteGround { .. } => "rcm",
+                    _ => "none",
+                });
+                let silent = ground_solved.is_empty() && outcome.gsolver_label().is_none();
+                if ground_solved != here && !silent {
                     break 'point Err(remote_failure(
                         format!(
                             "worker '{label}' solved the ground as '{ground_solved}', where \
-                             this fnec has '{}': it is a different version; install the same \
-                             fnec on it",
-                            outcome.gsolver_label().unwrap_or("n/a")
+                             this fnec has '{here}': it is a different version; install the \
+                             same fnec on it"
                         ),
                         freq_hz,
                     ));

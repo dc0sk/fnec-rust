@@ -61,7 +61,26 @@ fn hosts_solve_with_the_surface_wave_as_the_local_run_does() {
         "old-fnec",
         &OLD_WORKER.replace("MESH", nec_worker::MESH),
     );
+    // A worker of another version, which sees no ground, and declines what this one solves.
+    let other = OLD_WORKER
+        .replace("MESH", nec_worker::MESH)
+        .replace(r#""linear"}"#, r#""linear","ground_solved":"none"}"#)
+        .replace("    *) echo", "    *never*) echo");
+    let declines = OLD_WORKER
+        .replace("MESH", nec_worker::MESH)
+        .replace(r#""ground_model":"none""#, r#""ground_model":"sommerfeld""#)
+        .replace(
+            r#""linear"}"#,
+            r#""linear","ground_solved":"sommerfeld-declined-resolution"}"#,
+        );
+    script(&dir, "other-fnec", &other);
+    script(&dir, "declining-fnec", &declines);
     for (name, binary) in [
+        ("other.toml", dir.join("other-fnec").display().to_string()),
+        (
+            "declining.toml",
+            dir.join("declining-fnec").display().to_string(),
+        ),
         ("hosts.toml", env!("CARGO_BIN_EXE_fnec").to_string()),
         ("old.toml", dir.join("old-fnec").display().to_string()),
     ] {
@@ -115,7 +134,13 @@ fn hosts_solve_with_the_surface_wave_as_the_local_run_does() {
     // The local run's number, label, info line and diagnostics.
     let here = json(&low, None, &wave);
     let there = json(&low, Some("hosts.toml"), &wave);
-    assert_eq!((there.0, there.1, &there.2), (here.0, here.1, &here.2));
+    // To the last digits: a number may lose its last bit on the wire.
+    let same = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    assert!(
+        same(there.0, here.0) && same(there.1, here.1),
+        "{there:?} {here:?}"
+    );
+    assert_eq!(there.2, here.2);
     assert_eq!(there.2.as_deref(), Some("sommerfeld-applied"));
     for err in [&here.3, &there.3] {
         assert!(err.contains("the surface wave is in the solve"), "{err}");
@@ -134,12 +159,15 @@ fn hosts_solve_with_the_surface_wave_as_the_local_run_does() {
 
     // A mesh too coarse for it: the reflection coefficient, said once, with the way out
     // that a run with hosts has.
-    let coarse = json(&deck(5, 0.1, soil), Some("hosts.toml"), &wave);
+    let sweep = deck(5, 0.1, soil).replace("FR 0 1 0 0 29.9 0", "FR 0 3 0 0 28 1");
+    let coarse = json(&sweep, Some("hosts.toml"), &wave);
+    assert_eq!(coarse.3.matches("gsolver=").count(), 3, "{}", coarse.3);
     assert_eq!(coarse.2.as_deref(), Some("sommerfeld-declined-resolution"));
     let said = "--ground-solver sommerfeld declined this deck";
     assert_eq!(coarse.3.matches(said).count(), 1, "{}", coarse.3);
     assert!(coarse.3.contains("run it without `--hosts`"));
     assert!(!coarse.3.contains("re-run with `--solver mpie`"));
+    assert!(!coarse.3.contains("re-run with `--ground-solver"));
 
     // What nothing confirms is said as locally: a wire six radii up.
     let thick = low
@@ -179,4 +207,18 @@ fn hosts_solve_with_the_surface_wave_as_the_local_run_does() {
         err.contains("--ground-solver rcm to keep using it"),
         "{err}"
     );
+
+    // One that sees the deck otherwise than this build does: the record would be untrue.
+    for (hosts, more, here) in [
+        ("declining.toml", &wave[..], "'sommerfeld-applied'"),
+        ("other.toml", &[][..], "'rcm'"),
+    ] {
+        let (status, out, err) = run(&low, Some(hosts), more);
+        assert_ne!(status, Some(0));
+        assert!(!out.contains("60"), "{out}");
+        assert!(
+            err.contains(&format!("where this fnec has {here}")),
+            "{err}"
+        );
+    }
 }
