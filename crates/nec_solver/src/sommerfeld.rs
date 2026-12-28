@@ -1113,52 +1113,16 @@ pub fn ground_image_factor(freq_hz: f64, eps_r: f64, sigma: f64) -> Complex64 {
 /// `c = R_TE` (J0, J2), `R_TM·P²` (J0, J2), `R_TM·P·Q` (J1), `R_TM·Q²` (J0).
 const SIX_ORDER: [usize; 6] = [0, 2, 0, 2, 1, 0];
 
-/// The six integrals of the **remainder** — the reflected field minus `K ×` the
-/// perfect ground's image, i.e. with `(R_TE + K, R_TM − K)` in place of the
-/// reflection coefficients (FND-239).
-///
-/// That remainder is `~1/R` near the image, not `~1/R³`, but its integrand tends
-/// to a constant at large `λ` — `c∞ = (K, K, −Kε/(ε+1), −Kε/(ε+1), −jKε/(ε+1),
-/// Kε/(ε+1))`, because `R_TM − K ≈ Kεk0²/((ε+1)λ²)` (`kg² = εk0²`) — so its
-/// evanescent tail oscillates out to `λ ≈ 45/d` and aliases where `ρ ≫ d` (9 % off
-/// at `ρ/d = 1000`, and the full kernel worse). `c∞·j·e^{−λd}·J_n` is subtracted
-/// inside the integrand and added back in closed form:
-/// `∫e^{−λd}J0(λρ)dλ = 1/R`, `∫e^{−λd}J1 = ρ/(R(R+d))`, `∫e^{−λd}J2 = ρ²/(R(R+d)²)`.
-///
-/// The integrand is O(1) and oscillating up to `λ ≈ |kg|` (it decays only beyond
-/// the ground's own wavenumber), so the evanescent branch is split at
-/// `λ_cap = min(45/d, 4(|kg| + k0))` and sampled finer than half a radian of
-/// `λρ` per step below it.
-fn remainder_integrals(rho: f64, d: f64, k0: f64, eps_c: Complex64) -> [Complex64; 6] {
+/// The nodes of both branches of a Sommerfeld integral over a remainder: `sample` takes, at
+/// each, `λ`, `kz0`, `(λ/kz0)dλ` and `dλ`, the last two times the node's weight.
+fn remainder_nodes(
+    rho: f64,
+    d: f64,
+    k0: f64,
+    eps_c: Complex64,
+    mut sample: impl FnMut(f64, Complex64, Complex64, f64),
+) {
     let kg2 = Complex64::new(k0 * k0, 0.0) * eps_c;
-    let kk = (eps_c - 1.0) / (eps_c + 1.0);
-    let ke = kk * eps_c / (eps_c + 1.0);
-    let j = Complex64::new(0.0, 1.0);
-    let c_inf = [kk, kk, -ke, -ke, -j * ke, ke];
-    let mut out = [Complex64::new(0.0, 0.0); 6];
-    // One spectral sample: `measure` is (λ/kz0)dλ·weight, `dl` is dλ·weight.
-    let mut sample = |lambda: f64, kz0: Complex64, measure: Complex64, dl: f64| {
-        let kz1 = sqrt_im_neg(kg2 - Complex64::new(lambda * lambda, 0.0));
-        let (r_te, r_tm) = fresnel_spectral(kz0, kz1, eps_c, false);
-        let (r_te, r_tm) = (r_te + kk, r_tm - kk);
-        let p = kz0 / k0;
-        let q = lambda / k0;
-        let phase = (-j * kz0 * d).exp() * measure;
-        let x = lambda * rho;
-        let jn = [bessel_j0(x), bessel_j1(x), bessel_j2(x)];
-        let c = [
-            r_te,
-            r_te,
-            r_tm * p * p,
-            r_tm * p * p,
-            r_tm * p * q,
-            r_tm * q * q,
-        ];
-        let tail = j * (-lambda * d).exp() * dl;
-        for i in 0..6 {
-            out[i] += (phase * c[i] - tail * c_inf[i]) * jn[SIX_ORDER[i]];
-        }
-    };
     // Both branches meet at grazing incidence (kz0 = 0), where `R_TM − K` turns
     // over within 1/√abs(εc) of it: their pieces that touch it are graded there
     // (FND-366, [`graded_trapezoid`]).
@@ -1237,12 +1201,63 @@ fn remainder_integrals(rho: f64, d: f64, k0: f64, eps_c: Complex64) -> [Complex6
     if t_max > t_tail {
         trapezoid(t_tail, t_max, 1000, &evanescent);
     }
-    let r = (rho * rho + d * d).sqrt();
-    let laplace = [
-        1.0 / r,
-        rho / (r * (r + d)),
-        rho * rho / (r * (r + d) * (r + d)),
-    ];
+}
+
+/// The six integrals of the **remainder** — the reflected field minus `K ×` the
+/// perfect ground's image, i.e. with `(R_TE + K, R_TM − K)` in place of the
+/// reflection coefficients (FND-239).
+///
+/// That remainder is `~1/R` near the image, not `~1/R³`, but its integrand tends
+/// to a constant at large `λ` — `c∞ = (K, K, −Kε/(ε+1), −Kε/(ε+1), −jKε/(ε+1),
+/// Kε/(ε+1))`, because `R_TM − K ≈ Kεk0²/((ε+1)λ²)` (`kg² = εk0²`) — so its
+/// evanescent tail oscillates out to `λ ≈ 45/d` and aliases where `ρ ≫ d` (9 % off
+/// at `ρ/d = 1000`, and the full kernel worse). `c∞·j·e^{−λd}·J_n` is subtracted
+/// inside the integrand and added back in closed form:
+/// `∫e^{−λd}J0(λρ)dλ = 1/R`, `∫e^{−λd}J1 = ρ/(R(R+d))`, `∫e^{−λd}J2 = ρ²/(R(R+d)²)`;
+/// far out times `1 − e^{−λ/k0}` ([`STARTED_TAIL_FROM`]).
+///
+/// The integrand is O(1) and oscillating up to `λ ≈ |kg|` (it decays only beyond
+/// the ground's own wavenumber), so the evanescent branch is split at
+/// `λ_cap = min(45/d, 4(|kg| + k0))` and sampled finer than half a radian of
+/// `λρ` per step below it.
+fn remainder_integrals(rho: f64, d: f64, k0: f64, eps_c: Complex64) -> [Complex64; 6] {
+    let kg2 = Complex64::new(k0 * k0, 0.0) * eps_c;
+    let kk = (eps_c - 1.0) / (eps_c + 1.0);
+    let ke = kk * eps_c / (eps_c + 1.0);
+    let j = Complex64::new(0.0, 1.0);
+    let c_inf = [kk, kk, -ke, -ke, -j * ke, ke];
+    let started = k0 * rho.hypot(d) > STARTED_TAIL_FROM;
+    let mut out = [Complex64::new(0.0, 0.0); 6];
+    remainder_nodes(rho, d, k0, eps_c, |lambda, kz0, measure, dl| {
+        let kz1 = sqrt_im_neg(kg2 - Complex64::new(lambda * lambda, 0.0));
+        let (r_te, r_tm) = fresnel_spectral(kz0, kz1, eps_c, false);
+        let (r_te, r_tm) = (r_te + kk, r_tm - kk);
+        let p = kz0 / k0;
+        let q = lambda / k0;
+        let phase = (-j * kz0 * d).exp() * measure;
+        let x = lambda * rho;
+        let jn = [bessel_j0(x), bessel_j1(x), bessel_j2(x)];
+        let c = [
+            r_te,
+            r_te,
+            r_tm * p * p,
+            r_tm * p * p,
+            r_tm * p * q,
+            r_tm * q * q,
+        ];
+        let start = if started { 1.0 - (-q).exp() } else { 1.0 };
+        let tail = j * (start * (-lambda * d).exp() * dl);
+        for i in 0..6 {
+            out[i] += (phase * c[i] - tail * c_inf[i]) * jn[SIX_ORDER[i]];
+        }
+    });
+    let laplace = [0, 1, 2].map(|n| {
+        if started {
+            started_laplace(rho, d, k0, n)
+        } else {
+            whole_laplace(rho, d, n)
+        }
+    });
     // The add-back is exact; the subtraction above went through the quadrature,
     // so the result carries that quadrature's error on the subtracted term,
     // `−c∞·E[g]` with `g = j·e^{−λd}·J_n(λρ)`, on top of the remainder's own.
@@ -1259,6 +1274,109 @@ fn remainder_integrals(rho: f64, d: f64, k0: f64, eps_c: Complex64) -> [Complex6
         out[i] += j * c_inf[i] * laplace[SIX_ORDER[i]];
     }
     out
+}
+
+/// `∫(1 − e^{−λ/k0})·e^{−λd}·J_n(λρ) dλ`, for `n` 0 to 2.
+///
+/// The factor starts at `λ = 0` what the remainder integrals take out of their integrand.
+/// Started at full size it had a slope there, `ρ/2` with `J1` and `−d` with `J0`, that the
+/// quadrature was a step's error off by (FND-562): 1e-3 of the largest integral at 500 m.
+fn started_laplace(rho: f64, d: f64, k0: f64, n: usize) -> f64 {
+    whole_laplace(rho, d, n) - whole_laplace(rho, d + 1.0 / k0, n)
+}
+
+/// `∫e^{−λd}·J_n(λρ) dλ`, for `n` 0 to 2.
+fn whole_laplace(rho: f64, d: f64, n: usize) -> f64 {
+    let r = (rho * rho + d * d).sqrt();
+    match n {
+        0 => 1.0 / r,
+        1 => rho / (r * (r + d)),
+        _ => rho * rho / (r * (r + d) * (r + d)),
+    }
+}
+
+/// The electric six start their tail softly ([`started_laplace`]) from this many radians to
+/// the image, three wavelengths. The error it cures grows as the square of that distance and
+/// is 4e-5 here; nearer, a softer tail would move the solver's values by a millionth for
+/// nothing.
+const STARTED_TAIL_FROM: f64 = 20.0;
+
+/// The Bessel orders of [`remainder_h_integrals`].
+const SIX_H_ORDER: [usize; 6] = [0, 2, 1, 0, 2, 1];
+
+/// The six integrals of the remainder's magnetic field ([`project_six_h`]), each
+/// `∫ (λ/kz0) e^{−j kz0 d} c(λ) J_n(λρ) dλ`: `c = (R_TE + K)·P` (J0, J2), `(R_TE + K)·Q`
+/// (J1), `(R_TM − K)·P` (J0, J2), `(R_TM − K)·Q` (J1), with `P = kz0/k0`, `Q = λ/k0`.
+///
+/// `P` and `Q` make the first three grow with `λ`: they tend to `K·(λ/k0 + k0·d/2)·e^{−λd}`,
+/// `j` times that for `Q`. The constant is the growing term's share of
+/// `e^{−j kz0 d} ≈ e^{−λd}(1 + k0²d/2λ)`; both are taken out of the integrand and added
+/// back in closed form, as [`remainder_integrals`] does with its constants and for the same
+/// reason; the constant starts as theirs do ([`started_laplace`]). The other three fall as `1/λ` and need nothing.
+fn remainder_h_integrals(rho: f64, d: f64, k0: f64, eps_c: Complex64) -> [Complex64; 6] {
+    let kg2 = Complex64::new(k0 * k0, 0.0) * eps_c;
+    let kk = (eps_c - 1.0) / (eps_c + 1.0);
+    let j = Complex64::new(0.0, 1.0);
+    let still = 0.5 * k0 * d;
+    let mut out = [Complex64::new(0.0, 0.0); 6];
+    remainder_nodes(rho, d, k0, eps_c, |lambda, kz0, measure, dl| {
+        let kz1 = sqrt_im_neg(kg2 - Complex64::new(lambda * lambda, 0.0));
+        let (r_te, r_tm) = fresnel_spectral(kz0, kz1, eps_c, false);
+        let (r_te, r_tm) = (r_te + kk, r_tm - kk);
+        let (p, q) = (kz0 / k0, lambda / k0);
+        let phase = (-j * kz0 * d).exp() * measure;
+        let x = lambda * rho;
+        let jn = [bessel_j0(x), bessel_j1(x), bessel_j2(x)];
+        let tail = kk * ((q + still * (1.0 - (-q).exp())) * (-lambda * d).exp() * dl);
+        out[0] += (phase * r_te * p - tail) * jn[0];
+        out[1] += (phase * r_te * p - tail) * jn[2];
+        out[2] += (phase * r_te * q - j * tail) * jn[1];
+        out[3] += phase * r_tm * p * jn[0];
+        out[4] += phase * r_tm * p * jn[2];
+        out[5] += phase * r_tm * q * jn[1];
+    });
+    // `∫λe^{−λd}J_n` for J0, J1, J2.
+    let r = (rho * rho + d * d).sqrt();
+    let (s, r3) = (r + d, r * r * r);
+    let growing = [d / r3, rho / r3, rho * rho * (r + s) / (r3 * s * s)];
+    let back = |n: usize| kk * (growing[n] / k0 + still * started_laplace(rho, d, k0, n));
+    out[0] += back(0);
+    out[1] += back(2);
+    out[2] += j * back(1);
+    out
+}
+
+/// The magnetic field along `obs` of a unit moment along `src`, in the sign of
+/// [`project_six`], from [`remainder_h_integrals`]' six.
+///
+/// For a reflected plane wave going up along `k̂`, `k̂ × p̂ = ŝ` and `k̂ × ŝ = −p̂`
+/// (`ŝ` its TE direction, `p̂` its TM one), so `η0·H` is the electric dyadic with the reflected polarisations changed
+/// places; the azimuth integrals are done as there.
+fn project_six_h(
+    src: [f64; 3],
+    obs: [f64; 3],
+    dx: f64,
+    dy: f64,
+    six: &[Complex64; 6],
+    k0: f64,
+) -> Complex64 {
+    let pi = std::f64::consts::PI;
+    let rho = (dx * dx + dy * dy).sqrt();
+    let (cf, sf) = if rho > 0.0 {
+        (dx / rho, dy / rho)
+    } else {
+        (1.0, 0.0)
+    };
+    let (c2, s2) = (cf * cf - sf * sf, 2.0 * cf * sf);
+    let cross = src[0] * obs[1] - src[1] * obs[0];
+    let turned =
+        (src[0] * obs[1] + src[1] * obs[0]) * c2 - (src[0] * obs[0] - src[1] * obs[1]) * s2;
+    let round = |v: [f64; 3]| v[1] * cf - v[0] * sf;
+    let j2pi = Complex64::new(0.0, 2.0 * pi);
+    let te = six[0] * (pi * cross) + six[1] * (pi * turned) - j2pi * six[2] * (obs[2] * round(src));
+    let tm =
+        -six[3] * (pi * cross) + six[4] * (pi * turned) + j2pi * six[5] * (src[2] * round(obs));
+    (te + tm) * (k0 / (8.0 * pi * pi))
 }
 
 /// A bound on one remainder integral's sampling below `λ_cap` (a ground far
@@ -1402,9 +1520,69 @@ const REMAINDER_STEP: f64 = 0.3;
 /// single node and is not interpolated.
 pub struct ReflectedRemainder {
     k0: f64,
+    field: RemainderField,
     x: Axis,
     y: Axis,
     nodes: Vec<[Complex64; 6]>,
+}
+
+/// Which of the remainder's two fields: its six integrals, how they fall off, and how they
+/// make a field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RemainderField {
+    Electric,
+    Magnetic,
+}
+
+impl RemainderField {
+    pub(crate) fn six(self, rho: f64, d: f64, k0: f64, eps_c: Complex64) -> [Complex64; 6] {
+        match self {
+            Self::Electric => remainder_integrals(rho, d, k0, eps_c),
+            Self::Magnetic => remainder_h_integrals(rho, d, k0, eps_c),
+        }
+    }
+
+    pub(crate) fn project(
+        self,
+        src_dir: [f64; 3],
+        obs_dir: [f64; 3],
+        dx: f64,
+        dy: f64,
+        six: &[Complex64; 6],
+        k0: f64,
+    ) -> Complex64 {
+        match self {
+            Self::Electric => project_six(src_dir, obs_dir, dx, dy, six, k0),
+            Self::Magnetic => project_six_h(src_dir, obs_dir, dx, dy, six, k0),
+        }
+    }
+
+    fn bessel_orders(self) -> [usize; 6] {
+        match self {
+            Self::Electric => SIX_ORDER,
+            Self::Magnetic => SIX_H_ORDER,
+        }
+    }
+
+    /// What a node is multiplied by beside `e^{jk0R}`: near the image the electric six go as
+    /// `1/R`, the magnetic as `1/R²`.
+    fn falloff(self, r: f64) -> f64 {
+        match self {
+            Self::Electric => r,
+            Self::Magnetic => r * r,
+        }
+    }
+}
+
+/// Whether the remainder's quadrature resolves `J_n(λρ)` at this offset: below
+/// [`MAX_REMAINDER_SAMPLES`] in each piece ([`remainder_nodes`]).
+pub(crate) fn remainder_resolves(rho: f64, d: f64, k0: f64, eps_c: Complex64) -> bool {
+    let scale = k0 * (eps_c.norm().sqrt() + 1.0);
+    let cap = (45.0 / d).min(4.0 * scale);
+    let tail = (45.0 / d).min(30.0 * scale);
+    let t_cap = (cap / k0).max(1.0).acosh();
+    let most = (t_cap * rho * cap).max((tail - cap) * rho) / 0.5;
+    most.max(8.0 * k0 * rho) < MAX_REMAINDER_SAMPLES as f64
 }
 
 /// One table coordinate: `n` nodes from `lo` in steps of `REMAINDER_STEP`, plus a
@@ -1467,35 +1645,68 @@ impl ReflectedRemainder {
     /// Tabulate for every pair of points whose height sum lies in `[d_min, d_max]`
     /// (`d_min > 0`) and whose horizontal offset is at most `rho_max`.
     pub fn new(freq_hz: f64, eps_r: f64, sigma: f64, d_min: f64, d_max: f64, rho_max: f64) -> Self {
+        let ground = (freq_hz, eps_r, sigma);
+        Self::of(RemainderField::Electric, ground, d_min, d_max, rho_max)
+    }
+
+    /// How many nodes such a table takes.
+    pub(crate) fn node_count(k0: f64, d_min: f64, d_max: f64, rho_max: f64) -> usize {
+        let (x, y) = Self::axes(k0, d_min, d_max, rho_max);
+        x.stored() * y.stored()
+    }
+
+    fn axes(k0: f64, d_min: f64, d_max: f64, rho_max: f64) -> (Axis, Axis) {
+        let y_hi = if rho_max > 1e-9 * d_min {
+            Self::y_of(rho_max, d_min, k0)
+        } else {
+            0.0
+        };
+        (Axis::new(d_min.ln(), d_max.ln()), Axis::new(0.0, y_hi))
+    }
+
+    /// [`new`](Self::new) for either field, over the ground `(freq_hz, eps_r, sigma)`.
+    pub(crate) fn of(
+        field: RemainderField,
+        (freq_hz, eps_r, sigma): (f64, f64, f64),
+        d_min: f64,
+        d_max: f64,
+        rho_max: f64,
+    ) -> Self {
+        use rayon::prelude::*;
         assert!(
             d_min > 0.0 && d_max >= d_min,
             "height sums {d_min}..{d_max}"
         );
         let k0 = 2.0 * std::f64::consts::PI * freq_hz / C0;
         let eps_c = complex_permittivity(freq_hz, eps_r, sigma);
-        let x = Axis::new(d_min.ln(), d_max.ln());
-        let y_hi = if rho_max > 1e-9 * d_min {
-            Self::y_of(rho_max, d_min, k0)
-        } else {
-            0.0
-        };
-        let y = Axis::new(0.0, y_hi);
-        let mut nodes = Vec::with_capacity(x.stored() * y.stored());
-        for ix in 0..x.stored() {
-            let d = x.at(ix).exp();
-            for iy in 0..y.stored() {
-                let yv = y.at(iy);
+        let (x, y) = Self::axes(k0, d_min, d_max, rho_max);
+        let orders = field.bessel_orders();
+        let nodes = (0..x.stored() * y.stored())
+            .into_par_iter()
+            .map(|at| {
+                let d = x.at(at / y.stored()).exp();
+                let yv = y.at(at % y.stored());
                 let rho = Self::rho_of(yv.abs(), d, k0);
-                let mut six = remainder_integrals(rho, d, k0, eps_c);
+                let mut six = field.six(rho, d, k0, eps_c);
                 if yv < 0.0 {
-                    six[4] = -six[4]; // J1 is odd in ρ
+                    for (v, order) in six.iter_mut().zip(orders) {
+                        if order == 1 {
+                            *v = -*v; // J1 is odd in ρ
+                        }
+                    }
                 }
                 let r = (rho * rho + d * d).sqrt();
-                let w = Complex64::from_polar(r, k0 * r);
-                nodes.push(six.map(|v| v * w));
-            }
+                let w = Complex64::from_polar(field.falloff(r), k0 * r);
+                six.map(|v| v * w)
+            })
+            .collect();
+        Self {
+            k0,
+            field,
+            x,
+            y,
+            nodes,
         }
-        Self { k0, x, y, nodes }
     }
 
     fn y_of(rho: f64, d: f64, k0: f64) -> f64 {
@@ -1528,7 +1739,12 @@ impl ReflectedRemainder {
         dy: f64,
         d: f64,
     ) -> Complex64 {
-        let rho = (dx * dx + dy * dy).sqrt();
+        let six = self.six(dx.hypot(dy), d);
+        self.field.project(src_dir, obs_dir, dx, dy, &six, self.k0)
+    }
+
+    /// The six integrals at an offset and height sum the table was made for.
+    pub(crate) fn six(&self, rho: f64, d: f64) -> [Complex64; 6] {
         let (ix, wx, nx) = self.x.weights(d.ln());
         let (iy, wy, ny) = self.y.weights(Self::y_of(rho, d, self.k0));
         let stride = self.y.stored();
@@ -1543,15 +1759,8 @@ impl ReflectedRemainder {
             }
         }
         let r = (rho * rho + d * d).sqrt();
-        let unweight = Complex64::from_polar(1.0 / r, -self.k0 * r);
-        project_six(
-            src_dir,
-            obs_dir,
-            dx,
-            dy,
-            &six.map(|v| v * unweight),
-            self.k0,
-        )
+        let unweight = Complex64::from_polar(1.0 / self.field.falloff(r), -self.k0 * r);
+        six.map(|v| v * unweight)
     }
 }
 
@@ -2681,6 +2890,66 @@ mod remainder_tests {
                     want[i],
                     err / scale
                 );
+            }
+        }
+    }
+
+    /// FND-562: the electric six far out, against the same independent quadrature as the
+    /// magnetic ones below. A near field there is what a few per cent of the direct wave
+    /// leaves of it, so each is held to a part of its own largest.
+    #[test]
+    fn the_electric_remainder_integrals_hold_far_out() {
+        let f = 29.9e6;
+        let k0 = 2.0 * std::f64::consts::PI * f / C0;
+        let c = Complex64::new;
+        #[rustfmt::skip]
+        let cases: [(f64, f64, [Complex64; 6]); 4] = [
+            (10.0265, 0.31, [c(5.7924641e-03, -1.1839068e-02), c(6.9680934e-03, 1.1991630e-02), c(-2.0518575e-04, 6.3548124e-03), c(-1.0746147e-02, -4.8692450e-03), c(2.7360798e-02, -1.8804823e-02), c(5.6149657e-02, -8.8089958e-02)]),
+            (100.0, 2.5, [c(4.7774348e-04, -1.1618249e-03), c(-4.3737880e-04, 1.0838095e-03), c(1.5328377e-04, 1.0852811e-04), c(-1.6003496e-04, -1.0487148e-05), c(8.1309126e-04, -6.7741968e-04), c(5.0372809e-03, -1.5589644e-02)]),
+            (500.0, 2.5, [c(2.3651706e-04, -1.3766403e-04), c(-2.3550760e-04, 1.3544591e-04), c(6.5642040e-06, 9.1507395e-06), c(-6.7533549e-06, -5.3812755e-06), c(4.7409622e-05, -1.7285775e-05), c(2.7737621e-03, -2.4013434e-03)]),
+            (500.0, 60.5, [c(-1.3466085e-04, -6.0001947e-05), c(1.3871202e-04, 5.8457506e-05), c(-3.4367345e-05, -7.4476470e-06), c(3.0748515e-05, 7.9048795e-06), c(2.0471017e-05, -2.9376643e-04), c(-2.4001112e-03, -3.6876792e-04)]),
+        ];
+        for (rho, d, want) in cases {
+            let got = remainder_integrals(rho, d, k0, complex_permittivity(f, 13.0, 0.005));
+            let scale = want.iter().map(|v| v.norm()).fold(0.0, f64::max);
+            for i in 0..6 {
+                let off = (got[i] - want[i]).norm() / scale;
+                eprintln!("E ρ {rho} d {d} six[{i}]: {off:.1e} of the largest");
+                assert!(off < 2e-5, "ρ {rho} d {d} six[{i}]: {off:.1e}");
+            }
+        }
+    }
+
+    /// FND-562: the magnetic six against an independent quadrature (scipy's Bessel functions,
+    /// Gauss panels in `√` of the distance from grazing incidence, no asymptote taken out;
+    /// it moves by under 1e-11 on twice the panels), 29.9 MHz, from beside the image to
+    /// 500 m, over soil and sea water.
+    #[test]
+    fn the_magnetic_remainder_integrals_match_an_independent_quadrature() {
+        let f = 29.9e6;
+        let k0 = 2.0 * std::f64::consts::PI * f / C0;
+        let c = Complex64::new;
+        #[rustfmt::skip]
+        let cases: [(f64, f64, f64, f64, [Complex64; 6]); 6] = [
+            (0.4, 0.3, 13.0, 0.005, [c(3.2610726e+00, -1.7629565e+00), c(3.8444109e+00, -2.7621416e-01), c(8.6608444e-01, 4.9797325e+00), c(1.2614831e-01, -5.1925286e-01), c(6.6623440e-02, -2.0808864e-02), c(1.4284463e-01, 1.5808797e-01)]),
+            (5.0, 0.05, 13.0, 0.005, [c(9.6601689e-03, 1.3080580e-02), c(2.1460230e-02, 4.1071107e-03), c(-6.6505421e-03, -2.7238700e-02), c(1.8106699e-02, 7.1614313e-02), c(-9.8527895e-02, -6.1730673e-02), c(-1.3499934e-01, -9.6377454e-02)]),
+            (10.0265, 0.31, 13.0, 0.005, [c(-9.7584184e-03, -1.1650821e-03), c(1.9507646e-02, -3.1437273e-03), c(1.3912213e-02, 4.8268828e-03), c(-1.2435851e-02, -2.8565819e-02), c(1.2132841e-02, 2.6598832e-02), c(8.9359215e-02, 4.9817438e-02)]),
+            (15.0398, 1.2, 13.0, 0.005, [c(3.6464115e-03, 5.1811901e-04), c(-7.3644103e-04, -2.4814768e-03), c(-6.4725541e-03, -2.4431570e-03), c(7.5000542e-03, 1.6358947e-02), c(-1.4025239e-02, -1.2187264e-02), c(-6.4447286e-02, -2.6282211e-02)]),
+            (500.0, 2.5, 13.0, 0.005, [c(-9.3614464e-07, -3.6275089e-06), c(1.0899609e-06, -1.0614738e-07), c(1.3840409e-04, 2.3608826e-04), c(-1.6978567e-05, -4.7498767e-05), c(1.7151329e-05, 5.1119140e-05), c(2.4012143e-03, 2.7732415e-03)]),
+            (5.0, 0.31, 80.0, 4.0, [c(2.4081412e-03, 1.1759602e-03), c(7.8152263e-04, 2.6369118e-03), c(5.6184047e-04, -3.1560333e-04), c(-5.3997739e-03, 6.0567013e-03), c(-2.7712492e-03, -1.2107492e-02), c(-3.4220724e-03, -1.6557220e-02)]),
+        ];
+        for (rho, d, eps_r, sigma, want) in cases {
+            let got = remainder_h_integrals(rho, d, k0, complex_permittivity(f, eps_r, sigma));
+            let scale = want.iter().map(|v| v.norm()).fold(0.0, f64::max);
+            for i in 0..6 {
+                let off = (got[i] - want[i]).norm() / scale;
+                eprintln!(
+                    "ρ {rho} d {d} σ {sigma} six[{i}]: {off:.1e} of the largest, {:.4e} {:.4e}",
+                    got[i], want[i]
+                );
+                // Beside the image the steps of `λρ` tell, farther out the grazing end.
+                let most = if rho < 10.0 { 3e-4 } else { 2e-5 };
+                assert!(off < most, "ρ {rho} d {d} σ {sigma} six[{i}]: {off:.1e}");
             }
         }
     }

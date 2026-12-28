@@ -50,6 +50,17 @@ grid layout and infrastructure.
 
 `nec_solver::near_h_field` emits a `NEAR_H_FIELD / X Y Z HX_RE … HZ_IM` section.
 
+### Over real ground (FND-562)
+
+`src/near_ground.rs` adds the field a finite ground reflects of the given currents: `K ×` the
+perfect ground's image in closed form, and a remainder of six radial integrals, summed over
+three points a piece of segment. E's integrals are the solver's; H's follow from the same plane
+waves with the reflected polarisations changed places (`k̂ × p̂ = ŝ`, `k̂ × ŝ = −p̂`). They come from
+a table where that takes fewer of them than the points do.
+
+nec2c checks E where every segment's image is within 0.95 λ of the point (within 0.4 %). It
+does not check H, which over `GN 2` it takes from a reflection-coefficient image; `curl E` does.
+
 ### Accuracy boundary
 
 Against nec2c on a nine times finer mesh, eight antennas, 2 cm to 10 m from the wires:
