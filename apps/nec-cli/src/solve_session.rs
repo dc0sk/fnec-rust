@@ -1,6 +1,7 @@
 use super::exec_profile::ExecutionMode;
 use super::warnings::{DeviceOrigin, RunDevice};
 use nec_model::card::Card;
+use nec_solver::surface_wave::ReflectedField;
 use nec_solver::validate::PivotRatio;
 
 use nec_solver::constants::C0;
@@ -460,6 +461,7 @@ pub(super) fn deck_has_plane_wave(deck: &nec_model::deck::NecDeck) -> bool {
 /// pattern by reciprocity, so the normalized response (dB, 0 at the sweep peak) is
 /// the receive pattern. Returns an empty vector for a single incidence
 /// (NTHETA·NPHI ≤ 1).
+#[allow(clippy::too_many_arguments)] // one solve's inputs, as its caller holds them
 fn plane_wave_receive_sweep(
     deck: &nec_model::deck::NecDeck,
     segs: &[Segment],
@@ -468,6 +470,7 @@ fn plane_wave_receive_sweep(
     ground: &GroundModel,
     loads: &[Complex64],
     hallen_basis: HallenBasis,
+    reflected: ReflectedField,
 ) -> Result<Vec<nec_report::ReceivePatternRow>, String> {
     let ex = deck
         .cards
@@ -489,8 +492,9 @@ fn plane_wave_receive_sweep(
     // incident field its reflected wave (FND-170).
     // The loads in full — deck LD and --loads-config — so the plan builds its own
     // loaded matrix and never reads `z_mat`'s stamps (FND-197).
-    let plan = nec_solver::plan_hallen_planewave(segs, freq_hz, ground, loads, hallen_basis)
-        .map_err(|e| e.to_string())?;
+    let plan =
+        nec_solver::plan_hallen_planewave(segs, freq_hz, ground, loads, hallen_basis, reflected)
+            .map_err(|e| e.to_string())?;
     // The output-layer check of this table (FND-504): the plan answers in the basis
     // asked for, or the sweep prints nothing.
     HallenBasis::confirm(hallen_basis, plan.basis()).map_err(|e| e.to_string())?;
@@ -1171,16 +1175,8 @@ impl SommerfeldOutcome {
     /// The outcome of a request in the linear basis, which has the surface wave in the
     /// solve (FND-526): `Solved`, or why the deck is solved without it. The ground beyond
     /// the arithmetic is the solve's own error.
-    fn in_solve(
-        deck: &nec_model::deck::NecDeck,
-        segs: &[Segment],
-        ground: &GroundModel,
-        freq_hz: f64,
-    ) -> Self {
+    fn in_solve(segs: &[Segment], ground: &GroundModel, freq_hz: f64) -> Self {
         use nec_solver::surface_wave::SurfaceWaveRefusal as R;
-        if deck_has_plane_wave(deck) {
-            return Self::DeclinedReceive;
-        }
         match nec_solver::surface_wave::surface_wave_ground(segs, ground) {
             Ok(g) => Self::Solved(nec_solver::surface_wave::SurfaceWaveLimits::of(
                 segs, g, freq_hz,
@@ -1514,7 +1510,7 @@ fn correction_would_apply(
     if basis == HallenBasis::Linear {
         return nec_solver::validate::low_finite_ground_warning(segs, ground, freq_hz, false)
             .is_some()
-            && nec_solver::surface_wave::surface_wave_recommendable(deck, segs, ground, freq_hz);
+            && nec_solver::surface_wave::surface_wave_recommendable(segs, ground, freq_hz);
     }
     let GroundModel::SimpleFiniteGround { eps_r, sigma } = *ground else {
         return false;
@@ -2356,7 +2352,7 @@ pub(super) fn solve_frequency_point(
     // solve (FND-526); elsewhere it corrects the solved impedance.
     let in_solve = (surface_wave_in_solve(solver_mode, hallen_basis)
         && sommerfeld_requested(solver_mode, ground_solver, ground).is_some())
-    .then(|| SommerfeldOutcome::in_solve(deck, segs, ground, freq_hz));
+    .then(|| SommerfeldOutcome::in_solve(segs, ground, freq_hz));
     let mut z_mat = match solver_mode {
         // In f64 on the CPU, a resident point too. The device fills its own f32
         // matrix for its solve; this one is the problem its currents are checked
@@ -3059,6 +3055,12 @@ pub(super) fn solve_frequency_point(
             ground,
             &stamps.diagonal,
             hallen_basis,
+            // The table is of the currents above: over the same ground.
+            if matches!(in_solve, Some(SommerfeldOutcome::Solved(_))) {
+                ReflectedField::SurfaceWave
+            } else {
+                ReflectedField::ScalarImage
+            },
         )?
     } else {
         Vec::new()

@@ -2216,8 +2216,17 @@ fn a_receive_plan_on_the_graph_answers_every_direction_as_its_own_solve() {
         let ground = ground_of(&deck);
         let loads = crate::stamps::build_deck_stamps(&deck, &segs, F).diagonal;
         let linear = HallenBasis::Linear;
-        let new =
-            || crate::plan_hallen_planewave(&segs, F, &ground, &loads, linear).expect("plans");
+        let new = || {
+            crate::plan_hallen_planewave(
+                &segs,
+                F,
+                &ground,
+                &loads,
+                linear,
+                crate::surface_wave::ReflectedField::ScalarImage,
+            )
+            .expect("plans")
+        };
         let (shared, z) = (
             new(),
             crate::assemble_z_matrix_with_ground(&segs, F, &ground),

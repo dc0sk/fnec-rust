@@ -161,3 +161,57 @@ fn a_current_source_reads_the_same_antenna() {
     let (v, i) = (z(&deck), z(&deck.replace("EX 0 1", "EX 4 1")));
     assert!((v.0 - i.0).hypot(v.1 - i.1) < 1e-3, "{v:?} {i:?}");
 }
+
+/// A receiving antenna: the current table of one direction and the pattern of many are over
+/// the same ground. Two unlike wires, since on one wire the ground changes every direction
+/// alike and a pattern in decibels cannot show it.
+#[test]
+fn a_receiving_antennas_currents_and_pattern_have_the_surface_wave() {
+    let deck = |ex: &str| {
+        format!(
+            "CE\nGW 1 21 -2.5 0 .3 2.5 0 .3 .001\nGW 2 21 -2 1.5 .6 2.2 1.5 .6 .001\nGE\n\
+             GN 2 0 0 0 13 0.005\n{ex}\nFR 0 1 0 0 29.9 0\nEN\n"
+        )
+    };
+    let peak = |args: &[&str], theta: u32| {
+        let (out, _) = fnec(args, &deck(&format!("EX 1 1 1 0 {theta} 20 35")));
+        let table = out.lines().skip_while(|l| *l != "CURRENTS").skip(2);
+        table
+            .map_while(|l| {
+                let t: Vec<f64> = l.split_whitespace().map_while(|t| t.parse().ok()).collect();
+                (t.len() >= 4).then(|| t[2].hypot(t[3]))
+            })
+            .fold(0.0, f64::max)
+    };
+    let sweep = deck("EX 1 3 1 0 0 20 35 40 0");
+    let mut tables = Vec::new();
+    for (args, label) in [
+        (&SOMMERFELD[..], "sommerfeld-applied"),
+        (&[][..], "rcm"),
+        (
+            &["--ground-solver", "sommerfeld", "--hallen-basis", "pulse"][..],
+            "sommerfeld-declined-receive",
+        ),
+    ] {
+        let (out, err) = fnec(args, &sweep);
+        common::assert_diag_field(&err, "gsolver", label);
+        let applied = label == "sommerfeld-applied";
+        assert_eq!(
+            err.contains("the surface wave is in the solve"),
+            applied,
+            "{err}"
+        );
+        assert_eq!(err.contains("the received current uses"), !applied, "{err}");
+        assert!(!err.contains("feedpoint impedance uses"), "{err}");
+        let pattern = rows(&out, "RECEIVE_PATTERN", 3);
+        let peaks = [0, 40, 80].map(|t| peak(args, t));
+        let most = peaks.iter().copied().fold(0.0, f64::max);
+        for (row, p) in pattern.iter().zip(peaks) {
+            let want = 20.0 * (p / most).log10();
+            assert!((row[2] - want).abs() < 2e-3, "{label}: {row:?} for {want}");
+        }
+        tables.push(pattern);
+    }
+    let moved = (0..3).any(|k| (tables[0][k][2] - tables[1][k][2]).abs() > 0.1);
+    assert!(moved, "{tables:?}");
+}
