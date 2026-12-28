@@ -5330,42 +5330,33 @@ pub(crate) mod linear_port_tests {
         );
         let input = 0.5 * s.r.source_current(s.at(feed)).re;
         let loss = crate::farfield::structure_loss_w(&s.r.currents, &s.loads);
+        let (free, none) = (crate::GroundModel::FreeSpace, crate::DeckStamps::default());
+        let p = crate::PatternInput::of(&s.segs, &s.r.currents, F, &free, Some(basis), &none);
         let k = 2.0 * PI * F / C0;
         let radiated = k * k * ETA0 / (32.0 * PI * PI)
-            * crate::farfield::integrate_power(
-                &s.segs,
-                &s.r.currents,
-                F,
-                &crate::GroundModel::FreeSpace,
-            );
+            * crate::farfield::integrate_power(&p.segs, &p.currents, F, &free);
         (input, loss, radiated)
     }
 
-    /// PR 7 spec §8.4, and the known finding FND-511. The spec's rule: "A finding if
-    /// the linear mismatch exceeds twice the pulse one plus 1e-3 relative". On R1 with
-    /// 50 Ω on (1, 6) it does. The mismatch is `(input − loss − radiated)/input`.
-    ///
-    /// This pins the finding, not a pass: below the spec's bound it is red too, so a
-    /// far field that closes the budget must come here and say so.
+    /// PR 7 spec §8.4: the linear mismatch `(input − loss − radiated)/input` is within twice
+    /// the pulse one plus 1e-3, on R1 with 50 Ω on (1, 6). With one element a segment in the
+    /// far field it was not (2.776e-3 against 2.634e-3, FND-511). What is left is the solve's
+    /// and falls with the square of the segment.
     #[test]
-    fn fnd_511_the_linear_power_budget_misses_the_specs_bound() {
+    fn the_linear_power_budget_is_within_the_specs_bound() {
         let mismatch = |n: u32, basis: HallenBasis| {
             let (input, loss, radiated) = power_budget(n, 50.0, basis);
             assert!(loss > 0.1 * input, "the load dissipates: {loss} of {input}");
-            (input - loss - radiated) / input
+            ((input - loss - radiated) / input).abs()
         };
-        let pulse = mismatch(21, HallenBasis::Pulse).abs();
-        let linear = mismatch(21, HallenBasis::Linear).abs();
-        let finer = mismatch(41, HallenBasis::Linear).abs();
+        let pulse = mismatch(21, HallenBasis::Pulse);
+        let linear = mismatch(21, HallenBasis::Linear);
+        let finer = mismatch(41, HallenBasis::Linear);
         println!("§8.4 |mismatch|: pulse {pulse:.3e}, linear {linear:.3e}, at 41 {finer:.3e}");
         let spec_bound = 2.0 * pulse + 1e-3;
         assert!(
-            linear > spec_bound,
-            "linear {linear:e} is within the spec's bound {spec_bound:e}: FND-511 is fixed?"
-        );
-        assert!(
-            linear < 3.0e-3,
-            "linear {linear:e}: worse than FND-511 records"
+            linear < spec_bound,
+            "linear {linear:e} is over the spec's bound {spec_bound:e}"
         );
         assert!(
             finer < linear / 3.0,

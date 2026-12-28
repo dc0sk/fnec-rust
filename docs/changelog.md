@@ -17,6 +17,28 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- **The pattern of a coarse mesh is nearer the antenna's** (FND-511, #862), in the default basis.
+  The far field took each segment's current as constant; it now takes two values a segment, from
+  the current the near field uses. **Printed gains and far fields change slightly without any
+  option.** Side lobes within 20 dB of the top, of a wire of three wavelengths against a mesh nine
+  times finer: 1.43 dB off before and 0.22 now at 10 segments a wavelength, 0.39 and 0.08 at 20.
+  - In free space and over `GN 1` the efficiency is 1 less the loads' loss over the input power, no
+    longer the pattern's integral over it. A half-wave dipole of lossy wire in 5 segments is
+    0.03 dB off, it was 0.19; a lossy Yagi in 11 segments an element 0.007, it was 0.05. With a
+    network (`TL`, `NT`) or over a finite ground it stays the integral, so on 5 segments a lossy
+    antenna's gain can step by 0.1 dB between `GN 1` and a finite ground.
+  - With a negative resistance the gain can now exceed the directivity, as it should: it was capped.
+  - `AVERAGE_POWER_GAIN` stays the pattern's integral over the input power, so it still tells a bad
+    mesh; on a lossy antenna in a coarse mesh it is no longer the mean of the printed gains.
+  - Worse than before, where two errors used to cancel: the top gain of a long level wire over soil
+    (three wavelengths, 10 m up: 0.15 dB too high for 0.10 at 10 segments a wavelength, 0.54 for
+    0.16 at 5); lossy antennas whose loss the coarse solve misjudges (a dipole of lossy wire a tenth
+    of a wavelength long in 5 segments: 0.18 dB too low for 0.14 too high); and meshes of 0.3
+    wavelengths a segment and more, which the coarse-mesh warning names (a wire of 1.5 wavelengths
+    in 5 segments: lobes 2.1 dB off for 0.25).
+  - A pattern costs up to twice as much, because twice the elements are summed: 0.68 s for 0.46 on
+    1201 segments and 16,380 directions, 4 s for 2 in a sweep of 51 points with full patterns.
+  - `--hallen-basis pulse`, `--solver mpie` and `--solver sinusoidal` print what they did.
 - **Near fields over real ground have the field the ground reflects in them** (FND-562, #861):
   `NE` and `NH` over `GN 0` and `GN 2` printed the wires' own field alone, with a warning. On
   5 m wires 0.1 and 0.5 m up at 29.9 MHz that was 21 to 606 % from nec2c within a wavelength; now

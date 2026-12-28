@@ -224,7 +224,7 @@ The GPU-resident path declines any deck with TL/NT; such decks solve on the CPU.
 
 | Card | Support | Notes |
 |------|---------|-------|
-| RP | Partial | Far-field radiation pattern (`RP 0`); all RP grid points computed and included in the `RADIATION_PATTERN` report section. Gains are directivity × radiation efficiency over every ground, so lossy loads cost gain in free space and over PEC as in nec2c (FND-200). Read by position (FND-284), field table below; the other modes are refused (FND-285) |
+| RP | Partial | Far-field radiation pattern (`RP 0`); all RP grid points computed and included in the `RADIATION_PATTERN` report section. Gains are directivity × radiation efficiency over every ground, so lossy loads cost gain in free space and over PEC as in nec2c (FND-200). In the default basis the field is summed from two currents a segment (FND-511). Read by position (FND-284), field table below; the other modes are refused (FND-285) |
 
 ### RP field mapping
 

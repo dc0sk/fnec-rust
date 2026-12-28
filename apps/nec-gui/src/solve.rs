@@ -14,7 +14,7 @@ use nec_parser::parse;
 use nec_solver::validate;
 use nec_solver::{
     assemble_z_matrix_with_ground, build_excitation, build_geometry, ground_model_from_deck,
-    FarFieldPoint, GroundModel, HallenBasis, Segment,
+    FarFieldPoint, GroundModel, HallenBasis, PatternInput, Segment,
 };
 use num_complex::Complex64;
 
@@ -371,6 +371,7 @@ pub fn load_currents_str(
         ground,
         v_vec: _v_vec,
         port_voltage: _port_voltage,
+        ..
     } = solve_for_currents(deck_text, solver)?;
     let has_ground = !matches!(ground, GroundModel::FreeSpace);
     let f3 = |p: [f64; 3]| [p[0] as f32, p[1] as f32, p[2] as f32];
@@ -412,6 +413,8 @@ pub fn pattern_grid_str(
         ground,
         v_vec,
         port_voltage,
+        basis,
+        stamps,
     } = solve_for_currents(deck_text, solver)?;
 
     let (nt, np) = (LOBE_N_THETA, LOBE_N_PHI);
@@ -432,8 +435,9 @@ pub fn pattern_grid_str(
     // pattern and the correction share one power integral, as the CLI's do
     // (FND-412).
     let p_in = gui_input_power(deck_text, &segs, &source_currents, &v_vec, port_voltage);
+    let pattern = PatternInput::of(&segs, &currents, freq_hz, &ground, basis, &stamps);
     let (results, delta_db) = nec_solver::radiation_pattern_and_gain_correction(
-        &segs, &currents, freq_hz, &points, &ground, p_in,
+        &pattern, freq_hz, &points, &ground, p_in,
     );
     // `unwrap_or(0.0)` means the correction was unavailable (no input power),
     // not that it is zero (FND-114).
@@ -1232,6 +1236,8 @@ pub fn pattern_slice_deck_str(
         ground,
         v_vec,
         port_voltage,
+        basis,
+        stamps,
     } = solve_for_currents(deck_text, solver)?;
 
     // Build 37-point theta grid: 0, 5, 10, … 180 deg.
@@ -1246,8 +1252,9 @@ pub fn pattern_slice_deck_str(
     // quantity, and correcting one view and not the other would put two different
     // numbers for one deck on two tabs (FND-053). One power integral (FND-412).
     let p_in = gui_input_power(deck_text, &segs, &source_currents, &v_vec, port_voltage);
+    let pattern = PatternInput::of(&segs, &currents, freq_hz, &ground, basis, &stamps);
     let (results, delta_db) = nec_solver::radiation_pattern_and_gain_correction(
-        &segs, &currents, freq_hz, &points, &ground, p_in,
+        &pattern, freq_hz, &points, &ground, p_in,
     );
     let delta_db = delta_db.unwrap_or(0.0);
 
@@ -1293,6 +1300,7 @@ pub fn current_distribution_deck_str(
         ground: _ground,
         v_vec: _v_vec,
         port_voltage: _port_voltage,
+        ..
     } = solve_for_currents(deck_text, solver)?;
 
     let mut pos: f64 = 0.0;
@@ -1349,6 +1357,10 @@ struct SolvedDeck {
     /// did not happen — this view reported directivity as gain while the Solve
     /// tab, which already threaded this value, was right (FND-114).
     port_voltage: Option<Complex64>,
+    /// The basis solved in and the deck's loads: what the pattern is read from the
+    /// currents by, and its gain priced by ([`PatternInput`], FND-511).
+    basis: Option<HallenBasis>,
+    stamps: nec_solver::DeckStamps,
 }
 
 fn solve_for_currents(deck_text: &str, solver: SolverKind) -> Result<SolvedDeck, String> {
@@ -1392,8 +1404,10 @@ fn solve_for_currents(deck_text: &str, solver: SolverKind) -> Result<SolvedDeck,
         currents,
         source_currents,
         port_voltage,
+        hallen_basis,
         ..
     } = solve_currents(deck, &segs, &mut z_mat, freq_hz, &ground, solver)?;
+    let stamps = nec_solver::build_deck_stamps(deck, &segs, freq_hz);
 
     Ok(SolvedDeck {
         segs,
@@ -1403,6 +1417,8 @@ fn solve_for_currents(deck_text: &str, solver: SolverKind) -> Result<SolvedDeck,
         ground,
         v_vec,
         port_voltage,
+        basis: hallen_basis.map(nec_solver::ConfirmedBasis::basis),
+        stamps,
     })
 }
 
