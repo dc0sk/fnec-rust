@@ -450,6 +450,13 @@ at 81, nec2c on the same meshes 2.5 and 0.6 %, `--hallen-basis pulse` 7.1 and 1.
 `pulse` give a wire 3–4× nec2c's segments for nec2c's reactance error (FND-315);
 `fnec converge` shows where the series stands.
 
+**Steps in wire radius.** Where the radius changes along a wire, or at a corner, fnec and
+nec2c can differ by tens of percent, more with a larger step or a finer mesh. The error is
+nec2c's (FND-252, FND-572): its value goes on moving as the mesh is refined, and in free
+space its average power gain falls below 1. On a short dipole with a step in each arm,
+fnec follows the electrostatic capacitance within 1.5 % up to a step of 20:1; nec2c is
+13 % off at 5:1.
+
 **Free wire ends are refined** (FND-227): every segment at a free wire end — an end
 no other segment shares, and not on the ground plane over a ground — is split into
 three equal thirds for the Hallén and sinusoidal solves. The deck's segment is the
