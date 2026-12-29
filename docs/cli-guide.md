@@ -5,7 +5,7 @@ status: living
 last_updated: 2026-12-27
 ---
 
-# CLI Guide — fnec (v0.27.1)
+# CLI Guide — fnec (v0.28.0)
 
 `fnec` is the command-line frontend for fnec-rust.  It reads a NEC deck file,
 runs the configured solver, and prints a versioned text report to stdout
