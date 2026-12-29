@@ -349,8 +349,8 @@ fn t10_a_loop_with_finely_bowed_sides_moves_as_the_mpie_says() {
 
 /// T11: a quarter-wave wire 30° from upright on perfect ground, fed at its foot, 50 cards
 /// of two segments in a fine arc. The MPIE refuses a wire that touches ground, so the
-/// slope of Z in the turn is compared with the slope where every join is a bend. The joins
-/// under the bend tolerance read −927 − j261 Ω/rad for −515 − j125 before FND-514.
+/// slope of Z in the turn is compared with the slope where every join is a bend, −515 − j125
+/// Ω/rad. Before FND-514 the joins under the bend tolerance gave −927 − j261.
 #[test]
 fn t11_a_finely_curved_wire_on_ground_has_the_slope_of_a_seen_one() {
     const CARDS: usize = 50;

@@ -253,7 +253,7 @@ fn a_vanishing_bend_of_thick_wire_is_the_straight_wire() {
         Case::new(&cards, "", (1, n1)).solved().0
     };
     let straight = bent(0.0);
-    for (t, bound) in [(3e-5, 1e-4), (1e-4, 1e-4), (1e-3, 1e-3), (1e-2, 1e-2)] {
+    for (t, bound) in [(3e-5, 2e-5), (1e-4, 1e-4), (1e-3, 1e-3), (1e-2, 1e-2)] {
         let off = (bent(t) - straight).norm();
         println!("{t:.0e} rad: {off:.1e} Ω");
         assert!(off < bound, "{t:e} rad: {off:e} Ω");

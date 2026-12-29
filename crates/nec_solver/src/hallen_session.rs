@@ -896,7 +896,7 @@ pub(crate) fn turned(a: [f64; 3], b: [f64; 3]) -> bool {
 /// and without the transverse term they belong to, thick wire in short pieces moves by
 /// 5.5 Ω per radian. Not finer, for the solve time of straight wires with rounded
 /// coordinates (FND-575).
-const SLIGHT_TURN: f64 = 1e-11;
+pub(crate) const SLIGHT_TURN: f64 = 1e-11;
 
 fn turned_beyond(a: [f64; 3], b: [f64; 3], within: f64) -> bool {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2] < 1.0 - within

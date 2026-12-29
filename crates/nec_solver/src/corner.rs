@@ -583,9 +583,22 @@ fn running<const N: usize>(
                 .flatten(),
         )
         .collect();
-    let mut peaks = vec![0.0, t_far];
-    peaks.extend(&breaks);
     let t_end = targets.iter().copied().fold(0.0, f64::max);
+    // The linear basis: how far the source is from the whole range, at the least. A far one
+    // has no peak at the range's ends, and its own distance sets the panels (FND-575). Its
+    // ring has its ends all the same: they lie by the source's line, not by the source.
+    let far = log.then(|| {
+        let middle = [0, 1, 2].map(|i| pt[i] + 0.5 * dir * t_end * tan[i]);
+        let d = dist(middle, src.midpoint);
+        dot(d, d).sqrt() - 0.5 * (t_end + src.length)
+    });
+    let far = far.filter(|&gap| gap > 2.0 * near);
+    let mut peaks = if far.is_some() {
+        vec![]
+    } else {
+        vec![0.0, t_far]
+    };
+    peaks.extend(&breaks);
     // Cuts: 0, every target with its index, every breakpoint inside the range.
     let mut cuts: Vec<(f64, Option<usize>)> = Vec::with_capacity(targets.len() + 4);
     cuts.push((0.0, None));
@@ -599,7 +612,7 @@ fn running<const N: usize>(
     );
     cuts.sort_by(|x, y| x.0.total_cmp(&y.0));
     let lambda = 2.0 * std::f64::consts::PI / k;
-    let h_max = (lambda / 16.0).min(near / 2.0);
+    let h_max = (lambda / 16.0).min(far.unwrap_or(near) / 2.0);
     let g = |t: f64| {
         let r = [
             pt[0] + dir * t * tan[0],
@@ -757,6 +770,83 @@ mod tests {
     /// The tangent of a section leaving the node at `theta` from the source.
     fn tangent(theta: f64) -> [f64; 3] {
         [theta.sin(), 0.0, theta.cos()]
+    }
+
+    /// FND-575: a pass over a source far from its section takes a few panels, one over a
+    /// source beside it hundreds of points: most of the time of a wire in many short sections.
+    #[test]
+    fn a_far_source_costs_a_pass_of_few_points() {
+        let frame = SectionFrame {
+            s_ref: 0.0,
+            pt: [0.0; 3],
+            tan: tangent(3e-5),
+            dir: 1.0,
+            t_far: 0.1,
+            near: 0.01,
+        };
+        let points = |down: f64| {
+            let mut src = source();
+            for p in [&mut src.start, &mut src.end, &mut src.midpoint] {
+                p[2] -= down;
+            }
+            let n = std::cell::Cell::new(0);
+            let f = |_: [f64; 3]| {
+                n.set(n.get() + 1);
+                [Complex64::new(1.0, 0.0)]
+            };
+            let got = running(&frame, &src, K, &[0.05, 0.1], Some(A), f);
+            // The panels cover the section: the integral of cos(kx).
+            for (t, [(c, _)]) in [0.05, 0.1].into_iter().zip(got) {
+                assert!((c.re - (K * t).sin() / K).abs() < 1e-14, "{down}: {c}");
+            }
+            n.get()
+        };
+        let (beside, far) = (points(0.0), points(0.05));
+        println!("beside {beside}, far {far}");
+        assert!(far <= 64 && beside > 200);
+    }
+
+    /// FND-575: the far pass and the graded one at the change from one to the other, against
+    /// 400 even panels. The source leads away past the section's far end, 3 cm beside it: too
+    /// far for its end to be a breakpoint, and no ring ends in the section, so nothing but
+    /// the source's distance sets the panels. 5.4 cm off, the pass is the far one; 3 cm, not.
+    #[test]
+    fn a_pass_is_its_integral_on_both_sides_of_the_far_rule() {
+        const T: f64 = 0.2;
+        let frame = SectionFrame {
+            s_ref: 0.0,
+            pt: [0.0; 3],
+            tan: [0.0, 0.0, 1.0],
+            dir: 1.0,
+            t_far: T,
+            near: 0.1 * T,
+        };
+        for beyond in [0.045, 0.005] {
+            let (mut src, dir) = (source(), tangent(0.3));
+            let at = |l: f64| [l * dir[0], 0.03, T + beyond + l * dir[2]];
+            (src.start, src.midpoint, src.end) = (at(0.0), at(H / 2.0), at(H));
+            src.direction = dir;
+            let got = running_hat_cs(&frame, &src, K, A, &[T], ACTS);
+            let mut want = [(Complex64::new(0.0, 0.0), Complex64::new(0.0, 0.0)); 3];
+            let half = T / 800.0;
+            for panel in 0..400 {
+                for &(u, w) in &GL8 {
+                    let t = (2 * panel + 1) as f64 * half + u * half;
+                    let (sin, cos) = (K * t).sin_cos();
+                    let f = hat_f_n([0.0, 0.0, t], frame.tan, &src, K, A);
+                    for ((c, s), v) in want.iter_mut().zip(f) {
+                        *c += v * w * half * cos;
+                        *s += v * w * half * sin;
+                    }
+                }
+            }
+            let size = want.iter().map(|w| w.0.norm()).fold(0.0, f64::max);
+            let off = got[0].iter().zip(&want);
+            let off = off.map(|(g, w)| (g.0 - w.0).norm().max((g.1 - w.1).norm()));
+            let off = off.fold(0.0, f64::max) / size;
+            println!("source {beyond} m beyond the section: {off:.1e}");
+            assert!(off < 1e-10, "{beyond}: {off:e}");
+        }
     }
 
     /// The defining formula, integrated finely and graded toward both ends.

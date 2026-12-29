@@ -43,6 +43,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   slightly bowed sides by 0.03 % of the impedance at 25 cards a side and 0.27 % at 200, the
   resistance 0.4 % low. Turns down to 0.00026° now count. A straight wire of many cards with
   rounded coordinates may move in the fifth digit. `--hallen-basis pulse` is unchanged.
+- Wires of many short cards that turn or have rounded coordinates solve faster in the default
+  solver where they took seconds (FND-575): that loop at 50 cards a side in 0.5 s for 6.1 s, a
+  dipole of 400 cards with 6 decimals in 2.2 s for 6.3 s (8 threads). Some that had no visible
+  turn before are slower, for the turns that now count: a T of 6 cm cards with 6 decimals takes
+  0.6 s for 0.2 s, a loop of such one-segment cards 1.1 s for 0.2 s, and on one thread
+  4.2 s for 1.2 s and 7.8 s for 0.9 s.
 - The release script compiles every release file from the tag. It could reuse the output of an
   earlier trial build (FND-573).
 
