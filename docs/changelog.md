@@ -110,6 +110,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 - **`sweep --resonance` no longer says it converged where the reactance jumps** past the target
   (FND-567, #867). It closed in on the jump and printed `CONVERGED true` with a reactance tens of
   ohms off. It prints `false` now, and names the two ground models if the jump is between them.
+- **`--hosts` asks no worker for the surface wave on a mesh too coarse for it** (FND-569, #868). Such a
+  deck is solved by the reflection coefficient, which workers of 0.27.1 can do; they were removed.
 - **An outdated worker no longer fails most of a `--hosts` sweep** (FND-566). It refused at once
   what it does not know, and so took most points from the workers that could solve them: 1 of 12
   solved with one worker of each kind. It is now removed from the run with one warning that says

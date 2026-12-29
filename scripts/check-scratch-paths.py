@@ -21,7 +21,13 @@ thing, on any line outside a `//` comment:
   * a link or copy PRIMITIVE: `symlink(`, `hard_link(`, `fs::copy(` — `fs::copy`
     opens its destination with truncation, and with the destination a symlink to
     the binary under test it emptied the binary (FND-410). Aliases come from
-    `common::TempAlias`, copies from `common::copy_new`.
+    `common::TempAlias`, copies from `common::copy_new`;
+  * `mkdir` in a stand-in's shell script. As a claim that only one of several
+    racers may win it does not hold everywhere: uutils' `mkdir` was measured to let
+    two succeed (FND-244), and tests that used it passed locally and failed in CI
+    (FND-566; there the cause is suspected, not measured). Use the shell's own
+    exclusive create: `(set -C; : > "$claim") 2>/dev/null`. `mkdir -p` claims
+    nothing and passes.
 
 It is NOT complete, by design and on purpose: a new root spelled some other way
 and written with `fs::write` passes. The complete form (ban every creation
@@ -30,7 +36,8 @@ inside a `TempDir`, and was not judged worth it for a low finding; the list abov
 is what the tree used, plus the three primitives that did damage. Add a pattern
 the day a new spelling appears, with a self-test case.
 
-Scanned: every `.rs` file under `apps/nec-cli/tests/`. Exempt: `common/mod.rs`,
+Scanned: every `.rs` file under `apps/nec-cli/tests/`, and no other directory: the unit
+tests of `crates/nec_worker` are out of scope. Exempt: `common/mod.rs`,
 the owner, and the files listed in `scripts/scratch-paths-allowlist.txt` (42
 predated this gate; all but `temp_deck_contract.rs`, which tests the guards'
 primitives on known paths, moved onto `TempDeck` / `TempDir` / `TempAlias`,
@@ -65,6 +72,7 @@ PATTERNS = [
     (re.compile(r"\bsymlink\s*\("), "symlink()"),
     (re.compile(r"\bhard_link\s*\("), "hard_link()"),
     (re.compile(r"\bfs::copy\s*\("), "fs::copy()"),
+    (re.compile(r"\bmkdir\s+(?!-p\b)[^\s(]"), "a shell mkdir (claim a role with `set -C`)"),
 ]
 
 

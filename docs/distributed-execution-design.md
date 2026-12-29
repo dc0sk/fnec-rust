@@ -256,6 +256,10 @@ draining its pool.
   took most of a sweep from the workers that could solve it. A refusal of the
   deck is the task's, and the worker stays.
 
+  A mesh too coarse for the surface wave is declined by the controller before any
+  task is sent, and its tasks ask for `ground_model` `"none"`: the answer is the
+  reflection coefficient's, which a worker of v0.27.1 gives too (FND-569).
+
 - **Worker panic**: An unwinding panic is caught and emitted as
   `error_code: "internal"`, so it takes the hard-failure path above rather than
   closing the channel.  An abort, an OOM kill or a hung GPU device still closes

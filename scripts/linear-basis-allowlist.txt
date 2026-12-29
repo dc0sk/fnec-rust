@@ -77,6 +77,7 @@ apps/nec-cli/tests/tag_zero_nec2c.rs  # unguarded: two parallel wires through th
 apps/nec-cli/tests/data/hallen-gate/routes.toml  # data: hallen_basis_routes.rs, its route table
 
 # Prose.
+docs/benchmarks.md  # docs: says what a bench record does not name; solves nothing
 docs/changelog.md  # docs: release history
 docs/cli-guide.md  # docs: the flag's description
 docs/distributed-execution-design.md  # docs: the worker's basis string
