@@ -13,6 +13,8 @@
 #   - the exported files keep the checkout's mtimes (a copy stamped "now" or with
 #     the commit's date would make cargo's cache lie, FND-451);
 #   - the scratch copy is removed after a success and after a failure;
+#   - the release build starts from an empty target, whatever an earlier run left
+#     there (FND-573), and its second container run keeps the first one's;
 #   - a cache that is a symlink, or holds files the script did not make, is
 #     refused before anything is mounted;
 #   - BUILD-INFO names the exported tree.
@@ -65,6 +67,7 @@ for d, _, fs in os.walk(root):
         print(f"{os.path.relpath(p, root)}\t{os.lstat(p).st_mtime_ns}")
 PY
 fi
+[[ -n "$target" ]] && ls -A "$target" > "$STUB_LOG/target.$n"
 [[ "${STUB_FAIL_RUN:-0}" == "$n" ]] && exit 1
 if [[ -n "$meta" ]]; then
     echo "rustc stub" > "$meta/rustc-version"
@@ -212,12 +215,26 @@ reset_log
 fake_home="$scratch/home"
 mkdir -p "$fake_home"
 rout="$scratch/release-out"
+# What an earlier --dry-run leaves: a target with the script's marker, and an output in it.
+rbuild="$fake_home/.cache/fnec-release-build"
+mkdir -p "$rbuild/target/release"
+touch "$rbuild/target/.fnec-container-dir" "$rbuild/target/release/stale"
+echo stale > "$rbuild/target/stale-build"
 if HOME="$fake_home" STUB_FAIL_RUN=2 bash scripts/build-release-assets.sh --dry-run --out "$rout" > "$scratch/r.out" 2>&1; then
     fail "release: a failing container run was reported as success"
 else
     pass "release: a failing container run fails the build"
 fi
-rbuild="$fake_home/.cache/fnec-release-build"
+if [[ "$(cat "$scratch/log/target.1" 2>/dev/null)" == ".fnec-container-dir" ]]; then
+    pass "release: the first container run starts from an empty target"
+else
+    fail "release: the first container run found $(tr '\n' ' ' < "$scratch/log/target.1") in its target"
+fi
+if command grep -q -x release "$scratch/log/target.2" 2>/dev/null; then
+    pass "release: the second container run keeps the first one's target"
+else
+    fail "release: the second container run lost the first one's target"
+fi
 if [[ -f "$scratch/log/argv.1" && -f "$scratch/log/argv.2" ]]; then
     check_mounts "release run 1" "$scratch/log/argv.1" "$rbuild" /io
     check_mounts "release run 2" "$scratch/log/argv.2" "$rbuild" /io
@@ -226,6 +243,36 @@ else
     fail "release: podman did not run twice: $(tail -3 "$scratch/r.out")"
 fi
 no_work_left "release failure" "$rbuild"
+
+# --- build-release-assets.sh: a target it did not make is refused, not emptied --
+reset_log
+uhome="$scratch/user-home"
+utarget="$uhome/.cache/fnec-release-build/target"
+mkdir -p "$utarget"
+echo "the user's file" > "$utarget/notes.txt"
+if HOME="$uhome" bash scripts/build-release-assets.sh --dry-run --out "$scratch/release-out2" > "$scratch/r2.out" 2>&1; then
+    fail "release: a target holding the user's files was accepted"
+elif [[ -e "$scratch/log/argv.1" || ! -s "$utarget/notes.txt" ]]; then
+    fail "release: a target holding the user's files was mounted or emptied"
+elif ! command grep -q "holds files this script did not make" "$scratch/r2.out"; then
+    fail "release: failed for another reason: $(tail -3 "$scratch/r2.out")"
+else
+    pass "release: a target holding the user's files is refused and kept"
+fi
+reset_log
+lhome="$scratch/link-home"
+mkdir -p "$lhome/.cache/fnec-release-build" "$scratch/link-target"
+echo keep > "$scratch/link-target/keep.txt"
+ln -s "$scratch/link-target" "$lhome/.cache/fnec-release-build/target"
+if HOME="$lhome" bash scripts/build-release-assets.sh --dry-run --out "$scratch/release-out3" > "$scratch/r3.out" 2>&1; then
+    fail "release: a symlinked target was accepted"
+elif [[ -e "$scratch/log/argv.1" || ! -s "$scratch/link-target/keep.txt" ]]; then
+    fail "release: a symlinked target was mounted or emptied"
+elif ! command grep -q "is a symlink" "$scratch/r3.out"; then
+    fail "release: failed for another reason: $(tail -3 "$scratch/r3.out")"
+else
+    pass "release: a symlinked target is refused and what it names is kept"
+fi
 
 if [[ "$fails" -ne 0 ]]; then
     echo "container-build self-test: $fails failure(s)"
