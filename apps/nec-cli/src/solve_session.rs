@@ -14,7 +14,7 @@ pub(super) enum SolverMode {
     Pulse,
     Continuity,
     Sinusoidal,
-    /// Mixed-potential EFIE (triangle basis) — the opt-in second solver
+    /// Mixed-potential EFIE — the opt-in second solver
     /// (PH9-CHK-007). Reaches degree-3 junctions, closed loops, and near-ground
     /// currents (Sommerfeld) that the Hallén basis cannot represent.
     Mpie,
@@ -2410,7 +2410,7 @@ pub(super) fn solve_frequency_point(
             // the solve step, not the matrix assembly.
             assemble_z_matrix_with_ground(&sin_segs, freq_hz, ground)
         }
-        // The MPIE assembles and solves its own (triangle-basis) system in the
+        // The MPIE assembles and solves its own system in the
         // i_vec step below; this Hallén Z-matrix is unused by it. Assembling it
         // keeps the downstream stamps and diagnostics well-formed (MPIE decks with
         // TL/NT are rejected before this point; loads it stamps itself).

@@ -533,10 +533,9 @@ joint (under 3°, on one of the five nearest). A wire near perfect ground and it
 such a joint too. The limit is empirical; at it the error is
 mostly 5 to 10 %, up to 20 % at a ratio of 5.
 
-A **mesh coarser than λ/20** warns on every solver and in both bases (FND-504): fnec's
-`pulse` basis and its MPIE solver converge slowly on such a mesh — on a λ/2 dipole at 18
-segments per wavelength both read the conductance 8 % high, and 26 to 32 % high at 6
-(against nec2c's extrapolated limit). The run warns once when any segment of the deck's own
+A **mesh coarser than λ/20** warns on every solver and in both bases (FND-504): such
+a mesh is less exact. A 1 λ wire in 5 segments reads its admittance 17 % off by default, 4 %
+in the MPIE and 45 % in the `pulse` basis; a λ/2 dipole in 3 segments 3 %, 1 % and 33 %. The run warns once when any segment of the deck's own
 mesh (not Hallén's refined free ends) is longer than λ/20 at the run's highest
 usable frequency — the deck's `FR`, or `--sweep-config`'s list where it replaces
 it — naming the longest segment and the count on its tag that brings it under:
@@ -612,8 +611,8 @@ Residual budget precedence:
 
 ### `mpie` (second solver — junctions, loops, near-ground currents)
 
-Opt-in mixed-potential EFIE with a subsectional (triangle) current basis
-(PH9-CHK-007). Unlike the Hallen hybrid — which folds the scalar potential into a
+Opt-in mixed-potential EFIE whose current is a sine on each piece of wire
+(PH9-CHK-007, FND-527). Unlike the Hallen hybrid — which folds the scalar potential into a
 per-wire homogeneous term (`C·cos(ks) + D·sin(ks)`) and so cannot represent it — the MPIE carries the
 vector and scalar potentials separately. It solves:
 
@@ -630,31 +629,47 @@ vector and scalar potentials separately. It solves:
   longer than their height are fine. Only a wire that reaches or crosses the
   `z = 0` plane is rejected.
 
-On the 51-segment λ/2 dipole the MPIE gives 79.15 + j45.95 Ω, against
-Hallén's 79.60 + j46.38 Ω and nec2c's 79.35 + j46.22 Ω. It reads 8.20 + j55.78 Ω on the 5-element Yagi (nec2c 8.17 + j56.54) and
-67.44 − j63.68 Ω on a Y-junction (nec2c 67.22 − j63.03; 65.44 − j61.60 before the
-centred feed, FND-224). Until FND-157 it read
-6% low on the dipole, 35 Ω off on the Yagi and 260 Ω off in reactance on the
-Y-junction: its self and adjacent terms were under-integrated.
+On the 51-segment λ/2 dipole the MPIE gives 79.65 + j46.44 Ω, against
+Hallén's 79.60 + j46.38 Ω and nec2c's 79.35 + j46.22 Ω. It reads 8.16 + j57.35 Ω on the 5-element Yagi (Hallén 8.13 + j57.89, nec2c 8.17 + j56.54) and
+66.98 − j62.55 Ω on a Y-junction (nec2c 67.22 − j63.03).
 
-The MPIE's feed is NEC's: an `EX` gap drives the two triangle bases that touch the
-driven segment, half the voltage each (FND-224) — an off-centre feed is as accurate
-as a centre feed (1.1 / 0.5 / 0.3 % from nec2c at 21 / 41 / 81 segments). Beside a
-junction only one end of the segment carries a basis, and the whole gap goes there
-(first-order in the mesh). **A feed on a segment at a free wire end is refused** —
+**Coarse meshes** (FND-527). Up to 0.28.0 the MPIE's current was a straight line between two
+nodes, and a source sat on the ends of its segment. Error in admittance against the
+converged value, before and now:
+
+| antenna, segments | up to 0.28.0 | now | default solver |
+|---|---|---|---|
+| λ/2 dipole, 5 | 24 % | 1.0 % | 2.7 % |
+| 1 λ wire, 7 | 209 % | 1.4 % | 9.3 % |
+| inverted V, 3 a leg | 38 % | 3.0 % | 2.9 % |
+| two-element Yagi, 5 an element | 50 % | 2.1 % | 2.7 % |
+| λ/2 dipole with a 500 Ω coil, 9 | 55 % | 1.3 % | 1.7 % |
+| ground plane, 4 radials 5 cm over soil, 5 a wire | 8.3 % | 1.0 % | 28 % |
+
+- Thick wire still drifts as the mesh is refined (FND-530): a λ/2 dipole 214 radii long by
+  about 2 % in impedance, a 1 λ wire of 1 cm radius at 14 MHz by 7 % in resistance.
+- **A segment longer than about 0.45 λ is refused**, by tag and number: one sine cannot
+  describe its current.
+
+The MPIE's feed is NEC's: an `EX` gap at the middle of the driven segment (FND-224). It is
+four wire radii wide, or as wide as the segment where that is shorter, and the current
+reported there is the mean across it. **A feed on a segment at a free wire end is refused** —
 there is no basis to drive, and the answer stayed 20–37 % from nec2c (FND-228);
-feed one segment in. It
-models geometry + voltage sources (`EX` type 0) only: `LD` loads, `TL`
+feed one segment in.
+
+`LD` loads and `--loads-config` are solved: a load at a point (`LD` 0, 1, 4) sits where a
+source would, and a load per metre (`LD` 2, 3, 5) is spread along its segment. So a lossy
+fed segment does not add exactly its own impedance to the feedpoint, as it does by default:
+the two meet as the mesh is refined. The solver takes voltage sources (`EX` 0, 5) only; `TL`
 transmission lines, `NT` networks, incident plane waves, and current sources are
 rejected on this path.
 
 **Comparing the MPIE with Hallén off resonance** (FND-482). The two feed models differ by a
-shunt susceptance ΔB at the feed that shrinks as the mesh is refined (about −50 µS at 90 mm
-segments and −11 µS at 10 mm, on a 1 mm wire at 29.9 MHz), while the conductances agree to
-0.3 % or better. The impedance difference is therefore abs(Z)·abs(ΔB): negligible near a series
-resonance, but 15 % on a 1 λ wire fed at its centre with 111 segments, where abs(Z) is a few
-kΩ. nec2c's susceptance lies midway between the two, so neither is shown to be nearer the
-truth. Compare the solvers by their conductance, and refine the mesh before reading reactance
+small shunt susceptance at the feed (9, 3 and −4 µS on a 1 λ wire of 1 mm at 29.9 MHz in 21,
+111 and 1001 segments), while the conductances agree to 0.3 % or better. The impedance
+difference is negligible near a series resonance and 3, 0.8 and 1.3 % on that wire, where
+abs(Z) is about 3 kΩ. nec2c's susceptance there is 131 and 37 µS from the default's at 21 and 111.
+Neither is shown to be nearer the truth. Compare the solvers by their conductance, and refine the mesh before reading reactance
 at an antiresonance.
 
 ## `--pulse-rhs` values

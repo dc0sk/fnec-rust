@@ -106,3 +106,17 @@ fn the_remedy_check_agrees_with_the_mpie_solve() {
         }
     }
 }
+
+/// FND-527: a remedy naming the MPIE holds over the whole run, so a sweep whose highest
+/// frequency makes a segment too long for it is not one it takes.
+#[test]
+fn the_mpie_does_not_take_a_sweep_that_outgrows_its_segments() {
+    let takes = |step: &str| {
+        let text =
+            format!("GW 1 5 0 0 0 0 0 20 .001\nGE 0\nEX 0 1 3 0 1 0\nFR 0 2 0 0 30 {step}\nEN\n");
+        let deck = nec_parser::parse(&text).expect("parses").deck;
+        nec_solver::mpie_takes_deck(&deck)
+    };
+    assert!(takes("1"));
+    assert!(!takes("10"));
+}

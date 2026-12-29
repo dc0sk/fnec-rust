@@ -407,9 +407,8 @@ pub fn solver_neutral_warnings(
 ///
 /// `None` when the geometry does not build (its error is reported by its own
 /// path), when the run has no usable frequency, or when no segment is coarse. On
-/// every solver and frontend, through [`solver_neutral_warnings`]: FND-504
-/// measured Hallén and the MPIE alike, so the text names both and no remedy that
-/// belongs to one frontend.
+/// every solver and frontend, through [`solver_neutral_warnings`], so the text gives a
+/// figure for each and no remedy that belongs to one frontend (FND-504, FND-527).
 pub fn coarse_mesh_warning(deck: &NecDeck, frequencies: RunFrequencies<'_>) -> Option<String> {
     let segs = crate::geometry::build_deck_geometry(deck).ok()?;
     let f = match frequencies {
@@ -438,10 +437,9 @@ pub fn coarse_mesh_warning(deck: &NecDeck, frequencies: RunFrequencies<'_>) -> O
     };
     Some(format!(
         "coarse mesh: tag {tag} segment {seg} is {len_lambda:.3} λ long at {f_mhz:.3} MHz, \
-         and {n_coarse} of the deck's {n_total} segments are longer than λ/20; fnec's Hallén \
-         and MPIE solvers converge slowly on such a mesh — on a λ/2 dipole at 18 segments \
-         per wavelength both read the conductance 8 % high, and 26 to 32 % high at 6 \
-         (FND-504) — use at least {k} segments on tag {tag}{near}",
+         and {n_coarse} of the deck's {n_total} segments are longer than λ/20; such \
+         a mesh is less exact — a 1 λ wire in 5 segments reads its admittance 17 % off by \
+         default, 4 % in the MPIE and 45 % in the pulse basis (FND-504) — use at least {k} segments on tag {tag}{near}",
         tag = s.tag,
         seg = s.tag_index,
         len_lambda = c.length_lambda,

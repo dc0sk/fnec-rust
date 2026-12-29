@@ -53,7 +53,8 @@ validated corpus.
 
 ## Architecture
 
-- **Basis:** piecewise-linear (triangle) current, nodal unknowns on the wire graph;
+- **Basis** (as proposed; since FND-527 the legs are sines and the charge `±k·cos(kd)/sin(kℓ)`):
+  piecewise-linear (triangle) current, nodal unknowns on the wire graph;
   `∇·f = ±1/ℓ` charge pulses. Interior nodes carry a triangle; a degree-N junction node
   carries N−1 arm-pair "dipole" bases so KCL is automatic; free ends simply have no
   basis (I = 0). A closed loop is a cyclic chain with no endpoint node.

@@ -5,7 +5,7 @@
 //
 // A closed loop is a cyclic chain: every node is degree 2, there is no free end,
 // and no endpoint (I=0) condition. It therefore falls out of the SAME leg-based
-// triangle basis as the open-chain and junction cases with no solver change — the
+// basis as the open-chain and junction cases with no solver change — the
 // property that distinguishes this from the Hallén solver, whose per-wire
 // homogeneous basis needed a periodic Green's-function closure that never
 // validated (docs/ph9-chk-002-general-junction.md: 1λ loop ≈ 20 − j1210 vs nec2c
@@ -73,11 +73,10 @@ fn solve_loop(circ_lam: f64, nseg_side: usize) -> (f64, f64) {
 /// segments a side meshed 27× finer (`EK 0`, `scripts/nec2c-converged-series.py`,
 /// captured 2026-10-16), where it was nec2c's 109.7 − j146.2 at 41 a side, which
 /// moves 55 % of the old 1 % R gate under nec2c's own refinement (FND-257). The
-/// MPIE at 10 / 20 / 40 / 80 a side: R 108.87, 109.07, 109.08, 109.04 — settled
-/// within 0.1 Ω of nec2c's limit from 10 a side, so R is held to 0.5 % at both
-/// meshes, not to a direction: a 0.1 Ω crossing is inside nec2c's own remaining
-/// drift. X −146.93, −146.21, −146.05, −146.01: it converges, and its gap must
-/// shrink.
+/// MPIE is within 0.1 Ω of nec2c's limit in R and in X from 10 a side (X −146.10 and
+/// −146.06, FND-527), so both are held at both meshes and not to a direction: a
+/// 0.1 Ω crossing is inside nec2c's own remaining drift. With straight-line currents X
+/// was 0.83 Ω off at 10 a side.
 #[test]
 fn one_wavelength_loop_converges_to_nec2c() {
     let (r10, x10) = solve_loop(1.0, 10);
@@ -86,8 +85,8 @@ fn one_wavelength_loop_converges_to_nec2c() {
 
     assert!(x10 < 0.0 && x20 < 0.0, "loop X should be capacitive");
     assert!(
-        (x20 - x_ref).abs() < (x10 - x_ref).abs() && (x20 - x_ref).abs() / x_ref.abs() < 0.01,
-        "X not converging to nec2c's {x_ref}: {x10:.2} then {x20:.2}"
+        (x10 - x_ref).abs() < 0.3 && (x20 - x_ref).abs() < 0.3,
+        "X not at nec2c's {x_ref}: {x10:.2} then {x20:.2}"
     );
     assert!(
         (r10 - r_ref).abs() / r_ref < 0.005 && (r20 - r_ref).abs() / r_ref < 0.005,

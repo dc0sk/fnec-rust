@@ -78,7 +78,7 @@ fn a_y_junction_tracks_nec2c() {
     );
 }
 
-/// The MPIE's feed is NEC's: a gap on a segment drives both triangle bases that
+/// The MPIE's feed is NEC's: a gap on a segment drives both bases that
 /// touch it, V/2 each (FND-224). It drove one end node, half a segment from where
 /// the current is read — first-order in the mesh, and mirrored ports unequal.
 mod centred_feed {

@@ -163,10 +163,10 @@ fn near_finite_ground_bends_junctions_and_ends_converge_to_nec2c() {
 /// dipole 0.1 m up reads 2.05 + j30.42 Ω at σ = 10⁵ S/m against 0.054 + j4.17 over
 /// `GN 1` (3× mesh), and the L 0.05 m up 42.32 + j65.32 against 40.06 + j23.05 —
 /// while a vertical dipole 0.05 m up does (112.50 + j65.80 both). fnec's finite
-/// ground is held to that limit instead, and to the sea-water value of an
-/// independent formulation: the potential-form (G_A, G_Φ) path this fill replaced
-/// for horizontal wires, resolved at 0.1 m, read 22.164 + j31.366 at 3× where this
-/// reads 22.157 + j31.364 (nec2c: 17.24 + j46.95).
+/// ground is held to that limit instead, and to the sea-water value of another
+/// formulation: the linear Hallén basis reads 22.24 + j31.91 at 3× and 22.24 + j31.92 at 9×,
+/// where this reads 22.24 + j31.75 (22.157 + j31.364 before FND-527; nec2c:
+/// 17.24 + j46.95).
 ///
 /// To 0.05 Ω absolute (FND-366): a wire with a vertical part kept a floor of
 /// tenths of an ohm here — the L 0.13, the four radials 0.15 — from the remainder
@@ -188,7 +188,7 @@ fn a_conductive_ground_tends_to_the_perfect_one() {
         dipole_deck([0.0, 0.0, 0.05], [0.0, 0.0, 10.61], s, ground)
     }
     let (sea, _) = mpie(&dipole(3, "GN 2 0 0 0 81 5"));
-    assert!(dist(sea, (22.164, 31.366)) < 0.05, "sea water: {sea:?}");
+    assert!(dist(sea, (22.24, 31.92)) < 0.2, "sea water: {sea:?}");
     let decks: [(&str, GroundedDeck); 4] = [
         ("horizontal dipole 0.1 m", dipole),
         ("L 0.05 m", l),

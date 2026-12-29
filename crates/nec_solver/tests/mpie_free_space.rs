@@ -3,7 +3,7 @@
 //
 // PH9-MPIE Phase A — free-space MPIE straight-wire core, external gates.
 //
-// The MPIE (mixed-potential EFIE, triangle basis) is the second solver scoped in
+// The MPIE (mixed-potential EFIE) is the second solver scoped in
 // docs/mpie-solver-scope.md. Phase A is the free-space core; it is a Rust port of
 // the validated Python oracle studies/sommerfeld-ground/efie_mpie_ground.py.
 //
@@ -17,7 +17,7 @@
 //   Gate A3 (identity): the impedance is invariant to wire orientation. Reversing
 //     the node order (and feeding the mirror-image node) is the same physical
 //     antenna, so it must recover the same Z to machine precision — an orientation
-//     gate on the triangle-basis tangent/charge sign bookkeeping.
+//     gate on the basis tangent/charge sign bookkeeping.
 
 use nec_solver::{solve_mpie_free_space, straight_wire, MpieWire};
 

@@ -28,13 +28,15 @@
 //! A delta-gap source at node `j` sets `V_j = 1`; solving `Z·I = V` gives the
 //! nodal (peak) basis currents, and the feedpoint impedance is `Z_in = 1/I_j`.
 //!
-//! ## Basis (leg-based triangles)
+//! ## Basis (leg-based sines)
 //!
 //! The geometry is a graph of nodes and segments. Every basis function is a
 //! "dipole" spanning two segment **legs** that share a node `V`: the current
 //! rises 0→1 toward `V` on the first leg (flowing *toward* `V`) and falls 1→0
-//! away from `V` on the second (flowing *away*), so its charge (`∇·f`) is `+1/ℓ`
-//! on the first and `−1/ℓ` on the second. Then, per node:
+//! away from `V` on the second (flowing *away*), as `sin(kd)/sin(kℓ)` with `d` the
+//! distance from the leg's far end (FND-527), so its charge (`∇·f`) is
+//! `±k·cos(kd)/sin(kℓ)`. A deck's solve cuts some segments finer first (`CutMesh`).
+//! Then, per node:
 //!
 //! - **degree 1 (free end):** no basis — `I = 0` by construction.
 //! - **degree 2 (interior / bend):** one basis pairing its two segments.
@@ -250,7 +252,7 @@ struct SegGeom {
     radius: f64,
 }
 
-/// One leg of a triangle basis: a segment, whether the shared node `V` is at the
+/// One leg of a basis: a segment, whether the shared node `V` is at the
 /// segment's `p1` end, and whether the current flows *toward* `V`.
 #[derive(Clone, Copy)]
 struct Leg {
@@ -347,7 +349,7 @@ impl Leg {
     }
 }
 
-/// Build the leg-based triangle bases from the wire graph, plus a per-node map to
+/// Build the leg-based bases from the wire graph, plus a per-node map to
 /// the degree-2 basis that a delta-gap at that node would feed.
 fn build_bases(n_nodes: usize, segments: &[[usize; 2]]) -> (Vec<Vec<Leg>>, Vec<Option<usize>>) {
     // Incidence: node → list of (segment, node-is-at-p1).
@@ -783,7 +785,7 @@ fn add_ground_remainder(
     }
 }
 
-/// The four ramp moments of the remainder between observation segment `sa` and
+/// The four moments of the remainder with the leg currents between observation segment `sa` and
 /// source segment `sb`. Both integrals are 6-point Gauss on panels graded
 /// geometrically away from the point nearest the image — the outer around the
 /// closest approach of `sa` to the mirrored `sb`, the inner around each outer
@@ -1310,7 +1312,7 @@ pub fn feed_node_for_segment(geom: &MpieGeometry, seg_idx: usize) -> Option<usiz
 /// agree, `-1.0` when they oppose); `None` if `feed_node` is not feedable or
 /// `seg_idx` is not one of its two arms.
 ///
-/// The nodal triangle basis picks its reference direction from the incidence
+/// The nodal basis picks its reference direction from the incidence
 /// order of the two arms, which for a *start-to-start* junction (both wires
 /// written outward from the shared node, e.g. an apex-fed inverted-V entered as
 /// two `GW` cards both starting at the apex) is opposite to the driven

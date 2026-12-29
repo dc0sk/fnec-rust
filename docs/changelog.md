@@ -15,6 +15,20 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ## [Unreleased]
 
+### Changed
+
+- **`--solver mpie` is right on coarse meshes** (FND-527). **Every MPIE result changes**, in the
+  command line and the GUI: by under 1 % on a finely cut dipole, by far more on a coarse mesh or
+  near an antiresonance. A half-wave dipole in 5 segments was 24 % off in admittance and is 1 %
+  off; a full-wave wire in 7 was 209 % off and is 1.4 %. The current is now a sine on each piece
+  of wire, a source and a lumped load act at the middle of their segment, and gains are taken
+  from that current. The default solver's results do not change.
+- The MPIE refuses a segment longer than about 0.45 λ and names it. It solved such a deck
+  before, wrongly.
+- In the MPIE a load per metre (`LD` 2, 3, 5) on the fed segment is spread along it, so it no
+  longer adds exactly its own impedance to the feedpoint.
+- The coarse-mesh warning gives each solver's error; it said both solvers were 8 to 32 % off.
+
 ## [0.28.0] — 2026-12-29 — Down to earth
 
 ### Changed

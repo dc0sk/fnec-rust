@@ -137,8 +137,8 @@ fn the_mpie_joins_the_same_limit() {
         let dx = within_the_bound("the MPIE", f, fine[i], NEC2C_641[i], 0.10);
         let dx_coarse = coarse[i].1 - NEC2C_161[i].1;
         assert!(
-            dx_coarse < dx && dx < 0.0,
-            "{f} MHz: the MPIE no longer approaches from below, ΔX {dx_coarse:.4} at 161 → {dx:.4} at 641"
+            dx.abs() < dx_coarse.abs() && dx_coarse.abs() < 0.2,
+            "{f} MHz: the MPIE's gap to nec2c stopped closing, ΔX {dx_coarse:.4} at 161 → {dx:.4} at 641"
         );
     }
 }
