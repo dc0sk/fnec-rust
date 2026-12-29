@@ -2,10 +2,105 @@
 project: fnec-rust
 doc: docs/releasenotes.md
 status: living
-last_updated: 2026-12-27
+last_updated: 2026-12-29
 ---
 
 # Release Notes
+
+## 0.28.0 — Down to earth
+
+fnec now solves antennas over real ground with the ground's surface wave, without any option.
+Every earlier version used one reflection coefficient by default, which is far off for low
+antennas. The other changes: the default method is closer to the truth on coarse meshes, near
+fields over real ground are right, and `--hosts` sweeps lose no points.
+
+**Every result over a real ground (`GN 0`, `GN 2`) changes: run those decks again.** The lower
+the antenna, the larger the change. A level half-wave dipole in 51 segments over average ground
+(εr 13, 0.005 S/m) at 14.2 MHz, impedance in ohms:
+
+| Height | 0.27.1 | 0.28.0 | nec2c 1.3.1, 9× mesh |
+|---|---|---|---|
+| 0.025 λ (0.5 m) | 31.0 + j38.0 | 89.0 + j70.7 | 88.9 + j70.6 |
+| 0.05 λ (1.1 m) | 35.6 + j48.8 | 68.0 + j54.7 | 68.0 + j54.7 |
+| 0.1 λ (2.1 m) | 49.0 + j64.7 | 60.3 + j60.5 | 60.3 + j60.4 |
+| 0.25 λ (5.3 m) | 91.7 + j63.6 | 91.0 + j62.4 | 91.0 + j62.3 |
+| 0.5 λ (10.6 m) | 74.7 + j35.7 | 74.8 + j36.4 | 73.9 + j36.3 |
+
+Gains change too: the gain of a low antenna was too high, by about 5 dB for a 5 m wire 0.2 m up
+at 30 MHz. Received currents 0.1 m up were four times too large.
+
+**In free space and over perfect ground, impedances move a little:** by 0.36 % in the middle and
+1.2 % at most on the 41 such decks with a feedpoint in `corpus/`, by up to 2.1 % on wires of few
+segments. At a wire's free end the current now falls as on a real tube (FND-529). On coarse
+meshes gains and side lobes move as well (FND-511). Measured on a release build of the release
+branch against 0.27.1, on the processor, on all 393 decks of the repository: none is newly refused
+or newly solved.
+
+**What to do when upgrading:**
+
+- **For the old ground** pass `--ground-solver rcm`, or `ground_solver="rcm"` in Python. The
+  impedances are then 0.27.1's but for the small change at free wire ends above. The GUI and the
+  4nec2 kernel have no such option.
+- **Update workers and controller together.** Workers of 0.27.1 or older refuse every deck over
+  a real ground and are removed from the run with a warning, unless you pass
+  `--ground-solver rcm`.
+- **Programs that read the output:** over a real ground the text report has a new line
+  `GROUND_SOLVER` before `FNEC_BUILD`, and JSON records always carry `gsolver`. The `diag:` line
+  of a `--hosts` run has a new field `gsolver`. In Python the result has a new key
+  `ground_solver`. The values `sommerfeld-applied-below-band`, `-applied-uncertain`, `-declined`
+  and `-declined-nonphysical` no longer occur in the default basis.
+- **As 4nec2's kernel, `GN 2` is accepted now**, with the surface wave. The `GN` card's digit
+  decides: `GN 0` is solved with the reflection coefficient, as before.
+
+**Unchanged:** `--hallen-basis pulse`, `--solver mpie` and `--solver sinusoidal` print the same
+text reports as 0.27.1 on all 393 decks, apart from the new line; only near fields over real ground
+change there.
+
+**Fixed, among others:**
+
+- **Near fields over real ground** (`NE`, `NH`) had only the wires' own field, without the one the
+  ground reflects (FND-562): 21 to 606 % off on two low wires, now within 0.4 % for E. **The
+  printed values change whatever the solver.**
+- **`--hosts` sweeps** could lose points to a rounding of the frequency (FND-565) or to one
+  outdated worker in the pool (FND-566).
+- **`sweep --resonance`** said it had converged where the reactance only jumps past the target
+  (FND-567).
+- **Patterns of coarse meshes:** the side lobes of a wire of three wavelengths in 31 segments are
+  0.22 dB off, for 1.43 (FND-511).
+
+**Known limits over real ground:**
+
+- **A wire with a segment longer than five times its height** is still solved the old way, and is
+  far off. Radials a few centimetres up are the usual case. The warning says how many segments
+  the wire needs, and names `--solver mpie`.
+- **A corner lower than 5 % of its segments' length** can be up to 8 % off in impedance and 11 %
+  in received current, **without a warning**. More segments help.
+- **A level wire less than about two radii above the ground** is up to 16 % off, with a warning.
+  `--solver mpie` stays within 3 % there.
+- **A low wire over sea water** is unconfirmed, and warned of.
+- **`GN 0` is solved as `GN 2`**, so it is not nec2c's `GN 0`: up to 19 % from it 1 m up.
+
+nec2c is no reference where a wire changes its thickness, nor for received currents where three
+wires of unequal segments meet: there it breaks the power balance or reciprocity, and fnec does
+not (FND-572, FND-564).
+
+**Speed.** Whole runs on 8 threads of a Ryzen 9 9950X3D, median of 7:
+
+| Run | 0.27.1 | 0.28.0 |
+|---|---|---|
+| dipole, 51 segments, free space | 2.6 ms | 2.8 ms |
+| dipole, 501 segments, free space | 50 ms | 48 ms |
+| the same 10 m above soil | 74 ms | 92 ms |
+| dipole, 51 segments, 101 frequencies, 10 m above soil | 79 ms | 147 ms |
+| dipole, 51 segments, pattern of 16 380 directions | 31 ms | 44 ms |
+
+Decks close to the ground can take up to 3.5 times as long, and antennas of many short wires 2.2
+times.
+
+**Upgrading from 0.26.0 or earlier:** read the 0.27.0 section below first; it changed most
+impedances.
+
+The Python bindings move to fnec_py 0.19.0.
 
 ## 0.27.1 — Close to the wire
 
