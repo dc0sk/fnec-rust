@@ -1064,30 +1064,31 @@ impl CutMesh {
         }
         let rows = readout_rows(&self.geom, &bases, self.freq_hz);
         stamp_loads(&mut z, &rows, &on_pieces);
-        for (i, &zl) in lumped.iter().enumerate() {
-            if zl != Complex64::new(0.0, 0.0) {
-                let row = self.gap_row(&bases, i);
-                for &(m, tm) in &row {
-                    for &(n, tn) in &row {
-                        z[m][n] += zl * (tm * tn);
-                    }
-                }
-            }
-        }
-        let gaps: Vec<_> = feeds
-            .iter()
-            .map(|&(i, volts)| (i, volts, self.gap_row(&bases, i)))
+        let zero = Complex64::new(0.0, 0.0);
+        // Every segment something acts on at a point, with its current there.
+        let gaps: Vec<_> = (0..self.pieces.len())
+            .filter(|&i| {
+                feeds.iter().any(|f| f.0 == i) || lumped.get(i).is_some_and(|&zl| zl != zero)
+            })
+            .map(|i| (i, self.gap_row(&bases, i)))
             .collect();
-        let mut v = vec![Complex64::new(0.0, 0.0); z.len()];
-        for (_, volts, row) in &gaps {
-            for &(basis, t) in row {
-                v[basis] += volts * t;
+        let mut v = vec![zero; z.len()];
+        for (i, row) in &gaps {
+            let zl = lumped.get(*i).copied().unwrap_or(zero);
+            let volts: Complex64 = feeds.iter().filter(|f| f.0 == *i).map(|f| f.1).sum();
+            for &(m, tm) in row {
+                v[m] += volts * tm;
+                for &(n, tn) in row {
+                    z[m][n] += zl * (tm * tn);
+                }
             }
         }
         let currents = solve_square_in_place(&mut z, &mut v)?;
         let mut out = self.at_the_middles(&bases, &currents);
-        // The source's current is the one its volts do work on, so V·I is its power.
-        for (i, _, row) in &gaps {
+        // The current the volts and the load act on, so V·I is the source's power and
+        // |I|²·R the load's. At the middle point it is another where the current dips: a
+        // trap's loss came out larger than the input (FND-527).
+        for (i, row) in &gaps {
             out[*i] = row.iter().map(|&(b, t)| currents[b] * t).sum();
         }
         Ok(out)
