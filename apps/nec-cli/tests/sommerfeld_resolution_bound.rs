@@ -515,14 +515,15 @@ fn converge_below_the_band_compares_its_meshes() {
 }
 
 /// G6 (FND-240): the remedy the decline names is accurate where it names it. The
-/// MPIE on the finding's deck against nec2c on the same mesh: 1× nec2c
-/// 177.86 + j255.89, 3× (63 segments, fed at 32) 183.63 + j258.92; measured
-/// 172.60 + j254.97 and 181.85 + j258.77 (2026-11-14, this branch): 1.7 % -> 0.6 %.
+/// MPIE on the finding's deck and on three times its mesh against nec2c on nine times:
+/// nec2c reads 177.86 + j255.89, 183.63 + j258.92 and 186.20 + j260.39 at 1×, 3× and 9×,
+/// still rising; the MPIE 187.33 + j260.88 and 188.00 + j261.30, 0.4 % and 0.6 % off
+/// (FND-527), where it was 4.6 % and 1.4 % off with straight-line currents.
 #[test]
 fn the_mpie_the_decline_names_is_accurate_on_the_finding_deck() {
     let gaps: Vec<f64> = [
-        (horizontal(0.02, 21, 11), (177.86, 255.89)),
-        (horizontal(0.02, 63, 32), (183.63, 258.92)),
+        (horizontal(0.02, 21, 11), (186.20, 260.39)),
+        (horizontal(0.02, 63, 32), (186.20, 260.39)),
     ]
     .iter()
     .map(|(deck, nec2c)| {
@@ -532,7 +533,7 @@ fn the_mpie_the_decline_names_is_accurate_on_the_finding_deck() {
     })
     .collect();
     assert!(
-        gaps[0] < 0.03 && gaps[1] < 0.015 && gaps[1] < gaps[0],
+        gaps.iter().all(|g| *g < 0.01),
         "MPIE vs nec2c: {:.2} % at 1x, {:.2} % at 3x",
         100.0 * gaps[0],
         100.0 * gaps[1]

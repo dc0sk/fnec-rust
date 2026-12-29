@@ -30,7 +30,8 @@ fn deck(geometry: &str, ground: &str, ex: &str) -> String {
 fn the_remedy_check_agrees_with_the_mpie_solve() {
     let dipole = "GW 1 11 0 0 -2.5 0 0 2.5 .001";
     let h_bar = "GW 1 10 0 0 0 0 0 1 .001\nGW 2 10 1 0 0 1 0 1 .001\nGW 3 1 0 0 .5 1 0 .5 .001";
-    let cases: Vec<(&str, String, Refusal)> = vec![
+    let cases: Vec<(&str, String, Refusal)> =
+        vec![
         (
             "dipole, centre",
             deck(dipole, "GE 0", "EX 0 1 6 0 1 0"),
@@ -83,6 +84,15 @@ fn the_remedy_check_agrees_with_the_mpie_solve() {
             Some(|e| matches!(e, MpieSessionError::Unsupported(_))),
         ),
         (
+            "a load on a segment of one radius",
+            deck(
+                "GW 1 11 0 0 -2.5 0 0 0 .02\nGW 2 1 0 0 0 0 0 .02 .02\nGW 3 11 0 0 .02 0 0 2.5 .02",
+                "GE 0",
+                "LD 4 2 1 1 500 0\nEX 0 1 6 0 1 0",
+            ),
+            Some(|e| matches!(e, MpieSessionError::ShortLoadedSegment { tag: 2, segment: 1, .. })),
+        ),
+        (
             "no source",
             deck(dipole, "GE 0", ""),
             Some(|e| matches!(e, MpieSessionError::NoVoltageSource)),
@@ -105,4 +115,18 @@ fn the_remedy_check_agrees_with_the_mpie_solve() {
             (want, got) => panic!("{name}: expected refusal {}, got {got:?}", want.is_some()),
         }
     }
+}
+
+/// FND-527: a remedy naming the MPIE holds over the whole run, so a sweep whose highest
+/// frequency makes a segment too long for it is not one it takes.
+#[test]
+fn the_mpie_does_not_take_a_sweep_that_outgrows_its_segments() {
+    let takes = |step: &str| {
+        let text =
+            format!("GW 1 5 0 0 0 0 0 20 .001\nGE 0\nEX 0 1 3 0 1 0\nFR 0 2 0 0 30 {step}\nEN\n");
+        let deck = nec_parser::parse(&text).expect("parses").deck;
+        nec_solver::mpie_takes_deck(&deck)
+    };
+    assert!(takes("1"));
+    assert!(!takes("10"));
 }

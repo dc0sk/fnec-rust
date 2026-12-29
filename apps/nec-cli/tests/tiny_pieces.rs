@@ -47,7 +47,7 @@ fn dipole(piece: f64) -> String {
 /// pieces do not keep its end segment from being cut.
 #[test]
 fn a_wire_in_pieces_under_a_micrometre_is_refused_and_the_larger_one_is_right() {
-    let want = [(65.240, -33.1255), (64.522, -39.397), (66.200, -38.159)];
+    let want = [(65.240, -33.1255), (64.522, -39.397), (65.3458, -34.2907)];
     for (args, want) in SOLVERS.into_iter().zip(want) {
         let said = run(&dipole(0.95e-6), args).unwrap_err();
         assert!(

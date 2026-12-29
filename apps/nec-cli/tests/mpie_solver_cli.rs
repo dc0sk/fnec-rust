@@ -256,7 +256,7 @@ fn mpie_composes_with_json_output() {
     assert!(out.status.success(), "mpie+json failed: {out:?}");
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
-        stdout.contains("\"z_re\":78.") && stdout.contains("\"z_im\":44."),
+        stdout.contains("\"z_re\":79.") && stdout.contains("\"z_im\":45."),
         "expected MPIE feedpoint Z in JSON:\n{stdout}"
     );
 }
@@ -421,8 +421,8 @@ fn mpie_dipole_pinned_impedance() {
     assert!(
         // FND-157: was 74.437414 + j41.753720 until the near-term singularity was
         // extracted; nec2c on this deck gives 79.107 + j45.047.
-        (r - 78.877627).abs() < 0.05 && (x - 44.719127).abs() < 0.05,
-        "MPIE dipole moved: got {r} + j{x}, pinned 78.877627 + j44.719127"
+        (r - 79.452755).abs() < 0.05 && (x - 45.294223).abs() < 0.05,
+        "MPIE dipole moved: got {r} + j{x}, pinned 79.452755 + j45.294223"
     );
 }
 
@@ -452,8 +452,8 @@ EN
         // topology MPIE is recommended for; nec2c on this deck: 67.215 - j63.033.
         // FND-224: 65.437925 - j61.604612 (2.9 %) with the one-node feed; the
         // centred feed is 0.9 % from nec2c.
-        (r - 67.442147).abs() < 0.05 && (x - -63.676316).abs() < 0.05,
-        "MPIE Y-junction moved: got {r} + j{x}, pinned 67.442147 - j63.676316"
+        (r - 66.978320).abs() < 0.05 && (x - -62.550897).abs() < 0.05,
+        "MPIE Y-junction moved: got {r} + j{x}, pinned 66.978320 - j62.550897"
     );
 }
 
@@ -480,14 +480,14 @@ EN
     let (r, x) = feedpoint_z(&String::from_utf8_lossy(&out.stdout));
     assert!(
         // FND-157: was 73.857642 + j30.548668; nec2c on this deck: 77.619 + j33.224.
-        (r - 77.602091).abs() < 0.05 && (x - 32.943185).abs() < 0.05,
-        "MPIE over GN2 moved: got {r} + j{x}, pinned 77.602091 + j32.943185"
+        (r - 78.043978).abs() < 0.05 && (x - 33.455108).abs() < 0.05,
+        "MPIE over GN2 moved: got {r} + j{x}, pinned 78.043978 + j33.455108"
     );
 }
 
 /// The MPIE solves the deck's own segments (`SolverMode::geometry`), so the
 /// free-end refinement of FND-227 must not move it: its impedance and pattern
-/// are pinned at the values main produced before it. Checked when it landed: 59
+/// are pinned, at the values of FND-527 (79.147332 + j45.954886 with straight-line currents). Checked when it landed: 59
 /// repo decks under `--solver mpie`, stdout and stderr, byte-identical to main's
 /// binary. Refining here as well would move the pattern (~1e-3: the far field
 /// weights each segment as a point source) where the parity sweep's twin runs
@@ -514,13 +514,13 @@ fn the_mpie_is_not_moved_by_the_free_end_refinement() {
     assert!(
         stdout
             .lines()
-            .any(|l| l.starts_with("1 26 ") && l.ends_with(" 79.147332 45.954886")),
+            .any(|l| l.starts_with("1 26 ") && l.ends_with(" 79.652594 46.438927")),
         "MPIE feedpoint moved:\n{stdout}"
     );
     assert!(
         stdout
             .lines()
-            .any(|l| l.starts_with("90.0000 0.0000 2.1672 ")),
+            .any(|l| l.starts_with("90.0000 0.0000 2.1675 ")),
         "MPIE broadside gain moved:\n{stdout}"
     );
 }
@@ -559,13 +559,12 @@ fn an_apex_fed_inverted_v_converges_to_nec2c() {
     let dist = |a: (f64, f64)| (a.0 - reference.0).hypot(a.1 - reference.1);
     let scale = reference.0.hypot(reference.1);
     let (coarse, fine) = (z_at(1), z_at(3));
-    // Measured: 1.45 % at 1×, 0.56 % at 3×.
+    // Measured: 0.08 % at 1×, 0.14 % at 3×; 1.45 and 0.56 % before FND-527.
     assert!(
-        dist(coarse) < 0.03 * scale,
+        dist(coarse) < 0.003 * scale,
         "1x {coarse:?} vs {reference:?}"
     );
-    assert!(dist(fine) < 0.012 * scale, "3x {fine:?} vs {reference:?}");
-    assert!(dist(fine) < dist(coarse), "refining moved away from nec2c");
+    assert!(dist(fine) < 0.003 * scale, "3x {fine:?} vs {reference:?}");
 }
 
 /// FND-369: the same L written in either order reads the same impedance. Arm 1
@@ -574,9 +573,10 @@ fn an_apex_fed_inverted_v_converges_to_nec2c() {
 /// The two orders read 138.396238 + j14.035589 and 138.471424 + j14.343288
 /// (0.32 ohm apart): the near-pair integral treated observer and source legs
 /// differently, and the fill keeps one triangle. With the near pairs averaged
-/// both ways round they agree, and lie within 0.01 ohm of 138.4339 + j14.1883,
-/// the value the shipped rule converged on as its observer panels went from 8 to
-/// 64 (both orders were 0.16 ohm from it). nec2c 139.06 + j19.06.
+/// both ways round they agree, and lie within 0.01 ohm of 140.3124 + j18.2150, the
+/// value the rule converges on as its observer panels go from 8 to 128 (138.4339 +
+/// j14.1883 while the currents were straight lines, FND-527). nec2c 139.06 + j19.06, and
+/// 140.74 + j20.54 on 9 times the pieces.
 #[test]
 fn mpie_answer_does_not_depend_on_the_order_the_cards_are_written() {
     let forward = write_deck(
@@ -600,7 +600,7 @@ fn mpie_answer_does_not_depend_on_the_order_the_cards_are_written() {
         d <= 1e-9 * a.0.hypot(a.1),
         "forward {a:?} vs reversed {b:?}"
     );
-    let converged = (138.4339, 14.1883);
+    let converged = (140.3124, 18.2150);
     let off = (a.0 - converged.0).hypot(a.1 - converged.1);
     assert!(off <= 0.01, "{a:?} is {off} ohm from {converged:?}");
 }

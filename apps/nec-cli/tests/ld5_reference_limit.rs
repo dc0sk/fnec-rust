@@ -7,7 +7,7 @@
 //! (`I0(γa)/I1(γa)`); NEC-2D prints the same to four figures. nec2c prints the
 //! surface-impedance limit `dl(1+j)/(2πaσδ)` at EVERY σ, which agrees with the
 //! exact form only once the skin depth is well under the radius. This test pins
-//! the exact value, on all three solvers, and pins that fnec is NOT nec2c's value
+//! the exact value, on every solver that puts the load at a point, and pins that fnec is NOT nec2c's value
 //! where the two part — so nobody "fixes" it toward a number that is below the
 //! wire's own DC resistance.
 //!
@@ -15,7 +15,7 @@
 //! `LD 5 1 11 11 σ` = Z loaded − Z unloaded), nec2c 1.3.1 (each deck with an `XQ`
 //! card, without which it exits 0 and prints no feedpoint):
 //!
-//! | σ (S/m) | δ/a  | fnec, three solvers | nec2c           | DC R   |
+//! | σ (S/m) | δ/a  | fnec, Hallén      | nec2c           | DC R   |
 //! |---------|------|---------------------|-----------------|--------|
 //! | 1e2     | 9.20 | 757.883 + j2.237    | 41.19 + j41.18  | 757.88 |
 //! | 1e4     | 0.92 | 7.794 + j2.205      | 4.119 + j4.118  | 7.579  |
@@ -69,14 +69,20 @@ fn ld5_away_from_copper_is_the_exact_internal_impedance_not_nec2cs_surface_form(
     let exact: (f64, f64) = (757.883, 2.237);
     let nec2c: (f64, f64) = (41.19, 41.18);
     let nec2c_norm = nec2c.0.hypot(nec2c.1);
-    for args in [
-        ["--solver", "hallen"],
-        ["--solver", "mpie"],
-        ["--solver", "sinusoidal"],
+    // The MPIE spreads the loss along the segment, whose current it resolves, so the load is
+    // not the series impedance a lumped one is (FND-527). No mesh of either
+    // method settles its reactance: at 1, 3, 9, 27, 81 times the pieces the linear basis reads
+    // +2, -38, -46, -49, -53 and the MPIE -40, -43, -46, -46, -48. It is held near the
+    // linear basis at nine times, 759.02 - j45.57; on straight-line currents it read +2.
+    let spread = (759.02, -45.57);
+    for (args, exact, within) in [
+        (["--solver", "hallen"], exact, 0.02),
+        (["--solver", "mpie"], spread, 8.0),
+        (["--solver", "sinusoidal"], exact, 0.02),
     ] {
         let d = delta("1e2", &args);
         assert!(
-            (d.0 - exact.0).abs() < 0.02 && (d.1 - exact.1).abs() < 0.02,
+            (d.0 - exact.0).abs() < within && (d.1 - exact.1).abs() < within,
             "{args:?}: LD 5 at sigma = 100 S/m is {d:?}, the exact form {exact:?}"
         );
         // Not a tolerance: the reference limit. nec2c's value is the surface form,

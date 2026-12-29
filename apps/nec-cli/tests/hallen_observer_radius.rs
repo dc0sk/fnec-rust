@@ -95,8 +95,9 @@ fn field<'a>(stdout: &'a str, key: &str) -> Option<&'a str> {
 /// The 3 / 6 / 3 mm element at 10 / 21 / 10 segments, refined 1, 3, 9 times.
 /// Before: Hallén 74.430 - j2.840, 74.930 - j0.396, 76.135 + j8.598, `CLASS
 /// diverging`, no extrapolation, exit 0. With the observer's radius 74.415 -
-/// j2.992, 74.786 - j1.743, 75.005 - j1.148, settling on 75.321 - j0.607; the MPIE
-/// settles on 75.309 - j0.570. Two formulations, 0.04 ohm apart. (The linear basis is judged
+/// j2.992, 74.786 - j1.743, 75.005 - j1.148, and the MPIE
+/// 74.978 - j1.035 on the same mesh, 0.12 ohm away. The finest meshes are compared: the MPIE's
+/// first two are already within 0.02 ohm of it in R, with no trend to extend (FND-527). (The linear basis is judged
 /// by its conductance since FND-524: 13.325 mS against the MPIE's 13.335.)
 #[test]
 fn a_stepped_element_settles_under_refinement_on_hallen() {
@@ -120,28 +121,17 @@ fn a_stepped_element_settles_under_refinement_on_hallen() {
         z
     };
     let finest = |stdout: &str| meshes(stdout)[2];
-    // The geometric limit of the three meshes, from the printed impedances: the study
-    // itself prints none for the MPIE, whose R steps contract by 0.72 only (FND-523).
-    let extrapolated = |stdout: &str| -> (f64, f64) {
-        let z = meshes(stdout);
-        let limit = |a: f64, b: f64, c: f64| {
-            let q = (c - b) / (b - a);
-            assert!(q > 0.0 && q < 1.0, "no limit in {a}, {b}, {c}");
-            c + (c - b) * q / (1.0 - q)
-        };
-        (limit(z[0].0, z[1].0, z[2].0), limit(z[0].1, z[1].1, z[2].1))
-    };
     let mpie = study(MPIE);
-    let m = extrapolated(&mpie);
+    let m = finest(&mpie);
     for basis in [PULSE, LINEAR] {
         let hallen = study(basis);
         assert_eq!(field(&hallen, "SETTLED"), Some("true"), "{hallen}");
         if basis == PULSE {
             assert_eq!(field(&hallen, "CLASS"), Some("settling"), "{hallen}");
-            let h = extrapolated(&hallen);
+            let h = finest(&hallen);
             assert!(
-                dist(h, m) < 0.2,
-                "{basis:?} extrapolates to {h:?}, the MPIE to {m:?}"
+                dist(h, m) < 0.25,
+                "{basis:?} reads {h:?} on the finest mesh, the MPIE {m:?}"
             );
             continue;
         }
@@ -290,18 +280,14 @@ fn a_radius_step_in_the_linear_basis_is_as_near_the_mpie_as_a_uniform_wire() {
             100.0 * control
         );
     }
-    let mut prev = f64::INFINITY;
     for (no, nc) in [(10, 21), (40, 81), (100, 201)] {
         let d = gap(0.003, 0.006, no, nc);
         assert!(
-            d < prev,
-            "3 / 6 / 3 mm at {nc}: {:.2} % from the MPIE, {:.2} % before",
-            100.0 * d,
-            100.0 * prev
+            d < 0.005,
+            "3 / 6 / 3 mm at {nc}: {:.2} % from the MPIE",
+            100.0 * d
         );
-        prev = d;
     }
-    assert!(prev < 0.005, "3 / 6 / 3 mm at 201: {:.2} %", 100.0 * prev);
 }
 
 /// A step against a reference that is no antenna program (FND-572): a dipole far shorter

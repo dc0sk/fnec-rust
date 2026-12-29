@@ -15,7 +15,7 @@ use nec_parser::parse;
 use nec_solver::validate;
 use nec_solver::{
     assemble_z_matrix_with_ground, build_excitation, build_geometry, ground_model_from_deck,
-    FarFieldPoint, GroundModel, HallenBasis, PatternInput, Segment,
+    CurrentShape, FarFieldPoint, GroundModel, HallenBasis, PatternInput, Segment,
 };
 use num_complex::Complex64;
 
@@ -422,7 +422,7 @@ pub fn pattern_grid_str(
         ground,
         v_vec,
         port_voltage,
-        basis,
+        shape,
         stamps,
     } = solve_for_currents(deck_text, solver)?;
 
@@ -444,7 +444,7 @@ pub fn pattern_grid_str(
     // pattern and the correction share one power integral, as the CLI's do
     // (FND-412).
     let p_in = gui_input_power(deck_text, &segs, &source_currents, &v_vec, port_voltage);
-    let pattern = PatternInput::of(&segs, &currents, freq_hz, &ground, basis, &stamps);
+    let pattern = PatternInput::of(&segs, &currents, freq_hz, &ground, shape, &stamps);
     let (results, delta_db) = nec_solver::radiation_pattern_and_gain_correction(
         &pattern, freq_hz, &points, &ground, p_in,
     );
@@ -1264,7 +1264,7 @@ pub fn pattern_slice_deck_str(
         ground,
         v_vec,
         port_voltage,
-        basis,
+        shape,
         stamps,
     } = solve_for_currents(deck_text, solver)?;
 
@@ -1280,7 +1280,7 @@ pub fn pattern_slice_deck_str(
     // quantity, and correcting one view and not the other would put two different
     // numbers for one deck on two tabs (FND-053). One power integral (FND-412).
     let p_in = gui_input_power(deck_text, &segs, &source_currents, &v_vec, port_voltage);
-    let pattern = PatternInput::of(&segs, &currents, freq_hz, &ground, basis, &stamps);
+    let pattern = PatternInput::of(&segs, &currents, freq_hz, &ground, shape, &stamps);
     let (results, delta_db) = nec_solver::radiation_pattern_and_gain_correction(
         &pattern, freq_hz, &points, &ground, p_in,
     );
@@ -1385,9 +1385,9 @@ struct SolvedDeck {
     /// did not happen — this view reported directivity as gain while the Solve
     /// tab, which already threaded this value, was right (FND-114).
     port_voltage: Option<Complex64>,
-    /// The basis solved in and the deck's loads: what the pattern is read from the
+    /// What the currents stand for and the deck's loads: what the pattern is read from the
     /// currents by, and its gain priced by ([`PatternInput`], FND-511).
-    basis: Option<HallenBasis>,
+    shape: CurrentShape,
     stamps: nec_solver::DeckStamps,
 }
 
@@ -1445,7 +1445,8 @@ fn solve_for_currents(deck_text: &str, solver: SolverKind) -> Result<SolvedDeck,
         ground,
         v_vec,
         port_voltage,
-        basis: hallen_basis.map(nec_solver::ConfirmedBasis::basis),
+        // The window's only other solver is the MPIE.
+        shape: hallen_basis.map_or(CurrentShape::Sine, |b| CurrentShape::of_basis(b.basis())),
         stamps,
     })
 }

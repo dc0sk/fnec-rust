@@ -28,13 +28,15 @@
 //! A delta-gap source at node `j` sets `V_j = 1`; solving `Z·I = V` gives the
 //! nodal (peak) basis currents, and the feedpoint impedance is `Z_in = 1/I_j`.
 //!
-//! ## Basis (leg-based triangles)
+//! ## Basis (leg-based sines)
 //!
 //! The geometry is a graph of nodes and segments. Every basis function is a
 //! "dipole" spanning two segment **legs** that share a node `V`: the current
 //! rises 0→1 toward `V` on the first leg (flowing *toward* `V`) and falls 1→0
-//! away from `V` on the second (flowing *away*), so its charge (`∇·f`) is `+1/ℓ`
-//! on the first and `−1/ℓ` on the second. Then, per node:
+//! away from `V` on the second (flowing *away*), as `sin(kd)/sin(kℓ)` with `d` the
+//! distance from the leg's far end (FND-527), so its charge (`∇·f`) is
+//! `±k·cos(kd)/sin(kℓ)`. A deck's solve cuts some segments finer first (`CutMesh`).
+//! Then, per node:
 //!
 //! - **degree 1 (free end):** no basis — `I = 0` by construction.
 //! - **degree 2 (interior / bend):** one basis pairing its two segments.
@@ -98,6 +100,13 @@ pub enum MpieError {
         /// Number of radii given.
         radii: usize,
     },
+    /// A segment too long for one sine of current, near half a wavelength or more.
+    SegmentTooLong {
+        /// Its index in the geometry.
+        segment: usize,
+        /// Its length in wavelengths.
+        wavelengths: f64,
+    },
     /// A load vector that is neither empty nor one impedance per segment, or that
     /// holds a non-finite impedance.
     InvalidLoads {
@@ -127,6 +136,15 @@ impl std::fmt::Display for MpieError {
                 f,
                 "MPIE geometry needs one positive radius per segment: {radii} radii for \
                  {segments} segments, or a radius that is not positive"
+            ),
+            MpieError::SegmentTooLong {
+                segment,
+                wavelengths,
+            } => write!(
+                f,
+                "segment {} is {wavelengths:.2} wavelengths long, too long for the MPIE solver; \
+                 give the wire at least 10 segments a wavelength",
+                segment + 1
             ),
             MpieError::InvalidLoads { segments, loads } => write!(
                 f,
@@ -234,7 +252,7 @@ struct SegGeom {
     radius: f64,
 }
 
-/// One leg of a triangle basis: a segment, whether the shared node `V` is at the
+/// One leg of a basis: a segment, whether the shared node `V` is at the
 /// segment's `p1` end, and whether the current flows *toward* `V`.
 #[derive(Clone, Copy)]
 struct Leg {
@@ -283,30 +301,55 @@ fn seg_geom(geom: &MpieGeometry) -> Result<Vec<SegGeom>, MpieError> {
 }
 
 impl Leg {
+    /// `+1` where the leg's current flows along its segment's `p0 → p1`, `−1` against.
+    fn sense(&self) -> f64 {
+        if self.v_is_p1 == self.toward {
+            1.0
+        } else {
+            -1.0
+        }
+    }
+
     /// Unit tangent in the current-flow direction for this leg.
     fn flow_tangent(&self, segs: &[SegGeom]) -> [f64; 3] {
         let t = segs[self.seg].tangent;
-        let sign = if self.v_is_p1 { 1.0 } else { -1.0 } * if self.toward { 1.0 } else { -1.0 };
+        let sign = self.sense();
         [sign * t[0], sign * t[1], sign * t[2]]
     }
 
-    /// Charge density `∇·f` on this leg: `+1/ℓ` flowing toward `V`, `−1/ℓ` away.
-    fn charge(&self, segs: &[SegGeom]) -> f64 {
-        let s = if self.toward { 1.0 } else { -1.0 };
-        s / segs[self.seg].len
+    /// The sign of the charge `∇·f` on this leg: `+1` flowing toward `V`, `−1` away. Its
+    /// size is [`Leg::shape`]'s second value.
+    fn charge_sign(&self) -> f64 {
+        if self.toward {
+            1.0
+        } else {
+            -1.0
+        }
     }
 
-    /// Scalar ramp value at parameter `u ∈ [0, 1]` (`p0 → p1`): 1 at `V`, 0 far.
-    fn f_scalar(&self, u: f64) -> f64 {
-        if self.v_is_p1 {
-            u
-        } else {
-            1.0 - u
-        }
+    /// The leg's current and the size of its charge at parameter `u ∈ [0, 1]`
+    /// (`p0 → p1`): `sin(kd)/sin(kℓ)` and `k·cos(kd)/sin(kℓ)`, `d` the distance from the
+    /// end away from `V`; the current is 1 at `V` and 0 there.
+    ///
+    /// The current of a wire is close to a sine between two nodes. Straight lines there
+    /// cost 24 % of a half-wave dipole's conductance at 12 segments a wavelength, and 59 %
+    /// of a 1.4 λ wire's in nine (FND-527). As `kℓ → 0` this is the straight line.
+    fn shape(&self, u: f64, len: f64, k: f64) -> (f64, f64) {
+        let d = if self.v_is_p1 { u } else { 1.0 - u } * len;
+        let (sin, cos) = (k * d).sin_cos();
+        let peak = (k * len).sin();
+        (sin / peak, k * cos / peak)
+    }
+
+    /// Both shapes' slopes per metre along `p0 → p1`, at `u`.
+    fn slopes(&self, u: f64, len: f64, k: f64) -> (f64, f64) {
+        let (f, q) = self.shape(u, len, k);
+        let s = if self.v_is_p1 { 1.0 } else { -1.0 };
+        (s * q, -s * k * k * f)
     }
 }
 
-/// Build the leg-based triangle bases from the wire graph, plus a per-node map to
+/// Build the leg-based bases from the wire graph, plus a per-node map to
 /// the degree-2 basis that a delta-gap at that node would feed.
 fn build_bases(n_nodes: usize, segments: &[[usize; 2]]) -> (Vec<Vec<Leg>>, Vec<Option<usize>>) {
     // Incidence: node → list of (segment, node-is-at-p1).
@@ -399,14 +442,17 @@ fn quad_point(seg: &SegGeom, u: f64) -> [f64; 3] {
     ]
 }
 
-/// The two integrals one pair of basis legs contributes to `Z_mn`, before the
-/// tangent and charge factors: `(∬ f_m f_n G, ∬ G)` over leg `m` × leg `n`.
+/// The two integrals one pair of basis legs contributes to `Z_mn`, before the tangent
+/// factor and the charges' signs: `(∬ f_m f_n G, ∬ q_m q_n G)` over leg `m` × leg `n`,
+/// `f` and `q` the current and the charge of [`Leg::shape`].
 ///
 /// Near pairs: the reduced kernel's static part `1/R` is a spike of width ~a,
 /// which the 6-point rule cannot resolve — it under-integrated the self and
 /// adjacent terms, reading 6% low on a dipole, 35 Ω off on a Yagi and 260 Ω off
-/// in X on a Y-junction (FND-157). It is subtracted and integrated exactly over
-/// the source leg; the remainder `(e^{-jkR} − 1)/R` is smooth. The observer side
+/// in X on a Y-junction (FND-157). It is taken out and integrated exactly over
+/// the source leg, times each shape's tangent line at the source point nearest the
+/// observer. What is left is smooth: `(e^{-jkR} − 1)/R`, and the shape less that line
+/// over `R`, which vanishes where `R` is least. The observer side
 /// uses more points there, because the exact inner integral still varies on the
 /// scale `a` near the source leg's ends.
 fn leg_pair_integrals(
@@ -420,38 +466,44 @@ fn leg_pair_integrals(
     let (mut za, mut zp) = (Complex64::new(0.0, 0.0), Complex64::new(0.0, 0.0));
     let near = near_pair(sm, sn);
     let outer = if near { NEAR_OUTER_PANELS } else { 1 };
+    let source = GL_NODES.map(|x| {
+        let ub = 0.5 * (x + 1.0);
+        (ub, quad_point(sn, ub), ln.shape(ub, sn.len, k))
+    });
     for pa in 0..outer {
         for gi in 0..6 {
             let ua = (pa as f64 + 0.5 * (GL_NODES[gi] + 1.0)) / outer as f64;
             let wa = 0.5 * GL_WEIGHTS[gi] * sm.len / outer as f64;
             let ra = quad_point(sm, ua);
-            let fm = lm.f_scalar(ua);
+            let (fm, qm) = lm.shape(ua, sm.len, k);
             let mut inner_a = Complex64::new(0.0, 0.0);
             let mut inner_p = Complex64::new(0.0, 0.0);
-            for gj in 0..6 {
-                let ub = 0.5 * (GL_NODES[gj] + 1.0);
-                let wb = 0.5 * GL_WEIGHTS[gj] * sn.len;
-                let rb = quad_point(sn, ub);
+            // The tangent lines `value + slope·(t − at)` of the two shapes.
+            let line = near.then(|| {
+                let at = dot(sub(ra, sn.p0), sn.tangent).clamp(0.0, sn.len);
+                let u = at / sn.len;
+                (at, ln.shape(u, sn.len, k), ln.slopes(u, sn.len, k))
+            });
+            for (&(ub, rb, (fn_, qn)), &w) in source.iter().zip(&GL_WEIGHTS) {
+                let wb = 0.5 * w * sn.len;
                 let dist = norm(sub(ra, rb));
-                let mut g = g_reduced(dist, radius, k);
-                if near {
-                    g -= 1.0 / (dist * dist + radius * radius).sqrt();
+                let g = g_reduced(dist, radius, k);
+                inner_a += wb * fn_ * g;
+                inner_p += wb * qn * g;
+                if let Some((at, (f0, q0), (f1, q1))) = line {
+                    let still = wb / (dist * dist + radius * radius).sqrt();
+                    let t = ub * sn.len - at;
+                    inner_a -= still * (f0 + f1 * t);
+                    inner_p -= still * (q0 + q1 * t);
                 }
-                inner_a += wb * ln.f_scalar(ub) * g;
-                inner_p += wb * g;
             }
-            if near {
+            if let Some((at, (f0, q0), (f1, q1))) = line {
                 let (i0, i1) = static_kernel_moments(ra, sn, radius);
-                // ∫ f_n/R: the ramp is t/L toward p1, 1 − t/L toward p0.
-                inner_a += if ln.v_is_p1 {
-                    i1 / sn.len
-                } else {
-                    i0 - i1 / sn.len
-                };
-                inner_p += i0;
+                inner_a += (f0 - f1 * at) * i0 + f1 * i1;
+                inner_p += (q0 - q1 * at) * i0 + q1 * i1;
             }
             za += wa * fm * inner_a;
-            zp += wa * inner_p;
+            zp += wa * qm * inner_p;
         }
     }
     (za, zp)
@@ -469,11 +521,11 @@ fn reaction(segs: &[SegGeom], bm: &[Leg], bn: &[Leg], freq_hz: f64) -> Complex64
     for lm in bm {
         let sm = &segs[lm.seg];
         let tm = lm.flow_tangent(segs);
-        let cm = lm.charge(segs);
+        let cm = lm.charge_sign();
         for ln in bn {
             let sn = &segs[ln.seg];
             let tt = dot(tm, ln.flow_tangent(segs));
-            let cc = cm * ln.charge(segs);
+            let cc = cm * ln.charge_sign();
             // A near pair is integrated both ways round and averaged (FND-369):
             // `leg_pair_integrals` treats its observer and source legs
             // differently there, so one order alone made `reaction(m, n)` differ
@@ -694,12 +746,13 @@ fn add_ground_remainder(
     }
     let table = ReflectedRemainder::new(freq_hz, eps_r, sigma, 2.0 * z_lo, 2.0 * z_hi, rho_max);
 
-    // moments[a·n + b][i][j] = ∬ g_i(u) g_j(v) E_rem(obs a(u), src b(v)), with
-    // g_0 = 1 − u and g_1 = u; reciprocity gives the (b, a) entry as the transpose.
+    let wavenumber = 2.0 * std::f64::consts::PI * freq_hz / C0;
+    // moments[a·n + b][i][j] = ∬ g_i(u) g_j(v) E_rem(obs a(u), src b(v)), with g_0 and
+    // g_1 the leg currents that are 1 at p0 and at p1; reciprocity gives the (b, a) entry as the transpose.
     let mut moments = vec![[[Complex64::new(0.0, 0.0); 2]; 2]; n * n];
     for a in 0..n {
         for b in a..n {
-            let m = remainder_pair_moments(&table, &segs[a], &segs[b]);
+            let m = remainder_pair_moments(&table, &segs[a], &segs[b], wavenumber);
             let mt = [[m[0][0], m[1][0]], [m[0][1], m[1][1]]];
             if a == b {
                 moments[a * n + a] = [
@@ -732,7 +785,7 @@ fn add_ground_remainder(
     }
 }
 
-/// The four ramp moments of the remainder between observation segment `sa` and
+/// The four moments of the remainder with the leg currents between observation segment `sa` and
 /// source segment `sb`. Both integrals are 6-point Gauss on panels graded
 /// geometrically away from the point nearest the image — the outer around the
 /// closest approach of `sa` to the mirrored `sb`, the inner around each outer
@@ -743,6 +796,7 @@ fn remainder_pair_moments(
     table: &ReflectedRemainder,
     sa: &SegGeom,
     sb: &SegGeom,
+    k: f64,
 ) -> [[Complex64; 2]; 2] {
     let mirror = |p: [f64; 3]| [p[0], p[1], -p[2]];
     let (mb0, mb1) = (mirror(sb.p0), mirror(sb.p1));
@@ -769,17 +823,31 @@ fn remainder_pair_moments(
                         ra[1] - rb[1],
                         ra[2] + rb[2],
                     );
-                    inner[0] += wb * (1.0 - v) * e;
-                    inner[1] += wb * v * e;
+                    let g = leg_currents(v, sb.len, k);
+                    inner[0] += wb * g[0] * e;
+                    inner[1] += wb * g[1] * e;
                 }
             }
+            let g = leg_currents(u, sa.len, k);
             for j in 0..2 {
-                m[0][j] += wa * (1.0 - u) * inner[j];
-                m[1][j] += wa * u * inner[j];
+                m[0][j] += wa * g[0] * inner[j];
+                m[1][j] += wa * g[1] * inner[j];
             }
         }
     }
     m
+}
+
+/// The currents at `u` of the two legs a segment can carry: 1 at `p0`, 1 at `p1`.
+fn leg_currents(u: f64, len: f64, k: f64) -> [f64; 2] {
+    [false, true].map(|v_is_p1| {
+        let leg = Leg {
+            seg: 0,
+            v_is_p1,
+            toward: true,
+        };
+        leg.shape(u, len, k).0
+    })
 }
 
 /// Panels covering `[0, len]`, graded geometrically away from `at`: widths `h`,
@@ -878,12 +946,274 @@ pub fn solve_mpie_ground(
     })
 }
 
+/// A wire graph as the MPIE solves it: the deck's segments, some of them cut finer
+/// (FND-527). The cuts stay in here: sources and loads go in by deck segment, and one
+/// current per deck segment comes out, the one at its middle.
+///
+/// - **A source or a lumped load acts across [`GAP_RADII`] at its segment's middle**, or
+///   across the whole segment where that is shorter, and a node sits in the middle of it.
+///   Without the node it is spread over the two ends, which leaves an error that falls only
+///   with the segment's length: a full-wave wire in seven segments 200 % off in admittance,
+///   and a 500 Ω reactance in a dipole 14 to 27 %. A source gets a cut a sixth of the
+///   segment to either side as well.
+/// - **A free wire end's segment is cut twice in three** towards the end, where the current
+///   falls as a square root and not as a sine.
+#[derive(Debug, Clone)]
+pub(crate) struct CutMesh {
+    geom: MpieGeometry,
+    /// Per deck segment: its pieces in order from `p0`, the first one's index and the count.
+    pieces: Vec<(usize, usize)>,
+    freq_hz: f64,
+}
+
+/// The shortest piece a cut may leave, in wire radii, but for the cut in the middle: the
+/// reduced kernel has no limit in the mesh below about that (FND-530).
+const SHORTEST_PIECE_RADII: f64 = 2.0;
+
+/// The width of a source or a lumped load, in wire radii. At a point instead, the
+/// conductance of a full-wave wire of 1 cm radius drifts 17 % from 9 segments to 361,
+/// against 7 %, and segments of two radii could not be halved: a 10° vee's reactance was
+/// 5 % off. With the width they can, however short: not halving them moves a full-wave wire
+/// of 5 cm radius by 33 Ω where it stops, against 7 Ω for the same step of the mesh
+/// (FND-527).
+const GAP_RADII: f64 = 4.0;
+
+/// The longest piece whose current one sine describes, as `kℓ`: `sin(kℓ)` is 0 at half a
+/// wavelength. At 2.83 a wire beside short segments is still right to 2 %, at 2.93 not.
+const LONGEST_PIECE_KL: f64 = 2.8;
+
+impl CutMesh {
+    /// Cut `geom` for sources on `fed` and lumped loads on `loaded` segments.
+    pub(crate) fn new(
+        geom: &MpieGeometry,
+        fed: &[usize],
+        loaded: &[usize],
+        freq_hz: f64,
+    ) -> Result<Self, MpieError> {
+        check_geometry(geom)?;
+        let mut degree = vec![0usize; geom.nodes.len()];
+        for &n in geom.segments.iter().flatten() {
+            degree[n] += 1;
+        }
+        let k = 2.0 * std::f64::consts::PI * freq_hz / C0;
+        let mut out = MpieGeometry {
+            nodes: geom.nodes.clone(),
+            segments: Vec::new(),
+            radii: Vec::new(),
+        };
+        let mut pieces = Vec::with_capacity(geom.segments.len());
+        for (i, (&[a, b], &radius)) in geom.segments.iter().zip(&geom.radii).enumerate() {
+            let (p0, p1) = (geom.nodes[a], geom.nodes[b]);
+            let len = norm(sub(p1, p0));
+            let cuts = cuts(
+                len / radius,
+                fed.contains(&i),
+                loaded.contains(&i),
+                [degree[a] == 1, degree[b] == 1],
+            );
+            let first = out.segments.len();
+            let (mut from, mut at) = (a, 0u32);
+            for cut in cuts.into_iter().chain([PARTS]) {
+                if k * len * f64::from(cut - at) / f64::from(PARTS) > LONGEST_PIECE_KL {
+                    return Err(MpieError::SegmentTooLong {
+                        segment: i,
+                        wavelengths: len * freq_hz / C0,
+                    });
+                }
+                let to = if cut == PARTS {
+                    b
+                } else {
+                    let u = f64::from(cut) / f64::from(PARTS);
+                    out.nodes
+                        .push([0, 1, 2].map(|x| p0[x] + u * (p1[x] - p0[x])));
+                    out.nodes.len() - 1
+                };
+                out.segments.push([from, to]);
+                out.radii.push(radius);
+                (from, at) = (to, cut);
+            }
+            pieces.push((first, out.segments.len() - first));
+        }
+        Ok(CutMesh {
+            geom: out,
+            pieces,
+            freq_hz,
+        })
+    }
+
+    /// The current per deck segment, at its middle along `p0 → p1`, for `feeds` of volts on
+    /// deck segments, `lumped` loads (one per deck segment, across its gap) and `spread`
+    /// ones (one per deck segment, over its length).
+    pub(crate) fn solve(
+        &self,
+        ground: &GroundModel,
+        feeds: &[(usize, Complex64)],
+        lumped: &[Complex64],
+        spread: &[Complex64],
+    ) -> Result<Vec<Complex64>, MpieError> {
+        for loads in [lumped, spread] {
+            check_loads(loads, self.pieces.len())?;
+        }
+        let mut z = assemble_with_ground(&self.geom, self.freq_hz, ground)?;
+        let (bases, _) = build_bases(self.geom.nodes.len(), &self.geom.segments);
+        // Once, after the ground: the image and the remainder fold into the same
+        // basis matrix, with no image segments a load could be stamped on again.
+        let mut on_pieces = vec![Complex64::new(0.0, 0.0); self.geom.segments.len()];
+        for (&(first, count), &zl) in self.pieces.iter().zip(spread) {
+            let whole: f64 = (first..first + count).map(|j| self.length(j)).sum();
+            for j in first..first + count {
+                on_pieces[j] = zl * (self.length(j) / whole);
+            }
+        }
+        let rows = readout_rows(&self.geom, &bases, self.freq_hz);
+        stamp_loads(&mut z, &rows, &on_pieces);
+        let zero = Complex64::new(0.0, 0.0);
+        // Every segment something acts on at a point, with its current there.
+        let gaps: Vec<_> = (0..self.pieces.len())
+            .filter(|&i| {
+                feeds.iter().any(|f| f.0 == i) || lumped.get(i).is_some_and(|&zl| zl != zero)
+            })
+            .map(|i| (i, self.gap_row(&bases, i)))
+            .collect();
+        let mut v = vec![zero; z.len()];
+        for (i, row) in &gaps {
+            let zl = lumped.get(*i).copied().unwrap_or(zero);
+            let volts: Complex64 = feeds.iter().filter(|f| f.0 == *i).map(|f| f.1).sum();
+            for &(m, tm) in row {
+                v[m] += volts * tm;
+                for &(n, tn) in row {
+                    z[m][n] += zl * (tm * tn);
+                }
+            }
+        }
+        let currents = solve_square_in_place(&mut z, &mut v)?;
+        let mut out = self.at_the_middles(&bases, &currents);
+        // The current the volts and the load act on, so V·I is the source's power and
+        // |I|²·R the load's. At the middle point it is another where the current dips: a
+        // trap's loss came out larger than the input (FND-527).
+        for (i, row) in &gaps {
+            out[*i] = row.iter().map(|&(b, t)| currents[b] * t).sum();
+        }
+        Ok(out)
+    }
+
+    /// The mean current across deck segment `i`'s gap ([`GAP_RADII`], or the segment's
+    /// length where that is shorter) as a row over the bases, along `p0 → p1`. A source's
+    /// volts and a lumped load go in through the same row.
+    fn gap_row(&self, bases: &[Vec<Leg>], i: usize) -> Vec<(usize, f64)> {
+        let k = 2.0 * std::f64::consts::PI * self.freq_hz / C0;
+        let (first, count) = self.pieces[i];
+        let lens: Vec<f64> = (first..first + count).map(|j| self.length(j)).collect();
+        let whole: f64 = lens.iter().sum();
+        let width = (GAP_RADII * self.geom.radii[first]).min(whole);
+        let (lo, hi) = (0.5 * (whole - width), 0.5 * (whole + width));
+        let mut row = Vec::new();
+        for (bi, basis) in bases.iter().enumerate() {
+            let mut mean = 0.0;
+            for leg in basis {
+                if !(first..first + count).contains(&leg.seg) {
+                    continue;
+                }
+                let len = lens[leg.seg - first];
+                let from: f64 = lens[..leg.seg - first].iter().sum();
+                let (a, b) = ((lo - from).max(0.0), (hi - from).min(len));
+                if b <= a {
+                    continue;
+                }
+                for (x, w) in GL_NODES.iter().zip(&GL_WEIGHTS) {
+                    let at = a + 0.5 * (x + 1.0) * (b - a);
+                    let share = 0.5 * w * (b - a) / width;
+                    mean += share * leg.sense() * leg.shape(at / len, len, k).0;
+                }
+            }
+            if mean != 0.0 {
+                row.push((bi, mean));
+            }
+        }
+        row
+    }
+
+    /// The length of piece `j`.
+    fn length(&self, j: usize) -> f64 {
+        let [a, b] = self.geom.segments[j];
+        norm(sub(self.geom.nodes[b], self.geom.nodes[a]))
+    }
+
+    /// The current at each deck segment's middle, along `p0 → p1`.
+    fn at_the_middles(&self, bases: &[Vec<Leg>], currents: &[Complex64]) -> Vec<Complex64> {
+        let k = 2.0 * std::f64::consts::PI * self.freq_hz / C0;
+        // Where on which piece the middle is.
+        let mut place = vec![None; self.geom.segments.len()];
+        for (i, &(first, count)) in self.pieces.iter().enumerate() {
+            let node = |n: usize| self.geom.nodes[n];
+            let start = node(self.geom.segments[first][0]);
+            let end = node(self.geom.segments[first + count - 1][1]);
+            let half = 0.5 * norm(sub(end, start));
+            for j in first..first + count {
+                let [a, b] = self.geom.segments[j];
+                let (from, to) = (norm(sub(node(a), start)), norm(sub(node(b), start)));
+                if half <= to * (1.0 + 1e-12) {
+                    let u = ((half - from) / (to - from)).clamp(0.0, 1.0);
+                    place[j] = Some((i, u, to - from));
+                    break;
+                }
+            }
+        }
+        let mut out = vec![Complex64::new(0.0, 0.0); self.pieces.len()];
+        for (basis, &current) in bases.iter().zip(currents) {
+            for leg in basis {
+                if let Some((i, u, len)) = place[leg.seg] {
+                    out[i] += current * (leg.sense() * leg.shape(u, len, k).0);
+                }
+            }
+        }
+        out
+    }
+}
+
+/// A segment's cuts are counted in these parts of its length.
+const PARTS: u32 = 18;
+
+/// Where to cut a segment `radii` wire radii long, in [`PARTS`] of its length.
+fn cuts(radii: f64, fed: bool, loaded: bool, free: [bool; 2]) -> Vec<u32> {
+    let room = |parts: u32| radii * f64::from(parts) / f64::from(PARTS) >= SHORTEST_PIECE_RADII;
+    let mut at = Vec::new();
+    if fed || loaded {
+        at.push(PARTS / 2);
+    }
+    if fed && room(3) {
+        at.extend([6, 12]);
+    }
+    for (end, is_free) in free.into_iter().enumerate() {
+        for from_end in [6, 2] {
+            if is_free && room(from_end) {
+                at.push(if end == 0 { from_end } else { PARTS - from_end });
+            }
+        }
+    }
+    at.sort_unstable();
+    at.dedup();
+    at
+}
+
+/// Refuse a load vector that is neither empty nor one finite impedance per segment.
+fn check_loads(loads: &[Complex64], segments: usize) -> Result<(), MpieError> {
+    let finite = |z: &Complex64| z.re.is_finite() && z.im.is_finite();
+    if (loads.is_empty() || loads.len() == segments) && loads.iter().all(finite) {
+        return Ok(());
+    }
+    Err(MpieError::InvalidLoads {
+        segments,
+        loads: loads.len(),
+    })
+}
+
 /// Solve with several delta-gap sources at once: `feeds` pairs an interior node
 /// with the voltage applied there, along the basis's reference direction. One
 /// matrix, one right-hand side carrying every source — MoM is linear, so this is
 /// the superposition of the single-source solves. `ground` `None` (or free
 /// space) is the free-space assembly, as in [`solve_mpie`]; anything else is
-/// [`solve_mpie_ground`]'s.
+/// [`solve_mpie_ground`]'s. The graph is solved as given, with no cuts.
 ///
 /// Returns the basis currents. With a single 1 V feed it is exactly the
 /// `basis_currents` of [`solve_mpie`] / [`solve_mpie_ground`].
@@ -895,26 +1225,10 @@ pub fn solve_mpie_sources(
     loads: &[Complex64],
 ) -> Result<Vec<Complex64>, MpieError> {
     check_geometry(geom)?;
-    if !(loads.is_empty() || loads.len() == geom.segments.len())
-        || loads
-            .iter()
-            .any(|z| !(z.re.is_finite() && z.im.is_finite()))
-    {
-        return Err(MpieError::InvalidLoads {
-            segments: geom.segments.len(),
-            loads: loads.len(),
-        });
-    }
+    check_loads(loads, geom.segments.len())?;
     let (bases, node_feed) = build_bases(geom.nodes.len(), &geom.segments);
-    let has_ground = !matches!(ground, GroundModel::FreeSpace);
-    let mut z = if has_ground {
-        assemble_with_ground(geom, freq_hz, ground)?
-    } else {
-        assemble(&seg_geom(geom)?, &bases, freq_hz)
-    };
-    // Once, after the ground: the image and the remainder fold into the same
-    // basis matrix, with no image segments a load could be stamped on again.
-    stamp_loads(&mut z, &readout_rows(&bases, geom.segments.len()), loads);
+    let mut z = assemble_with_ground(geom, freq_hz, ground)?;
+    stamp_loads(&mut z, &readout_rows(geom, &bases, freq_hz), loads);
     let mut v = vec![Complex64::new(0.0, 0.0); z.len()];
     for &(node, volts) in feeds {
         let basis = node_feed
@@ -999,7 +1313,7 @@ pub fn feed_node_for_segment(geom: &MpieGeometry, seg_idx: usize) -> Option<usiz
 /// agree, `-1.0` when they oppose); `None` if `feed_node` is not feedable or
 /// `seg_idx` is not one of its two arms.
 ///
-/// The nodal triangle basis picks its reference direction from the incidence
+/// The nodal basis picks its reference direction from the incidence
 /// order of the two arms, which for a *start-to-start* junction (both wires
 /// written outward from the shared node, e.g. an apex-fed inverted-V entered as
 /// two `GW` cards both starting at the apex) is opposite to the driven
@@ -1012,24 +1326,21 @@ pub fn feed_reference_sign(geom: &MpieGeometry, feed_node: usize, seg_idx: usize
     bases[feed_basis]
         .iter()
         .find(|l| l.seg == seg_idx)
-        .map(|l| {
-            let v = if l.v_is_p1 { 1.0 } else { -1.0 };
-            let t = if l.toward { 1.0 } else { -1.0 };
-            v * t
-        })
+        .map(Leg::sense)
 }
 
 /// Recover the per-segment midpoint currents (signed along each segment's
 /// `p0 → p1` tangent) from a solved basis-current vector, for the far-field sum.
 ///
-/// A segment's current is a sum of triangle-basis ramps; at the midpoint each
-/// leg contributes `I_basis · f(½) · (flow·tangent)`, and `f(½) = ½` for every
-/// triangle leg — so the midpoint current is the average of the touching nodal
-/// currents (the mean value of the piecewise-linear current over the segment,
-/// which is exactly the radiation moment per unit length).
-pub fn segment_currents(geom: &MpieGeometry, basis_currents: &[Complex64]) -> Vec<Complex64> {
+/// A segment's current is the sum of its legs': at the midpoint each contributes
+/// `I_basis · sin(kℓ/2)/sin(kℓ)`, signed by its flow along the segment.
+pub fn segment_currents(
+    geom: &MpieGeometry,
+    basis_currents: &[Complex64],
+    freq_hz: f64,
+) -> Vec<Complex64> {
     let (bases, _) = build_bases(geom.nodes.len(), &geom.segments);
-    readout_rows(&bases, geom.segments.len())
+    readout_rows(geom, &bases, freq_hz)
         .iter()
         .map(|row| {
             row.iter()
@@ -1039,30 +1350,31 @@ pub fn segment_currents(geom: &MpieGeometry, basis_currents: &[Complex64]) -> Ve
         .collect()
 }
 
-/// Each segment's midpoint current as a row over the bases, `I_mid = Σ t_b·I_b`:
-/// `t_b = ½·s_b` for every basis with a leg on the segment, `s_b` that leg's
-/// flow along the segment's `p0 → p1`. One basis at a free end; two along a
-/// wire; beside a junction the reference arm has a leg in every junction basis.
+/// Each segment's midpoint current as a row over the bases, `I_mid = Σ t_b·I_b`, `t_b`
+/// the current at the middle of every leg on the segment, signed along `p0 → p1`. One
+/// basis at a free end; two along a wire; beside a junction the reference arm has a leg
+/// in every junction basis.
 ///
 /// The one copy of that projection: the readout ([`segment_currents`]) and the
 /// load stamp ([`stamp_loads`]) both take it, so a load is the transpose of the
 /// readout, as the `EX` feed is (FND-224).
-fn readout_rows(bases: &[Vec<Leg>], n_segments: usize) -> Vec<Vec<(usize, f64)>> {
-    let mut rows = vec![Vec::new(); n_segments];
+fn readout_rows(geom: &MpieGeometry, bases: &[Vec<Leg>], freq_hz: f64) -> Vec<Vec<(usize, f64)>> {
+    let k = 2.0 * std::f64::consts::PI * freq_hz / C0;
+    let mut rows = vec![Vec::new(); geom.segments.len()];
     for (bi, basis) in bases.iter().enumerate() {
         for leg in basis {
-            let sign = if leg.v_is_p1 { 1.0 } else { -1.0 } * if leg.toward { 1.0 } else { -1.0 };
-            rows[leg.seg].push((bi, 0.5 * sign));
+            let [a, b] = geom.segments[leg.seg];
+            let len = norm(sub(geom.nodes[b], geom.nodes[a]));
+            rows[leg.seg].push((bi, leg.sense() * leg.shape(0.5, len, k).0));
         }
     }
     rows
 }
 
 /// Stamp a series load `z_i` on each segment: `Z_mn += z_i·t_m·t_n`, `t` the
-/// segment's readout row. The load's drop `z_i·I_mid` is a source on the segment,
-/// projected on the bases as the `EX` gap is, so a load on the fed segment raises
-/// the input impedance by exactly `z_i` — NEC's own model, the centre current
-/// times the load, for lumped and distributed loads alike.
+/// readout row on graph segment `i`. For a load at a point the row is the gap's, as for a
+/// source, so one on the fed segment raises the input impedance by exactly `z_i`; a load
+/// along the wire is stamped on each piece by its share of the length (FND-527).
 fn stamp_loads(z: &mut [Vec<Complex64>], rows: &[Vec<(usize, f64)>], loads: &[Complex64]) {
     for (row, &zl) in rows.iter().zip(loads) {
         if zl == Complex64::new(0.0, 0.0) {
@@ -1182,8 +1494,10 @@ mod tests {
                         let g =
                             g_reduced(norm(sub(ra, quad_point(sn, ub))), pair_radius(sm, sn), k)
                                 * w;
-                        ba += lm.f_scalar(ua) * ln.f_scalar(ub) * g;
-                        bp += g;
+                        let ((fm, qm), (fn_, qn)) =
+                            (lm.shape(ua, sm.len, k), ln.shape(ub, sn.len, k));
+                        ba += fm * fn_ * g;
+                        bp += qm * qn * g;
                     }
                 }
                 let (ra_, rp) = ((a - ba).norm() / ba.norm(), (pot - bp).norm() / bp.norm());
@@ -1475,6 +1789,7 @@ mod remainder_fill_tests {
     use super::*;
 
     const FREQ: f64 = 14.2e6;
+    const K: f64 = 2.0 * std::f64::consts::PI * FREQ / C0;
 
     fn seg(p0: [f64; 3], p1: [f64; 3]) -> SegGeom {
         let d = sub(p1, p0);
@@ -1521,7 +1836,7 @@ mod remainder_fill_tests {
                     ra[1] - rb[1],
                     ra[2] + rb[2],
                 );
-                let (gu, gv) = ([1.0 - u, u], [1.0 - v, v]);
+                let (gu, gv) = (leg_currents(u, sa.len, K), leg_currents(v, sb.len, K));
                 for i in 0..2 {
                     for j in 0..2 {
                         m[i][j] += wa * wb * gu[i] * gv[j] * e;
@@ -1564,13 +1879,13 @@ mod remainder_fill_tests {
             ("bend", &vertical, &horizontal),
             ("side by side", &horizontal, &beside),
         ] {
-            let graded = remainder_pair_moments(&table, a, b);
+            let graded = remainder_pair_moments(&table, a, b, K);
             let (err, mag) = worst(&graded, &uniform_moments(&table, a, b, 150));
             assert!(
                 err < 1e-4 * mag,
                 "{name}: graded off by {err:.3e} of {mag:.3e}"
             );
-            let swapped = remainder_pair_moments(&table, b, a);
+            let swapped = remainder_pair_moments(&table, b, a, K);
             let t = [
                 [swapped[0][0], swapped[1][0]],
                 [swapped[0][1], swapped[1][1]],

@@ -52,9 +52,8 @@ fn a_half_wave_dipole_tracks_nec2c() {
 
 /// `corpus/yagi-5elm-51seg.nec`. Was 43.47 + j43.77 — R 5× the truth. nec2c
 /// 8.1749 + j56.538 as written, 8.1323 + j57.907 at 27× (`EK 0`). The X gate is
-/// 2.5 Ω, not 1.5: the MPIE at 51 segments reads 8.20 + j55.78, and refined it
-/// heads for nec2c's limit (X 55.78, 56.86, 57.37 at 1 / 3 / 9×, about 57.8 by
-/// its tail), so the 2.1 Ω is its own discretisation at this mesh.
+/// 2.5 Ω, not 1.5: chosen when the MPIE read 8.20 + j55.78 at 51 segments. It reads
+/// 8.16 + j57.35 since FND-527.
 #[test]
 fn a_five_element_yagi_tracks_nec2c() {
     let d = "CE\nGW 1 51 -3.80 0 -5.388 -3.80 0 5.388 0.001\nGW 2 51  0.00 0 -5.282  0.00 0 5.282 0.001\n\
@@ -78,8 +77,8 @@ fn a_y_junction_tracks_nec2c() {
     );
 }
 
-/// The MPIE's feed is NEC's: a gap on a segment drives both triangle bases that
-/// touch it, V/2 each (FND-224). It drove one end node, half a segment from where
+/// The MPIE's feed is NEC's: a gap on a segment drives both bases that
+/// touch it, alike (FND-224). It drove one end node, half a segment from where
 /// the current is read — first-order in the mesh, and mirrored ports unequal.
 mod centred_feed {
     use super::*;

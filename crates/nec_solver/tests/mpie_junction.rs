@@ -229,7 +229,7 @@ fn feed_reference_sign_flips_for_a_start_to_start_junction() {
     // But `V/I` rebuilt from the per-segment currents (what the CLI reports) only
     // matches `z_in` once the reference sign is applied.
     let sign = feed_reference_sign(&s2s, 0, 0).unwrap();
-    let i_seg = segment_currents(&s2s, &z_s2s.basis_currents)[0];
+    let i_seg = segment_currents(&s2s, &z_s2s.basis_currents, FREQ)[0];
     let z_unsigned = Complex64::new(1.0, 0.0) / i_seg;
     assert!(
         z_unsigned.re < 0.0,

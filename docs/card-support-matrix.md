@@ -158,7 +158,7 @@ column gives each partial type's limits. A type above 5 is refused by name
 
 | Card | Support | Notes |
 |------|---------|-------|
-| LD type 0 | Full | Series RLC: `Z = R + j(ωL − 1/(ωC))`. Every `LD` type is stamped on Hallén and, since PH10-CHK-004, on `--solver mpie` — there as the load times the segment's centre current, NEC's own model, projected on the triangle bases as the `EX` gap is |
+| LD type 0 | Full | Series RLC: `Z = R + j(ωL − 1/(ωC))`. Every `LD` type is stamped on Hallén and, since PH10-CHK-004, on `--solver mpie` — there a load at a point (types 0, 1, 4) acts at the segment's middle as the `EX` gap does, and a load per metre (2, 3, 5) along the segment |
 | LD type 1 | Full | Parallel RLC: `Z = 1 / (1/R + 1/(jωL) + jωC)` |
 | LD type 2 | Full | Series RLC per metre: type 0 with `R`, `L` and `C` each times the segment length Δ (Ω/m, H/m, F/m), as NEC-2 and nec2c define it. Until FND-280 fnec read it as a lumped series RL and ignored `C` |
 | LD type 3 | Full | Parallel RLC per metre: type 1 with `R`, `L` and `C` each times Δ. Until FND-280 fnec read it as a lumped series RC |
