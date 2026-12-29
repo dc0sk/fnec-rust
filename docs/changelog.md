@@ -32,6 +32,11 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   longer adds exactly its own impedance to the feedpoint.
 - The coarse-mesh warning gives each solver's error; it said both solvers were 8 to 32 % off.
 
+### Fixed
+
+- The release script compiles every release file from the tag. It could reuse the output of an
+  earlier trial build (FND-573).
+
 ## [0.28.0] — 2026-12-29 — Down to earth
 
 ### Changed

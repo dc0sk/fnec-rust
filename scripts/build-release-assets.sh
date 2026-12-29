@@ -17,7 +17,8 @@
 #   --dry-run (which still builds and checks, for trying the pipeline before a tag).
 #   Assets land in DIR (default ~/.cache/fnec-release-v<version>). The cargo
 #   target and registry go to ~/.cache/fnec-release-build — outside the worktree
-#   and off /tmp, which is a tmpfs here. Delete both once the release is published.
+#   and off /tmp, which is a tmpfs here. The target is emptied first (FND-573).
+#   Delete both once the release is published.
 #
 # SELinux (FND-483). The container mounts only what this script owns, each with
 # `:Z` (scripts/container-export.sh): a copy of the working tree, made under the
@@ -92,6 +93,12 @@ source scripts/container-export.sh
 
 mkdir -p "$out" "$build"
 touch "$out/.fnec-release-assets"
+# Every build compiles every crate: a target left by a --dry-run made 0.28.0's first
+# assets reuse the trial's GUI and wheel (FND-573). `cx_owned_dir` first, so that a
+# symlink or a directory with the user's files is refused, not deleted. The registry
+# in cargo-home stays: downloaded sources, nothing compiled.
+cx_owned_dir "$build/target"
+rm -rf -- "$build/target"
 cx_owned_dir "$build/target"
 cx_owned_dir "$build/cargo-home"
 cx_owned_dir "$build/wheel"

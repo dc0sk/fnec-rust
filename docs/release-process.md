@@ -92,7 +92,9 @@ then:
 It takes the host-wide build lock itself, so don't wrap it in `flock`. It refuses
 to write inside the worktree or on a tmpfs. Assets land in
 `~/.cache/fnec-release-v<version>`, and the cargo cache in `~/.cache/fnec-release-build`.
-`--dry-run` builds and checks without the tag, for trying the pipeline first.
+`--dry-run` builds and checks without the tag, for trying the pipeline first. Every
+run empties the compiled output there first, so nothing of a trial build reaches
+the release files (FND-573); only the downloaded sources are kept.
 
 The container never mounts the checkout (FND-483): the script copies the
 working tree into `work.*` under `~/.cache/fnec-release-build`, mounts that copy
