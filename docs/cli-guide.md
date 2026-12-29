@@ -493,6 +493,21 @@ The warning has no length limit: on test decks no rule by length told the runs t
 `pulse` solves well from the others. It is not printed for a run already written in two or
 more segments, although a short one in three reads the same.
 
+**Small steps in `pulse`, without a warning.** Besides the short runs above, the basis has two
+more errors. It is kept for its old numbers, so they stay; `linear` has neither.
+
+- A bend counts from about 4.5e-5 rad, and `pulse` steps there however slight the bend is: by
+  0.5 % on a λ/2 dipole fed beside one, by up to 1.3 Ω on a fine arc of 100 cards (FND-512). Two
+  such bends 0.26 m apart cost 0.4 Ω (FND-521).
+- A run of one segment under 3 µm is solved whole. On a riser on perfect ground that is 1.5 %
+  off in 2 µm pieces, and says nothing (FND-554). `linear` refuses such a run.
+
+**A change of radius counts from 1 µm, or from 1 % on wire under 0.1 mm, in both bases.** A wire
+whose radius changes by less is solved as one conductor. The impedance steps where the change
+begins to count: on a λ/2 dipole in 21 segments by 0.04 % in `linear` and 0.1 % in `pulse`
+on wire up to 2 mm in radius, by 0.18 % and 0.33 % on 25 mm tube. In 189 segments it is 0.05 %
+or less on any wire (FND-506, FND-525).
+
 A **feed on a free-end segment** (`EX 0/4/5` on a wire's first or last segment, the
 end not joined to another wire or the ground) solves, with a warning (FND-294): a
 gap there is singular in the thin-wire model, so its impedance keeps changing as the
@@ -647,8 +662,12 @@ converged value, before and now:
 | ground plane, 4 radials 5 cm over soil, 5 a wire | 8.4 % | 1.1 % | 28 % |
 
 - Thick wire still drifts as the mesh is refined (FND-530): a λ/2 dipole 214 radii long by
-  about 3 % in impedance, a 1 λ wire of 1 cm radius at 14 MHz by 6 % in resistance from 21 to
-  701 segments.
+  about 3 % in impedance, and a 5 m dipole of 6 mm radius by about 1 % in conductance down to 2
+  radii a segment. Near a full wave the resistance moves more, in the default solver most of
+  all: a 1 λ wire of 1 cm radius at 14 MHz loses 6 % of it from 21 to 701 segments, 18 % in the
+  default, while its conductance moves by 0.1 and 0.4 %. In the default the gap at the source
+  narrows with every finer mesh; in the MPIE only once a segment is shorter than four radii,
+  and more than half of its 6 % is the coarse mesh at 21 segments.
 - **A segment longer than about 0.45 λ is refused**, by tag and number: one sine cannot
   describe its current.
 - **An `LD` 0, 1 or 4 or a Laplace load on a segment under 2 wire radii long is refused**, as a
