@@ -12,7 +12,7 @@
 //!
 //! What each bound is: T3, T4 and the impedance of T9 are derived (1e-5 Ω for each cut,
 //! PR 8's bound on a vanishing bend, and 12.5 Ω/rad² of total turn for the curve itself);
-//! the windows of T2, T6 and T9's residual are set from measurements, with the measured
+//! the windows of T2, T6, T10 to T13 and T9's residual are set from measurements, with the measured
 //! value beside them, and are not to be widened.
 
 use nec_solver::{
@@ -137,48 +137,23 @@ fn derived_bound(cuts: usize, cards: usize, turn: f64) -> f64 {
 
 /// T2: a U whose middle arm is a fine curve, 96 cards of two segments, 1 mm. The arm's
 /// own bend moves Z at first order, so the movement from the straight U is compared with
-/// the MPIE's, as complex numbers.
-///
-/// (a) Turns the solve sees (each join is a bend): within 1 % of the MPIE's movement;
-/// measured 0.5 %. The accuracy claim.
-/// (b) Turns it does not see one by one: the movement is proportional to the turn within
-/// 0.1 % and 14 to 18 % from the MPIE's; measured 16 %. A record of what an uncut turn
-/// costs (FND-514), not a claim of accuracy.
+/// the MPIE's, as complex numbers: within 1 % of it, for joins that are bends to both
+/// bases (4.47e-5 rad and more) and for slighter ones, which only the linear basis cuts
+/// at (FND-514). Measured 0.08 % or less; the slighter ones were 16 % off.
 #[test]
 fn t2_a_u_with_a_finely_curved_arm_moves_as_the_mpie_says() {
     const CARDS: usize = 96;
     let u = |turn: f64| u_shape(CARDS, 2, 0.001, arc(CARDS, turn), (49, 1));
     let (l0, m0) = (linear(&u(0.0)), mpie(&u(0.0)));
-    let moved = |turn: f64| (linear(&u(turn)) - l0, mpie(&u(turn)) - m0);
-    for turn in [5e-5, 7e-5, 1e-4] {
-        let (l, m) = moved(turn);
+    for turn in [1e-5, 3e-5, 4.4e-5, 5e-5, 7e-5, 1e-4] {
+        let (l, m) = (linear(&u(turn)) - l0, mpie(&u(turn)) - m0);
         let off = (l - m).norm() / m.norm();
         println!(
-            "T2a {turn:.1e}: linear {l:.6}, MPIE {m:.6}, {:.3} % apart (window 1 %)",
+            "T2 {turn:.1e}: linear {l:.6}, MPIE {m:.6}, {:.3} % apart (window 1 %)",
             100.0 * off
         );
-        assert!(m.norm() > 0.1, "{m}");
+        assert!(m.norm() > 1000.0 * turn, "{m}");
         assert!(off < 0.01, "turn {turn:e}: linear {l}, MPIE {m}, {off:.4}");
-    }
-    let mut slopes = Vec::new();
-    for turn in [3e-5, 4e-5, 4.4e-5] {
-        let (l, m) = moved(turn);
-        let off = (l - m).norm() / m.norm();
-        println!(
-            "T2b {turn:.1e}: linear {l:.6}, MPIE {m:.6}, {:.2} % apart (window 14 to 18 %)",
-            100.0 * off
-        );
-        assert!(
-            (0.14..0.18).contains(&off),
-            "turn {turn:e}: linear {l}, MPIE {m}, {off:.4} apart. Below 0.14, FND-514's error of \
-             an uncut turn has shrunk: update its ledger row and this window. Above, it grew"
-        );
-        slopes.push(l / turn);
-    }
-    for s in &slopes {
-        let spread = (s - slopes[0]).norm() / slopes[0].norm();
-        println!("T2b slope {s:.2} Ω/rad, spread {spread:.2e} (window 1e-3)");
-        assert!(spread < 1e-3, "{slopes:?}");
     }
 }
 
@@ -263,40 +238,21 @@ fn t5_a_last_piece_before_a_bend_is_not_a_section_of_its_own() {
 }
 
 /// T6: one bend of `turn` in the middle of a U's middle arm, 0.1 mm wire, two cards of 24
-/// segments. A section that holds an unseen bend is framed from node to node; framed by
-/// its first tangent it missed the far bend by 0.13 mm, 7.5 Ω.
-///
-/// (a) A bend the solve sees: within 0.5 % of the MPIE's movement; measured 0.06 %, and
-/// 1 % while the MPIE's currents were straight lines (FND-527).
-/// (b) One it does not: FND-514's record, no accuracy claim. The part of its difference
-/// from the MPIE's movement that is odd in the turn is proportional to it, 131.9 Ω/rad with
-/// this kernel and the reduced one alike. The even part is the kernel's: the uncut bend
-/// puts the section's line up to 0.7 radii off the wire's, and the transverse term of the
-/// mean round the wire is steeper there (0.98 mΩ at 4.4e-5 rad, 0.22 with the reduced
-/// kernel, FND-524); measured 5.0 to 6.1e5 Ω/rad². The end terms at the two
-/// real bends take the section's own pieces on its line; taken off it, where the unseen bend
-/// puts them, they add 3.51 Ω per radian of the turn's size (FND-547).
+/// segments: within 0.5 % of the MPIE's movement; measured 0.06 %, and 1 % while the
+/// MPIE's currents were straight lines (FND-527). The slight ones, under 4.47e-5 rad, cost
+/// 132 Ω/rad, three times their own effect, while no cut was made there (FND-514).
 #[test]
-fn t6_an_unseen_bend_between_two_real_ones_costs_what_fnd_514_says() {
+fn t6_a_slight_bend_between_two_real_ones_moves_z_as_the_mpie_says() {
     let u = |turn: f64| u_shape(2, 24, 1e-4, arc(2, turn), (2, 2));
     let (l0, m0) = (linear(&u(0.0)), mpie(&u(0.0)));
-    let moved = |turn: f64| (linear(&u(turn)) - l0, mpie(&u(turn)) - m0);
-    for turn in [5e-5, 1e-4, 2e-4] {
-        let (l, m) = moved(turn);
+    for turn in [1e-5, 2e-5, 4.4e-5, -4.4e-5, 5e-5, 1e-4, 2e-4] {
+        let (l, m) = (linear(&u(turn)) - l0, mpie(&u(turn)) - m0);
         let off = (l - m).norm() / m.norm();
         println!(
-            "T6a {turn:.0e}: linear {l:.6}, MPIE {m:.6}, {:.2} % apart (window 0.5 %)",
+            "T6 {turn:.1e}: linear {l:.7}, MPIE {m:.7}, {:.3} % apart (window 0.5 %)",
             100.0 * off
         );
         assert!(off < 0.005, "turn {turn:e}: linear {l}, MPIE {m}, {off:.4}");
-    }
-    for turn in [1e-5, 2e-5, 4.4e-5] {
-        let ((lp, mp), (lm, mm)) = (moved(turn), moved(-turn));
-        let odd = 0.5 * ((lp - mp) - (lm - mm)).norm() / turn;
-        let even = 0.5 * ((lp - mp) + (lm - mm)).norm() / (turn * turn);
-        println!("T6b {turn:.1e}: odd {odd:.2} Ω/rad, even {even:.3e} Ω/rad²");
-        assert!((odd - 131.9).abs() < 0.3, "{turn:e}: odd {odd}");
-        assert!((even - 5.6e5).abs() < 0.8e5, "{turn:e}: even {even}");
     }
 }
 
@@ -338,4 +294,144 @@ fn t9_two_hundred_joins_under_the_merge_tolerance_are_the_straight_wire() {
     );
     assert!((z - z0).norm() <= bound, "{z} against {z0}");
     assert!(rel(&r0) > 0.0 && rel(&r) <= 2.0 * rel(&r0));
+}
+
+/// Z of the deck `text` at a segment in the linear basis, over the deck's own ground.
+fn linear_at(text: &str, (tag, seg): (u32, u32)) -> Complex64 {
+    let deck = nec_parser::parse(text).expect("parses").deck;
+    let segs = build_geometry(&deck).expect("geometry");
+    let feed = find_deck_segment(&segs, tag, seg).expect("the fed segment");
+    let ground = ground_model_from_deck(&deck);
+    f15_like::assert_not_family_like(&deck, &segs, &ground, F);
+    let zero = vec![Complex64::new(0.0, 0.0); segs.len()];
+    let mut z = nec_solver::assemble_z_matrix_with_ground(&segs, F, &ground);
+    let r =
+        solve_hallen_routed(&deck, &segs, &mut z, F, &zero, HallenBasis::Linear).expect("solves");
+    assert_eq!(r.basis, HallenBasis::Linear);
+    Complex64::new(1.0, 0.0) / r.currents[feed]
+}
+
+/// T10, the section graph: a square loop one wave round whose four sides are fine arcs of
+/// 50 cards of two segments, fed in the middle of the first. Its movement from the straight
+/// loop against the MPIE's. Before FND-514 the joins of 4e-5 rad were 0.123 Ω off (80 % of
+/// the movement), and in proportion to their number.
+#[test]
+fn t10_a_loop_with_finely_bowed_sides_moves_as_the_mpie_says() {
+    const CARDS: usize = 50;
+    let side = HALF_WAVE / 2.0;
+    let ring = |turn: f64| {
+        let (mut p, mut text, mut tag) = ([0.0, 0.0], String::new(), 0);
+        for q in 0..4 {
+            let bow = arc(CARDS, turn);
+            for i in 0..CARDS {
+                let (s, c) = (f64::from(q) * std::f64::consts::FRAC_PI_2 + bow(i)).sin_cos();
+                let h = side / CARDS as f64;
+                let mut to = [p[0] + h * s, p[1] + h * c];
+                if q == 3 && i == CARDS - 1 {
+                    to = [0.0, 0.0];
+                }
+                tag += 1;
+                text += &gw(tag, 2, p, to, 0.001);
+                p = to;
+            }
+        }
+        Deck(text, (CARDS as u32 / 2, 2))
+    };
+    let (l0, m0) = (linear(&ring(0.0)), mpie(&ring(0.0)));
+    let (l, m) = (linear(&ring(4e-5)) - l0, mpie(&ring(4e-5)) - m0);
+    println!(
+        "T10: linear {l:.6}, MPIE {m:.6}, {:.2e} apart",
+        (l - m).norm()
+    );
+    assert!(m.norm() > 0.1, "{m}");
+    assert!((l - m).norm() < 0.01 * m.norm(), "linear {l}, MPIE {m}");
+}
+
+/// T11: a quarter-wave wire 30° from upright on perfect ground, fed at its foot, 50 cards
+/// of two segments in a fine arc. The MPIE refuses a wire that touches ground, so the
+/// slope of Z in the turn is compared with the slope where every join is a bend. The joins
+/// under the bend tolerance read −927 − j261 Ω/rad for −515 − j125 before FND-514.
+#[test]
+fn t11_a_finely_curved_wire_on_ground_has_the_slope_of_a_seen_one() {
+    const CARDS: usize = 50;
+    let z = |turn: f64| {
+        let h = 0.5 * HALF_WAVE / CARDS as f64;
+        let (mut p, mut text) = ([0.0, 0.0], String::from("CE\n"));
+        for i in 0..CARDS {
+            let (s, c) = (std::f64::consts::FRAC_PI_6 + i as f64 * turn).sin_cos();
+            let to = [p[0] + h * s, p[1] + h * c];
+            text += &gw(i + 1, 2, p, to, 0.001);
+            p = to;
+        }
+        text += "GE 1\nGN 1\nEX 0 1 1 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
+        linear_at(&text, (1, 1))
+    };
+    let z0 = z(0.0);
+    let slope = |turn: f64| (z(turn) - z0) / turn;
+    let seen = slope(5e-5);
+    for turn in [1e-5, 4e-5] {
+        let s = slope(turn);
+        println!("T11 {turn:.0e}: {s:.2} Ω/rad, seen {seen:.2}");
+        assert!(
+            (s - seen).norm() < 0.01 * seen.norm(),
+            "{turn:e}: {s} against {seen}"
+        );
+    }
+}
+
+/// T12: a straight-sided U written one card a segment with coordinates rounded to 5
+/// decimals, whose joins turn by a few 1e-5 rad, is the unrounded one to 0.02 %. A cut at
+/// every such join, one piece a section, made it 0.105 %; without any it was 0.0016 %, and
+/// with those that leave two pieces 0.006 % (FND-514).
+#[test]
+fn t12_rounded_coordinates_do_not_cut_a_straight_wire_to_single_pieces() {
+    let unit = |a: f64, e: f64| [e.cos() * a.cos(), e.cos() * a.sin(), e.sin()];
+    let (d, e) = (
+        unit(0.37, 0.21),
+        unit(0.37 + std::f64::consts::FRAC_PI_2, 0.0),
+    );
+    let o = [0.123_456, 0.234_567, 10.0];
+    let at = |a: f64, b: f64| [0, 1, 2].map(|i| o[i] + a * d[i] + b * e[i]);
+    let mut p: Vec<[f64; 3]> = (0..10)
+        .map(|j| at(-3.0, 3.0 - 0.3 * f64::from(j)))
+        .collect();
+    p.extend((0..20).map(|j| at(-3.0 + 0.3 * f64::from(j), 0.0)));
+    p.extend((0..=10).map(|j| at(3.0, 0.3 * f64::from(j))));
+    let z = |decimals: usize| {
+        let mut text = String::from("CE\n");
+        for (i, w) in p.windows(2).enumerate() {
+            text += &format!("GW {} 1", i + 1);
+            for v in w[0].iter().chain(&w[1]) {
+                text += &format!(" {v:.decimals$}");
+            }
+            text += " 0.001\n";
+        }
+        text += "GE 0\nEX 0 20 1 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
+        linear_at(&text, (20, 1))
+    };
+    let (exact, rounded) = (z(15), z(5));
+    let off = (rounded - exact).norm() / exact.norm();
+    println!("T12: {rounded:.6}, exact {exact:.6}, {:.4} %", 100.0 * off);
+    assert!(off < 2e-4, "{rounded} against {exact}: {off:e}");
+}
+
+/// T13: two separate wires a hair from parallel, 1 to 4e-5 rad, take the route they took
+/// ([`solve_hallen_routed`] decides it at 4.47e-5) and read the parallel pair's Z to
+/// first order in the angle: the finer tolerance is the transverse term's alone.
+#[test]
+fn t13_two_wires_a_hair_from_parallel_read_as_the_parallel_pair() {
+    let z = |turn: f64| {
+        let (s, c) = turn.sin_cos();
+        let text = format!(
+            "CE\nGW 1 21 0 0 -5 0 0 5 .001\nGW 2 21 1 {:.15} {:.15} 1 {:.15} {:.15} .001\nGE 0\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14 0\nEN\n",
+            -4.8 * s, -4.8 * c, 4.8 * s, 4.8 * c
+        );
+        linear_at(&text, (1, 11))
+    };
+    let z0 = z(0.0);
+    for turn in [1e-5, 4e-5, 1e-4] {
+        let off = (z(turn) - z0).norm();
+        println!("T13 {turn:.0e}: {off:.2e} Ω");
+        assert!(off < 1.0 * turn, "{turn:e}: {off:e}");
+    }
 }

@@ -266,7 +266,7 @@ pub(crate) fn graph_geometry(
     ) {
         return None;
     }
-    graph_of(segs, &ground)
+    graph_of(segs, &ground, HallenBasis::Pulse)
 }
 
 /// The section graph a solve on `segs` over `ground` takes, whatever drives it, or
@@ -277,8 +277,9 @@ pub(crate) fn graph_geometry(
 pub(crate) fn graph_of(
     segs: &[Segment],
     ground: &crate::GroundModel,
+    basis: HallenBasis,
 ) -> Option<crate::section_graph::SectionGraph> {
-    let graph = crate::section_graph::build_section_graph(segs)?;
+    let graph = crate::section_graph::section_graph_in(segs, basis).ok()?;
     let needed = match classify_paths(segs, ground) {
         PathRoute::Unsupported => graph.has_junction_or_loop(),
         PathRoute::NonTrivial(_) | PathRoute::Reducible => graph.has_radius_step(segs),
@@ -295,9 +296,9 @@ pub(crate) fn linear_graph(
     if matches!(ground, crate::GroundModel::PerfectConductor)
         && crate::ground_contact::touches_ground(segs)
     {
-        crate::section_graph::build_section_graph(segs)
+        crate::section_graph::section_graph_in(segs, HallenBasis::Linear).ok()
     } else {
-        graph_of(segs, ground)
+        graph_of(segs, ground, HallenBasis::Linear)
     }
 }
 
@@ -806,7 +807,7 @@ pub fn joined_gaps_at_a_bend_deg(
         }
     } else if let Some(paths) = nontrivial_paths(segs, &ground) {
         for p in &paths {
-            let starts = section_starts(segs, p);
+            let starts = section_starts(segs, p, HallenBasis::Pulse);
             if !sections_fit(&starts) {
                 continue;
             }
@@ -885,7 +886,20 @@ pub(crate) fn group_sections(
 /// Whether the tangent `b` has turned against `a` by more than the solver calls
 /// straight: 4.47e-5 rad, the tolerance of [`crate::corner::parallel`].
 pub(crate) fn turned(a: [f64; 3], b: [f64; 3]) -> bool {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2] < 1.0 - 1e-9
+    turned_beyond(a, b, crate::corner::ONE_DIRECTION)
+}
+
+/// Two directions whose cosine is within this of 1 are one to the linear basis, 4.47e-6 rad:
+/// where it cuts a section ([`straight_runs`]) and which sources its transverse term leaves
+/// out ([`CornerSource::acts_on`]). An uncut turn costs 11 to 430 Ω per radian. One value
+/// for both: at a cut the end terms of the pieces beside it enter ([`CornerSource::run_ends`]),
+/// and without the transverse term they belong to, thick wire in short pieces moves by
+/// 5.5 Ω per radian. Not finer, for the solve time of straight wires with rounded
+/// coordinates (FND-575).
+const SLIGHT_TURN: f64 = 1e-11;
+
+fn turned_beyond(a: [f64; 3], b: [f64; 3], within: f64) -> bool {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2] < 1.0 - within
 }
 
 /// Where each straight section of a chain of `n` pieces starts, closed by `n`;
@@ -904,13 +918,37 @@ pub(crate) fn turned(a: [f64; 3], b: [f64; 3]) -> bool {
 /// Only the last section before a bend or the end can be that short, since the piece
 /// after a section's first is either within the tolerance of it or a bend. A single
 /// piece between two bends stays a section.
-pub(crate) fn straight_runs(n: usize, tangent: impl Fn(usize) -> [f64; 3]) -> Vec<usize> {
+///
+/// The linear basis also cuts at a slight turn, under [`turned`]'s tolerance and over
+/// [`SLIGHT_TURN`], where that leaves two pieces or more on
+/// either side (FND-514). Without that condition the rounded coordinates of a straight
+/// wire written as one card a piece would leave sections of one piece all along it, and
+/// up to 0.1 % of `|Z|` with them. The pulse basis does not: its bend rows step at every
+/// cut (FND-512), and it keeps its old numbers.
+pub(crate) fn straight_runs(
+    n: usize,
+    tangent: impl Fn(usize) -> [f64; 3],
+    basis: HallenBasis,
+) -> Vec<usize> {
+    let slight =
+        |a: [f64; 3], b: [f64; 3]| basis == HallenBasis::Linear && turned_beyond(a, b, SLIGHT_TURN);
     let mut starts = vec![0usize];
     // The start of the open section, and whether a bend made it.
     let (mut open, mut at_bend) = (0, true);
     for i in 1..n {
         let t = tangent(i);
         let bend = turned(tangent(i - 1), t);
+        if !bend
+            && i - open >= 2
+            && i + 1 < n
+            && !turned(t, tangent(i + 1))
+            && (slight(tangent(i - 1), t) || slight(tangent(open), t))
+        {
+            starts.push(i);
+            // Two pieces or more on either side: nothing to undo.
+            (open, at_bend) = (i, true);
+            continue;
+        }
         if !bend && !turned(tangent(open), t) {
             continue;
         }
@@ -928,11 +966,16 @@ pub(crate) fn straight_runs(n: usize, tangent: impl Fn(usize) -> [f64; 3]) -> Ve
 }
 
 /// [`straight_runs`] of the conductor path `p`, as indices into `p.segs`.
-pub(crate) fn section_starts(segs: &[Segment], p: &ConductorPath) -> Vec<usize> {
-    straight_runs(p.segs.len(), |i| {
+pub(crate) fn section_starts(
+    segs: &[Segment],
+    p: &ConductorPath,
+    basis: HallenBasis,
+) -> Vec<usize> {
+    let tangent = |i: usize| {
         let d = segs[p.segs[i]].direction;
         [d[0] * p.signs[i], d[1] * p.signs[i], d[2] * p.signs[i]]
-    })
+    };
+    straight_runs(p.segs.len(), tangent, basis)
 }
 
 /// How far a section's end node may lie off the line of its first tangent before the
@@ -995,7 +1038,10 @@ pub fn hallen_section_fallback(
     ground: &crate::GroundModel,
 ) -> Option<Vec<Vec<usize>>> {
     let paths = nontrivial_paths(segs, ground)?;
-    let starts: Vec<Vec<usize>> = paths.iter().map(|p| section_starts(segs, p)).collect();
+    let starts: Vec<Vec<usize>> = paths
+        .iter()
+        .map(|p| section_starts(segs, p, HallenBasis::Pulse))
+        .collect();
     starts.iter().any(|s| !sections_fit(s)).then_some(starts)
 }
 
@@ -1012,6 +1058,9 @@ pub(crate) struct CornerSource {
     pub(crate) image: bool,
     /// What its start and end meet.
     pub(crate) ends: [RunEnd; 2],
+    /// Parallel to a section to this, it has no share in its transverse term
+    /// ([`crate::corner::parallel`]).
+    one_direction: f64,
 }
 
 /// What a source's end meets, for the end terms of the transverse term
@@ -1067,7 +1116,7 @@ impl CornerSource {
     /// not where it is one of the section's own pieces, which are straight by the
     /// section's definition however the frame lies between them (FND-515).
     pub(crate) fn acts_on(&self, tan: [f64; 3], own: &[usize]) -> bool {
-        !crate::corner::parallel(tan, &self.seg) && !self.is_own(own)
+        !crate::corner::parallel(tan, &self.seg, self.one_direction) && !self.is_own(own)
     }
 
     /// What this source gives to the section with the direction `tan` and the pieces `own`.
@@ -1114,16 +1163,26 @@ pub(crate) fn corner_sources(
     ground: &crate::GroundModel,
     freq_hz: f64,
 ) -> Vec<CornerSource> {
-    sources_with_tips(segs, &[], ground, freq_hz)
+    sources_within(segs, &[], ground, freq_hz, crate::corner::ONE_DIRECTION)
 }
 
-/// [`corner_sources`] of the wires and, after them in each copy, of what is `drawn` on their
-/// tip pieces ([`crate::tip_current`]).
+/// [`corner_sources`] of the linear basis: of the wires and, after them in each copy, of
+/// what is `drawn` on their tip pieces ([`crate::tip_current`]).
 pub(crate) fn sources_with_tips(
     segs: &[Segment],
     drawn: &[crate::tip_current::Drawn],
     ground: &crate::GroundModel,
     freq_hz: f64,
+) -> Vec<CornerSource> {
+    sources_within(segs, drawn, ground, freq_hz, SLIGHT_TURN)
+}
+
+fn sources_within(
+    segs: &[Segment],
+    drawn: &[crate::tip_current::Drawn],
+    ground: &crate::GroundModel,
+    freq_hz: f64,
+    one_direction: f64,
 ) -> Vec<CornerSource> {
     let one = Complex64::new(1.0, 0.0);
     let pieces = || {
@@ -1140,6 +1199,7 @@ pub(crate) fn sources_with_tips(
             weight: one,
             image: false,
             ends: [RunEnd::Quiet; 2],
+            one_direction,
         })
         .collect();
     let gamma = match ground {
@@ -1166,6 +1226,7 @@ pub(crate) fn sources_with_tips(
             weight: -gamma,
             image: true,
             ends: [RunEnd::Quiet; 2],
+            one_direction,
         });
     }
     mark_run_ends(&mut out);
@@ -1373,7 +1434,7 @@ fn section_layout(
     let mut corner = Vec::new();
     let mut next_group = 0usize;
     for p in paths {
-        let starts = section_starts(segs, p);
+        let starts = section_starts(segs, p, HallenBasis::Pulse);
         if !sections_fit(&starts) {
             return None;
         }
@@ -1724,13 +1785,13 @@ fn plane_wave_thetas(deck: &NecDeck) -> impl Iterator<Item = f64> + '_ {
 }
 
 /// The section graph a plane-wave solve takes on `segs` over `ground`, or `None`
-/// ([`graph_of`]). Read by the plan and by the routed path's choice not to stamp
-/// loads (FND-197).
+/// ([`graph_of`]), cut as the pulse basis cuts it. Read by the plan and by the routed
+/// path's choice not to stamp loads (FND-197).
 pub(crate) fn planewave_graph(
     segs: &[Segment],
     ground: &crate::GroundModel,
 ) -> Option<crate::section_graph::SectionGraph> {
-    graph_of(segs, ground)
+    graph_of(segs, ground, HallenBasis::Pulse)
 }
 
 /// Build the [`PlaneWavePlan`] for `segs` at `freq_hz` over `ground` — the ground
@@ -3620,7 +3681,9 @@ mod corner_parallel_tests {
         if rows.clone().all(|i| segs[p.segs[i]].radius == r0) {
             let frame = path_frame(segs, p, rows.clone(), (s_ref, pt, tan));
             for src in sources {
-                if crate::corner::parallel(tan, &src.seg) || in_section(&src.seg) {
+                if crate::corner::parallel(tan, &src.seg, crate::corner::ONE_DIRECTION)
+                    || in_section(&src.seg)
+                {
                     continue;
                 }
                 let targets: Vec<f64> = rows
@@ -3644,7 +3707,9 @@ mod corner_parallel_tests {
         };
         let sec_len: f64 = rows.clone().map(|i| segs[p.segs[i]].length).sum();
         for src in sources {
-            if crate::corner::parallel(tan, &src.seg) || in_section(&src.seg) {
+            if crate::corner::parallel(tan, &src.seg, crate::corner::ONE_DIRECTION)
+                || in_section(&src.seg)
+            {
                 continue;
             }
             let breaks: Vec<f64> =
@@ -3686,7 +3751,7 @@ mod corner_parallel_tests {
             let sources = corner_sources(&segs, &ground, F_HZ);
             let paths = nontrivial_paths(&segs, &ground).expect("a bent path");
             for p in &paths {
-                let starts = section_starts(&segs, p);
+                let starts = section_starts(&segs, p, HallenBasis::Pulse);
                 for w in starts.windows(2) {
                     let first = w[0];
                     let d = segs[p.segs[first]].direction;
@@ -3717,10 +3782,9 @@ mod corner_parallel_tests {
                     // A cut `graded_breaks` keeps (inside the interval, more
                     // than a radius from its ends), so dropped breaks would show.
                     let sec_len: f64 = (w[0]..w[1]).map(|i| segs[p.segs[i]].length).sum();
-                    for src in sources
-                        .iter()
-                        .filter(|s| !crate::corner::parallel(tan, &s.seg))
-                    {
+                    for src in sources.iter().filter(|s| {
+                        !crate::corner::parallel(tan, &s.seg, crate::corner::ONE_DIRECTION)
+                    }) {
                         for b in
                             crate::corner::source_breaks(s_ref, pt, tan, &src.seg, 0.1 * sec_len)
                                 .into_iter()
@@ -4866,7 +4930,7 @@ pub(crate) mod linear_port_tests {
         let sources = [(s.at(feed), ONE)];
         let v = route.midpoint_vectors(&sources);
         let extra = route.extra_rows(&sources);
-        let starts = section_starts(&s.segs, &route.paths()[0]);
+        let starts = section_starts(&s.segs, &route.paths()[0], HallenBasis::Linear);
         let (n, sections) = (s.segs.len(), starts.len() - 1);
         let cols = n + 2 * sections;
         assert_eq!(n + extra.len(), cols, "the system is square");
@@ -5109,7 +5173,7 @@ pub(crate) mod linear_port_tests {
         let extra = route.extra_rows(sources);
         let b = route.midpoint_vectors(sources);
         let ri = s.r.residual_inputs.as_ref().expect("inputs");
-        let starts = section_starts(&s.segs, path);
+        let starts = section_starts(&s.segs, path, HallenBasis::Linear);
         let sections = starts.len() - 1;
         assert_eq!(
             ri.extra_rows.len(),

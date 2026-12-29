@@ -38,6 +38,11 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Fixed
 
+- The default solver sees slight bends (FND-514). A wire of many short cards that turns by less
+  than 0.0026° at each joint was solved with those turns left out: on a one-wave square loop with
+  slightly bowed sides by 0.03 % of the impedance at 25 cards a side and 0.27 % at 200, the
+  resistance 0.4 % low. Turns down to 0.00026° now count. A straight wire of many cards with
+  rounded coordinates may move in the fifth digit. `--hallen-basis pulse` is unchanged.
 - The release script compiles every release file from the tag. It could reuse the output of an
   earlier trial build (FND-573).
 

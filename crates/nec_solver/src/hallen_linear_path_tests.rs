@@ -161,7 +161,8 @@ fn every_kind_of_row_is_the_midpoint_rows_functions_on_a_bent_path() {
         for &(i, j, x) in p.corner() {
             corner[i][j] = x;
         }
-        let starts = crate::hallen_session::section_starts(&segs, &p.paths()[0]);
+        let starts =
+            crate::hallen_session::section_starts(&segs, &p.paths()[0], crate::HallenBasis::Linear);
         assert_eq!(starts.len(), 4, "three sections");
         let mut checked = 0;
         for x in 0..3 {
@@ -300,7 +301,11 @@ pub(super) fn transverse_by_quadrature(
                 for (j, col) in p.cols.iter().enumerate() {
                     for &(q, weights) in col {
                         let mut unit = crate::ring::reference::end_terms(at, &segs[q], radius, p.k);
-                        if !crate::corner::parallel(frame.tan, &segs[q]) {
+                        if !crate::corner::parallel(
+                            frame.tan,
+                            &segs[q],
+                            crate::corner::ONE_DIRECTION,
+                        ) {
                             let f = crate::corner::hat_f_n(at, frame.tan, &segs[q], p.k, radius);
                             (0..3).for_each(|i| unit[i] += f[i]);
                         }
@@ -325,7 +330,8 @@ fn a_tip_row_carries_the_transverse_term_from_the_bend_to_the_tip() {
     let mut worst = 0.0_f64;
     for segs in [segments(&identity_deck()), uneven_chain()] {
         let p = PathLinear::new(&segs, &GroundModel::FreeSpace, F, &[]).expect("one path");
-        let starts = crate::hallen_session::section_starts(&segs, &p.paths()[0]);
+        let starts =
+            crate::hallen_session::section_starts(&segs, &p.paths()[0], crate::HallenBasis::Linear);
         for (x, (tip, row)) in [0, starts.len() - 2].into_iter().zip(&p.tips) {
             let ends = section_ends(&segs, &p.paths()[0], 0, &p.section_of, &starts, x);
             let (frame, reach) = (ends.frame, ends.target(tip).0);
@@ -449,10 +455,11 @@ fn t1_a_curved_paths_sections_meet_their_nodes_and_leave_themselves_out() {
         let p = PathLinear::new(&segs, &GroundModel::FreeSpace, curve::F_HZ, &[])
             .expect("sections of two pieces");
         let path = &p.paths()[0];
-        let starts = crate::hallen_session::section_starts(&segs, path);
+        let starts = crate::hallen_session::section_starts(&segs, path, crate::HallenBasis::Linear);
         curve::check_cuts(
             &curve::walk(&segs, path),
             &starts,
+            crate::HallenBasis::Linear,
             &mut curve::Seen::default(),
         );
         for x in 0..starts.len() - 1 {
@@ -469,7 +476,9 @@ fn t1_a_curved_paths_sections_meet_their_nodes_and_leave_themselves_out() {
             turned_frames += usize::from(frame.tan != ends[0].dir);
             own_off_frame += path.segs[starts[x]..starts[x + 1]]
                 .iter()
-                .filter(|&&m| !crate::corner::parallel(frame.tan, &segs[m]))
+                .filter(|&&m| {
+                    !crate::corner::parallel(frame.tan, &segs[m], crate::corner::ONE_DIRECTION)
+                })
                 .count();
         }
         // The section a column's hat lies wholly inside, if any.
@@ -501,5 +510,8 @@ fn t1_a_curved_paths_sections_meet_their_nodes_and_leave_themselves_out() {
         }
     }
     println!("T1 linear: frames turned {turned_frames}, own pieces off their frame {own_off_frame}, {inside} columns inside");
-    assert!(turned_frames > 20 && own_off_frame >= 15 && inside > 500);
+    // Cut at slight turns too (FND-514), a section here has no piece more than 4.47e-5 rad
+    // off its frame, and fewer columns wholly inside. The pulse twin of this test and the
+    // graph's have such pieces, and the rule that leaves them out is the same function.
+    assert!(turned_frames > 20 && own_off_frame == 0 && inside > 300);
 }

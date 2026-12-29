@@ -62,10 +62,15 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-/// Whether a source segment is parallel (or antiparallel) to a section tangent,
-/// in which case its corner contribution is identically zero.
-pub(crate) fn parallel(tan: [f64; 3], src: &Segment) -> bool {
-    dot(tan, src.direction).abs() > 1.0 - 1e-9
+/// Two directions whose cosine is within this of 1 are one, 4.47e-5 rad: the pulse basis's
+/// tolerance, and in both bases what decides the wires of a chain and the route of a deck.
+/// The linear basis has a finer one ([`crate::hallen_session::sources_with_tips`]).
+pub(crate) const ONE_DIRECTION: f64 = 1e-9;
+
+/// Whether a source segment is parallel (or antiparallel) to a section tangent to
+/// `within`, in which case its corner contribution is left out.
+pub(crate) fn parallel(tan: [f64; 3], src: &Segment, within: f64) -> bool {
+    dot(tan, src.direction).abs() > 1.0 - within
 }
 
 /// `f_n` at observation point `r` on a section with tangent `tan`, whose
@@ -407,7 +412,9 @@ fn crossing_break(
     let (along_tan, along_e, c) = (dot(m, tan), dot(m, e), dot(tan, e));
     let sin2 = 1.0 - c * c;
     if sin2 < 1e-9 {
-        // Parallel: no nearest point, and no transverse term to have a peak.
+        // Parallel: no nearest point, and no transverse term to have a peak. In the linear
+        // basis a source between 4.5e-6 and 3.2e-5 rad has one, as small as that angle, and
+        // is integrated without a break here.
         return None;
     }
     let l = (c * along_tan - along_e) / sin2;

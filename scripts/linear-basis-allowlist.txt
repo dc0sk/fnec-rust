@@ -26,6 +26,7 @@ crates/nec_worker/src/protocol.rs  # no-solve: the wire strings; its tests round
 
 # Unit tests that solve in the linear basis.
 crates/nec_solver/src/surface_wave_tests.rs  # decks level, sloping: a 5 m wire (half a wavelength) 5 cm to 0.5 m over average soil at 29.9 MHz, level or rising to 0.4 m
+crates/nec_solver/src/hallen_curved_tests.rs  # no-solve: where a wire is cut into sections, in both bases; its solves are in pulse
 crates/nec_solver/src/hallen_linear.rs  # guarded: one routed solve, guarded; the_linear_solve_refuses_an_excitation_in_the_homogeneous_span solves one free wire with one gap from bare segments
 crates/nec_solver/src/hallen_linear_array_tests.rs  # guarded: solve() asks first
 crates/nec_solver/src/hallen_linear_contact_tests.rs  # guarded: solve() asks first; the one antenna is DC-L

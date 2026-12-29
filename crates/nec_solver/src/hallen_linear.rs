@@ -271,7 +271,7 @@ pub(crate) fn single_piece_sections(segs: &[Segment]) -> Vec<usize> {
         .unwrap_or_default()
         .iter()
         .flat_map(|p| {
-            crate::hallen_session::section_starts(segs, p)
+            crate::hallen_session::section_starts(segs, p, crate::HallenBasis::Linear)
                 .windows(2)
                 .filter(|w| w[1] - w[0] < 2)
                 .map(|w| p.segs[w[0]])
@@ -585,7 +585,7 @@ impl<'a> PathLinear<'a> {
         let drawn = crate::tip_current::draw(segs, tips, &mut cols);
         let starts: Vec<Vec<usize>> = paths
             .iter()
-            .map(|p| crate::hallen_session::section_starts(segs, p))
+            .map(|p| crate::hallen_session::section_starts(segs, p, crate::HallenBasis::Linear))
             .collect();
         let mut section_of = vec![0; segs.len()];
         let sections = paths.iter().zip(&starts).flat_map(|(path, starts)| {

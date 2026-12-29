@@ -427,7 +427,10 @@ each node is closed by a Kirchhoff current row plus equal-scalar-potential rows
 (with the corner term), and a loop is a cycle of sections. A section ends at a bend
 of more than 4.47e-5 rad (0.0026°), and also where a wire of many short cards has
 turned by that much since the section began, so a finely divided curve is solved as
-the curve it is on every Hallén route with sections (FND-515). Against nec2c 1.3.1
+the curve it is on every Hallén route with sections (FND-515). `linear` also ends one at a
+turn of 4.47e-6 rad (0.00026°) that has two segments or more on either side (FND-514). A fine
+curve written as one card a segment is cut at every second joint at best, and turns below that
+stay unseen: about 15 Ω per radian on a one-wave loop. Against nec2c 1.3.1
 at 11/21/41 segments per wire the feedpoint error falls 3.19 → 1.68 → 0.74 % on
 a stem-fed Y and 1.84 → 1.05 → 0.57 % on a 1 λ square loop
 (`crates/nec_solver/tests/graph_nec2c.rs`). The graph route takes a deck only
