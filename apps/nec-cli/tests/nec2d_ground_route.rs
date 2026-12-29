@@ -42,6 +42,8 @@ const SOM_SWEEP: &str = "CE\nGW 1 21 -5.278 0 0.528 5.278 0 0.528 0.001\nGE 0\n\
                          GN 0 0 0 0 13 0.005\nEX 0 1 11 0 1 0\nFR 0 3 0 0 14.0 0.1\nEN\n";
 
 const NEC2C_GN2: (f64, f64) = (87.797, 68.626);
+/// The same on 15 times the pieces, where nec2c has nearly settled (88.38 + j69.15 at 3 times).
+const NEC2C_GN2_REFINED: (f64, f64) = (88.70, 69.47);
 const INFO: &str = "info: --ground-solver sommerfeld: Z includes the surface-wave correction";
 
 fn fnec(test: &str, deck: &str, args: &[&str]) -> Output {
@@ -225,10 +227,10 @@ fn nec2d_under_the_mpie_carries_the_surface_wave_and_is_not_refused() {
     let den = i.0 * i.0 + i.1 * i.1;
     let vi = ((v.0 * i.0 + v.1 * i.1) / den, (v.1 * i.0 - v.0 * i.1) / den);
     assert!(within(z, vi, 1e-4), "Z {z:?} is not V/I {vi:?}");
-    // Measured 87.411 + j68.002 (0.7 % from nec2c GN 2).
+    // Measured 88.782 + j69.177, 0.3 % off (FND-527).
     assert!(
-        within(z, NEC2C_GN2, 0.01),
-        "Z {z:?} vs nec2c GN 2 {NEC2C_GN2:?}"
+        within(z, NEC2C_GN2_REFINED, 0.005),
+        "Z {z:?} vs nec2c GN 2 {NEC2C_GN2_REFINED:?}"
     );
 }
 

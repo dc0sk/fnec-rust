@@ -2094,8 +2094,8 @@ EN
 fn the_gui_mpie_reproduces_the_cli_dipole() {
     let r = solve_deck_str(MPIE_DIPOLE, nec_gui::solve::SolverKind::Mpie).expect("MPIE solve");
     assert!(
-        (r.z_re - 78.877627).abs() < 0.05 && (r.z_im - 44.719127).abs() < 0.05,
-        "GUI MPIE dipole {} + j{} != CLI 78.877627 + j44.719127",
+        (r.z_re - 79.452755).abs() < 0.05 && (r.z_im - 45.294223).abs() < 0.05,
+        "GUI MPIE dipole {} + j{} != CLI 79.452755 + j45.294223",
         r.z_re,
         r.z_im
     );
@@ -2105,10 +2105,30 @@ fn the_gui_mpie_reproduces_the_cli_dipole() {
 fn the_gui_mpie_reproduces_the_cli_y_junction() {
     let r = solve_deck_str(MPIE_Y_JUNCTION, nec_gui::solve::SolverKind::Mpie).expect("MPIE solve");
     assert!(
-        (r.z_re - 67.442147).abs() < 0.05 && (r.z_im - -63.676316).abs() < 0.05,
-        "GUI MPIE Y-junction {} + j{} != CLI 67.442147 - j63.676316",
+        (r.z_re - 66.978320).abs() < 0.05 && (r.z_im - -62.550897).abs() < 0.05,
+        "GUI MPIE Y-junction {} + j{} != CLI 66.978320 - j62.550897",
         r.z_re,
         r.z_im
+    );
+}
+
+/// FND-527: the window's MPIE pattern reads the current as sines, as the CLI's does. A
+/// full-wave wire in seven segments has 3.93 dBi broadside, 3.90 on a fine mesh, and 3.63 with
+/// one element a segment.
+#[test]
+fn the_gui_mpie_pattern_reads_the_current_as_sines() {
+    let half = 0.5 * 299.792458 / 14.0;
+    let deck = format!(
+        "CE\nGW 1 7 0 0 -{half} 0 0 {half} .001\nGE 0\nEX 0 1 4 0 1 0\nFR 0 1 0 0 14 0\nEN\n"
+    );
+    let slice =
+        nec_gui::solve::pattern_slice_deck_str(&deck, 0.0, nec_gui::solve::SolverKind::Mpie)
+            .expect("solves");
+    let broadside = slice.iter().find(|p| p.theta_deg == 90.0).expect("a point");
+    assert!(
+        (broadside.gain_total_dbi - 3.90).abs() < 0.06,
+        "{} dBi",
+        broadside.gain_total_dbi
     );
 }
 
@@ -2124,8 +2144,8 @@ fn the_picker_reaches_every_solve_path() {
         .expect("MPIE sweep prepares");
     let pt = job.solve_at(14.2).expect("MPIE sweep solves");
     assert!(
-        (pt.z_re - 67.442147).abs() < 0.05,
-        "MPIE sweep {} != CLI 67.442147",
+        (pt.z_re - 66.978320).abs() < 0.05,
+        "MPIE sweep {} != CLI 66.978320",
         pt.z_re
     );
 

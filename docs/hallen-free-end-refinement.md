@@ -125,7 +125,7 @@ Arc-length sampling moves it 1.8 Ω away from Hallén in X; the basis stays as i
 ### MPIE stays on the deck mesh
 
 The MPIE is not part of this change: it is already close to nec2c on the dipole
-(79.15 + j45.95) and its end-feed refusal (FND-228) stays. Coarsening at its entry is
+(79.15 + j45.95 then, 79.65 + j46.44 since FND-527) and its end-feed refusal (FND-228) stays. Coarsening at its entry is
 **not** enough: the far and near field weight each segment as a point source
 `I·Δl·e^{jk·r}`, so three thirds carrying the parent's current radiate differently
 (~1e-3), and the parity sweep (twin runs of one binary) could not see it. So the mesh

@@ -965,6 +965,26 @@ pub fn compute_radiation_pattern(
     compute_radiation_pattern_with_total(segs, i_vec, freq_hz, points, ground, total_radiated)
 }
 
+/// What a solve's current per segment stands for, which decides how a pattern reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CurrentShape {
+    /// The value at the segment's middle of a current close to a sine between the nodes:
+    /// the linear Hallén basis and the MPIE.
+    Sine,
+    /// One value for the whole segment: the pulse basis and the experimental solvers.
+    Step,
+}
+
+impl CurrentShape {
+    /// The shape of the currents a Hallén solve in `basis` gives.
+    pub fn of_basis(basis: crate::HallenBasis) -> Self {
+        match basis {
+            crate::HallenBasis::Linear => Self::Sine,
+            crate::HallenBasis::Pulse => Self::Step,
+        }
+    }
+}
+
 /// What a pattern is summed from, and what prices its gain: the one step between a solve
 /// and [`radiation_pattern_and_gain_correction`], the same for every frontend (FND-511).
 #[derive(Debug, Clone, Default)]
@@ -978,25 +998,25 @@ pub struct PatternInput {
 }
 
 impl PatternInput {
-    /// `basis` is the Hallén basis the currents were solved in, `None` for another solver.
-    ///
-    /// The linear basis's currents are read as the near field reads them ([`stretches`]):
+    /// Currents close to a sine are read as the near field reads them ([`stretches`]):
     /// two elements a segment, each with the current at its middle. With one a segment the
     /// side lobes of a wire of three wavelengths are 1.4 dB off at ten segments a
     /// wavelength, with two 0.2 dB. Its efficiency is `1 − loss/input` where nothing but
     /// the loads takes power: no finite ground, and no network, whose loss is not known
-    /// here. Every other solver keeps a segment an element and the pattern's integral as
-    /// its efficiency: measured, the MPIE's patterns get worse this way and the pulse
-    /// basis's do not get better.
+    /// here. The other solvers keep a segment an element and the pattern's integral as
+    /// their efficiency: measured, the pulse basis's patterns do not get better this way.
+    /// The MPIE's do since its own basis is sines (FND-527): a full-wave wire in seven
+    /// segments radiates 0.97 of its input read so and 0.91 with one element a segment,
+    /// and its gain is 3.93 dBi and 3.63 where a fine mesh gives 3.90.
     pub fn of(
         segs: &[Segment],
         i_vec: &[Complex64],
         freq_hz: f64,
         ground: &GroundModel,
-        basis: Option<crate::HallenBasis>,
+        shape: CurrentShape,
         stamps: &crate::DeckStamps,
     ) -> Self {
-        if basis != Some(crate::HallenBasis::Linear) {
+        if shape == CurrentShape::Step {
             return Self {
                 segs: segs.to_vec(),
                 currents: i_vec.to_vec(),
@@ -1677,17 +1697,26 @@ mod tests {
         );
     }
 
-    /// The pattern input of a solver outside the linear basis.
+    /// The pattern input of a solver whose currents are steps.
     fn an_element_a_segment(segs: &[Segment], i_vec: &[Complex64]) -> PatternInput {
         let none = crate::DeckStamps::default();
-        PatternInput::of(segs, i_vec, 10.0e6, &GroundModel::FreeSpace, None, &none)
+        PatternInput::of(
+            segs,
+            i_vec,
+            10.0e6,
+            &GroundModel::FreeSpace,
+            CurrentShape::Step,
+            &none,
+        )
     }
 
-    /// FND-511: only the linear basis's currents are read as halves and priced by their
-    /// loss. The pulse basis's and another solver's go to the sums as they are.
+    /// FND-511, FND-527: only sine-shaped currents are read as halves and priced by their
+    /// loss. The pulse basis's go to the sums as they are.
     #[test]
-    fn only_the_linear_basis_reads_its_pattern_from_halves() {
-        use crate::HallenBasis::{Linear, Pulse};
+    fn only_sine_shaped_currents_are_read_from_halves() {
+        use CurrentShape::{Sine, Step};
+        assert_eq!(CurrentShape::of_basis(crate::HallenBasis::Linear), Sine);
+        assert_eq!(CurrentShape::of_basis(crate::HallenBasis::Pulse), Step);
         let (segs, i_vec) = hertzian_segment(0.4);
         let stamps = crate::DeckStamps {
             diagonal: vec![Complex64::new(3.0, 0.0); segs.len()],
@@ -1695,16 +1724,14 @@ mod tests {
         };
         let free = GroundModel::FreeSpace;
         let of = |b| PatternInput::of(&segs, &i_vec, 10.0e6, &free, b, &stamps);
-        for basis in [None, Some(Pulse)] {
-            let same = of(basis);
-            assert_eq!(same.currents, i_vec, "{basis:?}");
-            assert_eq!(same.segs.len(), segs.len(), "{basis:?}");
-            assert_eq!(same.loss_w, None, "{basis:?}");
-        }
-        let halves = of(Some(Linear));
+        let same = of(Step);
+        assert_eq!(same.currents, i_vec);
+        assert_eq!(same.segs.len(), segs.len());
+        assert_eq!(same.loss_w, None);
+        let halves = of(Sine);
         assert_eq!(halves.segs.len(), 2 * segs.len());
         let pec = GroundModel::PerfectConductor;
-        let over_pec = PatternInput::of(&segs, &i_vec, 10.0e6, &pec, Some(Linear), &stamps);
+        let over_pec = PatternInput::of(&segs, &i_vec, 10.0e6, &pec, Sine, &stamps);
         assert_eq!(over_pec.loss_w, halves.loss_w);
         assert_eq!(
             halves.loss_w,
@@ -1715,13 +1742,13 @@ mod tests {
             eps_r: 13.0,
             sigma: 0.005,
         };
-        let over = PatternInput::of(&segs, &i_vec, 10.0e6, &soil, Some(Linear), &stamps);
+        let over = PatternInput::of(&segs, &i_vec, 10.0e6, &soil, Sine, &stamps);
         assert_eq!(over.loss_w, None);
         let net = crate::DeckStamps {
             has_networks: true,
             ..stamps.clone()
         };
-        let with_net = PatternInput::of(&segs, &i_vec, 10.0e6, &free, Some(Linear), &net);
+        let with_net = PatternInput::of(&segs, &i_vec, 10.0e6, &free, Sine, &net);
         assert_eq!(with_net.loss_w, None);
     }
 

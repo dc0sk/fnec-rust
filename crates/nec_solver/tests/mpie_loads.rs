@@ -4,9 +4,8 @@
 //! PH10-CHK-004 — the MPIE stamps `LD` loads, through the session every frontend
 //! uses.
 //!
-//! It refused them. A load on a segment is its centre current times `z`, NEC's
-//! own model: on the MPIE's triangle basis that current is a row `t` over the
-//! bases touching the segment, so the load adds `z·t·tᵀ` — the transpose of the
+//! It refused them. A load at a point is the current there times `z`: on the MPIE's basis
+//! that current is a row `t` over the bases across the load's gap (FND-527), so the load adds `z·t·tᵀ` — the transpose of the
 //! readout, as the `EX` feed is. Held two ways: a load on the fed segment raises
 //! the input impedance by exactly `z` (the feed is `V·t`, so the solve answers
 //! `1/(tᵀZ⁻¹t) + z`), and four loaded decks converge to nec2c 1.3.1, captured
@@ -86,20 +85,28 @@ fn at(i: u32, k: u32) -> u32 {
     (0..k).fold(i, |i, _| 3 * i - 1)
 }
 
-/// Refining approaches nec2c's finest value, each step nearer, and the finest
-/// mesh lands within `rel` of it.
-fn converges(what: &str, zs: &[Complex64], nec2c: (f64, f64), rel: f64) {
-    let r = Complex64::new(nec2c.0, nec2c.1);
-    let e: Vec<f64> = zs.iter().map(|z| (z - r).norm()).collect();
+/// Each mesh is nearer than the last to the value nec2c's three meshes head for (Aitken's
+/// extrapolation), the first within 0.8 % and the finest within 0.3 %. nec2c's own finest is
+/// 0.4 to 0.7 % short of it, so it is no reference as it stands. (`dipole_shared_limit.rs`
+/// refuses an extrapolated reactance for a bare gap, which has no limit; here nec2c's steps
+/// shrink by a steady half, and the MPIE halves its distance to the same point.) Straight-line currents were
+/// 1.9 % from nec2c's finest on the first mesh of the series load (FND-527).
+fn converges(what: &str, zs: &[Complex64], nec2c: [(f64, f64); 3]) {
+    let [a, b, c] = nec2c.map(|(r, x)| Complex64::new(r, x));
+    let limit = c - (c - b) * (c - b) / ((c - b) - (b - a));
+    let off: Vec<f64> = zs
+        .iter()
+        .map(|z| (z - limit).norm() / limit.norm())
+        .collect();
     assert!(
-        e.windows(2).all(|w| w[1] < w[0]) && e[e.len() - 1] < rel * r.norm(),
-        "{what}: MPIE {zs:.3?} vs nec2c {r:.3}"
+        off.windows(2).all(|w| w[1] < w[0]) && off[0] < 0.008 && off[2] < 0.003,
+        "{what}: MPIE {zs:.3?} vs nec2c's limit {limit:.3}: {off:.5?}"
     );
 }
 
 /// An off-centre series load (`LD 0`, 20 Ω + 1 µH at 0.74 of the length): nec2c
 /// 94.647 + j77.084, 95.479 + j77.841, 95.860 + j78.218 at 21/63/189 segments;
-/// the MPIE 93.73 + j75.81, 95.09 + j77.46, 95.68 + j77.98.
+/// the MPIE 95.96 + j77.97, 96.07 + j78.23, 96.13 + j78.40.
 #[test]
 fn an_off_centre_series_load_converges_to_nec2c() {
     let zs: Vec<Complex64> = (0..3)
@@ -111,13 +118,16 @@ fn an_off_centre_series_load_converges_to_nec2c() {
             )
         })
         .collect();
-    converges("series load", &zs, (95.860, 78.218), 0.005);
+    converges(
+        "series load",
+        &zs,
+        [(94.647, 77.084), (95.479, 77.841), (95.860, 78.218)],
+    );
 }
 
 /// Two parallel-LC traps (`LD 1`, 1 µH ∥ 57 pF, resonant near 21 MHz), at 0.74
 /// and 0.26 of the length: nec2c 97.651 + j251.30, 100.02 + j256.37, 101.09 +
-/// j258.65; the MPIE 95.07 + j245.23, 98.93 + j254.03, 100.60 + j257.55. The
-/// reactance is large, so the finest gap is the largest here: 1.2 Ω.
+/// j258.65; the MPIE 101.56 + j259.18, 101.76 + j259.78, 101.88 + j260.18.
 #[test]
 fn a_trap_dipole_converges_to_nec2c() {
     let zs: Vec<Complex64> = (0..3)
@@ -130,13 +140,17 @@ fn a_trap_dipole_converges_to_nec2c() {
             )
         })
         .collect();
-    converges("trap dipole", &zs, (101.09, 258.65), 0.006);
+    converges(
+        "trap dipole",
+        &zs,
+        [(97.651, 251.30), (100.02, 256.37), (101.09, 258.65)],
+    );
 }
 
-/// Copper (`LD 5`, σ = 5.8e7 S/m on every segment), a distributed load stamped as
-/// the segment's centre current times its loss, as NEC does: nec2c 76.257 +
-/// j22.954, 76.467 + j23.345, 76.576 + j23.562; the MPIE 76.05 + j22.11, 76.37 +
-/// j23.13, 76.53 + j23.41.
+/// Copper (`LD 5`, σ = 5.8e7 S/m on every segment), a load along the wire, stamped piece by
+/// piece: nec2c 76.257 +
+/// j22.954, 76.467 + j23.345, 76.576 + j23.562; the MPIE 76.56 + j23.28, 76.62 +
+/// j23.50, 76.65 + j23.64.
 #[test]
 fn a_copper_dipole_converges_to_nec2c() {
     let zs: Vec<Complex64> = (0..3)
@@ -147,13 +161,18 @@ fn a_copper_dipole_converges_to_nec2c() {
             )
         })
         .collect();
-    converges("copper", &zs, (76.576, 23.562), 0.005);
+    converges(
+        "copper",
+        &zs,
+        [(76.257, 22.954), (76.467, 23.345), (76.576, 23.562)],
+    );
 }
 
 /// A Y of three 3.5 m arms with a 50 Ω load on arm 2 and the feed on arm 1, both
 /// at 0.46 of the arm — the topology the MPIE exists for: nec2c 26.929 − j579.25,
 /// 26.245 − j570.72, 25.945 − j566.92 at 14/42/126 segments an arm; the MPIE
-/// 27.73 − j589.00, 26.55 − j574.58, 26.07 − j568.71.
+/// 25.79 − j565.60, 25.75 − j564.80, 25.73 − j564.33 (nec2c still falls: the linear
+/// Hallén basis reads −j563.55 at 378 an arm).
 #[test]
 fn a_loaded_arm_of_a_y_converges_to_nec2c() {
     let zs: Vec<Complex64> = (0..3)
@@ -169,14 +188,18 @@ fn a_loaded_arm_of_a_y_converges_to_nec2c() {
             )
         })
         .collect();
-    converges("loaded Y", &zs, (25.945, -566.92), 0.005);
+    converges(
+        "loaded Y",
+        &zs,
+        [(26.929, -579.25), (26.245, -570.72), (25.945, -566.92)],
+    );
 }
 
 /// The case the MPIE is for: the series-loaded dipole 1.06 m (0.05 λ) over `GN 2`
 /// (ε 13, σ 0.005), where the surface wave is in the currents. nec2c (its
 /// Sommerfeld solution, echoed) 83.129 + j86.067, 83.935 + j86.980, 84.295 +
-/// j87.414 at 21/63/189 segments; the MPIE 82.28 + j84.74, 83.54 + j86.55,
-/// 84.10 + j87.15. Hallén reads 51.08 + j81.59 at 189 and warns about the
+/// j87.414 at 21/63/189 segments; the MPIE 84.38 + j87.21, 84.47 + j87.46,
+/// 84.52 + j87.63. Hallén reads 51.08 + j81.59 at 189 and warns about the
 /// ground. The unloaded dipole there is gated by the parity sweep's
 /// `R-lowground`.
 #[test]
@@ -194,7 +217,11 @@ fn a_loaded_dipole_low_over_finite_ground_converges_to_nec2c() {
             )
         })
         .collect();
-    converges("loaded low dipole over GN 2", &zs, (84.295, 87.414), 0.005);
+    converges(
+        "loaded low dipole over GN 2",
+        &zs,
+        [(83.129, 86.067), (83.935, 86.980), (84.295, 87.414)],
+    );
 }
 
 /// A load that names no segment is refused by the session itself, not only by

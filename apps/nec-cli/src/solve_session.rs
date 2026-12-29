@@ -14,7 +14,7 @@ pub(super) enum SolverMode {
     Pulse,
     Continuity,
     Sinusoidal,
-    /// Mixed-potential EFIE (triangle basis) — the opt-in second solver
+    /// Mixed-potential EFIE — the opt-in second solver
     /// (PH9-CHK-007). Reaches degree-3 junctions, closed loops, and near-ground
     /// currents (Sommerfeld) that the Hallén basis cannot represent.
     Mpie,
@@ -191,8 +191,8 @@ use nec_report::{
 use nec_solver::{
     assemble_pocklington_matrix, assemble_z_matrix_with_ground, build_hallen_rhs,
     scale_excitation_for_pulse_rhs, solve, solve_hallen, solve_hallen_sinusoidal_basis,
-    solve_with_continuity_basis_per_wire, ConfirmedBasis, FarFieldPoint, GroundModel, HallenBasis,
-    PatternInput, Segment, ZMatrix,
+    solve_with_continuity_basis_per_wire, ConfirmedBasis, CurrentShape, FarFieldPoint, GroundModel,
+    HallenBasis, PatternInput, Segment, ZMatrix,
 };
 use num_complex::Complex64;
 
@@ -2410,7 +2410,7 @@ pub(super) fn solve_frequency_point(
             // the solve step, not the matrix assembly.
             assemble_z_matrix_with_ground(&sin_segs, freq_hz, ground)
         }
-        // The MPIE assembles and solves its own (triangle-basis) system in the
+        // The MPIE assembles and solves its own system in the
         // i_vec step below; this Hallén Z-matrix is unused by it. Assembling it
         // keeps the downstream stamps and diagnostics well-formed (MPIE decks with
         // TL/NT are rejected before this point; loads it stamps itself).
@@ -3000,8 +3000,12 @@ pub(super) fn solve_frequency_point(
     let pattern_input = if pattern_points.is_empty() {
         PatternInput::default()
     } else {
-        let basis = confirmed_basis.map(nec_solver::ConfirmedBasis::basis);
-        PatternInput::of(segs, &i_vec, freq_hz, ground, basis, &stamps)
+        let shape = match (solver_mode, confirmed_basis) {
+            (SolverMode::Mpie, _) => CurrentShape::Sine,
+            (_, Some(basis)) => CurrentShape::of_basis(basis.basis()),
+            (_, None) => CurrentShape::Step,
+        };
+        PatternInput::of(segs, &i_vec, freq_hz, ground, shape, &stamps)
     };
     let PointPattern {
         rows: mut pattern_table,
@@ -4583,7 +4587,7 @@ mod point_pattern_tests {
     //! FND-412: one power integral per frequency point, on every route.
     use super::{point_pattern, DeviceOrigin};
     use nec_accel::wgpu_device::{RpDeclined, RpGpuResult};
-    use nec_solver::{FarFieldPoint, GroundModel, PatternInput, Segment};
+    use nec_solver::{CurrentShape, FarFieldPoint, GroundModel, PatternInput, Segment};
     use num_complex::Complex64;
 
     fn segs_and_currents() -> (Vec<Segment>, Vec<Complex64>) {
@@ -4617,7 +4621,7 @@ mod point_pattern_tests {
     /// Another solver's pattern input: a segment an element.
     fn as_solved(segs: &[Segment], i_vec: &[Complex64]) -> PatternInput {
         let (free, none) = (GroundModel::FreeSpace, nec_solver::DeckStamps::default());
-        PatternInput::of(segs, i_vec, FREQ, &free, None, &none)
+        PatternInput::of(segs, i_vec, FREQ, &free, CurrentShape::Step, &none)
     }
 
     /// FND-511: the device sums the elements the integral and the CPU's check rows are of,
@@ -4626,7 +4630,7 @@ mod point_pattern_tests {
     fn the_device_route_takes_the_linear_basiss_halves() {
         let (segs, i_vec) = segs_and_currents();
         let (free, none) = (GroundModel::FreeSpace, nec_solver::DeckStamps::default());
-        let linear = Some(nec_solver::HallenBasis::Linear);
+        let linear = CurrentShape::Sine;
         let input = PatternInput::of(&segs, &i_vec, FREQ, &free, linear, &none);
         assert_eq!(input.segs.len(), 2 * segs.len());
         let pts = points();

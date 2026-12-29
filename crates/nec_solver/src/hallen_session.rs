@@ -5356,7 +5356,14 @@ pub(crate) mod linear_port_tests {
         let input = 0.5 * s.r.source_current(s.at(feed)).re;
         let loss = crate::farfield::structure_loss_w(&s.r.currents, &s.loads);
         let (free, none) = (crate::GroundModel::FreeSpace, crate::DeckStamps::default());
-        let p = crate::PatternInput::of(&s.segs, &s.r.currents, F, &free, Some(basis), &none);
+        let p = crate::PatternInput::of(
+            &s.segs,
+            &s.r.currents,
+            F,
+            &free,
+            crate::CurrentShape::of_basis(basis),
+            &none,
+        );
         let k = 2.0 * PI * F / C0;
         let radiated = k * k * ETA0 / (32.0 * PI * PI)
             * crate::farfield::integrate_power(&p.segs, &p.currents, F, &free);

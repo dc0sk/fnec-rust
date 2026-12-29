@@ -277,16 +277,17 @@ fn a_radius_taper_is_its_twin_and_approaches_its_refined_value() {
     }
 }
 
-/// The MPIE solves the deck's own segments: its `GC` answers are what they were before
-/// the Hallén geometry took the pieces apart (main cfdae707, every printed digit).
+/// The MPIE solves the deck's own segments: its `GC` answers are pinned to every printed
+/// digit, so what the Hallén geometry does with the pieces cannot reach them. Taken again
+/// when its currents became sines (FND-527).
 #[test]
 fn the_mpie_reads_a_taper_as_it_did() {
     for (ns, rdel, r1, r2, feed, want) in [
-        (21, 1.0, 0.0005, 0.002, 11, (78.842413, 41.718814)),
-        (21, 1.1, 0.002, 0.002, 11, (144.538184, 61.250187)),
-        (21, 1.05, 0.0005, 0.002, 11, (94.500953, 38.858789)),
-        (21, 1.0, 0.0005, 0.002, 6, (159.909563, 70.432000)),
-        (63, 1.0, 0.0005, 0.002, 32, (79.484871, 42.738343)),
+        (21, 1.0, 0.0005, 0.002, 11, (79.927558, 43.065948)),
+        (21, 1.1, 0.002, 0.002, 11, (149.384174, 63.955215)),
+        (21, 1.05, 0.0005, 0.002, 11, (96.004626, 40.511182)),
+        (21, 1.0, 0.0005, 0.002, 6, (163.627394, 71.600646)),
+        (63, 1.0, 0.0005, 0.002, 32, (80.025752, 43.355548)),
     ] {
         let z = solve(&deck(&gc(ns, rdel, r1, r2), feed), MPIE);
         assert!(dist(z, want) < 2e-6, "{ns} {rdel}: {z:?} vs {want:?}");

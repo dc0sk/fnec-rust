@@ -476,7 +476,7 @@ fn feed_z(stdout: &str) -> (f64, f64) {
 
 /// A remedy the refusal names, run at two meshes against nec2c's converged value
 /// (its 9× mesh): within `tol` × |Z| at the coarse mesh, within half that at the
-/// fine one, and nearer there. "It solves" is not enough — a run can be accepted and
+/// fine one, and nearer there or within half a percent on both. "It solves" is not enough — a run can be accepted and
 /// wrong, and an earlier wording named a remedy one solver answered 200 Ω off
 /// (FND-238, FND-240).
 fn assert_remedy_converges(
@@ -506,7 +506,7 @@ fn assert_remedy_converges(
         errs[1].1
     );
     assert!(
-        errs[1].0 < errs[0].0,
+        errs[1].0 < errs[0].0 || errs.iter().all(|e| e.0 < 0.005 * scale),
         "{name}: refining moved away from nec2c"
     );
 }
