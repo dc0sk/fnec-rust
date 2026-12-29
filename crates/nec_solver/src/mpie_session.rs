@@ -20,10 +20,7 @@
 use num_complex::Complex64;
 
 use crate::geometry::Segment;
-use crate::mpie::{
-    feed_node_for_segment, feed_reference_sign, geometry_from_segments, segment_currents,
-    solve_mpie_sources, MpieError,
-};
+use crate::mpie::{feed_node_for_segment, geometry_from_segments, CutMesh, MpieError};
 use crate::GroundModel;
 use nec_model::card::Card;
 use nec_model::deck::NecDeck;
@@ -156,15 +153,14 @@ pub fn mpie_unsupported(deck: &NecDeck) -> Option<MpieUnsupported> {
 /// Solve a deck on the MPIE path, returning per-segment currents aligned to
 /// `segs` so the reporting machinery consumes them unchanged.
 ///
-/// The feed is NEC's: an `EX` gap on a segment drives both triangle bases that
-/// touch it, V/2 each (FND-224). Beside a junction only one end carries a basis,
-/// and the whole gap goes there (first-order in the mesh); a segment at a free wire
+/// The feed is NEC's: an `EX` gap at the middle of its segment, where [`CutMesh`] puts a
+/// node for it (FND-224, FND-527); a segment at a free wire
 /// end is refused (FND-228). The MPIE's value is the topologies the Hallén basis
 /// cannot reach (degree-3 junctions, closed loops, near-ground currents).
 ///
 /// Loads are the deck's `LD` cards and `laplace` (`--loads-config`; a frontend
-/// without that input passes `&[]`), built here at `freq_hz` and stamped as the
-/// transpose of the segment-current readout. A load naming no segment, or a
+/// without that input passes `&[]`), built here at `freq_hz`: a load at a point on a node
+/// at its segment's middle, one along the wire on the currents there. A load naming no segment, or a
 /// Laplace load that cannot be evaluated here, is refused rather than dropped.
 ///
 /// Every refusal is [`mpie_plan`]'s, which the remedy check shares
@@ -176,10 +172,15 @@ pub fn solve_mpie_session(
     freq_hz: f64,
     laplace: &[crate::loads::LaplaceLoad],
 ) -> Result<Vec<Complex64>, MpieSessionError> {
-    let MpiePlan { geom, feeds, loads } = mpie_plan(deck, segs, ground, freq_hz, laplace)?;
-    let basis_currents = solve_mpie_sources(&geom, freq_hz, ground, &feeds, &loads)
+    let MpiePlan {
+        mesh,
+        feeds,
+        lumped,
+        spread,
+    } = mpie_plan(deck, segs, ground, freq_hz, laplace)?;
+    let currents = mesh
+        .solve(ground, &feeds, &lumped, &spread)
         .map_err(MpieSessionError::Solve)?;
-    let currents = segment_currents(&geom, &basis_currents);
     // The MPIE had no finiteness check anywhere: a diverged solve whose feed
     // current happened to stay finite printed NaN rows for every other segment
     // (FND-126).
@@ -190,7 +191,8 @@ pub fn solve_mpie_session(
 /// Whether the MPIE takes `deck` as written: [`mpie_plan`] on the MPIE's own
 /// geometry ([`crate::geometry::build_deck_geometry`] — not the Hallén mesh,
 /// whose free-end thirds make an end feed look interior), the deck's ground, its
-/// lowest frequency (the ground-contact tolerance, 1e-6 λ, is widest there) and
+/// lowest frequency (the ground-contact tolerance, 1e-6 λ, is widest there) and its
+/// highest (a segment is longest there in wavelengths), and
 /// no loads from outside the deck. False for a deck with no frequency, which
 /// nothing solves.
 ///
@@ -204,10 +206,11 @@ pub fn mpie_takes_deck(deck: &NecDeck) -> bool {
         return false;
     };
     let ground = crate::ground_model_from_deck(deck);
-    crate::frequencies_hz(deck)
+    let frequencies = crate::frequencies_hz(deck);
+    [f64::min, f64::max]
+        .map(|pick: fn(f64, f64) -> f64| frequencies.iter().copied().reduce(pick))
         .into_iter()
-        .reduce(f64::min)
-        .is_some_and(|f| mpie_plan(deck, &segs, &ground, f, &[]).is_ok())
+        .all(|f| f.is_some_and(|f| mpie_plan(deck, &segs, &ground, f, &[]).is_ok()))
 }
 
 /// What [`solve_mpie_session`] would refuse `deck` for at `freq_hz`, before any
@@ -224,11 +227,12 @@ pub fn mpie_refusal(
 }
 
 /// Everything [`solve_mpie_session`] decides before its numerics: the wire graph,
-/// the feeds as (node, volts) with their reference signs, the loads.
+/// the feeds as (segment, volts along it), the loads at a point and those along the wire.
 pub(crate) struct MpiePlan {
-    geom: crate::mpie::MpieGeometry,
+    mesh: CutMesh,
     feeds: Vec<(usize, Complex64)>,
-    loads: Vec<Complex64>,
+    lumped: Vec<Complex64>,
+    spread: Vec<Complex64>,
 }
 
 /// Every refusal of the MPIE solve, in its order, and none of its numerics — the
@@ -298,15 +302,6 @@ pub(crate) fn mpie_plan(
         // Named as the segment it resolved to: a tag-0 card names an absolute
         // segment (FND-282), and several cards may name this one.
         let (seg_tag, seg_index) = (segs[driven_idx].tag, segs[driven_idx].tag_index);
-        // NEC's `EX 0` is a uniform field V/Δ over the driven segment. Projected on
-        // the two triangle bases touching it, that is V·f(½) = V/2 at each end node,
-        // with each basis's own reference sign — the transpose of the midpoint
-        // current readout (`segment_currents`), so Z = V / I_mid is also the power
-        // the source delivers. This put the whole V on ONE node, half a segment
-        // from where the current is read: first-order in the mesh (an off-centre
-        // dipole 6.5 / 3.4 / 1.7 % from nec2c at 21 / 41 / 81 segments, now 1.1 /
-        // 0.5 / 0.3 %), and mirrored ports came out unequal (FND-224).
-        let [a, b] = geom.segments[driven_idx];
         // A free end carries no basis, so a source there has nothing to drive but
         // the next node — the current read on the end segment is half of it, and
         // the answer stays 20–37 % from nec2c however fine the mesh (FND-228).
@@ -316,37 +311,36 @@ pub(crate) fn mpie_plan(
                 segment: seg_index,
             });
         }
-        if let (Some(sa), Some(sb)) = (
-            feed_reference_sign(&geom, a, driven_idx),
-            feed_reference_sign(&geom, b, driven_idx),
-        ) {
-            feeds.push((a, volts * 0.5 * sa));
-            feeds.push((b, volts * 0.5 * sb));
-            continue;
-        }
-        // Beside a junction one end hosts no basis: the whole gap goes on the other
-        // node, as before — first-order there (measured on a T arm fed at the
-        // junction: 0.59 / 0.23 / 0.78 % from nec2c at 21 / 41 / 81).
-        let feed_node =
-            feed_node_for_segment(&geom, driven_idx).ok_or(MpieSessionError::NoInteriorNode {
+        if feed_node_for_segment(&geom, driven_idx).is_none() {
+            return Err(MpieSessionError::NoInteriorNode {
                 tag: seg_tag,
                 segment: seg_index,
-            })?;
-        // The source is applied along the *basis's* reference direction, set by
-        // the incidence order of the fed node's two arms. `EX` instead applies it
-        // along the driven segment's own `p0 → p1` tangent, and for a
-        // start-to-start junction feed (both `GW` cards written outward from the
-        // shared node, e.g. an apex-fed inverted-V) those oppose. Re-reference
-        // each source to the deck's polarity, or its contribution — and hence
-        // the feedpoint `V/I` — comes out negated (an unphysical negative
-        // resistance for a deck that is only written differently).
-        let feed_sign = feed_reference_sign(&geom, feed_node, driven_idx).unwrap_or(1.0);
-        feeds.push((feed_node, volts * feed_sign));
+            });
+        }
+        feeds.push((driven_idx, volts));
     }
     if feeds.is_empty() {
         return Err(MpieSessionError::NoVoltageSource);
     }
-    Ok(MpiePlan { geom, feeds, loads })
+    // A load at a point sits on a node of its own, as a source does; one along the wire is
+    // projected on the currents that are there.
+    let mut at_a_point = deck.clone();
+    at_a_point
+        .cards
+        .retain(|c| matches!(c, Card::Ld(ld) if matches!(ld.load_type, 0 | 1 | 4)));
+    let (lumped, _) = crate::loads::run_load_diagonal(&at_a_point, segs, freq_hz, laplace);
+    let spread = loads.iter().zip(&lumped).map(|(all, l)| all - l).collect();
+    let fed: Vec<usize> = feeds.iter().map(|f| f.0).collect();
+    let loaded: Vec<usize> = (0..segs.len())
+        .filter(|&i| lumped[i] != Complex64::new(0.0, 0.0))
+        .collect();
+    let mesh = CutMesh::new(&geom, &fed, &loaded, freq_hz).map_err(MpieSessionError::Solve)?;
+    Ok(MpiePlan {
+        mesh,
+        feeds,
+        lumped,
+        spread,
+    })
 }
 
 #[cfg(test)]

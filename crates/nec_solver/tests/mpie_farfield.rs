@@ -33,7 +33,7 @@ fn dipole_pattern(nseg: usize, points: &[FarFieldPoint]) -> Vec<f64> {
     let sol = solve_mpie_free_space(&wire, FREQ, nseg / 2 - 1).unwrap();
     let geom = wire.geometry();
     let segs = segments_for_farfield(&geom).expect("valid geometry");
-    let ivec = segment_currents(&geom, &sol.basis_currents);
+    let ivec = segment_currents(&geom, &sol.basis_currents, FREQ);
     compute_radiation_pattern(&segs, &ivec, FREQ, points, &GroundModel::FreeSpace)
         .iter()
         .map(|r| r.gain_total_dbi)
@@ -123,7 +123,7 @@ fn y_junction_pattern_gain_matches_nec2c() {
     let (geom, feed) = build_y(20);
     let sol = solve_mpie(&geom, FREQ, feed).unwrap();
     let segs = segments_for_farfield(&geom).expect("valid geometry");
-    let ivec = segment_currents(&geom, &sol.basis_currents);
+    let ivec = segment_currents(&geom, &sol.basis_currents, FREQ);
     let points: Vec<FarFieldPoint> = (0..=180)
         .step_by(10)
         .map(|t| FarFieldPoint {
