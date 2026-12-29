@@ -966,16 +966,17 @@ pub(crate) struct CutMesh {
     freq_hz: f64,
 }
 
-/// The shortest piece a cut may leave, in wire radii: the reduced kernel has no limit in
-/// the mesh below about that (FND-530). Halving a fed segment of two radii moves a 10°
-/// vee's reactance 5 % off, where a source on both ends of it is 2 % off.
+/// The shortest piece a cut may leave, in wire radii, but for the cut in the middle: the
+/// reduced kernel has no limit in the mesh below about that (FND-530).
 const SHORTEST_PIECE_RADII: f64 = 2.0;
 
-/// The width of a source or a lumped load, in wire radii: that of the shortest segment that
-/// is halved, so an answer does not step where the halving stops. At a point instead, a
-/// thick half-wave dipole steps by 3 Ω there, and the conductance of a full-wave wire of
-/// 1 cm radius drifts 17 % from 9 segments to 361, against 7 % (FND-527).
-const GAP_RADII: f64 = 2.0 * SHORTEST_PIECE_RADII;
+/// The width of a source or a lumped load, in wire radii. At a point instead, the
+/// conductance of a full-wave wire of 1 cm radius drifts 17 % from 9 segments to 361,
+/// against 7 %, and segments of two radii could not be halved: a 10° vee's reactance was
+/// 5 % off. With the width they can, however short: not halving them moves a full-wave wire
+/// of 5 cm radius by 33 Ω where it stops, against 7 Ω for the same step of the mesh
+/// (FND-527).
+const GAP_RADII: f64 = 4.0;
 
 /// The longest piece whose current one sine describes, as `kℓ`: `sin(kℓ)` is 0 at half a
 /// wavelength. At 2.83 a wire beside short segments is still right to 2 %, at 2.93 not.
@@ -1177,7 +1178,7 @@ const PARTS: u32 = 18;
 fn cuts(radii: f64, fed: bool, loaded: bool, free: [bool; 2]) -> Vec<u32> {
     let room = |parts: u32| radii * f64::from(parts) / f64::from(PARTS) >= SHORTEST_PIECE_RADII;
     let mut at = Vec::new();
-    if (fed || loaded) && room(PARTS / 2) {
+    if fed || loaded {
         at.push(PARTS / 2);
     }
     if fed && room(3) {

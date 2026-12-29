@@ -72,13 +72,29 @@ fn a_reactance_on_a_coarse_wire_is_within_two_percent() {
     assert!(off(coarse, fine) < 0.02, "{coarse:?} vs {fine:?}");
 }
 
-/// The answer does not step where a fed segment gets too short to halve, at four radii. A
-/// 10 cm thick dipole in 51 and 61 segments (4.2 and 3.5 radii): 0.5 Ω apart, 3.2 Ω with the
-/// source at a point.
+/// A fed segment is halved however short it is. A full-wave wire of 10 cm thickness in 101
+/// and 111 segments (4.2 and 3.9 radii): 7 Ω apart, 33 Ω where the halving stopped at four
+/// radii.
 #[test]
-fn the_source_keeps_its_width_where_the_halving_stops() {
-    let [a, b] = [51, 61].map(|n| z(&wire(0.5, 0.05, n, ""), &MPIE));
-    assert!((a.0 - b.0).hypot(a.1 - b.1) < 1.0, "{a:?} and {b:?}");
+fn a_short_fed_segment_is_halved_too() {
+    let [a, b] = [101, 111].map(|n| z(&wire(1.0, 0.05, n, ""), &MPIE));
+    assert!((a.0 - b.0).hypot(a.1 - b.1) < 15.0, "{a:?} and {b:?}");
+}
+
+/// The ground's part of the field takes the sines too: a vertical and one radial 5 cm over
+/// soil in three segments each, against the linear basis on nine times the pieces. 2.7 % off,
+/// 8.2 % with straight lines in that part alone.
+#[test]
+fn a_coarse_wire_close_to_soil_is_within_four_percent() {
+    let l = |m: u32| {
+        let (n, feed) = (3 * m, 2 * m - (m - 1) / 2);
+        format!(
+            "GW 1 {n} 0 0 .05 0 0 5.35 .001\nGW 2 {n} 0 0 .05 5.3 0 .05 .001\nGE 0\n\
+             GN 2 0 0 0 13 .005\nEX 0 1 {feed} 0 1 0\nFR 0 1 0 0 14.2 0\n"
+        )
+    };
+    let (coarse, fine) = (z(&l(1), &MPIE), z(&l(9), &[]));
+    assert!(off(coarse, fine) < 0.04, "{coarse:?} vs {fine:?}");
 }
 
 /// The mean gain over the sphere of a wire along z: its efficiency.

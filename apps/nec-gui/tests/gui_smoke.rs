@@ -2112,6 +2112,26 @@ fn the_gui_mpie_reproduces_the_cli_y_junction() {
     );
 }
 
+/// FND-527: the window's MPIE pattern reads the current as sines, as the CLI's does. A
+/// full-wave wire in seven segments has 3.93 dBi broadside, 3.90 on a fine mesh, and 3.63 with
+/// one element a segment.
+#[test]
+fn the_gui_mpie_pattern_reads_the_current_as_sines() {
+    let half = 0.5 * 299.792458 / 14.0;
+    let deck = format!(
+        "CE\nGW 1 7 0 0 -{half} 0 0 {half} .001\nGE 0\nEX 0 1 4 0 1 0\nFR 0 1 0 0 14 0\nEN\n"
+    );
+    let slice =
+        nec_gui::solve::pattern_slice_deck_str(&deck, 0.0, nec_gui::solve::SolverKind::Mpie)
+            .expect("solves");
+    let broadside = slice.iter().find(|p| p.theta_deg == 90.0).expect("a point");
+    assert!(
+        (broadside.gain_total_dbi - 3.90).abs() < 0.06,
+        "{} dBi",
+        broadside.gain_total_dbi
+    );
+}
+
 /// The picker must reach the Sweep, Currents and Pattern paths too, not just
 /// Solve. A picker that changed one tab would be FND-038 one solver over.
 #[test]
