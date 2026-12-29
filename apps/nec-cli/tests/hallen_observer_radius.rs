@@ -60,6 +60,14 @@ fn dist(a: (f64, f64), b: (f64, f64)) -> f64 {
     (a.0 - b.0).hypot(a.1 - b.1)
 }
 
+/// How far `a`'s conductance is from `b`'s, as a share. The susceptance follows the source's
+/// gap, which is not the same in the MPIE (FND-482), so a distance in Z cannot be held tighter
+/// than that allows.
+fn conductance_gap(a: (f64, f64), b: (f64, f64)) -> f64 {
+    let g = |z: (f64, f64)| z.0 / (z.0 * z.0 + z.1 * z.1);
+    (g(a) / g(b) - 1.0).abs()
+}
+
 /// A 5 m element at 29.9 MHz on the y axis: a 2.5 m centre of radius `r_in` in
 /// `nc` segments, fed at its middle, between two 1.25 m arms of radius `r_out` in
 /// `no` segments each (segment lengths matched across the steps as nearly as
@@ -95,10 +103,9 @@ fn field<'a>(stdout: &'a str, key: &str) -> Option<&'a str> {
 /// The 3 / 6 / 3 mm element at 10 / 21 / 10 segments, refined 1, 3, 9 times.
 /// Before: Hallén 74.430 - j2.840, 74.930 - j0.396, 76.135 + j8.598, `CLASS
 /// diverging`, no extrapolation, exit 0. With the observer's radius 74.415 -
-/// j2.992, 74.786 - j1.743, 75.005 - j1.148, and the MPIE
-/// 74.978 - j1.035 on the same mesh, 0.12 ohm away. The finest meshes are compared: the MPIE's
-/// first two are already within 0.02 ohm of it in R, with no trend to extend (FND-527). (The linear basis is judged
-/// by its conductance since FND-524: 13.325 mS against the MPIE's 13.335.)
+/// j2.992, 74.786 - j1.743, 75.005 - j1.148, and the MPIE 75.065 - j0.702 on the
+/// finest mesh. Compared there, in conductance: `pulse` 0.06 % from the MPIE, the linear
+/// basis under 0.01 %. The 0.45 ohm between `pulse` and the MPIE is susceptance, the gap's.
 #[test]
 fn a_stepped_element_settles_under_refinement_on_hallen() {
     let deck = stepped(10, 21, 0.003, 0.006);
@@ -130,21 +137,13 @@ fn a_stepped_element_settles_under_refinement_on_hallen() {
             assert_eq!(field(&hallen, "CLASS"), Some("settling"), "{hallen}");
             let h = finest(&hallen);
             assert!(
-                dist(h, m) < 0.25,
+                conductance_gap(h, m) < 1e-3 && dist(h, m) < 0.5,
                 "{basis:?} reads {h:?} on the finest mesh, the MPIE {m:?}"
             );
             continue;
         }
-        // The linear basis has another kernel than the MPIE (FND-524), so not its limit: on
-        // a plain 6 mm wire the two are as far apart, and there an exact tube's conductance,
-        // 9.260 mS, has linear 0.13 % off at this mesh and the MPIE 0.17 %, still falling.
-        // The reactance depends on the gap. So: the conductance on the finest mesh.
-        let g = |out: &str| {
-            let z = finest(out);
-            1e3 * z.0 / (z.0 * z.0 + z.1 * z.1)
-        };
-        let (l, m) = (g(&hallen), g(&mpie));
-        assert!((l / m - 1.0).abs() < 1.5e-3, "{l} mS, the MPIE {m} mS");
+        let l = finest(&hallen);
+        assert!(conductance_gap(l, m) < 5e-4, "{l:?}, the MPIE {m:?}");
     }
     // The study refines the fed segment too, and the reactance follows its length, slower
     // and slower: no class to hold (FND-529). With the fed segment's length kept the meshes
@@ -155,31 +154,34 @@ fn a_stepped_element_settles_under_refinement_on_hallen() {
     }
 }
 
-/// The 3 / 6 / 3 mm element at 21, 81 and 201 centre segments: the pulse basis's distance
-/// from the MPIE shrinks at every step and is under 0.5 % of the magnitude of Z at
-/// 201 (2.1 radii of the thick wire per segment). Before: 76.300 + j9.837 at 201
-/// against the MPIE's 74.991 - j0.929, 14 %, and growing with the mesh.
+/// The 3 / 6 / 3 mm element at 21, 81 and 201 centre segments: the pulse basis's
+/// conductance nears the MPIE's at every step, 0.60, 0.25 and 0.04 %, and Z is under 0.6 % of
+/// its magnitude away at 201 (2.1 radii of the thick wire per segment). Before the
+/// observer's radius: 76.300 + j9.837 at 201 against the MPIE's 74.991 - j0.929, 14 % in Z,
+/// 3 % in conductance, and growing with the mesh.
 ///
 /// The reverse, 6 / 3 / 6 mm (thick ends), is held to its own control instead: the
 /// same three cards at a uniform 6 mm, on the plain route, are not monotone against
-/// the MPIE either (0.48, 0.53, 0.65 % at 81, 121, 201: the two formulations'
-/// ordinary mesh difference on the thick wire), and the stepped element reads 0.54,
-/// 0.58, 0.63 % (1.08 % at 21, the control 1.42 %). So it must stay under 1 % at 81
-/// and 201 and within 0.2 percentage
-/// points of the uniform control at 201, where it read 9 % before (90.078 + j84.508
-/// against 90.613 + j96.709). The design's "under 0.5 % at 201" for this direction
-/// was not what its own figures say (0.63 %).
+/// the MPIE either, for both kernels fall on thick wire (FND-530). So Z must stay under 1 %
+/// at 81 and 201, and the conductance within 0.1 percentage points of the uniform control's
+/// at 201, 0.17 against 0.19 %, where it read 14 % before (90.078 + j84.508 against
+/// 90.613 + j96.709).
+///
+/// In Z alone these limits were 0.5 % and 0.2 points until FND-574 moved the MPIE. On thin
+/// ends it now agrees with the linear basis; on thick ones at 201 it left it, by 0.4 %, for its
+/// kernel's error is no longer hidden by the end's.
 #[test]
 fn a_radius_step_tracks_the_mpie_down_to_two_radii() {
     let meshes = [(10, 21), (40, 81), (100, 201)];
     let gap = |r_out: f64, r_in: f64, no: u32, nc: u32| {
         let deck = stepped(no, nc, r_out, r_in);
         let (h, m) = (z(&deck, PULSE), z(&deck, MPIE));
-        (dist(h, m) / m.0.hypot(m.1), h, m)
+        (conductance_gap(h, m), dist(h, m) / m.0.hypot(m.1), (h, m))
     };
     let mut prev = f64::INFINITY;
     for (no, nc) in meshes {
-        let (d, h, m) = gap(0.003, 0.006, no, nc);
+        let (d, in_z, (h, m)) = gap(0.003, 0.006, no, nc);
+        assert!(nc < 201 || in_z < 0.006, "{:.2} % in Z", 100.0 * in_z);
         assert!(
             d < prev,
             "3 / 6 / 3 mm at {nc}: {:.2} % from the MPIE, {:.2} % before \
@@ -190,12 +192,12 @@ fn a_radius_step_tracks_the_mpie_down_to_two_radii() {
         prev = d;
     }
     assert!(
-        prev < 0.005,
+        prev < 0.001,
         "3 / 6 / 3 mm at 201: {:.2} % from the MPIE",
         100.0 * prev
     );
     for &(no, nc) in &meshes[1..] {
-        let (d, h, m) = gap(0.006, 0.003, no, nc);
+        let (_, d, (h, m)) = gap(0.006, 0.003, no, nc);
         assert!(
             d < 0.01,
             "6 / 3 / 6 mm at {nc}: {:.2} % from the MPIE (Hallén {h:?}, MPIE {m:?})",
@@ -205,7 +207,7 @@ fn a_radius_step_tracks_the_mpie_down_to_two_radii() {
     let (stepped_gap, ..) = gap(0.006, 0.003, 100, 201);
     let (control_gap, ..) = gap(0.006, 0.006, 100, 201);
     assert!(
-        (stepped_gap - control_gap).abs() < 0.002,
+        (stepped_gap - control_gap).abs() < 0.001,
         "6 / 3 / 6 mm at 201: {:.2} % from the MPIE, the uniform 6 mm control {:.2} %",
         100.0 * stepped_gap,
         100.0 * control_gap
@@ -262,28 +264,32 @@ fn a_bend_between_unequal_radii_tracks_the_mpie_in_r() {
 /// control instead, and the control to nec2c, which has no step to be wrong on: the
 /// control alone would pass if both drifted together.
 ///
-/// Measured: 6 / 3 / 6 mm 1.53 / 1.29 % at 81 / 201 against the uniform wire's 1.46 /
-/// 1.32 %; 3 / 6 / 3 mm 0.76, 0.55, 0.34 %.
+/// Measured in conductance: 6 / 3 / 6 mm under 0.01 and 0.39 % at 81 and 201 against the
+/// uniform wire's under 0.01 and 0.35 % (the MPIE's kernel, FND-530); 3 / 6 / 3 mm 0.06 %
+/// and under 0.01. In Z the stepped wire was held to 0.2 points until FND-574; it is 0.16 %
+/// away where the uniform one is 0.40, by the source's gap in a wire half as thick.
 #[test]
 fn a_radius_step_in_the_linear_basis_is_as_near_the_mpie_as_a_uniform_wire() {
     let gap = |r_out: f64, r_in: f64, no: u32, nc: u32| {
         let deck = stepped(no, nc, r_out, r_in);
-        let m = z(&deck, MPIE);
-        dist(z(&deck, LINEAR), m) / m.0.hypot(m.1)
+        let (l, m) = (z(&deck, LINEAR), z(&deck, MPIE));
+        (conductance_gap(l, m), dist(l, m) / m.0.hypot(m.1))
     };
     for (no, nc) in [(40, 81), (100, 201)] {
-        let (step, control) = (gap(0.006, 0.003, no, nc), gap(0.006, 0.006, no, nc));
+        let ((step, in_z), (control, _)) = (gap(0.006, 0.003, no, nc), gap(0.006, 0.006, no, nc));
+        assert!(in_z < 0.005, "{:.2} % in Z", 100.0 * in_z);
         assert!(
-            (step - control).abs() < 0.002,
+            (step - control).abs() < 0.001,
             "6 / 3 / 6 mm at {nc}: {:.2} % from the MPIE, the uniform 6 mm control {:.2} %",
             100.0 * step,
             100.0 * control
         );
     }
     for (no, nc) in [(10, 21), (40, 81), (100, 201)] {
-        let d = gap(0.003, 0.006, no, nc);
+        let (d, in_z) = gap(0.003, 0.006, no, nc);
+        assert!(in_z < 0.005, "{:.2} % in Z", 100.0 * in_z);
         assert!(
-            d < 0.005,
+            d < 0.001,
             "3 / 6 / 3 mm at {nc}: {:.2} % from the MPIE",
             100.0 * d
         );

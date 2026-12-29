@@ -75,9 +75,11 @@ fn a_wire_split_with_rounded_coordinates_is_one_wire() {
 /// The thick centre shortens the element electrically — the first-order closed
 /// form puts it about 32 Ω of reactance below the uniform 4 mm wire.
 ///
-/// A series, 13 / 21 / 13, 26 / 41 / 26 and 76 / 121 / 76 segments (the finest
-/// 3.1 radii of the thick wire per segment): Hallén's distance from the MPIE
-/// shrinks at every step, 1.42, 0.95 and 0.40 %. This test used to pin 0.45 % at
+/// A series, 13 / 21 / 13, 26 / 41 / 26, 76 / 121 / 76 and 126 / 181 / 126 segments (the
+/// finest 2.1 radii of the thick wire per segment): the pulse basis's distance from the MPIE
+/// shrinks at every step, in Z 2.61, 1.90, 1.10 and 0.71 %, in conductance 1.39, 0.97, 0.49
+/// and 0.28. Both are held: the defect below lowers the pulse conductance, which is above
+/// the MPIE's, so on the coarser meshes the two could cancel there. This test used to pin 0.45 % at
 /// 30 / 41 / 30 alone, and that was met by a cancellation: with the Hallén kernel
 /// on the SOURCE's radius the distance fell to 0.41 % at 61 centre segments and
 /// then grew, 1.40 % at 81 and 8.07 % at 181, one solver drifting while the other
@@ -106,31 +108,32 @@ fn a_stepped_radius_element_tracks_the_mpie() {
             .expect("feed");
         Complex64::new(1.0, 0.0) / i[idx]
     };
-    let gaps: Vec<f64> = [(13u32, 21u32), (26, 41), (76, 121)]
+    let meshes = [
+        (13u32, 21u32, 0.03, 0.02),
+        (26, 41, 0.022, 0.012),
+        (76, 121, 0.0125, 0.007),
+        (126, 181, 0.009, 0.004),
+    ];
+    let gaps: Vec<(f64, f64)> = meshes
         .iter()
-        .map(|&(a, b)| {
+        .map(|&(a, b, z_limit, g_limit)| {
             let feed = b.div_ceil(2);
-            rel(z_in(&element(a, b), (2, feed)), mpie(a, b, feed))
+            let (h, m) = (z_in(&element(a, b), (2, feed)), mpie(a, b, feed));
+            let (in_z, in_g) = (rel(h, m), (h.inv().re / m.inv().re - 1.0).abs());
+            println!(
+                "{b}: {:.2} % in Z, {:.2} % in conductance",
+                1e2 * in_z,
+                1e2 * in_g
+            );
+            assert!(
+                in_z < z_limit && in_g < g_limit,
+                "{b}: {h:.3} vs the MPIE {m:.3}"
+            );
+            (in_z, in_g)
         })
         .collect();
-    println!(
-        "stepped radius: {:.2} % -> {:.2} % -> {:.2} % from the MPIE",
-        gaps[0] * 100.0,
-        gaps[1] * 100.0,
-        gaps[2] * 100.0
-    );
     assert!(
-        gaps[0] > gaps[1] && gaps[1] > gaps[2],
+        gaps.windows(2).all(|w| w[1].0 < w[0].0 && w[1].1 < w[0].1),
         "the gap must shrink at every step: {gaps:?}"
-    );
-    assert!(
-        gaps[1] < 0.022,
-        "{:.2} % from the MPIE at 41",
-        gaps[1] * 100.0
-    );
-    assert!(
-        gaps[2] < 0.01,
-        "{:.2} % from the MPIE at 121",
-        gaps[2] * 100.0
     );
 }

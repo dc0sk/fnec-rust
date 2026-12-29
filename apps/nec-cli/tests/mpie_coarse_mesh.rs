@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Simon Keimer (DC0SK)
 
 //! FND-527 — the MPIE on coarse meshes: sine currents, a source and a lumped load at the
-//! middle of their segment, and cuts at the wire's ends.
+//! middle of their segment, and cuts at the wire's ends. FND-574 — those cuts on thick wire.
 
 mod common;
 
@@ -158,4 +158,88 @@ fn a_segment_near_half_a_wavelength_is_refused_by_name() {
         "{said}"
     );
     assert!(fnec(&deck(30.0), &MPIE).is_ok());
+}
+
+/// The conductance of `cards` in the MPIE over the linear Hallén basis's on `fine`, less 1,
+/// in percent. The susceptance is left out: the two feeds differ in it by a constant (FND-482).
+fn conductance_off(cards: &str, fine: &str) -> f64 {
+    let g = |(r, x): (f64, f64)| r / (r * r + x * x);
+    100.0 * (g(z(cards, &MPIE)) / g(z(fine, &[])) - 1.0)
+}
+
+/// `length` wavelengths of wire of `radius` in segments of about `radii` radii.
+fn cut_to(length: f64, radius: f64, radii: f64) -> String {
+    let n = (length * LAMBDA / radius / radii).round() as u32 | 1;
+    wire(length, radius, n, "")
+}
+
+/// A free end's cut stays two radii from it (FND-574). Dipoles of 1.2e-3 and 4.7e-3
+/// wavelengths thickness at either side of the lengths where a cut used to be left out, 18
+/// and 6 radii, and below: within 0.2 and 0.3 % in conductance, where it was 1 and 3 % off.
+/// Shorter and longer than half a wave, because a wrong distance is off to opposite sides
+/// there.
+#[test]
+fn a_thick_wires_end_leaves_no_step_in_the_mesh() {
+    let thin = 0.006 * 29.9 / 14.0;
+    for (length, radius, within) in [(0.45, thin, 0.2), (0.55, thin, 0.2), (0.35, 0.05, 0.3)] {
+        let fine = cut_to(length, radius, 3.0);
+        for radii in [19.0, 17.0, 12.0, 6.5, 5.5, 4.0] {
+            let e = conductance_off(&cut_to(length, radius, radii), &fine);
+            assert!(e.abs() < within, "{length} λ, {radii} radii: {e:.3} %");
+        }
+    }
+}
+
+/// The distance is in radii of the wire that ends: a dipole with one half of 6 mm wire, the
+/// other of 2 cm tube, fed on a 30 cm card of its own.
+#[test]
+fn a_thick_wires_end_is_cut_by_its_own_radius() {
+    let deck = |radii: f64| {
+        let n = |len: f64, a: f64| (len / a / radii).round() as u32 | 1;
+        let (n1, n2) = (n(2.2, 0.006), n(2.5, 0.02));
+        let feed = (0.3 / 0.006 / 12.0_f64).round() as u32 | 1;
+        format!(
+            "GW 1 {n1} 0 0 -2.5 0 0 -.3 .006\nGW 2 {feed} 0 0 -.3 0 0 0 .006\n\
+             GW 3 {n2} 0 0 0 0 0 2.5 .02\nGE 0\nEX 0 2 {} 0 1 0\nFR 0 1 0 0 29.9 0\n",
+            feed / 2 + 1
+        )
+    };
+    for radii in [12.0, 5.0] {
+        let e = conductance_off(&deck(radii), &deck(3.0));
+        assert!(e.abs() < 0.25, "{radii} radii: {e:.3} %");
+    }
+}
+
+/// A load on the last segment puts a node in its middle, where the end's cut comes to lie at
+/// four radii: one node then, and no sliver beside it.
+#[test]
+fn a_load_on_a_thick_wires_last_segment_meets_the_ends_cut() {
+    let deck = |last: f64, n: u32| {
+        let (half, tip) = (2.5, 2.5 - last * 0.006);
+        format!(
+            "GW 1 {n} 0 0 -{half} 0 0 {tip} .006\nGW 2 1 0 0 {tip} 0 0 {half} .006\nGE 0\n\
+             LD 4 2 1 1 200 0\nEX 0 1 {} 0 1 0\nFR 0 1 0 0 29.9 0\n",
+            n / 2 + 1
+        )
+    };
+    for last in [4.2, 4.05, 4.0, 3.95, 3.8] {
+        let e = conductance_off(&deck(last, 101), &deck(last, 301));
+        assert!(e.abs() < 0.25, "{last} radii: {e:.3} %");
+    }
+}
+
+/// The image has the cut too: a 5 m wire upright, its foot 1.5 radii over perfect ground.
+#[test]
+fn a_thick_wires_end_close_to_perfect_ground_is_cut_in_the_image_too() {
+    let deck = |n: u32| {
+        format!(
+            "GW 1 {n} 0 0 .009 0 0 5.009 .006\nGE 0\nGN 1\nEX 0 1 {} 0 1 0\n\
+             FR 0 1 0 0 29.9 0\n",
+            n / 2 + 1
+        )
+    };
+    for n in [69, 209] {
+        let e = conductance_off(&deck(n), &deck(277));
+        assert!(e.abs() < 0.35, "{n} segments: {e:.3} %");
+    }
 }
