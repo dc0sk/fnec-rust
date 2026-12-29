@@ -662,7 +662,7 @@ converged value, before and now:
 | ground plane, 4 radials 5 cm over soil, 5 a wire | 8.4 % | 1.1 % | 28 % |
 
 - Thick wire still drifts as the mesh is refined (FND-530): a λ/2 dipole 214 radii long by
-  about 3 % in impedance, and a 5 m dipole of 6 mm radius by about 1 % in conductance down to 2
+  about 2 % in impedance, and a 5 m dipole of 6 mm radius by about 1 % in conductance down to 2
   radii a segment. Near a full wave the resistance moves more, in the default solver most of
   all: a 1 λ wire of 1 cm radius at 14 MHz loses 6 % of it from 21 to 701 segments, 18 % in the
   default, while its conductance moves by 0.1 and 0.4 %. In the default the gap at the source

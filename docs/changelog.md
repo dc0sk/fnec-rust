@@ -31,6 +31,10 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 - In the MPIE a load per metre (`LD` 2, 3, 5) on the fed segment is spread along it, so it no
   longer adds exactly its own impedance to the feedpoint.
 - The coarse-mesh warning gives each solver's error; it said both solvers were 8 to 32 % off.
+- In the MPIE a thick wire's free end is cut two wire radii from the end, however short its
+  segment (FND-574). Conductance there was up to 1 % off on 6 mm wire at 30 MHz and 3 % on 5 cm
+  tube at 14 MHz, stepping with the mesh; from 20 to 3 radii a segment it is within 0.3 % of
+  the default solver's fine mesh, and below that up to 0.6 % under it.
 
 ### Fixed
 

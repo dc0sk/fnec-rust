@@ -957,7 +957,8 @@ pub fn solve_mpie_ground(
 ///   and a 500 Ω reactance in a dipole 14 to 27 %. A source gets a cut a sixth of the
 ///   segment to either side as well.
 /// - **A free wire end's segment is cut twice in three** towards the end, where the current
-///   falls as a square root and not as a sine.
+///   falls as a square root and not as a sine. A segment under 18 radii is cut once,
+///   [`TIP_CUT_RADII`] from the end.
 #[derive(Debug, Clone)]
 pub(crate) struct CutMesh {
     geom: MpieGeometry,
@@ -966,9 +967,25 @@ pub(crate) struct CutMesh {
     freq_hz: f64,
 }
 
-/// The shortest piece a cut may leave, in wire radii, but for the cut in the middle: the
-/// reduced kernel has no limit in the mesh below about that (FND-530).
+/// The shortest piece a source's side cuts may leave, in wire radii: the reduced kernel has
+/// no limit in the mesh below about that (FND-530).
 const SHORTEST_PIECE_RADII: f64 = 2.0;
+
+/// The nearest a cut comes to a free wire end, in wire radii (FND-574). A cut left out where
+/// its piece got shorter instead made the result step: the conductance of a dipole of 6 mm
+/// wire by 1 % at 18 radii a segment and again at 6, of 5 cm tube by 3 %. Wherever that limit
+/// was put, the steps moved there. With the cut held here the conductance stays within 0.3 %
+/// of the linear Hallén basis from 20 radii a segment to 3. Measured, not derived: at 1.5 and
+/// 2.5 radii it is off to opposite sides, and to the other ones on a wire longer than half a
+/// wave.
+const TIP_CUT_RADII: f64 = 2.0;
+
+/// The furthest that cut goes from the end, as a share of the segment, and where both ends
+/// of the segment are free.
+const TIP_CUT_AT_MOST: [f64; 2] = [0.7, 1.0 / 3.0];
+
+/// A tip's cut nearer than this to the middle's, in wire radii, is that one.
+const ONE_CUT_RADII: f64 = 0.1;
 
 /// The width of a source or a lumped load, in wire radii. At a point instead, the
 /// conductance of a full-wave wire of 1 cm radius drifts 17 % from 9 segments to 361,
@@ -1012,20 +1029,19 @@ impl CutMesh {
                 [degree[a] == 1, degree[b] == 1],
             );
             let first = out.segments.len();
-            let (mut from, mut at) = (a, 0u32);
-            for cut in cuts.into_iter().chain([PARTS]) {
-                if k * len * f64::from(cut - at) / f64::from(PARTS) > LONGEST_PIECE_KL {
+            let (mut from, mut at) = (a, 0.0);
+            for cut in cuts.into_iter().chain([1.0]) {
+                if k * len * (cut - at) > LONGEST_PIECE_KL {
                     return Err(MpieError::SegmentTooLong {
                         segment: i,
                         wavelengths: len * freq_hz / C0,
                     });
                 }
-                let to = if cut == PARTS {
+                let to = if cut == 1.0 {
                     b
                 } else {
-                    let u = f64::from(cut) / f64::from(PARTS);
                     out.nodes
-                        .push([0, 1, 2].map(|x| p0[x] + u * (p1[x] - p0[x])));
+                        .push([0, 1, 2].map(|x| p0[x] + cut * (p1[x] - p0[x])));
                     out.nodes.len() - 1
                 };
                 out.segments.push([from, to]);
@@ -1171,28 +1187,41 @@ impl CutMesh {
     }
 }
 
-/// A segment's cuts are counted in these parts of its length.
-const PARTS: u32 = 18;
-
-/// Where to cut a segment `radii` wire radii long, in [`PARTS`] of its length.
-fn cuts(radii: f64, fed: bool, loaded: bool, free: [bool; 2]) -> Vec<u32> {
-    let room = |parts: u32| radii * f64::from(parts) / f64::from(PARTS) >= SHORTEST_PIECE_RADII;
+/// Where to cut a segment `radii` wire radii long, as shares of its length from `p0`.
+fn cuts(radii: f64, fed: bool, loaded: bool, free: [bool; 2]) -> Vec<f64> {
+    // Eighteenths, so that a cut is the same number from either end's rule.
+    let part = |n: f64| n / 18.0;
     let mut at = Vec::new();
     if fed || loaded {
-        at.push(PARTS / 2);
+        at.push(part(9.0));
     }
-    if fed && room(3) {
-        at.extend([6, 12]);
+    if fed && radii * part(3.0) >= SHORTEST_PIECE_RADII {
+        at.extend([part(6.0), part(12.0)]);
     }
+    let mut tip = |cut: f64| {
+        if at
+            .iter()
+            .all(|c: &f64| (c - cut).abs() * radii >= ONE_CUT_RADII)
+        {
+            at.push(cut);
+        }
+    };
+    let nearest = TIP_CUT_RADII / radii;
+    let at_most = TIP_CUT_AT_MOST[usize::from(free == [true; 2])];
     for (end, is_free) in free.into_iter().enumerate() {
-        for from_end in [6, 2] {
-            if is_free && room(from_end) {
-                at.push(if end == 0 { from_end } else { PARTS - from_end });
+        if !is_free {
+            continue;
+        }
+        if part(2.0) >= nearest {
+            for n in [6.0, 2.0] {
+                tip(part(if end == 0 { n } else { 18.0 - n }));
             }
+        } else {
+            let x = nearest.min(at_most);
+            tip(if end == 0 { x } else { 1.0 - x });
         }
     }
-    at.sort_unstable();
-    at.dedup();
+    at.sort_unstable_by(f64::total_cmp);
     at
 }
 
@@ -1435,6 +1464,35 @@ pub fn straight_wire(start: [f64; 3], end: [f64; 3], nseg: usize, radius: f64) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Where a segment is cut (FND-574): a free end's in thirds down to 18 radii, two radii
+    /// from the end below, at 0.7 of a segment too short for that; from both ends at a third
+    /// at most, so that the two do not cross; and on the middle's cut where they meet.
+    #[test]
+    fn the_cuts_of_a_segment_with_a_free_end() {
+        let near = |got: Vec<f64>, want: &[f64]| {
+            let same =
+                got.len() == want.len() && got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-12);
+            assert!(same, "{got:?} for {want:?}");
+        };
+        let (third, ninth) = (1.0 / 3.0, 1.0 / 9.0);
+        let first = [true, false];
+        near(cuts(100.0, false, false, [false; 2]), &[]);
+        near(cuts(18.0, false, false, first), &[ninth, third]);
+        near(
+            cuts(20.0, false, false, [false, true]),
+            &[2.0 * third, 1.0 - ninth],
+        );
+        near(cuts(17.0, false, false, first), &[2.0 / 17.0]);
+        near(cuts(5.0, false, false, [false, true]), &[0.6]);
+        near(cuts(2.0, false, false, first), &[0.7]);
+        near(cuts(0.5, false, false, first), &[0.7]);
+        near(cuts(8.0, false, false, [true; 2]), &[0.25, 0.75]);
+        near(cuts(2.5, false, false, [true; 2]), &[third, 2.0 * third]);
+        near(cuts(4.0, false, true, first), &[0.5]);
+        near(cuts(4.1, false, true, first), &[0.5]);
+        near(cuts(5.0, false, true, first), &[0.4, 0.5]);
+    }
 
     const FREQ: f64 = 14.2e6;
 
