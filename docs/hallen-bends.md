@@ -167,7 +167,8 @@ Gate: `crates/nec_solver/tests/graph_nec2c.rs`.
   a run under 3 µm, whose thirds would be joined by the 1 µm tolerance: it stays whole, the
   deck falls back to one term per path, its bends go unmodelled and Hallén warns
   (`hallen_leaves_a_bend_unmodelled`). In the pulse basis a short run still reads far off,
-  now because of the step at each node (FND-512, FND-521), and warns.
+  now because of the step at each node (FND-512, FND-521), and warns; the step stays, since
+  `pulse` is kept for its old numbers.
 - **Junction and loop decks outside the graph scope** — a one-segment section under 3 µm
   (measured and
   kept refused; the warning names it). These keep the per-path fallback, are
