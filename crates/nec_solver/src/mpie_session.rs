@@ -85,6 +85,12 @@ pub enum MpieSessionError {
     /// The feed is on a segment at a free wire end, where the MPIE has no basis
     /// to drive (FND-228).
     EndSegmentFeed { tag: u32, segment: u32 },
+    /// A segment too long for the MPIE's basis at this frequency (FND-527).
+    SegmentTooLong {
+        tag: u32,
+        segment: u32,
+        wavelengths: f64,
+    },
     /// An `EX` card the excitation builder refuses (an unrecognised type), with
     /// that builder's own message.
     Excitation(String),
@@ -119,6 +125,15 @@ impl std::fmt::Display for MpieSessionError {
                 "EX on tag {tag} segment {segment}, a segment at a free wire end, \
                  which the MPIE's basis cannot drive (its answer there is 20-37 % from NEC's, \
                  FND-228); feed a segment one in from the end"
+            ),
+            Self::SegmentTooLong {
+                tag,
+                segment,
+                wavelengths,
+            } => write!(
+                f,
+                "tag {tag} segment {segment} is {wavelengths:.2} wavelengths long, too long for \
+                 the MPIE solver; cut the wire into at least 10 segments a wavelength"
             ),
             Self::Excitation(e) => write!(f, "{e}"),
             Self::Solve(e) => write!(f, "{e}"),
@@ -159,8 +174,8 @@ pub fn mpie_unsupported(deck: &NecDeck) -> Option<MpieUnsupported> {
 /// cannot reach (degree-3 junctions, closed loops, near-ground currents).
 ///
 /// Loads are the deck's `LD` cards and `laplace` (`--loads-config`; a frontend
-/// without that input passes `&[]`), built here at `freq_hz`: a load at a point on a node
-/// at its segment's middle, one along the wire on the currents there. A load naming no segment, or a
+/// without that input passes `&[]`), built here at `freq_hz`: a load at a point across
+/// the same width as a source, one along the wire on the currents there. A load naming no segment, or a
 /// Laplace load that cannot be evaluated here, is refused rather than dropped.
 ///
 /// Every refusal is [`mpie_plan`]'s, which the remedy check shares
@@ -334,7 +349,17 @@ pub(crate) fn mpie_plan(
     let loaded: Vec<usize> = (0..segs.len())
         .filter(|&i| lumped[i] != Complex64::new(0.0, 0.0))
         .collect();
-    let mesh = CutMesh::new(&geom, &fed, &loaded, freq_hz).map_err(MpieSessionError::Solve)?;
+    let mesh = CutMesh::new(&geom, &fed, &loaded, freq_hz).map_err(|e| match e {
+        MpieError::SegmentTooLong {
+            segment,
+            wavelengths,
+        } => MpieSessionError::SegmentTooLong {
+            tag: segs[segment].tag,
+            segment: segs[segment].tag_index,
+            wavelengths,
+        },
+        e => MpieSessionError::Solve(e),
+    })?;
     Ok(MpiePlan {
         mesh,
         feeds,

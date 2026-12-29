@@ -948,12 +948,12 @@ pub fn solve_mpie_ground(
 /// (FND-527). The cuts stay in here: sources and loads go in by deck segment, and one
 /// current per deck segment comes out, the one at its middle.
 ///
-/// - **A source or a lumped load sits on a node** at its segment's middle, where NEC puts
-///   the gap. Spread over the two ends instead it leaves an error that falls only with the
-///   segment's length: a full-wave wire in seven segments 200 % off in admittance, and a
-///   500 Ω reactance in a dipole 14 to 27 %. A source gets a cut a sixth of the segment to
-///   either side as well.
-///   A segment too short to halve ([`SHORTEST_PIECE_RADII`]) keeps both on its ends.
+/// - **A source or a lumped load acts across [`GAP_RADII`] at its segment's middle**, or
+///   across the whole segment where that is shorter, and a node sits in the middle of it.
+///   Without the node it is spread over the two ends, which leaves an error that falls only
+///   with the segment's length: a full-wave wire in seven segments 200 % off in admittance,
+///   and a 500 Ω reactance in a dipole 14 to 27 %. A source gets a cut a sixth of the
+///   segment to either side as well.
 /// - **A free wire end's segment is cut twice in three** towards the end, where the current
 ///   falls as a square root and not as a sine.
 #[derive(Debug, Clone)]
@@ -961,16 +961,19 @@ pub(crate) struct CutMesh {
     geom: MpieGeometry,
     /// Per deck segment: its pieces in order from `p0`, the first one's index and the count.
     pieces: Vec<(usize, usize)>,
-    /// Per deck segment: the node at its middle, where it carries a source or a load.
-    middle: Vec<Option<usize>>,
     freq_hz: f64,
 }
 
 /// The shortest piece a cut may leave, in wire radii: the reduced kernel has no limit in
 /// the mesh below about that (FND-530). Halving a fed segment of two radii moves a 10°
-/// vee's reactance 5 % off, and a thick half-wave dipole 6 %, where a source on both ends of
-/// it is 2 % off; from four radii on the halves are as near or nearer.
+/// vee's reactance 5 % off, where a source on both ends of it is 2 % off.
 const SHORTEST_PIECE_RADII: f64 = 2.0;
+
+/// The width of a source or a lumped load, in wire radii: that of the shortest segment that
+/// is halved, so an answer does not step where the halving stops. At a point instead, a
+/// thick half-wave dipole steps by 3 Ω there, and the conductance of a full-wave wire of
+/// 1 cm radius drifts 17 % from 9 segments to 361, against 7 % (FND-527).
+const GAP_RADII: f64 = 2.0 * SHORTEST_PIECE_RADII;
 
 /// The longest piece whose current one sine describes, as `kℓ`: `sin(kℓ)` is 0 at half a
 /// wavelength. At 2.83 a wire beside short segments is still right to 2 %, at 2.93 not.
@@ -996,7 +999,6 @@ impl CutMesh {
             radii: Vec::new(),
         };
         let mut pieces = Vec::with_capacity(geom.segments.len());
-        let mut middle = Vec::with_capacity(geom.segments.len());
         for (i, (&[a, b], &radius)) in geom.segments.iter().zip(&geom.radii).enumerate() {
             let (p0, p1) = (geom.nodes[a], geom.nodes[b]);
             let len = norm(sub(p1, p0));
@@ -1007,7 +1009,7 @@ impl CutMesh {
                 [degree[a] == 1, degree[b] == 1],
             );
             let first = out.segments.len();
-            let (mut from, mut at, mut mid) = (a, 0u32, None);
+            let (mut from, mut at) = (a, 0u32);
             for cut in cuts.into_iter().chain([PARTS]) {
                 if k * len * f64::from(cut - at) / f64::from(PARTS) > LONGEST_PIECE_KL {
                     return Err(MpieError::SegmentTooLong {
@@ -1023,26 +1025,21 @@ impl CutMesh {
                         .push([0, 1, 2].map(|x| p0[x] + u * (p1[x] - p0[x])));
                     out.nodes.len() - 1
                 };
-                if 2 * cut == PARTS {
-                    mid = Some(to);
-                }
                 out.segments.push([from, to]);
                 out.radii.push(radius);
                 (from, at) = (to, cut);
             }
             pieces.push((first, out.segments.len() - first));
-            middle.push(mid.filter(|_| fed.contains(&i) || loaded.contains(&i)));
         }
         Ok(CutMesh {
             geom: out,
             pieces,
-            middle,
             freq_hz,
         })
     }
 
     /// The current per deck segment, at its middle along `p0 → p1`, for `feeds` of volts on
-    /// deck segments, `lumped` loads (one per deck segment, on the middle node) and `spread`
+    /// deck segments, `lumped` loads (one per deck segment, across its gap) and `spread`
     /// ones (one per deck segment, over its length).
     pub(crate) fn solve(
         &self,
@@ -1055,34 +1052,21 @@ impl CutMesh {
             check_loads(loads, self.pieces.len())?;
         }
         let mut z = assemble_with_ground(&self.geom, self.freq_hz, ground)?;
-        let (bases, node_basis) = build_bases(self.geom.nodes.len(), &self.geom.segments);
+        let (bases, _) = build_bases(self.geom.nodes.len(), &self.geom.segments);
         // Once, after the ground: the image and the remainder fold into the same
         // basis matrix, with no image segments a load could be stamped on again.
         let mut on_pieces = vec![Complex64::new(0.0, 0.0); self.geom.segments.len()];
         for (&(first, count), &zl) in self.pieces.iter().zip(spread) {
-            let len = |j: usize| {
-                let [a, b] = self.geom.segments[j];
-                norm(sub(self.geom.nodes[b], self.geom.nodes[a]))
-            };
-            let whole: f64 = (first..first + count).map(len).sum();
+            let whole: f64 = (first..first + count).map(|j| self.length(j)).sum();
             for j in first..first + count {
-                on_pieces[j] = zl * (len(j) / whole);
+                on_pieces[j] = zl * (self.length(j) / whole);
             }
         }
         let rows = readout_rows(&self.geom, &bases, self.freq_hz);
         stamp_loads(&mut z, &rows, &on_pieces);
-        // Where a source or a load on a deck segment acts: on its middle node, or, where the
-        // segment is too short for one, on the currents that make up its midpoint's.
-        let port = |i: usize| -> Result<Vec<(usize, f64)>, MpieError> {
-            let Some(node) = self.middle[i] else {
-                return Ok(rows[self.pieces[i].0].clone());
-            };
-            let basis = node_basis[node].ok_or(MpieError::InvalidFeed { node })?;
-            Ok(vec![(basis, bases[basis][0].sense())])
-        };
         for (i, &zl) in lumped.iter().enumerate() {
             if zl != Complex64::new(0.0, 0.0) {
-                let row = port(i)?;
+                let row = self.gap_row(&bases, i);
                 for &(m, tm) in &row {
                     for &(n, tn) in &row {
                         z[m][n] += zl * (tm * tn);
@@ -1090,14 +1074,65 @@ impl CutMesh {
                 }
             }
         }
+        let gaps: Vec<_> = feeds
+            .iter()
+            .map(|&(i, volts)| (i, volts, self.gap_row(&bases, i)))
+            .collect();
         let mut v = vec![Complex64::new(0.0, 0.0); z.len()];
-        for &(i, volts) in feeds {
-            for (basis, t) in port(i)? {
+        for (_, volts, row) in &gaps {
+            for &(basis, t) in row {
                 v[basis] += volts * t;
             }
         }
         let currents = solve_square_in_place(&mut z, &mut v)?;
-        Ok(self.at_the_middles(&bases, &currents))
+        let mut out = self.at_the_middles(&bases, &currents);
+        // The source's current is the one its volts do work on, so V·I is its power.
+        for (i, _, row) in &gaps {
+            out[*i] = row.iter().map(|&(b, t)| currents[b] * t).sum();
+        }
+        Ok(out)
+    }
+
+    /// The mean current across deck segment `i`'s gap ([`GAP_RADII`], or the segment's
+    /// length where that is shorter) as a row over the bases, along `p0 → p1`. A source's
+    /// volts and a lumped load go in through the same row.
+    fn gap_row(&self, bases: &[Vec<Leg>], i: usize) -> Vec<(usize, f64)> {
+        let k = 2.0 * std::f64::consts::PI * self.freq_hz / C0;
+        let (first, count) = self.pieces[i];
+        let lens: Vec<f64> = (first..first + count).map(|j| self.length(j)).collect();
+        let whole: f64 = lens.iter().sum();
+        let width = (GAP_RADII * self.geom.radii[first]).min(whole);
+        let (lo, hi) = (0.5 * (whole - width), 0.5 * (whole + width));
+        let mut row = Vec::new();
+        for (bi, basis) in bases.iter().enumerate() {
+            let mut mean = 0.0;
+            for leg in basis {
+                if !(first..first + count).contains(&leg.seg) {
+                    continue;
+                }
+                let len = lens[leg.seg - first];
+                let from: f64 = lens[..leg.seg - first].iter().sum();
+                let (a, b) = ((lo - from).max(0.0), (hi - from).min(len));
+                if b <= a {
+                    continue;
+                }
+                for (x, w) in GL_NODES.iter().zip(&GL_WEIGHTS) {
+                    let at = a + 0.5 * (x + 1.0) * (b - a);
+                    let share = 0.5 * w * (b - a) / width;
+                    mean += share * leg.sense() * leg.shape(at / len, len, k).0;
+                }
+            }
+            if mean != 0.0 {
+                row.push((bi, mean));
+            }
+        }
+        row
+    }
+
+    /// The length of piece `j`.
+    fn length(&self, j: usize) -> f64 {
+        let [a, b] = self.geom.segments[j];
+        norm(sub(self.geom.nodes[b], self.geom.nodes[a]))
     }
 
     /// The current at each deck segment's middle, along `p0 → p1`.
