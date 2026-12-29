@@ -34,24 +34,26 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
   - **For the old ground: `--ground-solver rcm`**, in `fnec_py` `ground_solver="rcm"`. It gives
     0.27.1's impedances but for the small change at free wire ends below (FND-529). The pulse
-    basis, `--solver sinusoidal`, free space and `GN 1` do not change.
-  - **Workers of 0.27.1 or older refuse every deck over a real ground**, and are taken out of a
-    `--hosts` run with a warning, unless `--ground-solver rcm` is given.
+    basis and `--solver sinusoidal` do not change. In free space and over `GN 1` only the entries on
+    free wire ends (FND-529) and patterns (FND-511) below apply.
+  - **Workers of 0.27.1 or older refuse every deck that is solved with the surface wave**, and are
+    taken out of a `--hosts` run with a warning, unless `--ground-solver rcm` is given.
   - A wire with a segment longer than five times its height is still solved the old way, far off
     there. The warning now names the segments it needs, and `--solver mpie`. Radials a few
     centimetres up are the usual case.
-  - `GN 0` is solved as `GN 2`, so it is not nec2c's `GN 0`: up to 19 % from it 1 m up. As 4nec2's
-    kernel, fnec goes by the digit: `GN 0` as before, `GN 2`, which was refused, with the surface
+  - `GN 0` is solved as `GN 2`, so it is not nec2c's `GN 0`: a dipole at 14.2 MHz is 53 % from it 1 m up
+    and 2 % at 5 m. As 4nec2's kernel (`fnec nec2d-kernel`), fnec goes by the digit: `GN 0` as before, `GN 2`, which was refused, with the surface
     wave. `--output-format nec2d` still refuses `GN 2` with `--ground-solver rcm`, and on a mesh too
     coarse for the surface wave. fnec's `rcm` is not nec2c's `GN 0` either.
   - Corners and wire ends close to the ground are solved too (FND-570, FND-571): a 40 m loop with
     its lowest corner 5 cm up reads 105 − j84 Ω for nec2c's 109 − j88, a 20 m V with its corner
-    2 cm up 65 − j63 for 66 − j65. With a corner under 5 % of a segment up, impedances were up to
-    8 % from nec2c; more segments help. Tips a millimetre up are solved as well.
-  - Decks close to the ground take up to 3.5 times as long.
+    2 cm up 65 − j63 for 66 − j65. With a corner under 5 % of a segment up, impedances are still up
+    to 8 % from nec2c, without a warning; more segments help. Tips a millimetre up are solved as well.
+  - Wires of many segments close to the ground take up to 3.5 times as long as with `rcm`.
   - The text report has a new line `GROUND_SOLVER` before `FNEC_BUILD` over a real ground, and so
     has `sweep --resonance`. JSON records and `converge` name the ground solver over every real
-    ground: `gsolver` was there only with `--ground-solver sommerfeld`. The `info:` line of that
+    ground: `gsolver` was there only with `--ground-solver sommerfeld`. In `converge` a `MESH` line has
+    the new field `GSOLVER` before `BASIS`. The `info:` line of that
     option is gone.
 - **`--ground-solver sommerfeld` puts the ground's surface wave into the solve** (FND-526,
   FND-561). It used to correct the feedpoint impedance of one straight wire afterwards; the

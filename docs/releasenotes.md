@@ -24,9 +24,8 @@ the antenna, the larger the change. A level half-wave dipole in 51 segments over
 | 0.05 λ (1.1 m) | 35.6 + j48.8 | 68.0 + j54.7 | 68.0 + j54.7 |
 | 0.1 λ (2.1 m) | 49.0 + j64.7 | 60.3 + j60.5 | 60.3 + j60.4 |
 | 0.25 λ (5.3 m) | 91.7 + j63.6 | 91.0 + j62.4 | 91.0 + j62.3 |
-| 0.5 λ (10.6 m) | 74.7 + j35.7 | 74.8 + j36.4 | 73.9 + j36.3 |
 
-Gains change too: the gain of a low antenna was too high, by about 5 dB for a 5 m wire 0.2 m up
+Half a wavelength up it moves by 1 %. Gains change too: the gain of a low antenna was too high, by about 5 dB for a 5 m wire 0.2 m up
 at 30 MHz. Received currents 0.1 m up were four times too large.
 
 **In free space and over perfect ground, impedances move a little:** by 0.36 % in the middle and
@@ -39,22 +38,33 @@ or newly solved.
 **What to do when upgrading:**
 
 - **For the old ground** pass `--ground-solver rcm`, or `ground_solver="rcm"` in Python. The
-  impedances are then 0.27.1's but for the small change at free wire ends above. The GUI and the
-  4nec2 kernel have no such option.
-- **Update workers and controller together.** Workers of 0.27.1 or older refuse every deck over
-  a real ground and are removed from the run with a warning, unless you pass
+  impedances are then 0.27.1's but for the change at free wire ends above: mostly about 1 % or less, 6 % for
+  two dipoles close together over soil. Loops without a free end read exactly as before. The GUI
+  and the 4nec2 kernel have no such option.
+- **Update workers and controller together.** Workers of 0.27.1 or older refuse every deck that is
+  solved with the surface wave, which is nearly every one over a real ground, and are removed from
+  the run with a warning, unless you pass `--ground-solver rcm`.
+- **Programs that read the output,** over a real ground and with every solver:
+  - The text report has a new line `GROUND_SOLVER` before `FNEC_BUILD`, `fnec sweep --resonance`
+    too, and JSON records always carry `gsolver`. In `fnec converge` a `MESH` line has a new field
+    `GSOLVER` **before** `BASIS`. The `diag:` line of a `--hosts` run has a new field `gsolver`,
+    and in Python the result has a new key `ground_solver`.
+  - The value is `sommerfeld-applied`, `sommerfeld-declined-resolution` (solved with the reflection
+    coefficient, because a segment is too long), `rcm`, or `mpie-exact`. In the default basis
+    `sommerfeld-applied-below-band`, `-applied-uncertain`, `-declined` and
+    `-declined-nonphysical` no longer occur.
+  - Default runs no longer print the warning about a low antenna.
+- **`--output-format nec2d`** solves `GN 0` with the surface wave too, and heads it `SOMMERFELD
+  SOLUTION`. It accepts `GN 2`, refused until now, and `--solver mpie` with it. It still refuses
+  `GN 2`, with exit code 1, when a segment is too long for the surface wave, or with
   `--ground-solver rcm`.
-- **Programs that read the output:** over a real ground the text report has a new line
-  `GROUND_SOLVER` before `FNEC_BUILD`, and JSON records always carry `gsolver`. The `diag:` line
-  of a `--hosts` run has a new field `gsolver`. In Python the result has a new key
-  `ground_solver`. The values `sommerfeld-applied-below-band`, `-applied-uncertain`, `-declined`
-  and `-declined-nonphysical` no longer occur in the default basis.
-- **As 4nec2's kernel, `GN 2` is accepted now**, with the surface wave. The `GN` card's digit
-  decides: `GN 0` is solved with the reflection coefficient, as before.
+- **As 4nec2's kernel (`fnec nec2d-kernel`)** the `GN` card's digit decides. `GN 0` is solved with
+  the reflection coefficient, as before. `GN 2`, refused until now, is solved with the surface
+  wave, but gets no report when a segment is too long for it: low radials are the usual case.
 
 **Unchanged:** `--hallen-basis pulse`, `--solver mpie` and `--solver sinusoidal` print the same
-text reports as 0.27.1 on all 393 decks, apart from the new line; only near fields over real ground
-change there.
+text reports as 0.27.1 on all 393 decks, apart from the new line. Only near fields over real ground
+and `--output-format nec2d` change there.
 
 **Fixed, among others:**
 
@@ -75,10 +85,13 @@ change there.
   the wire needs, and names `--solver mpie`.
 - **A corner lower than 5 % of its segments' length** can be up to 8 % off in impedance and 11 %
   in received current, **without a warning**. More segments help.
-- **A level wire less than about two radii above the ground** is up to 16 % off, with a warning.
-  `--solver mpie` stays within 3 % there.
+- **A wire less than ten radii above the ground** is solved with a warning: 1 % off at 2.4 radii,
+  16 % at 1.05 for a level wire in 1001 segments, 10 % at 2.4 radii for thick ones on ordinary
+  meshes. `--solver mpie` stays within 3 % on the level wire.
 - **A low wire over sea water** is unconfirmed, and warned of.
-- **`GN 0` is solved as `GN 2`**, so it is not nec2c's `GN 0`: up to 19 % from it 1 m up.
+- **`GN 0` is solved as `GN 2`**, so it is not nec2c's `GN 0`, a simpler ground: a dipole at
+  14.2 MHz over average ground is 76 % from it 0.5 m up, 53 % at 1 m, 20 % at 2 m and 2 % at 5 m.
+  It agrees with nec2c's `GN 2` within 1 %. `--ground-solver rcm` is not nec2c's `GN 0` either.
 
 nec2c is no reference where a wire changes its thickness, nor for received currents where three
 wires of unequal segments meet: there it breaks the power balance or reciprocity, and fnec does
@@ -93,9 +106,10 @@ not (FND-572, FND-564).
 | the same 10 m above soil | 74 ms | 92 ms |
 | dipole, 51 segments, 101 frequencies, 10 m above soil | 79 ms | 147 ms |
 | dipole, 51 segments, pattern of 16 380 directions | 31 ms | 44 ms |
+| dipole, 1251 segments, 5 cm above soil | 0.44 s | 0.63 s |
 
-Decks close to the ground can take up to 3.5 times as long, and antennas of many short wires 2.2
-times.
+Antennas of many short wires can take 2.2 times as long, wires of many segments close to the ground
+up to 3.5 times as long as with `--ground-solver rcm`.
 
 **Upgrading from 0.26.0 or earlier:** read the 0.27.0 section below first; it changed most
 impedances.

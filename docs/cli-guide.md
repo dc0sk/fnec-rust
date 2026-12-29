@@ -953,7 +953,8 @@ report says so in `GROUND_SOLVER sommerfeld-applied`, the `diag:` line in `gsolv
 
 `GN 0` and `GN 2` are solved alike. In NEC-2 `GN 0` asks for the simpler ground: nec2c's own
 `GN 0` is an angle-dependent coefficient that fnec does not have, and a level wire 1 m up at
-29.9 MHz over average ground reads up to 19 % from it. fnec's result there is that of nec2c's
+29.9 MHz over average ground reads up to 19 % from it, a dipole at 14.2 MHz 76 % at 0.5 m, 53 % at 1 m,
+20 % at 2 m and 2 % at 5 m. fnec's result there is that of nec2c's
 `GN 2`. As 4nec2's kernel (`fnec nec2d-kernel`) the deck's digit decides: `GN 0` is solved as
 `rcm` and headed `REFLECTION COEFFICIENT APPROXIMATION`, `GN 2` with the surface wave.
 
