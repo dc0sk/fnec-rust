@@ -639,17 +639,20 @@ converged value, before and now:
 
 | antenna, segments | up to 0.28.0 | now | default solver |
 |---|---|---|---|
-| λ/2 dipole, 5 | 24 % | 1.0 % | 2.7 % |
-| 1 λ wire, 7 | 209 % | 1.4 % | 9.3 % |
+| λ/2 dipole, 5 | 24 % | 1.1 % | 2.7 % |
+| 1 λ wire, 7 | 208 % | 3.6 % | 11 % |
 | inverted V, 3 a leg | 38 % | 3.0 % | 2.9 % |
-| two-element Yagi, 5 an element | 50 % | 2.1 % | 2.7 % |
-| λ/2 dipole with a 500 Ω coil, 9 | 55 % | 1.3 % | 1.7 % |
-| ground plane, 4 radials 5 cm over soil, 5 a wire | 8.3 % | 1.0 % | 28 % |
+| two-element Yagi, 5 an element | 49 % | 2.0 % | 2.7 % |
+| λ/2 dipole with a 500 Ω coil, 9 | 56 % | 2.2 % | 2.5 % |
+| ground plane, 4 radials 5 cm over soil, 5 a wire | 8.4 % | 1.1 % | 28 % |
 
 - Thick wire still drifts as the mesh is refined (FND-530): a λ/2 dipole 214 radii long by
-  about 2 % in impedance, a 1 λ wire of 1 cm radius at 14 MHz by 7 % in resistance.
+  about 3 % in impedance, a 1 λ wire of 1 cm radius at 14 MHz by 6 % in resistance from 21 to
+  701 segments.
 - **A segment longer than about 0.45 λ is refused**, by tag and number: one sine cannot
   describe its current.
+- **An `LD` 0, 1 or 4 or a Laplace load on a segment under 2 wire radii long is refused**, as a
+  feed there is: under about one radius the load has little effect or none.
 
 The MPIE's feed is NEC's: an `EX` gap at the middle of the driven segment (FND-224). It is
 four wire radii wide, or as wide as the segment where that is shorter, and the current
@@ -982,11 +985,11 @@ mesh, measured 2026-12-27:
 
 | height | `--ground-solver rcm` | default | `--solver mpie` | nec2c, 9× mesh |
 |---|---|---|---|---|
-| 0.005 λ | 28.35 + j27.16 | 142.23 + j176.57 | 136.50 + j171.70 | 141.60 + j173.84 |
-| 0.01 λ | 28.87 + j29.84 | 119.33 + j120.01 | 116.37 + j118.66 | 119.41 + j120.14 |
-| 0.025 λ | 30.87 + j37.20 | 88.68 + j69.40 | 87.42 + j68.02 | 88.65 + j69.41 |
-| 0.05 λ | 35.50 + j47.95 | 67.73 + j53.53 | 66.93 + j51.74 | 67.77 + j53.42 |
-| 0.1 λ | 48.80 + j63.81 | 60.05 + j59.18 | 59.27 + j57.10 | 60.13 + j59.06 |
+| 0.005 λ | 28.35 + j27.16 | 142.23 + j176.57 | 142.19 + j173.92 | 141.60 + j173.84 |
+| 0.01 λ | 28.87 + j29.84 | 119.33 + j120.01 | 119.56 + j119.95 | 119.41 + j120.14 |
+| 0.025 λ | 30.87 + j37.20 | 88.68 + j69.40 | 88.79 + j69.19 | 88.65 + j69.41 |
+| 0.05 λ | 35.50 + j47.95 | 67.73 + j53.53 | 67.77 + j53.18 | 67.77 + j53.42 |
+| 0.1 λ | 48.80 + j63.81 | 60.05 + j59.18 | 60.12 + j58.81 | 60.13 + j59.06 |
 
 The gain follows. A 5 m wire 0.3 m up at 29.9 MHz has −5.30 dB at 40° from the zenith, nec2c
 −5.31; `rcm` says −1.27 (FND-561).
@@ -1044,10 +1047,10 @@ reads R 6–23 % low at 0.002–0.01 λ on a λ/2 dipole (measured against nec2c
 further off on a longer wire: the `info:` line says so, the `diag:` line (and the
 JSON record's `gsolver`) reads `sommerfeld-applied-below-band`, `fnec match` adds a
 `NOTE` that the matched resistance reads low (FND-497), and the low-height warning
-names only the MPIE, which is within 1–3 % of nec2c there on the λ/2 dipole. On a
+names only the MPIE, which is within 1 % of nec2c there on the λ/2 dipole. On a
 1.5 λ wire the only comparison is fnec's own MPIE (nec2c's `GN 2` is not a reference
-once two segments are about a wavelength apart below 0.25 λ, FND-367): against
-it the correction reads R 15–59 % low below 0.01 λ, and above it the complex difference
+once two segments are about a wavelength apart below 0.25 λ, FND-367), as it was before
+FND-527, which moved it by up to 3 % there: against it the correction reads R 15–59 % low below 0.01 λ, and above it the complex difference
 |Z − Z_MPIE| is 15 % / 9 % / 5 % / 2.5 % of the MPIE's |Z| at 0.012 / 0.02 / 0.03 / 0.05 λ,
 and other wires are further off: at 0.012 λ a 2.5 λ wire fed at a current maximum is 36 %
 off, and with the feed at r ≈ 0.7 it is 13–58 % depending on length (FND-415, cross-solver). The
@@ -1057,7 +1060,7 @@ low-height warning names the correction only where it applies inside both bounds
 reaction over the uncorrected currents divided by the feed current squared, and where
 the feed sits near a current minimum — a 1 λ wire fed at its centre, a λ/2 fed at its
 end — it is several times wrong, and can turn the resistance negative: the 1 λ wire
-0.012 λ over `GN 2` 13 / 0.005 read −1633 Ω at 2349 segments where fnec's MPIE reads
+0.012 λ over `GN 2` 13 / 0.005 read −1633 Ω at 2349 segments where fnec's MPIE read
 +989 Ω. A correction that would make the (positive) `rcm` resistance zero or negative
 is declined after the solve (`gsolver=sommerfeld-declined-nonphysical`): the row keeps
 the `rcm` impedance, which is no more trustworthy there, and a warning gives the

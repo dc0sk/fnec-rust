@@ -91,6 +91,8 @@ pub enum MpieSessionError {
         segment: u32,
         wavelengths: f64,
     },
+    /// A load at a point on a segment too short for the solve to see it (FND-527).
+    ShortLoadedSegment { tag: u32, segment: u32, radii: f64 },
     /// An `EX` card the excitation builder refuses (an unrecognised type), with
     /// that builder's own message.
     Excitation(String),
@@ -134,6 +136,16 @@ impl std::fmt::Display for MpieSessionError {
                 f,
                 "tag {tag} segment {segment} is {wavelengths:.2} wavelengths long, too long for \
                  the MPIE solver; cut the wire into at least 10 segments a wavelength"
+            ),
+            Self::ShortLoadedSegment {
+                tag,
+                segment,
+                radii,
+            } => write!(
+                f,
+                "load on tag {tag} segment {segment}, which is {radii:.2} wire radii long: the \
+                 MPIE solver loses a load on a segment under {} radii; make that segment longer",
+                crate::validate::MIN_LENGTH_TO_RADIUS_RATIO
             ),
             Self::Excitation(e) => write!(f, "{e}"),
             Self::Solve(e) => write!(f, "{e}"),
@@ -349,6 +361,20 @@ pub(crate) fn mpie_plan(
     let loaded: Vec<usize> = (0..segs.len())
         .filter(|&i| lumped[i] != Complex64::new(0.0, 0.0))
         .collect();
+    // On a segment under about one radius the load's current is lost in the reduced kernel:
+    // 100 kohm on 0.25 radii of a 5 cm wire read as no load at all. Right from about 1.5;
+    // the bound is the feed's (`source_risk_geometry_error`).
+    if let Some((s, radii)) = loaded
+        .iter()
+        .map(|&i| (&segs[i], segs[i].deck_length() / segs[i].radius))
+        .find(|(_, radii)| *radii < crate::validate::MIN_LENGTH_TO_RADIUS_RATIO)
+    {
+        return Err(MpieSessionError::ShortLoadedSegment {
+            tag: s.tag,
+            segment: s.tag_index,
+            radii,
+        });
+    }
     let mesh = CutMesh::new(&geom, &fed, &loaded, freq_hz).map_err(|e| match e {
         MpieError::SegmentTooLong {
             segment,

@@ -96,7 +96,7 @@ fn field<'a>(stdout: &'a str, key: &str) -> Option<&'a str> {
 /// Before: Hallén 74.430 - j2.840, 74.930 - j0.396, 76.135 + j8.598, `CLASS
 /// diverging`, no extrapolation, exit 0. With the observer's radius 74.415 -
 /// j2.992, 74.786 - j1.743, 75.005 - j1.148, and the MPIE
-/// 74.980 - j0.957 on the same mesh, 0.19 ohm away. The finest meshes are compared: the MPIE's
+/// 74.978 - j1.035 on the same mesh, 0.12 ohm away. The finest meshes are compared: the MPIE's
 /// first two are already within 0.02 ohm of it in R, with no trend to extend (FND-527). (The linear basis is judged
 /// by its conductance since FND-524: 13.325 mS against the MPIE's 13.335.)
 #[test]

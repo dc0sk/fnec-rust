@@ -1372,10 +1372,9 @@ fn readout_rows(geom: &MpieGeometry, bases: &[Vec<Leg>], freq_hz: f64) -> Vec<Ve
 }
 
 /// Stamp a series load `z_i` on each segment: `Z_mn += z_i·t_m·t_n`, `t` the
-/// segment's readout row. The load's drop `z_i·I_mid` is a source on the segment,
-/// projected on the bases as the `EX` gap is, so a load on the fed segment raises
-/// the input impedance by exactly `z_i` — NEC's own model, the centre current
-/// times the load, for lumped and distributed loads alike.
+/// readout row on graph segment `i`. For a load at a point the row is the gap's, as for a
+/// source, so one on the fed segment raises the input impedance by exactly `z_i`; a load
+/// along the wire is stamped on each piece by its share of the length (FND-527).
 fn stamp_loads(z: &mut [Vec<Complex64>], rows: &[Vec<(usize, f64)>], loads: &[Complex64]) {
     for (row, &zl) in rows.iter().zip(loads) {
         if zl == Complex64::new(0.0, 0.0) {
