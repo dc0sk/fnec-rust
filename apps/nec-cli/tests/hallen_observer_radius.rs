@@ -304,6 +304,38 @@ fn a_radius_step_in_the_linear_basis_is_as_near_the_mpie_as_a_uniform_wire() {
     assert!(prev < 0.005, "3 / 6 / 3 mm at 201: {:.2} %", 100.0 * prev);
 }
 
+/// A step against a reference that is no antenna program (FND-572): a dipole far shorter
+/// than a wave has the reactance of its capacitance, and that is electrostatics. A 2 m
+/// dipole at 3 MHz, the inner half of each arm 1 mm, the outer half thicker, over the same
+/// dipole in 1 mm: surface charge on tubes, end caps and the step's ring-shaped face, free
+/// to jump at the step, 120 bands an arm half, 10 mm gap, gives the first number of each
+/// row. nec2c gives the second (13 mm pieces), and moves with the mesh.
+#[test]
+fn a_radius_step_has_the_capacitance_of_electrostatics() {
+    let x = |a1: f64, a2: f64, m| {
+        let deck = format!(
+            "CE\nGW 1 81 0 0 -.5 0 0 .5 {a1}\nGW 2 40 0 0 -1 0 0 -.5 {a2}\n\
+             GW 3 40 0 0 .5 0 0 1 {a2}\nGE 0\nEX 0 1 41 0 1 0\nFR 0 1 0 0 3 0\nEN\n"
+        );
+        z(&deck, m).1
+    };
+    for m in [LINEAR, MPIE] {
+        let uniform = x(0.001, 0.001, m);
+        for (outer, statics, nec2c) in [
+            (0.002, 0.942, 0.991),
+            (0.003, 0.903, 0.987),
+            (0.005, 0.850, 0.982),
+        ] {
+            let got = x(0.001, outer, m) / uniform;
+            assert!(
+                (got / statics - 1.0).abs() < 0.005,
+                "{m:?}, outer halves {outer} m: {got:.4} of the uniform dipole's reactance, \
+                 electrostatics {statics}, nec2c {nec2c}"
+            );
+        }
+    }
+}
+
 /// The uniform control above against nec2c 1.3.1 with its extended kernel (`EK 0`): a
 /// 5 m, 6 mm dipole at 43 and 163 segments, within 1 % (measured 0.70 and 0.52 %).
 ///
