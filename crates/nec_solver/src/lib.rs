@@ -52,9 +52,9 @@ pub use farfield::{
     feedpoint_input_power, gain_correction_db, gain_correction_db_from_integral, integrate_power,
     integrate_radiated_power, near_e_field, near_h_field, points_inside_wires,
     polarization_ellipse, power_integrals_on_this_thread, radiation_efficiency,
-    radiation_pattern_and_gain_correction, rp_card_points, structure_loss_w, FarFieldPoint,
-    FarFieldResult, NearFieldE, NearFieldH, NearFieldPoint, PatternInput, PolarizationEllipse,
-    PolarizationSense, RpGainGrid,
+    radiation_pattern_and_gain_correction, rp_card_points, structure_loss_w, CurrentShape,
+    FarFieldPoint, FarFieldResult, NearFieldE, NearFieldH, NearFieldPoint, PatternInput,
+    PolarizationEllipse, PolarizationSense, RpGainGrid,
 };
 pub use feedpoint::{
     accepted_power_w, check_currents_finite, feed_drives, feedpoint_drive_voltage,
