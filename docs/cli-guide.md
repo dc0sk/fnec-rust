@@ -652,7 +652,8 @@ converged value, before and now:
 - **A segment longer than about 0.45 λ is refused**, by tag and number: one sine cannot
   describe its current.
 - **An `LD` 0, 1 or 4 or a Laplace load on a segment under 2 wire radii long is refused**, as a
-  feed there is: under about one radius the load has little effect or none.
+  feed there is: about half of a load's effect is lost at half a radius on thick wire, all of it
+  at a quarter.
 
 The MPIE's feed is NEC's: an `EX` gap at the middle of the driven segment (FND-224). It is
 four wire radii wide, or as wide as the segment where that is shorter, and the current

@@ -361,9 +361,9 @@ pub(crate) fn mpie_plan(
     let loaded: Vec<usize> = (0..segs.len())
         .filter(|&i| lumped[i] != Complex64::new(0.0, 0.0))
         .collect();
-    // On a segment under about one radius the load's current is lost in the reduced kernel:
-    // 100 kohm on 0.25 radii of a 5 cm wire read as no load at all. Right from about 1.5;
-    // the bound is the feed's (`source_risk_geometry_error`).
+    // On a segment well under a radius the load's current is lost in the reduced kernel: on a
+    // 5 cm wire 100 kohm is half lost at 0.5 radii and read as no load at 0.25. The bound is
+    // the feed's (`source_risk_geometry_error`), not one measured for loads.
     if let Some((s, radii)) = loaded
         .iter()
         .map(|&i| (&segs[i], segs[i].deck_length() / segs[i].radius))

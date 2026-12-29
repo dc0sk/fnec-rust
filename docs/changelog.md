@@ -26,7 +26,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 - The MPIE refuses a segment longer than about 0.45 λ and names it. It solved such a deck
   before, wrongly.
 - The MPIE refuses a load at a point (`LD` 0, 1, 4, a Laplace load) on a segment under two wire
-  radii long. Under about one radius it lost the load without a word.
+  radii long. On thick wire it lost half of a load's effect at half a radius and all of it at a
+  quarter, without a word. On thin wire a load on 1 to 2 radii was solved well and is refused too.
 - In the MPIE a load per metre (`LD` 2, 3, 5) on the fed segment is spread along it, so it no
   longer adds exactly its own impedance to the feedpoint.
 - The coarse-mesh warning gives each solver's error; it said both solvers were 8 to 32 % off.

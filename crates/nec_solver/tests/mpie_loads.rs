@@ -87,7 +87,9 @@ fn at(i: u32, k: u32) -> u32 {
 
 /// Each mesh is nearer than the last to the value nec2c's three meshes head for (Aitken's
 /// extrapolation), the first within 0.8 % and the finest within 0.3 %. nec2c's own finest is
-/// 0.4 to 0.7 % short of it, so it is no reference as it stands. Straight-line currents were
+/// 0.4 to 0.7 % short of it, so it is no reference as it stands. (`dipole_shared_limit.rs`
+/// refuses an extrapolated reactance for a bare gap, which has no limit; here nec2c's steps
+/// shrink by a steady half, and the MPIE halves its distance to the same point.) Straight-line currents were
 /// 1.9 % from nec2c's finest on the first mesh of the series load (FND-527).
 fn converges(what: &str, zs: &[Complex64], nec2c: [(f64, f64); 3]) {
     let [a, b, c] = nec2c.map(|(r, x)| Complex64::new(r, x));
