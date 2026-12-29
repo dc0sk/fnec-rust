@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-12-28
+last_updated: 2026-12-29
 ---
 
 # Changelog
@@ -14,6 +14,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). S
 from 0.13.0 and earlier predate the Keep a Changelog headings and are left as written.
 
 ## [Unreleased]
+
+## [0.28.0] — 2026-12-29 — Down to earth
 
 ### Changed
 
@@ -30,25 +32,28 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   | 0.05 λ | 35.5 | 67.7 | 67.8 |
   | 0.1 λ | 48.8 | 60.1 | 60.1 |
 
-  - **For the old numbers: `--ground-solver rcm`**, in `fnec_py` `ground_solver="rcm"`. The pulse
-    basis, `--solver sinusoidal`, free space and `GN 1` do not change.
-  - **Workers of 0.27.1 or older refuse every deck over a real ground**, and are taken out of a
-    `--hosts` run with a warning, unless `--ground-solver rcm` is given.
+  - **For the old ground: `--ground-solver rcm`**, in `fnec_py` `ground_solver="rcm"`. It gives
+    0.27.1's impedances but for the small change at free wire ends below (FND-529). The pulse
+    basis and `--solver sinusoidal` do not change. In free space and over `GN 1` only the entries on
+    free wire ends (FND-529) and patterns (FND-511) below apply.
+  - **Workers of 0.27.1 or older refuse every deck that is solved with the surface wave**, and are
+    taken out of a `--hosts` run with a warning, unless `--ground-solver rcm` is given.
   - A wire with a segment longer than five times its height is still solved the old way, far off
     there. The warning now names the segments it needs, and `--solver mpie`. Radials a few
     centimetres up are the usual case.
-  - `GN 0` is solved as `GN 2`, so it is not nec2c's `GN 0`: up to 19 % from it 1 m up. As 4nec2's
-    kernel, fnec goes by the digit: `GN 0` as before, `GN 2`, which was refused, with the surface
+  - `GN 0` is solved as `GN 2`, so it is not nec2c's `GN 0`: a dipole at 14.2 MHz is 53 % from it 1 m up
+    and 2 % at 5 m. As 4nec2's kernel (`fnec nec2d-kernel`), fnec goes by the digit: `GN 0` as before, `GN 2`, which was refused, with the surface
     wave. `--output-format nec2d` still refuses `GN 2` with `--ground-solver rcm`, and on a mesh too
     coarse for the surface wave. fnec's `rcm` is not nec2c's `GN 0` either.
   - Corners and wire ends close to the ground are solved too (FND-570, FND-571): a 40 m loop with
     its lowest corner 5 cm up reads 105 − j84 Ω for nec2c's 109 − j88, a 20 m V with its corner
-    2 cm up 65 − j63 for 66 − j65. With a corner under 5 % of a segment up, impedances were up to
-    8 % from nec2c; more segments help. Tips a millimetre up are solved as well.
-  - Decks close to the ground take up to 3.5 times as long.
+    2 cm up 65 − j63 for 66 − j65. With a corner under 5 % of a segment up, impedances are still up
+    to 8 % from nec2c, without a warning; more segments help. Tips a millimetre up are solved as well.
+  - Wires of many segments close to the ground take up to 3.5 times as long as with `rcm`.
   - The text report has a new line `GROUND_SOLVER` before `FNEC_BUILD` over a real ground, and so
     has `sweep --resonance`. JSON records and `converge` name the ground solver over every real
-    ground: `gsolver` was there only with `--ground-solver sommerfeld`. The `info:` line of that
+    ground: `gsolver` was there only with `--ground-solver sommerfeld`. In `converge` a `MESH` line has
+    the new field `GSOLVER` before `BASIS`. The `info:` line of that
     option is gone.
 - **`--ground-solver sommerfeld` puts the ground's surface wave into the solve** (FND-526,
   FND-561). It used to correct the feedpoint impedance of one straight wire afterwards; the
@@ -155,13 +160,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   - The currents of wires more than three wavelengths apart, or that far from their images, move
     by up to 7e-6 of the largest over real ground; nearer they are the same in every printed digit.
 - **A receiving antenna near real ground can be solved with the surface wave** (FND-563, #860):
-  `--ground-solver sommerfeld` takes `EX 1` to `3` in the default basis, the current table and
-  the receive pattern. It used to decline them. The reflection coefficient's received current on a
-  level 5 m wire at 29.9 MHz is 4 times nec2c's 0.1 m up and twice 0.3 m up; with the option it
-  is within 0.1 %.
-  - Without the option the currents are unchanged. The low-height warning now speaks of the
-    received current there, not of a feedpoint impedance, says how large the error can be, and
-    names the option.
+  `EX 1` to `3` in the default basis, the current table and the receive pattern.
+  `--ground-solver sommerfeld` used to decline them; it is the default now, so **received currents
+  over real ground change**. The reflection coefficient's received current on a level 5 m wire at
+  29.9 MHz is 4 times nec2c's 0.1 m up and twice 0.3 m up; it is now within 0.1 %.
+  - With `--ground-solver rcm` the low-height warning now speaks of the received current, not of a
+    feedpoint impedance, and says how large the error can be.
 
 ## [0.27.1] — 2026-12-27 — Close to the wire
 
@@ -6771,7 +6775,8 @@ Hallén path is unchanged, so the validated corpus is untouched.
      v0.8.0 and v0.9.0 were released without tags, so there is no ref to compare
      against and inventing one would be worse than the gap (FND-043). -->
 
-[Unreleased]: https://github.com/dc0sk/fnec-rust/compare/v0.27.1...HEAD
+[Unreleased]: https://github.com/dc0sk/fnec-rust/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/dc0sk/fnec-rust/compare/v0.27.1...v0.28.0
 [0.27.1]: https://github.com/dc0sk/fnec-rust/compare/v0.27.0...v0.27.1
 [0.27.0]: https://github.com/dc0sk/fnec-rust/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/dc0sk/fnec-rust/compare/v0.25.0...v0.26.0
