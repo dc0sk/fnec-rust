@@ -436,8 +436,8 @@ impl<'a> GraphLinear<'a> {
     fn add_transverse(&mut self, graph: &SectionGraph, kinds: &[NodeKind]) -> Vec<FarTerm> {
         let n = self.segs.len();
         let mut far = Vec::new();
-        for (x, (sec, path)) in graph.sections.iter().zip(&self.paths).enumerate() {
-            let at_end = reference_at_end(kinds, sec);
+        let term = |x: usize| {
+            let (path, at_end) = (&self.paths[x], reference_at_end(kinds, &graph.sections[x]));
             let pieces = 0..path.segs.len();
             let ends = ends_of(
                 &self.segs,
@@ -448,14 +448,18 @@ impl<'a> GraphLinear<'a> {
                 at_end,
             );
             let targets = ends.targets(path, &pieces, &self.midpoints);
-            let term = section_corner(
+            section_corner(
                 &self.sources,
                 &self.cols,
                 &ends.frame,
                 &path.segs,
                 self.k,
                 &targets,
-            );
+            )
+        };
+        let terms = super::each_section(self.paths.len(), n, term);
+        for (x, term) in terms.into_iter().enumerate() {
+            let (path, at_end) = (&self.paths[x], reference_at_end(kinds, &graph.sections[x]));
             far.push(term.map(|(mut rows, sin)| {
                 let cos = rows.pop().expect("the section's other end");
                 for (&m, row) in path.segs.iter().zip(&rows) {

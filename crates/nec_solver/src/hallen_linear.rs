@@ -271,7 +271,7 @@ pub(crate) fn single_piece_sections(segs: &[Segment]) -> Vec<usize> {
         .unwrap_or_default()
         .iter()
         .flat_map(|p| {
-            crate::hallen_session::section_starts(segs, p)
+            crate::hallen_session::section_starts(segs, p, crate::HallenBasis::Linear)
                 .windows(2)
                 .filter(|w| w[1] - w[0] < 2)
                 .map(|w| p.segs[w[0]])
@@ -420,6 +420,22 @@ pub fn pool_is_full() -> bool {
 fn spreads(pieces: usize) -> bool {
     const MIN_PIECES_ON_A_FULL_POOL: usize = 128;
     pieces >= MIN_PIECES_ON_A_FULL_POOL || !pool_is_full()
+}
+
+/// `term` of each of `sections` sections of a deck of `pieces`, in order. Across the pool as
+/// well as within a section ([`section_corner`]): a short section waits for the few sources
+/// beside it, and a finely curved wire has hundreds of sections (FND-575).
+fn each_section<T: Send>(
+    sections: usize,
+    pieces: usize,
+    term: impl Fn(usize) -> T + Send + Sync,
+) -> Vec<T> {
+    use rayon::prelude::*;
+    if spreads(pieces) {
+        (0..sections).into_par_iter().map(term).collect()
+    } else {
+        (0..sections).map(term).collect()
+    }
 }
 
 /// The transverse term of one straight section, in its hat form, at `targets`: per
@@ -585,7 +601,7 @@ impl<'a> PathLinear<'a> {
         let drawn = crate::tip_current::draw(segs, tips, &mut cols);
         let starts: Vec<Vec<usize>> = paths
             .iter()
-            .map(|p| crate::hallen_session::section_starts(segs, p))
+            .map(|p| crate::hallen_session::section_starts(segs, p, crate::HallenBasis::Linear))
             .collect();
         let mut section_of = vec![0; segs.len()];
         let sections = paths.iter().zip(&starts).flat_map(|(path, starts)| {
@@ -681,11 +697,17 @@ impl<'a> PathLinear<'a> {
         let zero = Complex64::new(0.0, 0.0);
         let mut far: Vec<Option<(Vec<Complex64>, Vec<Complex64>)>> = Vec::new();
         let last = starts.len() - 2;
-        for (x, w) in starts.windows(2).enumerate() {
+        let term = |x: usize| {
+            let w = starts[x]..starts[x + 1];
             let ends = section_ends(segs, path, c, section_of, starts, x);
-            let targets = ends.targets(path, &(w[0]..w[1]), midpoints);
-            let own = &path.segs[w[0]..w[1]];
-            let term = section_corner(sources, cols, &ends.frame, own, k, &targets);
+            let targets = ends.targets(path, &w, midpoints);
+            section_corner(sources, cols, &ends.frame, &path.segs[w], k, &targets)
+        };
+        for (x, term) in each_section(starts.len() - 1, segs.len(), term)
+            .into_iter()
+            .enumerate()
+        {
+            let own = &path.segs[starts[x]..starts[x + 1]];
             let Some((mut rows, sin)) = term else {
                 far.push(None);
                 continue;

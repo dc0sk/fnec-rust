@@ -278,7 +278,7 @@ pub(super) fn rows_off_quadrature(
     let mut worst = [0.0_f64; 3];
     let mut nodes = p.nodes.chunks(2);
     for (c, path) in p.paths().iter().enumerate() {
-        let starts = crate::hallen_session::section_starts(segs, path);
+        let starts = crate::hallen_session::section_starts(segs, path, crate::HallenBasis::Linear);
         for x in 0..starts.len() - 1 {
             let ends = section_ends(segs, path, c, &p.section_of, &starts, x);
             let term = |site: &Site| {
@@ -537,9 +537,9 @@ fn a_wire_far_away_is_not_there() {
 /// sum to 6.33 in size, so two spellings' 1e-6 + 1e-9·|Z| gives 6.9e-6, and 1e-7 of
 /// curvature.
 ///
-/// Printed, not judged: the step from 4e-5 to 5e-5 rad, where the solve starts to see the
-/// bend, and Z's slope on either side. Beside another conductor an unseen bend is an error
-/// of first order in its angle, in both bases (FND-514); this test cannot see it.
+/// Printed, not judged: the step from 4e-5 to 5e-5 rad, where the pulse basis starts to see
+/// the bend, and Z's slope on either side. Beside another conductor a bend it does not see is
+/// an error of first order in the angle; the linear basis sees both angles (FND-514).
 #[test]
 fn a_vanishing_bend_beside_a_skew_wire_is_the_straight_wire() {
     let parasite = SKEW.replace("GW 2", "GW 3");

@@ -192,8 +192,11 @@ pub(crate) struct Seen {
     pub(crate) single: usize,
 }
 
-/// Rules 1 and 2 on the cuts `starts` of pieces with the walk directions `t`.
-pub(crate) fn check_cuts(t: &[V], starts: &[usize], seen: &mut Seen) {
+/// The turn the linear basis cuts at where two pieces stay on either side (FND-514), rad.
+const SLIGHT_RAD: f64 = 4.472_136e-6;
+
+/// Rules 1 and 2 on the cuts `starts` of pieces with the walk directions `t`, for `basis`.
+pub(crate) fn check_cuts(t: &[V], starts: &[usize], basis: HallenBasis, seen: &mut Seen) {
     let n = t.len();
     assert_eq!((starts[0], starts[starts.len() - 1]), (0, n));
     let bend = |i: usize| i == 0 || i == n || angle(t[i - 1], t[i]) > TOL_RAD;
@@ -210,10 +213,15 @@ pub(crate) fn check_cuts(t: &[V], starts: &[usize], seen: &mut Seen) {
                 seen.bends += 1;
             } else {
                 seen.anchored += 1;
-                assert!(
-                    angle(t[a], t[b]) > TOL_RAD - SLACK_RAD,
-                    "a needless cut at {b}"
-                );
+                let least = match basis {
+                    HallenBasis::Pulse => TOL_RAD,
+                    HallenBasis::Linear => SLIGHT_RAD,
+                };
+                let turn = match basis {
+                    HallenBasis::Pulse => angle(t[a], t[b]),
+                    HallenBasis::Linear => angle(t[a], t[b]).max(angle(t[b - 1], t[b])),
+                };
+                assert!(turn > least - SLACK_RAD, "a needless cut at {b}");
             }
         }
         // Rule 2: one piece alone only between two bends (or ends).
@@ -258,12 +266,20 @@ fn t1_the_cuts_are_the_first_tangents_and_the_bends() {
         t.push(extra);
         t.push(turned_by(extra, 0.7, &mut rng));
         t.push(t[81]);
-        check_cuts(&t, &straight_runs(t.len(), |i| t[i]), &mut seen);
+        check_cuts(
+            &t,
+            &straight_runs(t.len(), |i| t[i], HallenBasis::Pulse),
+            HallenBasis::Pulse,
+            &mut seen,
+        );
     }
     println!("{seen:?}");
     assert!(seen.bends > 200 && seen.anchored > 200 && seen.joined > 20);
     assert!(seen.single >= 200, "{seen:?}");
-    assert_eq!(straight_runs(1, |_| [0.0, 0.0, 1.0]), [0, 1]);
+    assert_eq!(
+        straight_runs(1, |_| [0.0, 0.0, 1.0], HallenBasis::Pulse),
+        [0, 1]
+    );
 }
 
 /// The path route in the pulse basis: its cuts, both nodes of every section on its
@@ -281,8 +297,8 @@ fn t1_a_curved_paths_sections_meet_their_nodes_and_leave_themselves_out() {
         let [p] = &paths[..] else {
             panic!("{} paths", paths.len())
         };
-        let (t, starts) = (walk(&segs, p), section_starts(&segs, p));
-        check_cuts(&t, &starts, &mut seen);
+        let (t, starts) = (walk(&segs, p), section_starts(&segs, p, HallenBasis::Pulse));
+        check_cuts(&t, &starts, HallenBasis::Pulse, &mut seen);
         let node = |i: usize, side: f64| {
             let sg = &segs[p.segs[i]];
             if side * p.signs[i] > 0.0 {
@@ -343,4 +359,110 @@ fn t1_a_curved_paths_sections_meet_their_nodes_and_leave_themselves_out() {
     assert!(seen.bends > 20 && seen.anchored > 20 && seen.joined >= 15);
     assert!(turned_frames > 20 && kept_frames >= 5 && own_off_frame >= 15);
     assert!(at_rows > 10_000 && at_nodes > 1_000);
+}
+
+/// FND-514: where the linear basis cuts at a slight turn and where it does not, piece by
+/// piece. Each number is a piece's heading in units of 1e-5 rad (the slight tolerance is
+/// 0.45, a bend 4.5); the pulse basis cuts none of them but at the bends.
+#[test]
+fn slight_turns_cut_the_linear_basis_where_two_pieces_stay_on_either_side() {
+    let runs = |h: &[f64], basis| {
+        let t = |i: usize| {
+            let (s, c) = (1e-5 * h[i]).sin_cos();
+            [s, 0.0, c]
+        };
+        straight_runs(h.len(), t, basis)
+    };
+    let linear = |h: &[f64]| runs(h, HallenBasis::Linear);
+    // Two pieces before it and two from it on.
+    assert_eq!(linear(&[0.0, 0.0, 2.0, 2.0]), [0, 2, 4]);
+    // Under the slight tolerance it is straight.
+    assert_eq!(linear(&[0.0, 0.0, 0.3, 0.3]), [0, 4]);
+    // One piece before it: judged again at the next, against the first.
+    assert_eq!(linear(&[0.0, 2.0, 2.0, 2.0]), [0, 2, 4]);
+    assert_eq!(linear(&[0.0, 2.0, 0.0, 0.0, 0.0, 0.0]), [0, 2, 6]);
+    // One piece left after it, before the end and before a bend.
+    assert_eq!(linear(&[0.0, 0.0, 0.0, 2.0]), [0, 4]);
+    assert_eq!(linear(&[0.0, 0.0, 0.0, 2.0, 900.0, 900.0]), [0, 4, 6]);
+    // One piece a card, each turned: every second piece.
+    assert_eq!(linear(&[0.0, 2.0, 4.0, 6.0, 8.0, 10.0]), [0, 2, 4, 6]);
+    // A single piece between two bends stays one.
+    assert_eq!(linear(&[0.0, 0.0, 900.0, 0.0, 0.0]), [0, 2, 3, 5]);
+    for h in [
+        &[0.0, 0.0, 2.0, 2.0][..],
+        &[0.0, 2.0, 2.0, 2.0],
+        &[0.0, 0.0, 0.0, 2.0],
+    ] {
+        assert_eq!(runs(h, HallenBasis::Pulse), [0, 4]);
+    }
+}
+
+/// A slight cut never leaves a piece alone, on random headings of slight turns and bends:
+/// the linear basis refuses a wire with such a section, or cuts it finer.
+#[test]
+fn slight_cuts_leave_no_piece_alone() {
+    let mut slight = 0;
+    for seed in 0..200 {
+        let mut rng = Rng(seed);
+        let mut t = vec![[0.0, 0.0, 1.0]];
+        for i in 1..80 {
+            let turn = match (seed as usize + i * i) % 11 {
+                0 => 0.3,
+                1..=3 => 0.0,
+                _ => 3e-5,
+            };
+            t.push(turned_by(t[i - 1], turn, &mut rng));
+        }
+        let (pulse, linear) = (
+            straight_runs(80, |i| t[i], HallenBasis::Pulse),
+            straight_runs(80, |i| t[i], HallenBasis::Linear),
+        );
+        slight += linear.len().saturating_sub(pulse.len());
+        for w in linear.windows(2).filter(|w| w[1] - w[0] == 1) {
+            let bend = |i: usize| i == 0 || i == 80 || turned(t[i - 1], t[i]);
+            assert!(
+                bend(w[0]) && bend(w[1]),
+                "seed {seed}: piece {} alone",
+                w[0]
+            );
+        }
+    }
+    assert!(slight > 1000, "{slight} slight cuts");
+}
+
+/// A straight skew wire of 400 cards of two pieces, its coordinates rounded to 7 decimals,
+/// stays in few sections: each costs passes over the sources, and at a tolerance of
+/// 1.4e-6 rad this wire took 4.4 s in place of 0.2 (FND-514).
+#[test]
+fn a_straight_wire_with_seven_decimals_is_not_cut_at_every_card() {
+    let at = |j: usize| {
+        let l = 0.026_75 * j as f64 - 5.35;
+        [
+            0.910_4 * l + 0.123_456,
+            0.353_1 * l + 0.234_567,
+            0.215_6 * l + 10.0,
+        ]
+        .map(|v| (v * 1e7).round() / 1e7)
+    };
+    let mut text = String::from("CE\n");
+    for c in 0..400 {
+        let (a, b) = (at(c), at(c + 1));
+        text += &format!(
+            "GW {} 2 {:.7} {:.7} {:.7} {:.7} {:.7} {:.7} .001\n",
+            c + 1,
+            a[0],
+            a[1],
+            a[2],
+            b[0],
+            b[1],
+            b[2]
+        );
+    }
+    text += "GE 0\nEX 0 200 2 0 1 0\nFR 0 1 0 0 14 0\nEN\n";
+    let deck = nec_parser::parse(&text).expect("parses").deck;
+    let segs = crate::build_geometry(&deck).expect("geometry");
+    let paths = build_conductor_paths(&segs).expect("a chain");
+    let sections = section_starts(&segs, &paths[0], HallenBasis::Linear).len() - 1;
+    println!("{sections} sections of 400 cards");
+    assert!(sections <= 20, "{sections} sections");
 }

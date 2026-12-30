@@ -155,7 +155,7 @@ fn a_grounded_wire_and_its_image_are_one_path() {
         let top = m.top as usize + 2;
         let riser = 2 * m.riser as usize;
         assert_eq!(
-            section_starts(&img.segs, &p),
+            section_starts(&img.segs, &p, crate::HallenBasis::Linear),
             vec![0, top, top + riser, 2 * n]
         );
     }

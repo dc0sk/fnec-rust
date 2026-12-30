@@ -62,10 +62,15 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-/// Whether a source segment is parallel (or antiparallel) to a section tangent,
-/// in which case its corner contribution is identically zero.
-pub(crate) fn parallel(tan: [f64; 3], src: &Segment) -> bool {
-    dot(tan, src.direction).abs() > 1.0 - 1e-9
+/// Two directions whose cosine is within this of 1 are one, 4.47e-5 rad: the pulse basis's
+/// tolerance, and in both bases what decides the wires of a chain and the route of a deck.
+/// The linear basis has a finer one ([`crate::hallen_session::sources_with_tips`]).
+pub(crate) const ONE_DIRECTION: f64 = 1e-9;
+
+/// Whether a source segment is parallel (or antiparallel) to a section tangent to
+/// `within`, in which case its corner contribution is left out.
+pub(crate) fn parallel(tan: [f64; 3], src: &Segment, within: f64) -> bool {
+    dot(tan, src.direction).abs() > 1.0 - within
 }
 
 /// `f_n` at observation point `r` on a section with tangent `tan`, whose
@@ -407,7 +412,9 @@ fn crossing_break(
     let (along_tan, along_e, c) = (dot(m, tan), dot(m, e), dot(tan, e));
     let sin2 = 1.0 - c * c;
     if sin2 < 1e-9 {
-        // Parallel: no nearest point, and no transverse term to have a peak.
+        // Parallel: no nearest point, and no transverse term to have a peak. In the linear
+        // basis a source between 4.5e-6 and 3.2e-5 rad has one, as small as that angle, and
+        // is integrated without a break here.
         return None;
     }
     let l = (c * along_tan - along_e) / sin2;
@@ -558,7 +565,8 @@ fn running<const N: usize>(
         t_far,
         near,
     } = *frame;
-    let breaks: Vec<f64> = source_breaks(s_ref, pt, tan, src, near)
+    let ring_ends = ring.map_or([None; 2], |a| ring_ends(frame, src, a));
+    let mut breaks: Vec<f64> = source_breaks(s_ref, pt, tan, src, near)
         .into_iter()
         .flatten()
         // The pulse basis has no use for it: it sums a piece as eight points, each with a
@@ -570,15 +578,32 @@ fn running<const N: usize>(
                 .flatten(),
         )
         .map(|b| dir * (b - s_ref))
-        .chain(
-            ring.into_iter()
-                .flat_map(|a| ring_ends(frame, src, a))
-                .flatten(),
-        )
+        .chain(ring_ends.into_iter().flatten())
         .collect();
-    let mut peaks = vec![0.0, t_far];
-    peaks.extend(&breaks);
     let t_end = targets.iter().copied().fold(0.0, f64::max);
+    // The linear basis: how far the source is from the whole range, at the least. A far one
+    // has no peak at the range's ends, and its own distance sets the panels (FND-575). Its
+    // ring has its ends all the same: they lie by the source's line, not by the source.
+    let far = log.then(|| {
+        let middle = [0, 1, 2].map(|i| pt[i] + 0.5 * dir * t_end * tan[i]);
+        let d = dist(middle, src.midpoint);
+        dot(d, d).sqrt() - 0.5 * (t_end + src.length)
+    });
+    let far = far.filter(|&gap| gap > 2.0 * near);
+    // Halfway between the ring's ends the source's line is nearest, and where it meets the
+    // axis the integrand is not smooth: too little to see where the ends are many ranges apart, as
+    // at every joint of a wire with rounded coordinates.
+    if let [Some(from), Some(to)] = ring_ends {
+        if to - from < 20.0 * t_end {
+            breaks.push(0.5 * (from + to));
+        }
+    }
+    let mut peaks = if far.is_some() {
+        vec![]
+    } else {
+        vec![0.0, t_far]
+    };
+    peaks.extend(&breaks);
     // Cuts: 0, every target with its index, every breakpoint inside the range.
     let mut cuts: Vec<(f64, Option<usize>)> = Vec::with_capacity(targets.len() + 4);
     cuts.push((0.0, None));
@@ -592,7 +617,7 @@ fn running<const N: usize>(
     );
     cuts.sort_by(|x, y| x.0.total_cmp(&y.0));
     let lambda = 2.0 * std::f64::consts::PI / k;
-    let h_max = (lambda / 16.0).min(near / 2.0);
+    let h_max = (lambda / 16.0).min(far.unwrap_or(near) / 2.0);
     let g = |t: f64| {
         let r = [
             pt[0] + dir * t * tan[0],
@@ -750,6 +775,138 @@ mod tests {
     /// The tangent of a section leaving the node at `theta` from the source.
     fn tangent(theta: f64) -> [f64; 3] {
         [theta.sin(), 0.0, theta.cos()]
+    }
+
+    /// FND-575: a pass over a source far from its section takes a few panels, one over a
+    /// source beside it hundreds of points: most of the time of a wire in many short sections.
+    #[test]
+    fn a_far_source_costs_a_pass_of_few_points() {
+        let frame = SectionFrame {
+            s_ref: 0.0,
+            pt: [0.0; 3],
+            tan: tangent(3e-5),
+            dir: 1.0,
+            t_far: 0.1,
+            near: 0.01,
+        };
+        let points = |down: f64| {
+            let mut src = source();
+            for p in [&mut src.start, &mut src.end, &mut src.midpoint] {
+                p[2] -= down;
+            }
+            let n = std::cell::Cell::new(0);
+            let f = |_: [f64; 3]| {
+                n.set(n.get() + 1);
+                [Complex64::new(1.0, 0.0)]
+            };
+            let got = running(&frame, &src, K, &[0.05, 0.1], Some(A), f);
+            // The panels cover the section: the integral of cos(kx).
+            for (t, [(c, _)]) in [0.05, 0.1].into_iter().zip(got) {
+                assert!((c.re - (K * t).sin() / K).abs() < 1e-14, "{down}: {c}");
+            }
+            n.get()
+        };
+        let (beside, far) = (points(0.0), points(0.05));
+        println!("beside {beside}, far {far}");
+        assert!(far <= 64 && beside > 200);
+    }
+
+    /// FND-575: the far pass and the graded one at the change from one to the other, against
+    /// 400 even panels. The source leads away past the section's far end, 3 cm beside it: too
+    /// far for its end to be a breakpoint, and no ring ends in the section, so nothing but
+    /// the source's distance sets the panels. 5.4 cm off, the pass is the far one; 3 cm, not.
+    #[test]
+    fn a_pass_is_its_integral_on_both_sides_of_the_far_rule() {
+        const T: f64 = 0.2;
+        let frame = SectionFrame {
+            s_ref: 0.0,
+            pt: [0.0; 3],
+            tan: [0.0, 0.0, 1.0],
+            dir: 1.0,
+            t_far: T,
+            near: 0.1 * T,
+        };
+        for beyond in [0.045, 0.005] {
+            let (mut src, dir) = (source(), tangent(0.3));
+            let at = |l: f64| [l * dir[0], 0.03, T + beyond + l * dir[2]];
+            (src.start, src.midpoint, src.end) = (at(0.0), at(H / 2.0), at(H));
+            src.direction = dir;
+            let got = running_hat_cs(&frame, &src, K, A, &[T], ACTS);
+            let mut want = [(Complex64::new(0.0, 0.0), Complex64::new(0.0, 0.0)); 3];
+            let half = T / 800.0;
+            for panel in 0..400 {
+                for &(u, w) in &GL8 {
+                    let t = (2 * panel + 1) as f64 * half + u * half;
+                    let (sin, cos) = (K * t).sin_cos();
+                    let f = hat_f_n([0.0, 0.0, t], frame.tan, &src, K, A);
+                    for ((c, s), v) in want.iter_mut().zip(f) {
+                        *c += v * w * half * cos;
+                        *s += v * w * half * sin;
+                    }
+                }
+            }
+            let size = want.iter().map(|w| w.0.norm()).fold(0.0, f64::max);
+            let off = got[0].iter().zip(&want);
+            let off = off.map(|(g, w)| (g.0 - w.0).norm().max((g.1 - w.1).norm()));
+            let off = off.fold(0.0, f64::max) / size;
+            println!("source {beyond} m beyond the section: {off:.1e}");
+            assert!(off < 1e-10, "{beyond}: {off:e}");
+        }
+    }
+
+    /// FND-575: a far source whose line meets the section's axis inside it, at one radian.
+    /// There the integrand is not smooth, however far the source: the integral is cut at it and at
+    /// the ring's two ends, with panels shrinking toward all three.
+    #[test]
+    fn a_far_sources_line_through_the_section_is_a_break() {
+        const T: f64 = 0.06;
+        const WIRE: f64 = 0.006;
+        // So near the section's start that one end of the ring lies before it: with both
+        // inside, the foot is halfway between two cuts, where panels meet anyway.
+        const FOOT: f64 = 0.01;
+        let frame = SectionFrame {
+            s_ref: 0.0,
+            pt: [0.0; 3],
+            tan: [0.0, 0.0, 1.0],
+            dir: 1.0,
+            t_far: T,
+            near: 0.1 * T,
+        };
+        let dir = tangent(1.0);
+        for beside in [0.0, 0.5] {
+            let mut src = source();
+            let at = |l: f64| [l * dir[0], beside * WIRE, FOOT + l * dir[2]];
+            (src.start, src.midpoint, src.end) = (at(0.05), at(0.06), at(0.07));
+            (src.direction, src.length, src.radius) = (dir, 0.02, WIRE);
+            let got = running_hat_cs(&frame, &src, K, WIRE, &[T], ACTS);
+            let zone = WIRE * (4.0 - beside * beside).sqrt() / 1.0_f64.sin();
+            let mut cuts = vec![0.0, FOOT, T];
+            let mut u = 0.25 * zone;
+            while u > 1e-13 {
+                for p in [FOOT - zone, FOOT, FOOT + zone] {
+                    cuts.extend([p - u, p, p + u]);
+                }
+                u *= 0.6;
+            }
+            cuts.retain(|t| (0.0..=T).contains(t));
+            cuts.sort_by(f64::total_cmp);
+            let mut want = [Complex64::new(0.0, 0.0); 3];
+            for c in cuts.windows(2) {
+                let (mid, half) = ((c[0] + c[1]) / 2.0, (c[1] - c[0]) / 2.0);
+                for &(u, w) in &GL8 {
+                    let t = mid + u * half;
+                    let f = hat_f_n([0.0, 0.0, t], frame.tan, &src, K, WIRE);
+                    for (c, v) in want.iter_mut().zip(f) {
+                        *c += v * w * half * (K * t).cos();
+                    }
+                }
+            }
+            let size = want.iter().map(|w| w.norm()).fold(0.0, f64::max);
+            let off = got[0].iter().zip(&want).map(|(g, w)| (g.0 - w).norm());
+            let off = off.fold(0.0, f64::max) / size;
+            println!("line {beside} radii beside the axis: {off:.1e}");
+            assert!(off < 1e-9, "{beside}: {off:e}");
+        }
     }
 
     /// The defining formula, integrated finely and graded toward both ends.

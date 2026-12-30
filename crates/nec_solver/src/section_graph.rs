@@ -35,6 +35,7 @@ use crate::hallen_session::{
 };
 use crate::linear::SolveError;
 use crate::matrix::ZMatrix;
+use crate::HallenBasis;
 
 use crate::constants::ETA0;
 
@@ -202,8 +203,19 @@ pub fn build_section_graph(segs: &[Segment]) -> Option<SectionGraph> {
 /// Build the section graph of `segs`, or the reason it falls outside what the
 /// builder models: a straight run one segment long (its single row cannot fix
 /// two constants).
+///
+/// Its sections are cut as the pulse basis cuts them; the linear basis has more where a
+/// wire turns slightly ([`section_graph_in`]). Nodes, loops and refusals are the same.
 pub fn section_graph(segs: &[Segment]) -> Result<SectionGraph, GraphRefusal> {
-    walk(segs, None)
+    section_graph_in(segs, HallenBasis::Pulse)
+}
+
+/// [`section_graph`] with the sections `basis` is solved on ([`straight_runs`]).
+pub(crate) fn section_graph_in(
+    segs: &[Segment],
+    basis: HallenBasis,
+) -> Result<SectionGraph, GraphRefusal> {
+    walk(segs, basis, None)
 }
 
 /// Every straight run one segment long that [`section_graph`] would refuse, as segment
@@ -211,13 +223,14 @@ pub fn section_graph(segs: &[Segment]) -> Result<SectionGraph, GraphRefusal> {
 pub(crate) fn one_segment_runs(segs: &[Segment]) -> Vec<usize> {
     let mut found = Vec::new();
     // Its graph lacks those runs, and is dropped.
-    let _ = walk(segs, Some(&mut found));
+    let _ = walk(segs, HallenBasis::Pulse, Some(&mut found));
     found
 }
 
 /// [`section_graph`]; with `found`, a run one segment long is listed and not refused.
 fn walk(
     segs: &[Segment],
+    basis: HallenBasis,
     mut found: Option<&mut Vec<usize>>,
 ) -> Result<SectionGraph, GraphRefusal> {
     // One generated wire per entry (`Segment::wire`), straight by construction for a
@@ -379,7 +392,7 @@ fn walk(
         }
         // The chain's straight sections: more than one where its unseen turns add up.
         let tangent = |i: usize| segs[sec_segs[i]].direction.map(|x| x * sec_signs[i]);
-        let starts = straight_runs(sec_segs.len(), tangent);
+        let starts = straight_runs(sec_segs.len(), tangent, basis);
         let mut sn = node_of(start_pt, &mut nodes, &mut node_id);
         for w in starts.windows(2) {
             let own = &sec_segs[w[0]..w[1]];
@@ -1159,7 +1172,9 @@ mod corner_parallel_tests {
             // radius from its ends), on any section: a break the running form
             // dropped would show there too.
             for src in sources {
-                if crate::corner::parallel(tan, &src.seg) || in_section(&src.seg) {
+                if crate::corner::parallel(tan, &src.seg, crate::corner::ONE_DIRECTION)
+                    || in_section(&src.seg)
+                {
                     continue;
                 }
                 for b in crate::corner::source_breaks(s0, p0, tan, &src.seg, 0.1 * sec.length)
@@ -1180,7 +1195,9 @@ mod corner_parallel_tests {
                 let frame = section_frame(sec, refs[j]);
                 let targets: Vec<f64> = sec.s_mid.iter().map(|&sm| frame.dir * (sm - s0)).collect();
                 for src in sources {
-                    if crate::corner::parallel(tan, &src.seg) || in_section(&src.seg) {
+                    if crate::corner::parallel(tan, &src.seg, crate::corner::ONE_DIRECTION)
+                        || in_section(&src.seg)
+                    {
                         continue;
                     }
                     let cs = crate::corner::running_cs(&frame, &src.seg, k, r0, &targets);
@@ -1200,7 +1217,9 @@ mod corner_parallel_tests {
                 ]
             };
             for src in sources {
-                if crate::corner::parallel(tan, &src.seg) || in_section(&src.seg) {
+                if crate::corner::parallel(tan, &src.seg, crate::corner::ONE_DIRECTION)
+                    || in_section(&src.seg)
+                {
                     continue;
                 }
                 let breaks: Vec<f64> =
@@ -1346,7 +1365,7 @@ mod corner_parallel_tests {
                     starts.push(t.len());
                     at = next[j];
                 }
-                curve::check_cuts(&t, &starts, &mut seen);
+                curve::check_cuts(&t, &starts, HallenBasis::Pulse, &mut seen);
             }
             for sec in &graph.sections {
                 let ends = [sec.start_node, sec.end_node].map(|n| graph.nodes[n].point);
@@ -1359,7 +1378,13 @@ mod corner_parallel_tests {
                 own_off_frame += sec
                     .segs
                     .iter()
-                    .filter(|&&m| !crate::corner::parallel(sec.tangent, &segs[m]))
+                    .filter(|&&m| {
+                        !crate::corner::parallel(
+                            sec.tangent,
+                            &segs[m],
+                            crate::corner::ONE_DIRECTION,
+                        )
+                    })
                     .count();
             }
             let (n, refs) = (segs.len(), refs(&graph));
