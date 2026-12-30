@@ -19,8 +19,7 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ### Added
 
-- **A Python package for Python 3.15**, beside the one for 3.14. Each is loaded in its own Python and
-  solves the reference dipole before it is released.
+- **A Python package for Python 3.15**, beside the one for 3.14.
 
 ### Changed
 

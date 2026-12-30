@@ -82,7 +82,9 @@ container, with the toolchain from `rust-toolchain.toml`, and copies the SBOM. I
 then:
 
 - loads each wheel in its own Python in the container and solves the corpus reference
-  dipole against its pin (`scripts/smoke-wheel.py`);
+  dipole against its pin (`scripts/smoke-wheel.py`). The image's Python 3.15 is a release
+  candidate, so run the script once more with a final one before publishing:
+  `python3.15 -I scripts/smoke-wheel.py <asset dir> corpus`;
 - smoke-solves the same dipole with the built CLI;
 - checks that the SBOM names the version;
 - checks that the CLI's `--version` names the tag's commit, which the script

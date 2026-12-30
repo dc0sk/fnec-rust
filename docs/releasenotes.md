@@ -10,10 +10,12 @@ last_updated: 2026-12-30
 ## 0.29.0 — Around the bend
 
 The second solver, `--solver mpie`, is now right on coarse meshes. The default solver sees very
-slight bends, and solves most wires made of many short cards several times faster. There is a
-Python package for Python 3.15.
+slight bends. It solves long fine curves, and long straight wires of hundreds of cards with rounded
+coordinates, several times faster; small antennas with rounded coordinates and joints take longer.
+There is a Python package for Python 3.15.
 
-**Every result of `--solver mpie` changes: run those decks again.** Finely cut dipoles move by
+**Every result of `--solver mpie` changes, gains too, also in the GUI and in Python: run those decks
+again.** Finely cut dipoles move by
 under 1 %, coarse meshes and antennas near an antiresonance by far more. Error in admittance
 against the converged value:
 
@@ -51,7 +53,8 @@ a long fine curve these turns add up. A one-wave square loop with slightly bowed
 
 - **Give such cards two segments each.** With one segment a card little is gained: a loop of 200
   one-segment cards a side, compared with the MPIE, is 0.18 % off, for 0.20 % before. With two
-  segments a card it is 0.03 %, for 0.21 %.
+  segments a card it is 0.03 %, for 0.21 %, and that is what the two solvers differ by on straight
+  sides too.
 
 **Speed.** Whole runs on a Ryzen 9 9950X3D, 0.28.0 → 0.29.0:
 
@@ -65,7 +68,7 @@ a long fine curve these turns add up. A one-wave square loop with slightly bowed
 | the same with `--solver mpie` | 253 → 332 ms | |
 
 The T and the small loop are slower because their rounded joints now count as bends. More decimals
-in the coordinates help such decks: with 7 the dipole above takes 0.3 s.
+in the coordinates help such decks: with 7 the dipole above takes 0.3 s (0.2 s in 0.28.0).
 
 **Known limits:**
 
