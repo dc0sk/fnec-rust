@@ -565,7 +565,8 @@ fn running<const N: usize>(
         t_far,
         near,
     } = *frame;
-    let breaks: Vec<f64> = source_breaks(s_ref, pt, tan, src, near)
+    let ring_ends = ring.map_or([None; 2], |a| ring_ends(frame, src, a));
+    let mut breaks: Vec<f64> = source_breaks(s_ref, pt, tan, src, near)
         .into_iter()
         .flatten()
         // The pulse basis has no use for it: it sums a piece as eight points, each with a
@@ -577,11 +578,7 @@ fn running<const N: usize>(
                 .flatten(),
         )
         .map(|b| dir * (b - s_ref))
-        .chain(
-            ring.into_iter()
-                .flat_map(|a| ring_ends(frame, src, a))
-                .flatten(),
-        )
+        .chain(ring_ends.into_iter().flatten())
         .collect();
     let t_end = targets.iter().copied().fold(0.0, f64::max);
     // The linear basis: how far the source is from the whole range, at the least. A far one
@@ -593,6 +590,14 @@ fn running<const N: usize>(
         dot(d, d).sqrt() - 0.5 * (t_end + src.length)
     });
     let far = far.filter(|&gap| gap > 2.0 * near);
+    // Halfway between the ring's ends the source's line is nearest, and where it meets the
+    // axis the integrand is not smooth: too little to see where the ends are many ranges apart, as
+    // at every joint of a wire with rounded coordinates.
+    if let [Some(from), Some(to)] = ring_ends {
+        if to - from < 20.0 * t_end {
+            breaks.push(0.5 * (from + to));
+        }
+    }
     let mut peaks = if far.is_some() {
         vec![]
     } else {
@@ -846,6 +851,61 @@ mod tests {
             let off = off.fold(0.0, f64::max) / size;
             println!("source {beyond} m beyond the section: {off:.1e}");
             assert!(off < 1e-10, "{beyond}: {off:e}");
+        }
+    }
+
+    /// FND-575: a far source whose line meets the section's axis inside it, at one radian.
+    /// There the integrand is not smooth, however far the source: the integral is cut at it and at
+    /// the ring's two ends, with panels shrinking toward all three.
+    #[test]
+    fn a_far_sources_line_through_the_section_is_a_break() {
+        const T: f64 = 0.06;
+        const WIRE: f64 = 0.006;
+        // So near the section's start that one end of the ring lies before it: with both
+        // inside, the foot is halfway between two cuts, where panels meet anyway.
+        const FOOT: f64 = 0.01;
+        let frame = SectionFrame {
+            s_ref: 0.0,
+            pt: [0.0; 3],
+            tan: [0.0, 0.0, 1.0],
+            dir: 1.0,
+            t_far: T,
+            near: 0.1 * T,
+        };
+        let dir = tangent(1.0);
+        for beside in [0.0, 0.5] {
+            let mut src = source();
+            let at = |l: f64| [l * dir[0], beside * WIRE, FOOT + l * dir[2]];
+            (src.start, src.midpoint, src.end) = (at(0.05), at(0.06), at(0.07));
+            (src.direction, src.length, src.radius) = (dir, 0.02, WIRE);
+            let got = running_hat_cs(&frame, &src, K, WIRE, &[T], ACTS);
+            let zone = WIRE * (4.0 - beside * beside).sqrt() / 1.0_f64.sin();
+            let mut cuts = vec![0.0, FOOT, T];
+            let mut u = 0.25 * zone;
+            while u > 1e-13 {
+                for p in [FOOT - zone, FOOT, FOOT + zone] {
+                    cuts.extend([p - u, p, p + u]);
+                }
+                u *= 0.6;
+            }
+            cuts.retain(|t| (0.0..=T).contains(t));
+            cuts.sort_by(f64::total_cmp);
+            let mut want = [Complex64::new(0.0, 0.0); 3];
+            for c in cuts.windows(2) {
+                let (mid, half) = ((c[0] + c[1]) / 2.0, (c[1] - c[0]) / 2.0);
+                for &(u, w) in &GL8 {
+                    let t = mid + u * half;
+                    let f = hat_f_n([0.0, 0.0, t], frame.tan, &src, K, WIRE);
+                    for (c, v) in want.iter_mut().zip(f) {
+                        *c += v * w * half * (K * t).cos();
+                    }
+                }
+            }
+            let size = want.iter().map(|w| w.norm()).fold(0.0, f64::max);
+            let off = got[0].iter().zip(&want).map(|(g, w)| (g.0 - w).norm());
+            let off = off.fold(0.0, f64::max) / size;
+            println!("line {beside} radii beside the axis: {off:.1e}");
+            assert!(off < 1e-9, "{beside}: {off:e}");
         }
     }
 
