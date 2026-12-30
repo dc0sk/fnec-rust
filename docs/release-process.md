@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/release-process.md
 status: living
-last_updated: 2026-11-01
+last_updated: 2026-12-30
 ---
 
 # Cutting a release
@@ -77,11 +77,13 @@ git checkout main && git pull --ff-only       # HEAD on the new tag, clean tree
 scripts/build-release-assets.sh
 ```
 
-This builds the CLI, the GUI and the Python wheel in one digest-pinned manylinux2014
+This builds the CLI, the GUI and a wheel for each of Python 3.14 and 3.15 in one digest-pinned manylinux2014
 container, with the toolchain from `rust-toolchain.toml`, and copies the SBOM. It
 then:
 
-- smoke-solves the corpus reference dipole with the built CLI against its pin;
+- loads each wheel in its own Python in the container and solves the corpus reference
+  dipole against its pin (`scripts/smoke-wheel.py`);
+- smoke-solves the same dipole with the built CLI;
 - checks that the SBOM names the version;
 - checks that the CLI's `--version` names the tag's commit, which the script
   computes on the host (`scripts/build-commit.sh`) and passes into the container,
@@ -129,7 +131,7 @@ PY
 gh release create v$V --verify-tag --title "v$V — <release title>" --notes-file $A.notes.md $A/*
 ```
 
-Then check the release page: it should be marked Latest, with four assets.
+Then check the release page: it should be marked Latest, with five assets: CLI, GUI, two wheels, SBOM.
 
 ## 5. Clean up
 

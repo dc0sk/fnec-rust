@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Simon Keimer (DC0SK)
 #
-# Build the four release assets — CLI, GUI, Python wheel, SBOM — in one pinned
+# Build the release assets — CLI, GUI, a wheel for each Python, SBOM — in one pinned
 # manylinux container, then refuse them if their minimum glibc rose (FND-168).
 #
 # Why a container. A native artifact inherits the build host's libc. Built on this
@@ -31,7 +31,8 @@ set -euo pipefail
 # floor nobody chose. It carries rustup; the toolchain itself comes from
 # rust-toolchain.toml, so the container builds with the same pinned rustc as CI.
 IMAGE="ghcr.io/pyo3/maturin@sha256:0d1711efd2d3aab276f738bdcda48d378bceef2eeb7f8a8caf59451defddee72"
-PYTHON="python3.14"
+# One wheel each: a wheel is tagged for one Python and pip refuses it in another.
+PYTHONS="python3.14 python3.15"
 
 dry_run=0
 out=""
@@ -121,7 +122,9 @@ run() {
 
 echo "== building v$version in $IMAGE"
 run 'cd /io && rustc -V && cargo build --locked --release -p nec-cli -p nec-gui'
-run "cd /io/bindings/fnec_py && maturin build --locked --release -i $PYTHON --out /wheel"
+run "cd /io/bindings/fnec_py && maturin build --locked --release -i $PYTHONS --out /wheel"
+# Each wheel must load in its own Python and reproduce the reference dipole.
+run "set -e; for py in $PYTHONS; do \$py -I /io/scripts/smoke-wheel.py /wheel /io/corpus; done"
 
 rm -f "$out"/*
 cp "$build/target/release/fnec" "$out/fnec-v$version-x86_64-linux"
