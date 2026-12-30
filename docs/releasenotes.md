@@ -2,10 +2,81 @@
 project: fnec-rust
 doc: docs/releasenotes.md
 status: living
-last_updated: 2026-12-29
+last_updated: 2026-12-30
 ---
 
 # Release Notes
+
+## 0.29.0 — Around the bend
+
+The second solver, `--solver mpie`, is now right on coarse meshes. The default solver sees very
+slight bends. It solves long fine curves, and long straight wires of hundreds of cards with rounded
+coordinates, several times faster; small antennas with rounded coordinates and joints take longer.
+There is a Python package for Python 3.15.
+
+**Every result of `--solver mpie` changes, gains too, also in the GUI and in Python: run those decks
+again.** Finely cut dipoles move by
+under 1 %, coarse meshes and antennas near an antiresonance by far more. Error in admittance
+against the converged value:
+
+| Antenna, segments | 0.28.0 | 0.29.0 |
+|---|---|---|
+| half-wave dipole, 5 | 24 % | 1.1 % |
+| full-wave wire, 7 | 208 % | 3.6 % |
+| two-element Yagi, 5 an element | 49 % | 2.0 % |
+| ground plane, 4 radials 5 cm over soil, 5 a wire | 8.4 % | 1.1 % |
+
+On the 300 decks in the repository that both versions solve with the MPIE, the impedance is now
+nearer the default solver's on every one: 0.5 % from it in the middle and 7 % at most, for 3 % and
+132 %.
+
+**Without options, results stay as they are** unless an antenna has very slight bends. Of the 393
+decks in the repository the same 359 solve as in 0.28.0, and none changes its impedance. Neither
+does any with `--hallen-basis pulse` or `--solver sinusoidal`. A straight wire of many cards with
+rounded coordinates may move in the fifth digit.
+
+**What to do when upgrading:**
+
+- **`--solver mpie` refuses two kinds of deck it used to solve,** and names the segment: one with a
+  segment longer than about 0.45 wavelengths, and one with a load at a point (`LD` 0, 1, 4) on a
+  segment shorter than two wire radii. Use more segments for the first and longer ones for the
+  second. Two of the repository's decks are refused now, both for a segment of 0.53 wavelengths.
+- **In the MPIE a load per metre (`LD` 2, 3, 5) on the fed segment** no longer adds exactly its own
+  impedance to the feedpoint.
+- **Update workers and controller of a `--hosts` run together.** A 0.28.0 worker is not recognised as
+  older. It still leaves slight bends out, so its points would differ from the others'.
+- **Python:** take the package for your version, `cp314` or `cp315`.
+
+**Slight bends** (FND-514). A turn of less than 0.0026° between two cards used to be left out, and on
+a long fine curve these turns add up. A one-wave square loop with slightly bowed sides was up to
+0.27 % off in impedance at 200 cards a side. Turns down to 0.00026° now count.
+
+- **Give such cards two segments each.** With one segment a card little is gained: a loop of 200
+  one-segment cards a side, compared with the MPIE, is 0.18 % off, for 0.20 % before. With two
+  segments a card it is 0.03 %, for 0.21 %, and that is what the two solvers differ by on straight
+  sides too.
+
+**Speed.** Whole runs on a Ryzen 9 9950X3D, 0.28.0 → 0.29.0:
+
+| Run | 8 threads | 1 thread |
+|---|---|---|
+| bowed loop, 200 cards of two segments | 6.2 → 0.5 s | 20 → 3.3 s |
+| straight dipole, 400 cards, 6 decimals | 6.2 → 2.2 s | 32 → 12 s |
+| T, 6 cm cards, 6 decimals | 0.20 → 0.62 s | 1.2 → 4.3 s |
+| loop, 6 cm one-segment cards, 6 decimals | 0.22 → 1.06 s | 0.9 → 7.8 s |
+| dipole, 501 segments, one card | 49 → 50 ms | |
+| the same with `--solver mpie` | 253 → 332 ms | |
+
+The T and the small loop are slower because their rounded joints now count as bends. More decimals
+in the coordinates help such decks: with 7 the dipole above takes 0.3 s (0.2 s in 0.28.0).
+
+**Known limits:**
+
+- Thick wire drifts a little as the mesh is refined, in both solvers: `--solver mpie` by about 2 % in
+  impedance on a half-wave dipole 214 radii long.
+- The limits over real ground listed under 0.28.0 below still hold for the default solver.
+
+The Python bindings move to fnec_py 0.20.0, because `solver="mpie"` gives other results.
 
 ## 0.28.0 — Down to earth
 

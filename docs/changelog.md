@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-12-29
+last_updated: 2026-12-30
 ---
 
 # Changelog
@@ -15,14 +15,20 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ## [Unreleased]
 
+## [0.29.0] — 2026-12-30 — Around the bend
+
+### Added
+
+- **A Python package for Python 3.15**, beside the one for 3.14.
+
 ### Changed
 
 - **`--solver mpie` is right on coarse meshes** (FND-527). **Every MPIE result changes**, in the
-  command line and the GUI: by under 1 % on a finely cut dipole, by far more on a coarse mesh or
+  command line, the GUI and `fnec_py`: by under 1 % on a finely cut dipole, by far more on a coarse mesh or
   near an antiresonance. A half-wave dipole in 5 segments was 24 % off in admittance and is 1.1 %
   off; a full-wave wire in 7 was 208 % off and is 3.6 %. The current is now a sine on each piece
   of wire, a source and a lumped load act at the middle of their segment, and gains are taken
-  from that current. The default solver's results do not change.
+  from that current. This does not touch the default solver. An MPIE run takes 1.3 to 1.45 times as long.
 - The MPIE refuses a segment longer than about 0.45 λ and names it. It solved such a deck
   before, wrongly.
 - The MPIE refuses a load at a point (`LD` 0, 1, 4, a Laplace load) on a segment under two wire
@@ -41,7 +47,9 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 - The default solver sees slight bends (FND-514). A wire of many short cards that turns by less
   than 0.0026° at each joint was solved with those turns left out: on a one-wave square loop with
   slightly bowed sides by 0.03 % of the impedance at 25 cards a side and 0.27 % at 200, the
-  resistance 0.4 % low. Turns down to 0.00026° now count. A straight wire of many cards with
+  resistance 0.4 % low. Turns down to 0.00026° now count, **where the cards have two segments or
+  more**. With one segment a card little is gained: a loop of 200 such cards a side stays 0.18 %
+  off, and is 0.03 % off with two. A straight wire of many cards with
   rounded coordinates may move in the fifth digit. `--hallen-basis pulse` is unchanged.
 - Wires of many short cards that turn or have rounded coordinates solve faster in the default
   solver where they took seconds (FND-575): that loop at 50 cards a side in 0.5 s for 6.1 s, a
@@ -6812,7 +6820,8 @@ Hallén path is unchanged, so the validated corpus is untouched.
      v0.8.0 and v0.9.0 were released without tags, so there is no ref to compare
      against and inventing one would be worse than the gap (FND-043). -->
 
-[Unreleased]: https://github.com/dc0sk/fnec-rust/compare/v0.28.0...HEAD
+[Unreleased]: https://github.com/dc0sk/fnec-rust/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/dc0sk/fnec-rust/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/dc0sk/fnec-rust/compare/v0.27.1...v0.28.0
 [0.27.1]: https://github.com/dc0sk/fnec-rust/compare/v0.27.0...v0.27.1
 [0.27.0]: https://github.com/dc0sk/fnec-rust/compare/v0.26.0...v0.27.0
