@@ -616,8 +616,8 @@ fn a_hundredth_of_a_degree_of_tilt_moves_the_corrected_impedance_by_nothing() {
 /// against 176.37 + j71.09, 15.5 %); then 177.40 + j74.65, 1.9 % from the MPIE.
 /// Tier: cross-solver agreement between two fnec formulations that share the
 /// remainder table — not a validation. nec2c is not a reference on this 1.5 λ wire
-/// at this height: its `GN 2` is not, once two segments are about a wavelength apart
-/// below 0.25 λ (FND-367; the rule is in `docs/corpus-validation-strategy.md`). Pinned too, so a drift of the value itself is seen.
+/// at this height: its `GN 2` is not, once a segment is about a wavelength from the
+/// image of another (FND-585; the rule is in `docs/corpus-validation-strategy.md`). Pinned too, so a drift of the value itself is seen.
 #[test]
 fn the_tilted_wire_agrees_with_the_mpie_it_shares_its_table_with() {
     let deck = tilted(15.0, 0.6, 3.0, 189, 95);

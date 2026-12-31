@@ -10,9 +10,10 @@ MPIE to 0.001 Ω up to S = 0.83 λ (largest separation, end to end, 0.969 λ), d
 by 0.005 Ω at 0.84 λ and 0.13 Ω at 0.86 λ (0.995 λ), and breaks once the largest
 separation passes one wavelength: +68.7 − j75.3 Ω at 0.90 λ, the MPIE's 0.04 Ω.
 
-The rule recorded in docs/corpus-validation-strategy.md: nec2c's `GN 2` is not a
-reference for a deck in which two points of the structure are more than 0.97 λ
-apart while it is lower than 0.25 λ. The cause inside nec2c is not attributed.
+What counts is the distance from a point to the IMAGE of another, at any height
+(FND-585); this low, that is nearly the distance between the two. The rule, with its
+limit for each ground measured, is in docs/corpus-validation-strategy.md. The cause
+inside nec2c is not attributed.
 
 Usage: python3 scripts/nec2c-gn2-separation-limit.py [path/to/fnec]   (default: fnec on PATH)
 Needs nec2c on PATH. Prints one row per spacing; nothing is asserted.

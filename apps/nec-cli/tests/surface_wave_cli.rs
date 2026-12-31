@@ -336,3 +336,41 @@ fn low_corners_and_ends_read_as_nec2c_does() {
         );
     }
 }
+
+/// FND-579, FND-585: what real ground adds to Z, `Z(GN 2) − Z(free space)`, against plane
+/// waves reflected by Fresnel's coefficients, which share no code with fnec or nec2c. On four of
+/// the five nec2c is no reference: it is 0.33 to 0.77 Ω off, the level wire at 2 m excepted.
+///
+/// The values: `studies/sommerfeld-ground/plane_wave_reference.py --refine 9`, 2026-12-31, under
+/// the currents of fnec 0.29.0 on nine times these meshes. A change of basis can move them by
+/// hundredths. Each `rcm` error is at least 0.2 Ω, so the simpler ground fails every row.
+#[test]
+fn what_the_ground_adds_is_what_plane_waves_say() {
+    let wet = "GN 2 0 0 0 30 0.03\n";
+    let level = |h: u32| format!("GW 1 51 -5.282 0 {h} 5.282 0 {h} .001\n");
+    let upright = "GW 1 51 0 0 5 0 0 15.564 .001\n".to_string();
+    let square = "GW 1 21 0 0 10 5.28 0 10 .001\nGW 2 21 5.28 0 10 5.28 0 15.28 .001\n\
+                  GW 3 21 5.28 0 15.28 0 0 15.28 .001\nGW 4 21 0 0 15.28 0 0 10 .001\n";
+    for (name, wires, feed, ground, adds) in [
+        ("level, 12 m", level(12), 26, SOIL, (-9.794, -3.058)),
+        ("upright, 5 m", upright, 26, SOIL, (-3.184, -0.148)),
+        ("loop, 10 m", square.to_string(), 11, SOIL, (-9.160, -0.788)),
+        ("level, 2 m", level(2), 26, SOIL, (-19.643, 12.758)),
+        ("level, 5 m, wet", level(5), 26, wet, (12.674, 24.361)),
+    ] {
+        let z = |flags: &[&str], ground: &str| {
+            let deck =
+                format!("CE\n{wires}GE 0\n{ground}EX 0 1 {feed} 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n");
+            let row = rows(&fnec(flags, &deck).0, "FEEDPOINTS", 1).remove(0);
+            (row[6], row[7])
+        };
+        let free = z(&[], "");
+        let off = |(r, x): (f64, f64)| (r - free.0 - adds.0).hypot(x - free.1 - adds.1);
+        let (default, simple) = (off(z(&[], ground)), off(z(&RCM, ground)));
+        assert!(default < 0.1, "{name}: {default:.3} ohm off");
+        assert!(
+            simple > 0.15,
+            "{name}: rcm is {simple:.3} ohm off, no control"
+        );
+    }
+}

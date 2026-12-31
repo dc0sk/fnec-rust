@@ -1044,8 +1044,12 @@ Limits:
   warning: nec2c is no reliable reference there (FND-555). Thick wires 2.4 and 6 radii up were
   10 and 6 % from it on ordinary meshes; a level wire on 1001 segments is 1 % off at 2.4 radii, 5 % at
   1.6 and 16 % at 1.05, where `--solver mpie` stays within 3 %.
-- **A wire in one line longer than about a wavelength** and below 0.25 λ has no nec2c
+- **A wire in one line longer than about a wavelength** and low has no nec2c
   reference either (FND-367). Two 1.5 λ wires were 3 and 5 % from `--solver mpie`.
+- **Comparing with nec2c yourself:** its `GN 2` is a few tenths of an ohm off, and far more
+  on a long low wire, once part of the antenna is about a wavelength from the mirror image of
+  another part (from 0.6 λ over wet ground). At 14.2 MHz that is a level dipole
+  from about 10 m up. An independent calculation agrees with fnec there (FND-585).
 - **Near fields** (`NE`, `NH`) have the ground's reflection, surface wave included,
   under `rcm` too (FND-562), but there from the wrong currents: the field of a level wire 0.5 m up at
   29.9 MHz is 50 % too large.
@@ -1073,7 +1077,7 @@ JSON record's `gsolver`) reads `sommerfeld-applied-below-band`, `fnec match` add
 `NOTE` that the matched resistance reads low (FND-497), and the low-height warning
 names only the MPIE, which is within 1 % of nec2c there on the λ/2 dipole. On a
 1.5 λ wire the only comparison is fnec's own MPIE (nec2c's `GN 2` is not a reference
-once two segments are about a wavelength apart below 0.25 λ, FND-367), as it was before
+once a segment is about a wavelength from the image of another, FND-585), as it was before
 FND-527, which moved it by up to 3 % there: against it the correction reads R 15–59 % low below 0.01 λ, and above it the complex difference
 |Z − Z_MPIE| is 15 % / 9 % / 5 % / 2.5 % of the MPIE's |Z| at 0.012 / 0.02 / 0.03 / 0.05 λ,
 and other wires are further off: at 0.012 λ a 2.5 λ wire fed at a current maximum is 36 %
