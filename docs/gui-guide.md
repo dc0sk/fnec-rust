@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/gui-guide.md
 status: living
-last_updated: 2026-12-24
+last_updated: 2026-12-31
 ---
 
 # fnec-gui user guide
@@ -31,8 +31,16 @@ At the top of the control pane:
 
 - **Deck file** — path to a `.nec` deck. Type it, or click **Browse…** for a
   native file picker.
+- **New antenna** — start without a file: the Edit tab opens with a half-wave
+  dipole for 14.2 MHz, 10 m above z = 0, in free space. Both path boxes are
+  emptied and everything solved for the previous antenna is cleared; your solver
+  and sweep range stay.
 - **Vars file** — optional `.toml`/`.json` variable map for decks that use
   `$VAR` tokens. **Browse…** picks one.
+
+Solve, Sweep, Pattern, Currents and the 3-D buttons read the deck **file**. When
+that is not what the editor shows (no file yet, another file, or unsaved changes)
+a note under the path rows says which file they read.
 
 The GUI keeps paths as text, so a path picked in a dialog that is not valid
 Unicode (a file or folder name with a byte that is not UTF-8) is refused: under
@@ -51,7 +59,9 @@ or folder whose name the message shows with an escaped byte.
 Controls above the view:
 
 - **Load geometry** — parse the deck and draw its wires (no solve). The camera
-  frames the antenna automatically.
+  frames the antenna automatically. The number of wire segments shown is that of
+  the solved mesh: a free wire end's segment is divided in three, so a
+  51-segment dipole shows 55.
 - **Solve currents** + **Color by |I|** — solve and paint each wire by current
   magnitude (hot = feedpoint peak, cold = tips); a legend shows the mA range.
 - **Solve pattern** + **Show pattern** — compute the full-sphere far field and
@@ -166,7 +176,9 @@ the 3-D coloured view, use **Solve currents** in the viewport.
 
 ## Edit tab — the visual deck editor
 
-Click **Load deck into editor** to turn the deck into editable tables. Every
+Click **Load deck into editor** to turn the deck into editable tables, or
+**New antenna** to start from a dipole. If the editor holds unsaved changes, both
+ask before discarding them; closing the window does not ask. Every
 valid edit **previews live** in the 3-D viewport.
 
 **Wires (GW).** One row per wire — Tag, Segments, x1/y1/z1, x2/y2/z2, radius.
@@ -196,7 +208,10 @@ S/m: the parse says so in the deck's warnings, and the ground's fields show 13 a
   box, so loading deck A, retyping the box to B and clicking Save truncated B
   with A's text (FND-103).
 - **Save as…** opens a native save dialog and rebinds the document to the file it
-  writes, so a later **Save deck** goes there too.
+  writes, so a later **Save deck** goes there too. A new antenna's first save also
+  fills an empty **Deck file** box, so Solve and Sweep are ready. Changing the
+  antenna while the dialog is open leaves the document without that file: save
+  again.
 - **Apply + Solve** solves the edited in-memory deck and shows the impedance,
   without saving first.
 

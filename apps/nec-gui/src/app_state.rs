@@ -193,6 +193,30 @@ pub struct AppState {
     pub editor: EditorState,
 }
 
+/// The antenna **New antenna** starts from: the corpus's half-wave dipole for
+/// 14.2 MHz (`dipole-freesp-51seg`), raised to a centre height of 10 m. In free
+/// space the height changes nothing; it keeps the wire above z = 0, so that
+/// **+ Ground** gives a deck that solves.
+pub const STARTER_DECK: &str = "\
+CM New antenna: half-wave dipole for 14.2 MHz
+CE
+GW 1 51 0 0 4.718 0 0 15.282 0.001
+GE 0
+EX 0 1 26 0 1 0
+FR 0 1 0 0 14.2 0
+EN
+";
+
+/// What replaces the editor's document once the user agrees to lose its unsaved
+/// changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiscardFor {
+    /// **New antenna**: the starter antenna.
+    New,
+    /// **Load deck into editor**: the deck file.
+    Load,
+}
+
 /// State of the visual wire editor (GUI-CHK-007). Holds the editable document
 /// plus the last preview error and save status. The 3-D preview itself lives in
 /// [`ViewportState`]: every valid edit rebuilds `viewport.scene` from the doc.
@@ -217,10 +241,9 @@ pub struct EditorState {
     /// path the chrome is pointing at, and conflating them cost an unrelated
     /// file.
     ///
-    /// `None` means the document has no file yet. Unreachable in the shipped UI
-    /// today — Save exists only once `loaded` is true, and only an accepted load
-    /// sets that — but `Save` refuses rather than guessing, so a future "New
-    /// deck" button cannot inherit the truncation.
+    /// `None` means the document has no file yet, as after **New antenna**:
+    /// `Save` then refuses rather than guessing, so it cannot truncate the file
+    /// the chrome happens to name.
     pub file_path: Option<String>,
     /// The document was loaded through a `--vars` file, so `file_path` holds a
     /// TEMPLATE and the document one instantiation of it (`14.2` where the file
@@ -228,6 +251,14 @@ pub struct EditorState {
     /// silently, so it is refused; Save as… writes an instantiated copy
     /// elsewhere, and the document then belongs to that copy (FND-153).
     pub from_template: bool,
+    /// The document as last loaded, saved or started, rendered. An undo brings
+    /// back a snapshot with the flag it had then, so after an undo or a redo the
+    /// document is compared with this instead.
+    pub saved_text: Option<String>,
+    /// The question on screen, if any: may the unsaved changes be discarded, and
+    /// what for? Only [`Message::DiscardConfirmed`] acts on it. An edit, an
+    /// accepted load and a save withdraw it.
+    pub pending_discard: Option<DiscardFor>,
 }
 
 /// State of the GPU 3-D viewport. The camera and mesh are pure data (rendered by
@@ -485,6 +516,12 @@ pub enum Message {
     EditWireAdd,
     /// User clicked the delete button on a wire row.
     EditWireDelete(usize),
+    /// User clicked "New antenna": start from [`STARTER_DECK`].
+    NewDeck,
+    /// User agreed to discard the editor's unsaved changes.
+    DiscardConfirmed,
+    /// User keeps the document in the editor.
+    DiscardCancelled,
     /// User clicked "Save deck" (the binary performs the file write).
     SaveDeck,
     /// Background deck write completed (`Ok(path)` or an error message).
@@ -528,6 +565,10 @@ pub fn persists_to_session(message: &Message) -> bool {
         message,
         Message::DeckPathChanged(_)
             | Message::VarsPathChanged(_)
+            // A new antenna clears both paths, and its first save sets the deck path.
+            | Message::NewDeck
+            | Message::DiscardConfirmed
+            | Message::DeckSaved(..)
             | Message::SweepStartChanged(_)
             | Message::SweepEndChanged(_)
             | Message::SweepStepChanged(_)
@@ -763,6 +804,10 @@ impl AppState {
                 self.editor_load_run = None;
                 // Stale caveats describing the previous deck would be worse than none.
                 self.deck_warnings.clear();
+                // The question named the file that would be loaded.
+                if self.editor.pending_discard == Some(DiscardFor::Load) {
+                    self.editor.pending_discard = None;
+                }
                 if matches!(self.phase, SolvePhase::Failed(_)) {
                     self.phase = SolvePhase::Idle;
                 }
@@ -973,10 +1018,27 @@ impl AppState {
             // Pane layout lives in the iced binary (see main.rs); no core state.
             Message::PaneResized(_) => {}
             Message::EditDeckLoad => {
-                self.editor.save_status = "Loading deck into editor…".into();
-                let id = self.mint_run();
-                self.editor_load_run = Some(id);
+                if self.editor.doc.dirty {
+                    self.ask_to_discard(DiscardFor::Load);
+                } else {
+                    self.arm_editor_load();
+                }
             }
+            Message::NewDeck => {
+                if self.editor.doc.dirty {
+                    self.ask_to_discard(DiscardFor::New);
+                } else {
+                    self.start_new_deck();
+                }
+            }
+            // Acts on the question alone: without one there is nothing the user
+            // can have agreed to.
+            Message::DiscardConfirmed => match self.editor.pending_discard.take() {
+                Some(DiscardFor::New) => self.start_new_deck(),
+                Some(DiscardFor::Load) => self.arm_editor_load(),
+                None => {}
+            },
+            Message::DiscardCancelled => self.editor.pending_discard = None,
             Message::EditDeckLoaded(_, Ok(doc)) => {
                 self.editor_load_run = None;
                 // A save still in flight is retired here too — but NOT by this
@@ -1000,6 +1062,7 @@ impl AppState {
                 // change retires a load in flight, so this is the value it used.
                 self.editor.from_template = !self.vars_path.is_empty();
                 self.editor.doc = doc.clone();
+                self.editor.saved_text = doc.to_deck_string().ok();
                 self.editor.history.reset();
                 self.editor.loaded = true;
                 self.editor.error = None;
@@ -1034,11 +1097,13 @@ impl AppState {
             }
             Message::EditUndo => {
                 if self.editor.history.undo(&mut self.editor.doc) {
+                    self.recompute_dirty();
                     self.refresh_editor_preview();
                 }
             }
             Message::EditRedo => {
                 if self.editor.history.redo(&mut self.editor.doc) {
+                    self.recompute_dirty();
                     self.refresh_editor_preview();
                 }
             }
@@ -1124,11 +1189,24 @@ impl AppState {
                 // FND-103 for free: Save-as to C used to leave the document bound
                 // to whatever it was before, so the NEXT plain Save went back to
                 // the old file rather than to C.
+                //
+                // The first save of a new antenna also fills an empty deck-path
+                // box, so that Solve and Sweep read the file without its path
+                // being typed. A path the user typed stays: `file_notice` says
+                // that the two differ.
+                if self.editor.file_path.is_none() && self.deck_path.trim().is_empty() {
+                    self.deck_path = path.clone();
+                    self.path_notice = None;
+                }
+                self.editor.pending_discard = None;
                 self.editor.file_path = Some(path.clone());
                 // Whatever was written is an instantiated deck, so the document
                 // now belongs to a plain file that Save may overwrite.
                 self.editor.from_template = false;
                 self.editor.doc.mark_saved();
+                // An edit since would have retired this completion, so the
+                // document is what was written.
+                self.editor.saved_text = self.editor.doc.to_deck_string().ok();
                 self.editor.save_status = format!("Saved to {path}");
             }
             Message::DeckSaved(_, Err(e)) => {
@@ -1151,6 +1229,97 @@ impl AppState {
                     }
                 }
             }
+        }
+    }
+
+    /// Whether the document differs from the one last loaded, saved or started; one
+    /// that does not render counts as changed.
+    fn recompute_dirty(&mut self) {
+        let now = self.editor.doc.to_deck_string().ok();
+        self.editor.doc.dirty = now.is_none() || now != self.editor.saved_text;
+    }
+
+    /// Ask before the document's unsaved changes are lost. A load still in flight
+    /// is retired: it was agreed to before this question.
+    fn ask_to_discard(&mut self, what: DiscardFor) {
+        self.editor_load_run = None;
+        self.editor.save_status.clear();
+        self.editor.pending_discard = Some(what);
+    }
+
+    /// Arm the editor's deck load; the binary spawns it for the id minted here.
+    fn arm_editor_load(&mut self) {
+        self.editor.save_status = "Loading deck into editor…".into();
+        let id = self.mint_run();
+        self.editor_load_run = Some(id);
+    }
+
+    /// Replace the document with [`STARTER_DECK`], bound to no file.
+    ///
+    /// Both paths are cleared, which disables every button that reads the file:
+    /// until the first save there is no file to read, and the old one's numbers
+    /// would stand beside the new antenna. For the same reason everything solved
+    /// or in flight goes. The solver and the sweep range are the user's and stay.
+    fn start_new_deck(&mut self) {
+        let doc = match crate::solve::load_model_doc_str(STARTER_DECK) {
+            Ok(doc) => doc,
+            Err(e) => {
+                self.editor.error = Some(e);
+                return;
+            }
+        };
+        self.deck_path.clear();
+        self.vars_path.clear();
+        self.path_notice = None;
+        self.discard_solver_derived_state();
+        // The discard empties the strip but leaves a refresh in flight armed.
+        self.deck_warnings_run = None;
+        self.deck_warnings_range = None;
+        self.editor = EditorState {
+            saved_text: doc.to_deck_string().ok(),
+            doc,
+            loaded: true,
+            ..EditorState::default()
+        };
+        self.active_tab = ActiveTab::Editor;
+        self.refresh_editor_preview();
+        if let Some((c, r)) = self.viewport.fit_bounds {
+            self.viewport.camera.fit(c, r);
+        }
+    }
+
+    /// Says so when the buttons that solve the deck FILE would not solve what the
+    /// editor shows: it has no file, belongs to another one, or has unsaved
+    /// changes. `None` when they agree or the editor is empty.
+    pub fn file_notice(&self) -> Option<String> {
+        const READERS: &str = "Solve, Sweep, Pattern, Currents and the 3-D buttons";
+        if !self.editor.loaded {
+            return None;
+        }
+        if self.deck_path.trim().is_empty() {
+            // Only a first save fills the box, so "save" would not help here.
+            if let Some(own) = &self.editor.file_path {
+                return Some(format!(
+                    "{READERS} read the deck file, and its box is empty; the editor holds {own}."
+                ));
+            }
+            return Some(format!(
+                "{READERS} read a deck file: save the antenna first (Edit, Save as…). \
+                 Apply + Solve works without a file."
+            ));
+        }
+        let file = &self.deck_path;
+        match &self.editor.file_path {
+            None => Some(format!(
+                "{READERS} read {file}; the editor holds a new antenna without a file."
+            )),
+            Some(own) if own != file => {
+                Some(format!("{READERS} read {file}; the editor holds {own}."))
+            }
+            Some(_) if self.editor.doc.dirty => Some(format!(
+                "{READERS} read {file} as last saved, without the editor's unsaved changes."
+            )),
+            Some(_) => None,
         }
     }
 
@@ -1183,6 +1352,15 @@ impl AppState {
         // in flight would clobber the preview with the deck on disk.
         self.editor_load_run = None;
         self.editor_save_run = None;
+        // The question was asked about the document before this change.
+        self.editor.pending_discard = None;
+        // "Loading geometry…" would stand for good once its run is retired.
+        if self.viewport.pending_currents.is_some()
+            || self.viewport.pending_pattern.is_some()
+            || self.viewport.pending_geometry.is_some()
+        {
+            self.viewport.status.clear();
+        }
         self.viewport.pending_currents = None;
         self.viewport.pending_pattern = None;
         self.viewport.pending_geometry = None;
@@ -1192,6 +1370,8 @@ impl AppState {
                     self.editor.error = None;
                     let (center, radius) = geo.bounds();
                     self.viewport.fit_bounds = Some((center, radius));
+                    // The line described the solve or the deck shown before.
+                    self.viewport.status = format!("{} wire segments", geo.wires.len());
                     self.viewport.geometry = Some(geo);
                     // Editing the geometry invalidates any solved overlays.
                     self.viewport.currents_ma = None;
@@ -1334,6 +1514,13 @@ impl AppState {
         // delivers a valid result that should land (FND-116).
         self.viewport.pending_currents = None;
         self.viewport.pending_pattern = None;
+        // The line described one of them, unless a geometry load is still running.
+        if self.viewport.pending_geometry.is_none() {
+            self.viewport.status = match &self.viewport.geometry {
+                Some(geo) => format!("{} wire segments", geo.wires.len()),
+                None => String::new(),
+            };
+        }
         self.viewport.rebuild_scene();
         // `rebuild_scene` does not touch the lobe, so the 3-D radiation overlay
         // would otherwise hang in the viewport after its grid was discarded —
