@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/json-output-schema.md
 status: living
-last_updated: 2026-12-25
+last_updated: 2026-12-31
 ---
 
 # fnec JSON Output Schema (v1)
@@ -210,8 +210,9 @@ result = subprocess.run(
 )
 records = json.loads(result.stdout)
 z = complex(records[0]["z_re"], records[0]["z_im"])
-swr = (abs(z) + 50) / (abs(z) - 50) if abs(z) != 50 else 1.0
-print(f"Z = {z:.2f} Ω  SWR@50Ω ≈ {abs(swr):.2f}")
+rho = abs((z - 50) / (z + 50))  # the reflection coefficient's size
+swr = (1 + rho) / (1 - rho) if rho < 1 else float("inf")
+print(f"Z = {z:.2f} Ω  SWR@50Ω ≈ {swr:.2f}")
 ```
 
 See `docs/automation-guide.md` (PH4-CHK-006) for end-to-end optimizer
@@ -236,16 +237,16 @@ Numbers are full-precision doubles; a tail that cannot be priced is `null`.
       "freq_mhz": 14.2, "tag": 1, "seg": 26,
       "refs": [{"card": "EX", "tag": 1, "seg": 26, "touches_end": false, "mapped": [26, 77, 230]}],
       "meshes": [
-        {"factor": 1, "segments": 51,  "z_re": 79.59322807947439, "z_im": 46.3662806472392, "route": "plain", "gsolver": null, "hallen_basis": "linear"},
-        {"factor": 3, "segments": 153, "z_re": 79.67248928036065, "z_im": 46.534933057800025, "route": "plain", "gsolver": null, "hallen_basis": "linear"},
-        {"factor": 9, "segments": 459, "z_re": 79.71068370977348, "z_im": 46.63349119413792, "route": "plain", "gsolver": null, "hallen_basis": "linear"}
+        {"factor": 1, "segments": 51,  "z_re": 79.65520073204954, "z_im": 46.73109549197791, "route": "plain", "gsolver": null, "hallen_basis": "linear"},
+        {"factor": 3, "segments": 153, "z_re": 79.70718482936849, "z_im": 46.73864577614731, "route": "plain", "gsolver": null, "hallen_basis": "linear"},
+        {"factor": 9, "segments": 459, "z_re": 79.72784362234451, "z_im": 46.73401842909605, "route": "plain", "gsolver": null, "hallen_basis": "linear"}
       ],
-      "steps": {"r": [0.07926120088626476, 0.038194429412826025], "x": [0.16865241056082425, 0.09855813633789268]},
-      "tail": {"r": 0.03552298819289666, "x": 0.13858059514967874},
+      "steps": {"r": [0.05198409731895026, 0.0206587929760218], "x": [0.007550284169397514, 0.0046273470512616655]},
+      "tail": {"r": 0.013624312235053273, "x": 0.007325624831257439},
       "tail_kind": {"r": "limit", "x": "limit"},
       "meshes_left": 3,
       "class": "settling",
-      "extrapolated": {"z_re": 79.74620669796637, "z_im": 46.772071789287594},
+      "extrapolated": {"z_re": 79.74146793457956, "z_im": 46.726692804264786},
       "settled": true,
       "notes": []
     }

@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-12-30
+last_updated: 2026-12-31
 ---
 
 # Changelog
@@ -14,6 +14,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). S
 from 0.13.0 and earlier predate the Keep a Changelog headings and are left as written.
 
 ## [Unreleased]
+
+### Fixed
+
+- **The SWR formula in `docs/json-output-schema.md` was wrong** (FND-576): it gave 3.36 for an
+  antenna whose SWR is 2.34. If you copied it into a script, replace it. The sample outputs in the
+  README and the guides are now what fnec prints, and a test compares them on every change.
 
 ## [0.29.0] — 2026-12-30 — Around the bend
 

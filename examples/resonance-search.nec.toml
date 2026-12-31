@@ -9,8 +9,8 @@
 # Expected output (approximate):
 #   RESONANCE_SEARCH_RESULT
 #   VAR HALF_LEN
-#   CONVERGED_VALUE 5.19xxxx
-#   Z_RE ~73
+#   CONVERGED_VALUE 5.12xxxx
+#   Z_RE ~72
 #   Z_IM  ~0
 #   ITERATIONS <20
 #   CONVERGED true

@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/project/traceability-matrix-generated.md
 status: living
-last_updated: 2026-12-30
+last_updated: 2026-12-31
 ---
 
 # Traceability matrix (generated — do not hand-edit)

@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/python-bindings.md
 status: living
-last_updated: 2026-12-24
+last_updated: 2026-12-31
 ---
 
 # fnec Python Bindings (`fnec_py`)
@@ -62,10 +62,10 @@ result = fnec_py.solve_deck_str(deck)
 # ...or, for a geometry the Hallen formulation handles poorly:
 # result = fnec_py.solve_deck_str(deck, solver="mpie")
 print(result)
-# {'freq_mhz': 14.0, 'tag': 1.0, 'seg': 26.0, 'z_re': 73.1, 'z_im': 42.5,
-#  'z_abs': 84.5, 'z_arg_deg': 30.2,
-#  'feedpoints': [{'tag': 1.0, 'seg': 26.0, 'z_re': 73.1, 'z_im': 42.5,
-#                  'z_abs': 84.5, 'z_arg_deg': 30.2}]}
+# {'freq_mhz': 14.0, 'tag': 1.0, 'seg': 26.0, 'z_re': 64.02, 'z_im': -54.67,
+#  'z_abs': 84.18, 'z_arg_deg': -40.49, 'hallen_basis': 'linear',
+#  'feedpoints': [{'tag': 1.0, 'seg': 26.0, 'z_re': 64.02, 'z_im': -54.67,
+#                  'z_abs': 84.18, 'z_arg_deg': -40.49}]}
 ```
 
 **Return dict fields**:
@@ -106,7 +106,7 @@ of these also junctions of three or more wires, closed loops and wires that chan
 or on a ground and under a plane wave they rest on identity tests too; a loop or a change of
 radius warns that no trusted reference value exists for it). The result's
 `hallen_basis` reads the basis it was solved in, and the two bases' numbers differ (a 21-segment λ/2 dipole at
-14.2 MHz: 79.39 + j46.13 Ω, `"pulse"` 78.96 + j43.48). Any other deck
+14.2 MHz: 79.48 + j46.69 Ω, `"pulse"` 78.96 + j43.48). Any other deck
 raises `RuntimeError` naming the deck's route, e.g. `the linear Hallén basis
 is not implemented for this deck's route (one-segment-section) yet …` for a straight run of
 one segment under 3 µm, and saying that `hallen_basis="pulse"` solves it (a longer one is solved in three pieces, and in `"pulse"` raises a

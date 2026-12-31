@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/project/test-catalog.md
 status: living
-last_updated: 2026-12-27
+last_updated: 2026-12-31
 ---
 
 # Test catalog
@@ -94,6 +94,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `apps/nec-cli/tests/input_impedance.rs` | 13 | FND-309 — `EX` I4's input-impedance print (`INPUT_IMPEDANCE`) against nec2c 1.3.1: the fixed-factor and largest-\|Z\| tables within 1.5 % of nec2c's \|Z\| plus the identity (normalized = FEEDPOINTS Z / printed factor, phase unnormalized); the source is the last `EX 5`, else the last `EX 0`, found by card (a tag-0 card included) on a two-wire deck whose candidates differ; no table for one frequency or when the last voltage-source card cancels it (each beside a success check); units 2–9 and a negative F3 refused, a plane wave's I4 not; NEC-2D refuses. FND-314: JSON's `input_impedance` on every record, its normalized Z the chosen feedpoint over the factor exactly, the largest-\|Z\| factor and 28 MHz value against nec2c, the row named by index and tag/seg/absolute segment on two wires, none for units digit 0, one point or a partial sweep (which warns), each beside a run that carries it | FND-309, FND-314 |
 | `apps/nec-cli/tests/joined_gap_section.rs` | 1 | FND-535, FND-536 — two wires crossing on a node of each a gap apart solve as the exact crossing in both Hallén bases, over three grounds and for three drives | FND-535 |
 | `apps/nec-cli/tests/joined_gaps_node.rs` | 6 | FND-278 — a feed and a lumped load on the two segments either side of a node: the joined (A-continuity) row is the straight solve at a vanishing bend on the conductor paths and the section graph (the graph's radius step linear, zero intercept); the fine-mesh 9× bend ratio stays on nec2c EK; the node-adjacent bend-ratio error halves from 1× to 3×; a real bend carries the caveat naming the MPIE, the straight, vanishing-bend, one-gap and unloaded decks none. FND-288: the load given as a `--loads-config` Laplace load carries the same caveat, in free space and over PEC ground (the image route), its solve identical to the `LD` deck's; the load moved off the node, a zero-valued one and no config carry none | FND-288 |
+| `apps/nec-cli/tests/doc_samples.rs` | 5 | FND-576 — the sample outputs in the README, `cli-guide.md` and `automation-guide.md` (report, `converge`, `sweep --resonance`, `match`) are what the program prints, words exactly and numbers within 1e-5; the impedances quoted in the README, `nec4-support.md` and `cli-guide.md` to two decimals | FR-008, FR-012 |
 | `apps/nec-cli/tests/json_output_contract.rs` | 10 | JSON output valid/stable, required fields, sweep records; every feedpoint in `feedpoints` (two-source deck: both rows, the text report's, the first identical to the top level, the pair within 3.5 % of nec2c), with controls (one source, a sweep, a receive deck's bare `[]`, the caveat on the record) (FND-291); FND-359: a JSON run computes no pattern or near-field table (`rp_exec`/`nf_exec` read `skipped`, `none` for a deck with no such card), says once which cards it did not compute, and prints the bytes of the deck without them; the text run of the same deck still prints every section | FR-008, PH4-CHK-003, FND-291 |
 | `apps/nec-cli/tests/junction_band_nec2c.rs` | 5 | FND-246 — wire ends join where nec2c joins them: within 10⁻³ of the shorter segment's length by the L1 distance (a T's stem 50 µm short of the bar, a dipole in two halves axial / sideways, L1 against straight-line distance), each against nec2c 1.3.1 and fnec's own exact deck, both solvers; ends nec2c joins from one side only, and a chain of near-misses, refused; a sideways near-miss reads as the exact deck in `pulse` too (FND-536) | FND-246, FND-536 |
 | `apps/nec-cli/tests/junction_feedpoint.rs` | 12 | Junction-fed feedpoint behavior across the PH9-CHK-002 / PH9-CHK-005 boundary: a T or loop the section graph takes solves without the guard; a loop and a junction with a one-segment run solve near nec2c (FND-504); one with a run under 3 µm is refused on Hallén, naming the run and the MPIE, which then solves it (FND-251). | PH9-CHK-002, PH9-CHK-005 |
@@ -248,7 +249,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/interior_joins.rs` | 4 | FND-192: a T drawn with its stem on a bar joint is the T (equal to the T drawn as halves, against nec2c), an X crossing at a shared joint is four arms, the merged wire list sees the junction, a plane wave on it is received exactly as on the T drawn as halves | FND-192 |
 | `crates/nec_worker/tests/gpu_exec.rs` | 2 | Worker-level GPU execution vs CPU parity | PH7-CHK-004 |
 
-Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1412 --> **1412** test
+Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1417 --> **1417** test
 functions across the `tests/` binaries listed above.
 
 ## Unit tests (in `src/`)
@@ -273,7 +274,7 @@ Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=1305 --> **1305** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=2724 --> **2724** = 1305 unit + 1412 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=2729 --> **2729** = 1305 unit + 1417 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 

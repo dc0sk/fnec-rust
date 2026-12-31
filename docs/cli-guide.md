@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/cli-guide.md
 status: living
-last_updated: 2026-12-29
+last_updated: 2026-12-31
 ---
 
 # CLI Guide — fnec (v0.29.0)
@@ -127,11 +127,12 @@ the named variable must appear at least once as a `$VAR` token.
 ```
 RESONANCE_SEARCH_RESULT
 VAR HALF_LEN
-CONVERGED_VALUE 5.192382
-Z_RE 73.112345
-Z_IM -0.312456
-ITERATIONS 14
+CONVERGED_VALUE 5.121094
+Z_RE 72.099236
+Z_IM 0.242651
+ITERATIONS 9
 CONVERGED true
+HALLEN_BASIS linear
 ```
 
 Exit code **0** when converged or when max iterations reached (with a warning
@@ -231,15 +232,15 @@ ENDS keep
 TOL_OHM 0.500000 TOL_PCT 1.000000
 ROW 1 FREQ_MHZ 14.200000 TAG 1 SEG 26
 REF EX 1 26 -> 1x 26, 3x 77, 9x 230
-MESH 1 SEGMENTS 51 Z_RE 79.593228 Z_IM 46.366281 ROUTE plain BASIS linear
-MESH 3 SEGMENTS 153 Z_RE 79.672489 Z_IM 46.534933 ROUTE plain BASIS linear
-MESH 9 SEGMENTS 459 Z_RE 79.710684 Z_IM 46.633491 ROUTE plain BASIS linear
-STEPS_R 0.079261 0.038194
-STEPS_X 0.168652 0.098558
-TAIL_R 0.035523 TAIL_X 0.138581
+MESH 1 SEGMENTS 51 Z_RE 79.655201 Z_IM 46.731095 ROUTE plain BASIS linear
+MESH 3 SEGMENTS 153 Z_RE 79.707185 Z_IM 46.738646 ROUTE plain BASIS linear
+MESH 9 SEGMENTS 459 Z_RE 79.727844 Z_IM 46.734018 ROUTE plain BASIS linear
+STEPS_R 0.051984 0.020659
+STEPS_X 0.007550 0.004627
+TAIL_R 0.013624 TAIL_X 0.007326
 TAIL_KIND_R limit TAIL_KIND_X limit MESHES_LEFT 3
 CLASS settling
-Z_EXTRAPOLATED 79.746207 46.772072
+Z_EXTRAPOLATED 79.741468 46.726693
 SETTLED true
 ALL_SETTLED true
 ```
@@ -408,7 +409,7 @@ its surface wave included, driven or receiving a plane wave, and refuses every
 other deck, naming its route. **`pulse`** (`--hallen-basis pulse`) has one constant per
 segment; it was the only basis up to v0.26.0, is what the graphics card solves, and is less
 accurate at the same mesh. Nearly every Hallén impedance changed with the default: a plain
-21-segment λ/2 dipole at 14.2 MHz reads 79.39 + j46.13 Ω where it read 78.96 + j43.48, and nec2c
+21-segment λ/2 dipole at 14.2 MHz reads 79.48 + j46.69 Ω where it read 78.96 + j43.48, and nec2c
 at 65 times the mesh 79.71 + j46.74. `--solver sinusoidal` solves on the pulse matrix and
 prints `pulse`; it takes no `--hallen-basis` and did not change.
 
@@ -575,7 +576,7 @@ accepted for backward compatibility and silently ignored.
 Validated result — 51-segment λ/2 dipole, 14.2 MHz:
 
 ```
-79.593228 + j46.366281 Ω  (nec2c: 79.35 + j46.22 Ω on this mesh, 79.71 + j46.74 at 27 times it;
+79.655201 + j46.731095 Ω  (nec2c: 79.35 + j46.22 Ω on this mesh, 79.71 + j46.74 at 27 times it;
                            --hallen-basis pulse: 79.331433 + j45.036800 Ω)
 ```
 
@@ -648,7 +649,7 @@ vector and scalar potentials separately. It solves:
   `z = 0` plane is rejected.
 
 On the 51-segment λ/2 dipole the MPIE gives 79.65 + j46.44 Ω, against
-Hallén's 79.60 + j46.38 Ω and nec2c's 79.35 + j46.22 Ω. It reads 8.16 + j57.35 Ω on the 5-element Yagi (Hallén 8.13 + j57.89, nec2c 8.17 + j56.54) and
+Hallén's 79.66 + j46.73 Ω and nec2c's 79.35 + j46.22 Ω. It reads 8.16 + j57.35 Ω on the 5-element Yagi (Hallén 8.13 + j57.89, nec2c 8.17 + j56.54) and
 66.98 − j62.55 Ω on a Y-junction (nec2c 67.22 − j63.03).
 
 **Coarse meshes** (FND-527). Up to 0.28.0 the MPIE's current was a straight line between two
