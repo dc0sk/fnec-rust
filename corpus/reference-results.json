@@ -2426,7 +2426,10 @@
         "ExternalR_absolute_ohm": 0.7,
         "ExternalX_absolute_ohm": 0.7
       },
-      "status": "Added 2026-12-31 (FND-578). The external gate is three times the drift left in nec2c's own series (0.67 ohm at most over the four cases of this finding), rounded up; the pulse basis misses it on each."
+      "status": "Added 2026-12-31 (FND-578). The external gate is three times the drift left in nec2c's own series (0.67 ohm at most over the four cases of this finding), rounded up; the pulse basis misses it on each.",
+      "last_produced_on": "2026-12-31",
+      "last_produced_in": "0.29.0",
+      "last_produced_fingerprint": "c9a1231385047cb37c427785c42b8f8985f217a0d8eadb90a477c2ecfc33b52c"
     },
     "coupled-parallel-dipoles-51seg": {
       "deck_file": "coupled-parallel-dipoles-51seg.nec",
@@ -2520,7 +2523,10 @@
         "ExternalR_absolute_ohm": 0.7,
         "ExternalX_absolute_ohm": 0.7
       },
-      "status": "Added 2026-12-31 (FND-578). The external gate is three times the drift left in nec2c's own series (0.67 ohm at most over the four cases of this finding), rounded up; the pulse basis misses it on each."
+      "status": "Added 2026-12-31 (FND-578). The external gate is three times the drift left in nec2c's own series (0.67 ohm at most over the four cases of this finding), rounded up; the pulse basis misses it on each.",
+      "last_produced_on": "2026-12-31",
+      "last_produced_in": "0.29.0",
+      "last_produced_fingerprint": "2fca3457005bcc18135bd90f4581cc8ccbca5c095b64cee145892339f36b18fc"
     },
     "yagi-3elm-loaded-reflector-21seg": {
       "deck_file": "yagi-3elm-loaded-reflector-21seg.nec",
@@ -2575,7 +2581,10 @@
         "ExternalR_absolute_ohm": 0.7,
         "ExternalX_absolute_ohm": 0.7
       },
-      "status": "Added 2026-12-31 (FND-578). The external gate is three times the drift left in nec2c's own series (0.67 ohm at most over the four cases of this finding), rounded up; the pulse basis misses it on each."
+      "status": "Added 2026-12-31 (FND-578). The external gate is three times the drift left in nec2c's own series (0.67 ohm at most over the four cases of this finding), rounded up; the pulse basis misses it on each.",
+      "last_produced_on": "2026-12-31",
+      "last_produced_in": "0.29.0",
+      "last_produced_fingerprint": "a50bac45a8f3365b92e8988b4910b8aefb338c4dfdb0387bd15290b015af747a"
     },
     "square-loop-gn2-21seg": {
       "deck_file": "square-loop-gn2-21seg.nec",
@@ -2632,7 +2641,10 @@
         "ExternalR_absolute_ohm": 0.7,
         "ExternalX_absolute_ohm": 0.7
       },
-      "status": "Added 2026-12-31 (FND-578). The external gate is three times the drift left in nec2c's own series (0.67 ohm at most over the four cases of this finding), rounded up; the pulse basis misses it on each."
+      "status": "Added 2026-12-31 (FND-578). The external gate is three times the drift left in nec2c's own series (0.67 ohm at most over the four cases of this finding), rounded up; the pulse basis misses it on each.",
+      "last_produced_on": "2026-12-31",
+      "last_produced_in": "0.29.0",
+      "last_produced_fingerprint": "fb24739e7f0c2b76a8ece47d5c4b83b6644f65bac5186b61630198b0fdfa6d62"
     }
   }
 }
