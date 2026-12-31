@@ -28,8 +28,8 @@ use std::path::PathBuf;
 use std::process::{Command, ExitCode, Stdio};
 
 /// The usage line for a person who runs the kernel at a terminal.
-const KERNEL_USAGE: &str =
-    "fnec nec2d-kernel reads two lines on stdin — the input deck's path, then \
+pub(crate) const KERNEL_USAGE: &str =
+    "Usage: fnec nec2d-kernel < files.tmp\nfnec nec2d-kernel reads two lines on stdin — the input deck's path, then \
      the output file's — as 4nec2 feeds its kernel (`nec2dxs*.exe < nec2d.tmp`), and writes the \
      NEC-2D report to the output file";
 

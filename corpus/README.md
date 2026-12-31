@@ -9,15 +9,15 @@ last_updated: 2026-10-18
 
 **This corpus is primarily a regression gate, not an external-validation gate.** Most cases pin fnec's own output so it cannot change silently; a minority are additionally gated against an independent NEC engine. The distinction matters, so it is stated first and the numbers are counted rather than described (FND-110).
 
-Of the 50 cases in `corpus/reference-results.json`:
+Of the 55 cases in `corpus/reference-results.json`:
 
 <!-- CORPUS-TIER-COUNTS: checked by `the_readme_tier_counts_match_the_reference_data` -->
 
 | Tier | Cases | What the gate proves |
 |:-----|------:|:---------------------|
 | Self-pinned regression only | 35 | the answer has not changed since it was pinned |
-| Additionally gated against an external engine | 16 | the answer also agrees with an independent solver, within a stated absolute tolerance |
-| **Total** | **51** | |
+| Additionally gated against an external engine | 20 | the answer also agrees with an independent solver, within a stated absolute tolerance |
+| **Total** | **55** | |
 
 Of the 35 self-pinned rows, three are pinned to a value derived independently of fnec rather than to fnec's own output: the `LD` rows re-derived against analytic values after FND-122. The rest record what the code produced. (`dipole-freesp-51seg` used to be counted here as pinned against a Python MoM script. That script shared the Hallén free-end defect of FND-156, so the agreement proved only that the two had the same bug; the row now carries a nec2c gate instead.)
 
@@ -367,6 +367,14 @@ Until 2026-10-23 the four `RP` decks here — `dipole-freesp-rp-51seg`, `dipole-
 
 **Why this case**: It locks `GM` translated-copy behaviour into corpus validation. Note it cannot discriminate the FND-119 defect on its own: with `NRPT = 1` the old last-tag reading and the NEC reading happen to agree. `dipole-gm-nrpt2-freesp.nec` and `crates/nec_solver/tests/gm_nec2c.rs` cover the cases that separate them.
 
+### 9–12. The NEC-5 matrix's difficult geometries (FND-578)
+
+`vdipole-bent-120deg-51seg.nec`, `coupled-parallel-dipoles-51seg.nec`,
+`yagi-3elm-loaded-reflector-21seg.nec` and `square-loop-gn2-21seg.nec`: a bent wire, two close
+dipoles, a loaded parasitic element and a loop over real ground. Each is held to its own value
+(0.05 Ω or 0.1 %) and to nec2c's settled value within 0.7 Ω in R and in X. The rows are in
+`docs/corpus-validation-strategy.md`.
+
 ## Series decks (`corpus/series/`)
 
 Decks that a captured reference series is bound to but that are not
@@ -390,19 +398,23 @@ produced its series and the test that pins it.
 
 | Case | Deck file | Segments | Wires | Sources | Ground | Reference Z_in (Ω) |
 |:-----|:----------|:---------|:------|:--------|:-------|:------------------|
-| 1 | dipole-freesp-51seg.nec | 51 | 1 | 1 | None | 79.33 + j45.04 |
-| 1b | dipole-freesp-gm-inplace-shifted.nec | 51 | 1 | 1 | None | 79.33 + j45.04 |
-| 1c | dipole-freesp-rp-51seg.nec | 51 | 1 | 1 | None | 79.33 + j45.04 |
-| 1d | dipole-xaxis-rp-grid-51seg.nec | 51 | 1 | 1 | None | 79.33 + j45.04 |
-| 2 | dipole-ground-51seg.nec | 51 | 1 | 1 | Perfect | 77.41 + j41.67 |
-| 3 | yagi-5elm-51seg.nec | 51 | 5 | 1 | None | [TBD] |
-| 4 | dipole-loaded.nec | ≈51 | 2 | 1 | None | [TBD] |
+| 1 | dipole-freesp-51seg.nec | 51 | 1 | 1 | None | 79.66 + j46.73 |
+| 1b | dipole-freesp-gm-inplace-shifted.nec | 51 | 1 | 1 | None | 79.66 + j46.73 |
+| 1c | dipole-freesp-rp-51seg.nec | 51 | 1 | 1 | None | 79.66 + j46.73 |
+| 1d | dipole-xaxis-rp-grid-51seg.nec | 51 | 1 | 1 | None | 79.66 + j46.73 |
+| 2 | dipole-ground-51seg.nec | 51 | 1 | 1 | Perfect | 75.07 + j44.46 |
+| 3 | yagi-5elm-51seg.nec | 51 | 5 | 1 | None | 8.13 + j57.89 |
+| 4 | dipole-loaded.nec | ≈51 | 2 | 1 | None | 13.13 − j882.19 |
 | 5 | frequency-sweep-dipole.nec | 51 | 1 | 1 (5× freq) | None | [TBD] × 5 |
-| 6 | multi-source.nec | 51 | 2 | 2 | None | [TBD] × 2 |
-| 7 | multi-source-gr-180.nec | 51 | 2 | 2 | None | 163.32 + j66.76 × 2 |
-| 8 | multi-source-gm-copy.nec | 51 | 2 | 2 | None | 163.32 + j66.76 × 2 |
+| 6 | multi-source.nec | 51 | 2 | 2 | None | 164.06 + j68.55 × 2 |
+| 7 | multi-source-gr-180.nec | 51 | 2 | 2 | None | 164.06 + j68.55 × 2 |
+| 8 | multi-source-gm-copy.nec | 51 | 2 | 2 | None | 164.06 + j68.55 × 2 |
+| 9 | vdipole-bent-120deg-51seg.nec | 51 | 2 | 1 | None | 62.09 + j33.43 |
+| 10 | coupled-parallel-dipoles-51seg.nec | 51 | 2 | 2 | None | 163.64 + j67.27 × 2 |
+| 11 | yagi-3elm-loaded-reflector-21seg.nec | 21 | 3 | 1 | None | 47.01 − j20.39 |
+| 12 | square-loop-gn2-21seg.nec | 21 | 4 | 1 | GN 2 | 111.59 − j121.25 |
 
-**Total**: 11 benchmark families, ≈19 individual frequency/source points.
+The values are the regression references of `reference-results.json`; other decks of this directory are listed there only.
 
 ## Reference workflow
 

@@ -1354,7 +1354,6 @@ fn phase2_nec5_matrix_rows_are_traceable_to_corpus_cases() {
         "PH2N5-010".to_string(),
     ]);
     let mut has_implemented = false;
-    let mut has_deferred = false;
     let mut has_out_of_scope = false;
 
     for line in strategy_text.lines() {
@@ -1400,7 +1399,6 @@ fn phase2_nec5_matrix_rows_are_traceable_to_corpus_cases() {
                 );
             }
             "in-scope deferred" => {
-                has_deferred = true;
                 assert!(
                     corpus_cell != "-",
                     "PH2-CHK-007 row '{}' is deferred and must map to locking corpus case IDs",
@@ -1460,8 +1458,8 @@ fn phase2_nec5_matrix_rows_are_traceable_to_corpus_cases() {
         required_row_ids
     );
     assert!(
-        has_implemented && has_deferred && has_out_of_scope,
-        "PH2-CHK-007 traceability matrix must include implemented, deferred, and out-of-scope rows"
+        has_implemented && has_out_of_scope,
+        "PH2-CHK-007 traceability matrix must include implemented and out-of-scope rows"
     );
 }
 

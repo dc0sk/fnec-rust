@@ -69,7 +69,7 @@ The intent is not to claim full NEC-5 capability; it is to make coverage explici
 | Source model behavior | Wire source-model comparisons (Section 2 wire modeling themes) | EX type 0 voltage-source behavior in wire-only decks | `dipole-freesp-51seg`, `multi-source` | R, X per source | Covered for EX type 0 (single-source and multi-source corpus cases) |
 | Convergence for dipole antenna | 2.3 Convergence for a Dipole Antenna | Frequency behavior around dipole resonance (segmentation expansion tracked separately) | `frequency-sweep-dipole` | R, X trend across sweep | Covered for FR sweep points (segmentation-variant subcases deferred) |
 | Wires over ground | 4.1 Horizontal Wires over Ground | Single wire over ideal/perfect ground in current scope | `dipole-ground-51seg` | R, X (+ optional external R/X gates) | Covered for PEC image-method class; deeper external parity tightening remains ongoing |
-| Loop antennas over ground | 4.2 Loop Antennas over Ground | Small-loop/loaded-loop over ground | No current equivalent corpus case | R, X, pattern/gain (future) | Out of scope in current phase |
+| Loop antennas over ground | 4.2 Loop Antennas over Ground | One-wavelength square loop over average ground; small and loaded loops are not covered | `square-loop-gn2-21seg` | R, X against nec2c; pattern/gain (future) | Covered for R and X |
 | Surface meshing and wire-surface junctions | Surface/junction validation themes (wire+patch classes) | Wire-surface coupling and patch meshing | No current equivalent corpus case | Junction current continuity and field behavior (future) | Out of scope in current architecture |
 | Monopole on finite box and patch-ground classes | 3.1 Monopole on a Box | Finite conducting surfaces and mixed wire/surface models | No current equivalent corpus case | R, X, pattern/gain vs reference | Out of scope in current architecture |
 
@@ -82,7 +82,6 @@ The intent is not to claim full NEC-5 capability; it is to make coverage explici
 ### Out-of-scope rationale (current phase)
 
 - Surface meshing, wire-surface junctions, and finite box/patch classes are out of scope because current solver architecture is wire-focused and does not implement NEC-5 mixed wire/surface capability.
-- Loop-over-ground parity is deferred until advanced ground and loop-specific corpus cases are added in Phase 2 expansion work.
 - Ground-case regression is now modeled for GN=1 (PEC image method), but external-reference parity evidence for this class is still incomplete.
 
 ### Entry/exit criteria for PAR-008 completion
@@ -113,7 +112,7 @@ Rows are intentionally explicit about status:
 | PH2N5-002 | Source model behavior (wire source classes) | in-scope implemented | `dipole-freesp-51seg`, `multi-source`, `dipole-ex1-pulse-current-freesp-51seg`, `dipole-ex4-pulse-current-freesp-51seg`, `dipole-ex5-pulse-current-freesp-51seg` |
 | PH2N5-003 | Convergence for dipole antenna | in-scope implemented | `frequency-sweep-dipole` |
 | PH2N5-004 | Wires over ground | in-scope implemented | `dipole-ground-51seg`, `dipole-gn0-fresnel-51seg`, `dipole-gn2-deferred`, `dipole-gn2-near-ground-51seg` |
-| PH2N5-005 | Loop antennas over ground | in-scope deferred | `dipole-gn2-deferred` |
+| PH2N5-005 | Loop antennas over ground | in-scope implemented | `square-loop-gn2-21seg` |
 | PH2N5-006 | Lumped-load and conductivity behavior on wires | in-scope implemented | `dipole-ld-loaded-51seg`, `dipole-ld-per-metre-series-51seg`, `dipole-ld-per-metre-parallel-51seg` |
 | PH2N5-007 | Transmission-line networks on wire models (2026-09-26: NEC-2 `TL` layout, solved as a two-port network across the port gaps as in NEC-2; `tl-two-dipoles-linked` nec2c-gated — fnec 85.27+j31.10 vs nec2c 84.826+j31.131. The four decks were migrated from fnec's retired `NSEG TYPE` layout; `-nseg0` keeps its name but now tests length 0 = centre-to-centre distance. FND-111, FND-123) | in-scope implemented | `tl-two-dipoles-linked`, `tl-two-dipoles-linked-seg0`, `tl-two-dipoles-linked-nseg0`, `tl-two-dipoles-linked-seg0-even52` |
 | PH2N5-008 | PT/NT network portability behavior (2026-09-26: PT is applied, and NT is solved as a two-port network, FND-123; the NT/PT decks' malformed filler `NT 1 1 26 1 1 26 50.0 0.0` was replaced by well-formed NT cards) | in-scope implemented | `dipole-pt-freesp-51seg`, `dipole-nt-freesp-51seg`, `dipole-pt-nt-freesp-51seg`, `dipole-nt-pt-freesp-51seg` |
@@ -126,15 +125,14 @@ This matrix adds three difficult-geometry wire-only cases that push current-dist
 sensitivity, inter-element coupling, and segment-aspect-ratio stress beyond the
 baseline dipole family. Defined in `docs/nec5-frontier.md`.
 
-Rows use the same status vocabulary as the PH2-CHK-007 matrix above. Corpus fixtures
-and reference captures are pending; rows will transition to `in-scope implemented`
-once the NEC deck, reference-results entry, and tolerance gate are in place.
+Rows use the same status vocabulary as the PH2-CHK-007 matrix above. Each deck is gated
+against nec2c's settled value within 0.7 Ω in R and in X (FND-578).
 
 | Row ID | NEC-5 validation class | Status | Corpus case IDs |
 |:-------|:------------------------|:-------|:----------------|
-| PH6N5-001 | Non-collinear wire junction (bent/V-dipole) | in-scope pending | `vdipole-bent-120deg-51seg` |
-| PH6N5-002 | Near-field inter-element coupling (close parallel dipoles) | in-scope pending | `coupled-parallel-dipoles-51seg` |
-| PH6N5-003 | Loaded passive element in multi-wire Yagi | in-scope pending | `yagi-3elm-loaded-reflector-21seg` |
+| PH6N5-001 | Non-collinear wire junction (bent/V-dipole) | in-scope implemented | `vdipole-bent-120deg-51seg` |
+| PH6N5-002 | Near-field inter-element coupling (close parallel dipoles) | in-scope implemented | `coupled-parallel-dipoles-51seg` |
+| PH6N5-003 | Loaded passive element in multi-wire Yagi | in-scope implemented | `yagi-3elm-loaded-reflector-21seg` |
 
 ## Validation workflow
 

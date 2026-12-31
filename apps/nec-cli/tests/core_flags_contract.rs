@@ -458,6 +458,71 @@ fn help_flag_prints_usage_to_stdout_and_exits_zero() {
     }
 }
 
+/// `--help` after a subcommand, or after other arguments, is the same answer: that
+/// command's usage on stdout, exit 0 (FND-577). It was "unknown option", exit 2, and
+/// `worker --help` started the worker. Stdin is held open here, so a command that reads
+/// it instead of answering is killed and fails.
+#[test]
+fn help_after_a_subcommand_prints_its_usage_and_starts_nothing() {
+    for (args, usage) in [
+        (&["sweep"][..], "Usage: fnec sweep --resonance"),
+        (
+            &["sweep", "--resonance", "none.toml"],
+            "Usage: fnec sweep --resonance",
+        ),
+        (&["converge"], "Usage: fnec converge"),
+        (&["project"], "Usage: fnec project convert"),
+        (&["project", "convert"], "Usage: fnec project convert"),
+        (&["taper"], "Usage: fnec taper --sections"),
+        (&["taper", "--sections"], "Usage: fnec taper --sections"),
+        (&["match"], "Usage: fnec match --z"),
+        (&["worker"], "Usage: fnec worker --stdio"),
+        (&["worker", "--stdio"], "Usage: fnec worker --stdio"),
+        (&["calibrate"], "Usage: fnec calibrate"),
+        (&["nec2d-kernel"], "Usage: fnec nec2d-kernel"),
+        (&["no-such-deck.nec"], "Usage: fnec [--solver"),
+    ] {
+        for flag in ["--help", "-h"] {
+            let mut child = Command::new(env!("CARGO_BIN_EXE_fnec"))
+                .args(args)
+                .arg(flag)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .expect("fnec starts");
+            let held = child.stdin.take();
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            while child.try_wait().expect("wait").is_none() {
+                if std::time::Instant::now() > end {
+                    child.kill().expect("kill");
+                    panic!("{args:?} {flag}: still running, it waits on stdin");
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            drop(held);
+            let out = child.wait_with_output().expect("output");
+            let text = String::from_utf8_lossy(&out.stdout);
+            assert_eq!(out.status.code(), Some(0), "{args:?} {flag}: {out:?}");
+            assert!(
+                text.starts_with(&format!("fnec {} (", env!("CARGO_PKG_VERSION"))),
+                "{args:?} {flag}: {text}"
+            );
+            let second = text.lines().nth(1).unwrap_or("");
+            assert!(second.starts_with(usage), "{args:?} {flag}: {text}");
+            assert!(out.stderr.is_empty(), "{args:?} {flag}: {out:?}");
+        }
+    }
+    // Control: any other unknown option is still an error.
+    for args in [
+        &["sweep", "--helps"][..],
+        &["converge", "--helps"],
+        &["match", "--helps"],
+    ] {
+        assert_eq!(run_fnec(args).status.code(), Some(2), "{args:?}");
+    }
+}
+
 /// An argument that is not valid Unicode is a usage error naming it, not a Rust
 /// panic: `std::env::args()` exited 101 before anything ran (FND-433). The
 /// program's own name is never refused, and a kernel name does not skip the

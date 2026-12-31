@@ -37,7 +37,7 @@ use crate::solve_session::{
 };
 use crate::VERSION;
 
-const CONVERGE_USAGE: &str = "Usage: fnec converge [--factors 1,3,9] [--ends keep|centre] [--tol-pct 1] [--tol-ohm 0.5] [--solver <hallen|sinusoidal|mpie>] [--hallen-basis <pulse|linear>] [--ground-solver <rcm|sommerfeld>] [--exec <cpu|hybrid|gpu>] [--vars <vars.toml|vars.json>] [--output-format <text|json>] <deck.nec>\n\
+pub const CONVERGE_USAGE: &str = "Usage: fnec converge [--factors 1,3,9] [--ends keep|centre] [--tol-pct 1] [--tol-ohm 0.5] [--solver <hallen|sinusoidal|mpie>] [--hallen-basis <pulse|linear>] [--ground-solver <rcm|sommerfeld>] [--exec <cpu|hybrid|gpu>] [--vars <vars.toml|vars.json>] [--output-format <text|json>] <deck.nec>\n\
     Solves the deck at each factor's mesh (odd factors in geometric progression) and reports\n\
     every feedpoint impedance per mesh and whether its series has settled.";
 

@@ -1,0 +1,11 @@
+CM PH6N5-003 (FND-578): three-element Yagi, reflector 10.9 m, driver 10.1 m, director 9.6 m,
+CM 4 m apart, with 150 ohm of inductive reactance (1.68122 uH) in the middle of the reflector.
+CE
+GW 1 21 -4 0 -5.45 -4 0 5.45 .001
+GW 2 21 0 0 -5.05 0 0 5.05 .001
+GW 3 21 4 0 -4.8 4 0 4.8 .001
+GE
+LD 0 1 11 11 0 1.68122e-6 0
+EX 0 2 11 0 1.0 0.0
+FR 0 1 0 0 14.2 0.0
+EN

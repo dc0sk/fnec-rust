@@ -1,0 +1,10 @@
+CM PH6N5-001 (FND-578): a V-dipole, two 5.282 m arms at 120 degrees, free space.
+CM A source sits in the middle of a segment, so it cannot stand at the apex: it is on
+CM arm 1's first segment, half a segment (52 mm) from the bend.
+CE
+GW 1 51 0 0 0 4.574346 0 2.641 .001
+GW 2 51 0 0 0 -4.574346 0 2.641 .001
+GE
+EX 0 1 1 0 1.0 0.0
+FR 0 1 0 0 14.2 0.0
+EN

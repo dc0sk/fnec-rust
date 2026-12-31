@@ -182,7 +182,7 @@ pub(crate) fn current_key() -> Option<HostKey> {
 // fnec calibrate
 // ---------------------------------------------------------------------------------
 
-const CALIBRATE_USAGE: &str = "Usage: fnec calibrate [--print-key]\n\
+pub(crate) const CALIBRATE_USAGE: &str = "Usage: fnec calibrate [--print-key]\n\
     Measures this host's CPU/GPU crossover (whole runs of fnec, --exec cpu against\n\
     --exec gpu, on generated dipoles) and writes it where the automatic --exec pick\n\
     reads it. Takes a minute or two, longer on a slow GPU.";

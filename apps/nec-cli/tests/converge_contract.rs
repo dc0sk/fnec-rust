@@ -928,7 +928,7 @@ fn the_centre_rule_is_the_scripts_on_every_converged_corpus_deck() {
         assert_eq!(f, firsts.len(), "{name}: frequencies");
         checked += 1;
     }
-    assert_eq!(checked, 11, "the converged corpus cases");
+    assert_eq!(checked, 15, "the converged corpus cases");
 }
 
 // ---------------------------------------------------------------------------
