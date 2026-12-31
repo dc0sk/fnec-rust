@@ -249,8 +249,8 @@ pub const MAX_SEGMENT_TO_HEIGHT: f64 = 1.0;
 /// resistance 6–23 % low at 0.002–0.01 λ against nec2c on a λ/2 dipole, and
 /// further off on a longer wire; `--solver mpie` is within 1–3 % of nec2c there on
 /// the λ/2 dipole. On a 1.5 λ wire the only comparison is fnec's own MPIE (nec2c's
-/// `GN 2` is not a reference once two segments are about a wavelength apart
-/// below 0.25 λ, FND-367): against it the correction reads R 15–59 % low below
+/// `GN 2` is not a reference once a segment is about a wavelength from the image
+/// of another, FND-585): against it the correction reads R 15–59 % low below
 /// 0.01 λ, and above it the complex difference |Z − Z_MPIE| is 15 % / 9 % / 5 % /
 /// 2.5 % of the MPIE's |Z| at 0.012 / 0.02 / 0.03 / 0.05 λ on a mesh with a
 /// converged control (GN 1 Hallén-vs-MPIE ≤ 0.9 %); the magnitudes themselves

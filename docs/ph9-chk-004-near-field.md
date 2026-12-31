@@ -58,7 +58,8 @@ three points a piece of segment. E's integrals are the solver's; H's follow from
 waves with the reflected polarisations changed places (`k̂ × p̂ = ŝ`, `k̂ × ŝ = −p̂`). They come from
 a table where that takes fewer of them than the points do.
 
-nec2c checks E where every segment's image is within 0.95 λ of the point (within 0.4 %). It
+nec2c checks E where every segment's image is within 0.95 λ of the point (within 0.4 %,
+over 13 / 0.005; nearer over wetter ground, `docs/corpus-validation-strategy.md`). It
 does not check H, which over `GN 2` it takes from a reflection-coefficient image; `curl E` does.
 
 ### Accuracy boundary

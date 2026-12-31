@@ -6,7 +6,8 @@
 //! `NE`/`NH` over `GN 0`/`2` were the wires' own field alone: 21 to 606 % off within a
 //! wavelength. nec2c is the reference for E where every segment's image is within 0.95
 //! wavelengths of the point; beyond, its low field jumps by up to a hundred times, and its H
-//! over `GN 2` is a reflection-coefficient one at any distance. There Maxwell's own
+//! over `GN 2` is a reflection-coefficient one at any distance (the limit for each ground:
+//! `docs/corpus-validation-strategy.md`, FND-585). There Maxwell's own
 //! `curl E = −jωμ0·H` and the perfect ground's exact image are.
 
 use num_complex::Complex64;

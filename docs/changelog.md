@@ -20,6 +20,9 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 - **`fnec-gui` starts a design without a deck file.** **New antenna** opens the editor with a
   half-wave dipole for 14.2 MHz to change. After the first **Save as…** the Solve and Sweep tabs
   use the new file. A note says when they would solve something other than what the editor shows.
+- **An independent check of real ground** (FND-579, FND-585). A new test holds what the ground adds
+  to the impedance to a plane-wave calculation on five antennas; fnec is within 0.001 Ω of it on a
+  fine mesh. nec2c's `GN 2` is 0.3 to 0.8 Ω off on four of them, and the guide says when to expect that.
 - **Four antennas in the test corpus** (FND-578), held to nec2c within 0.7 Ω: a V-dipole, two close
   dipoles, a Yagi with a loaded reflector, and a loop over average ground.
 
