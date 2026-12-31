@@ -1405,8 +1405,9 @@ impl FnecGui {
             button(text("+ Source")).on_press(Message::EditAddControl(ControlKind::Ex)),
         ]
         .spacing(8)
-        .align_y(iced::Alignment::Center);
-        let mut controls = column![add_bar].spacing(4);
+        .align_y(iced::Alignment::Center)
+        .wrap();
+        let mut controls = column![].spacing(4);
         let mut any_control = false;
         for (i, slot) in self.state.editor.doc.post_slots().iter().enumerate() {
             if let Some(editor) = control_editor_row(i, slot) {
@@ -1440,6 +1441,8 @@ impl FnecGui {
             .wrap(),
             table,
             status,
+            // Outside the scrolled part, where it could not wrap.
+            add_bar,
             controls,
             solve_line,
             editing_line,

@@ -551,10 +551,73 @@ fn the_note_says_when_the_file_is_not_the_editors_antenna() {
     state.apply(&Message::NewDeck);
     let n = state.file_notice().expect("no file");
     assert!(n.contains("Save as"), "{n}");
+    let mut emptied = with_a();
+    emptied.apply(&Message::DeckPathChanged(String::new()));
+    let n = emptied.file_notice().expect("no file named");
+    assert!(n.contains(PATH_A) && !n.contains("save"), "{n}");
     // A Browse… answer that arrives after New.
     state.apply(&Message::DeckPathChanged(PATH_B.into()));
     let n = state.file_notice().expect("another file");
     assert!(n.contains(PATH_B) && n.contains("new antenna"), "{n}");
+}
+
+/// Undo past a save: the editor no longer shows what the file holds, so the note
+/// and the question count it as unsaved. Redo back to the saved state does not,
+/// nor does an undo back to a document as loaded or started.
+#[test]
+fn undo_past_a_save_is_an_unsaved_change() {
+    let mut state = with_a();
+    edit(&mut state);
+    state.apply(&Message::EditUndo);
+    assert!(!state.editor.doc.dirty, "as loaded again");
+    assert_eq!(state.file_notice(), None);
+    state.apply(&Message::EditRedo);
+    assert!(state.editor.doc.dirty);
+
+    state.apply(&Message::SaveDeck);
+    let run = state.current_edit_save_run().expect("save armed");
+    state.apply(&Message::DeckSaved(run, Ok(PATH_A.into())));
+    assert!(!state.editor.doc.dirty, "setup: saved");
+    state.apply(&Message::EditUndo);
+    let mine = text_of(&state);
+    assert!(
+        state.editor.doc.dirty,
+        "the file holds the edit, the editor does not"
+    );
+    assert!(state.file_notice().expect("differs").contains("unsaved"));
+    state.apply(&Message::NewDeck);
+    assert_eq!(state.editor.pending_discard, Some(DiscardFor::New));
+    assert_eq!(text_of(&state), mine);
+    state.apply(&Message::EditRedo);
+    assert!(!state.editor.doc.dirty, "as saved again");
+
+    // Undo, save that, redo: now the redone edit is what the file lacks.
+    state.apply(&Message::EditUndo);
+    state.apply(&Message::SaveDeck);
+    let run = state.current_edit_save_run().expect("save armed");
+    state.apply(&Message::DeckSaved(run, Ok(PATH_A.into())));
+    state.apply(&Message::EditRedo);
+    assert!(state.editor.doc.dirty, "a redo past a save");
+
+    let mut state = AppState::default();
+    state.apply(&Message::NewDeck);
+    state.apply(&Message::EditWireAdd);
+    state.apply(&Message::EditUndo);
+    assert!(!state.editor.doc.dirty, "the untouched starter again");
+}
+
+/// Another solver clears the solved views, and the line that described them.
+#[test]
+fn a_solver_change_does_not_leave_the_old_3d_status_line() {
+    let mut state = with_a();
+    state.apply(&Message::LoadCurrents);
+    state.apply(&Message::SolverSelected(SolverKind::Mpie));
+    assert_eq!(state.viewport.status, "15 wire segments");
+
+    let mut state = with_a();
+    state.apply(&Message::LoadGeometry);
+    state.apply(&Message::SolverSelected(SolverKind::Mpie));
+    assert_eq!(state.viewport.status, "Loading geometry…", "still running");
 }
 
 /// An edit replaces the solved view, and the 3-D status line with it, also when
@@ -633,7 +696,7 @@ fn the_window_wires_the_button_the_question_and_the_note() {
     ] {
         assert!(main.contains(wired), "main.rs lacks {wired:?}");
     }
-    // FND-583: the tab bar, the editor's buttons and the sweep inputs wrap; a row
+    // FND-583: the tab bar, the editor's two button rows and the sweep inputs wrap; a row
     // wider than its pane squeezes its last button to a sliver.
-    assert_eq!(main.matches(".wrap()").count(), 3, "rows that wrap");
+    assert_eq!(main.matches(".wrap()").count(), 4, "rows that wrap");
 }

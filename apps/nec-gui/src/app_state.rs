@@ -251,6 +251,10 @@ pub struct EditorState {
     /// silently, so it is refused; Save as… writes an instantiated copy
     /// elsewhere, and the document then belongs to that copy (FND-153).
     pub from_template: bool,
+    /// The document as last loaded, saved or started, rendered. An undo brings
+    /// back a snapshot with the flag it had then, so after an undo or a redo the
+    /// document is compared with this instead.
+    pub saved_text: Option<String>,
     /// The question on screen, if any: may the unsaved changes be discarded, and
     /// what for? Only [`Message::DiscardConfirmed`] acts on it. An edit, an
     /// accepted load and a save withdraw it.
@@ -1058,6 +1062,7 @@ impl AppState {
                 // change retires a load in flight, so this is the value it used.
                 self.editor.from_template = !self.vars_path.is_empty();
                 self.editor.doc = doc.clone();
+                self.editor.saved_text = doc.to_deck_string().ok();
                 self.editor.history.reset();
                 self.editor.loaded = true;
                 self.editor.error = None;
@@ -1092,11 +1097,13 @@ impl AppState {
             }
             Message::EditUndo => {
                 if self.editor.history.undo(&mut self.editor.doc) {
+                    self.recompute_dirty();
                     self.refresh_editor_preview();
                 }
             }
             Message::EditRedo => {
                 if self.editor.history.redo(&mut self.editor.doc) {
+                    self.recompute_dirty();
                     self.refresh_editor_preview();
                 }
             }
@@ -1197,6 +1204,9 @@ impl AppState {
                 // now belongs to a plain file that Save may overwrite.
                 self.editor.from_template = false;
                 self.editor.doc.mark_saved();
+                // An edit since would have retired this completion, so the
+                // document is what was written.
+                self.editor.saved_text = self.editor.doc.to_deck_string().ok();
                 self.editor.save_status = format!("Saved to {path}");
             }
             Message::DeckSaved(_, Err(e)) => {
@@ -1220,6 +1230,13 @@ impl AppState {
                 }
             }
         }
+    }
+
+    /// Whether the document differs from the one last loaded, saved or started; one
+    /// that does not render counts as changed.
+    fn recompute_dirty(&mut self) {
+        let now = self.editor.doc.to_deck_string().ok();
+        self.editor.doc.dirty = now.is_none() || now != self.editor.saved_text;
     }
 
     /// Ask before the document's unsaved changes are lost. A load still in flight
@@ -1259,6 +1276,7 @@ impl AppState {
         self.deck_warnings_run = None;
         self.deck_warnings_range = None;
         self.editor = EditorState {
+            saved_text: doc.to_deck_string().ok(),
             doc,
             loaded: true,
             ..EditorState::default()
@@ -1279,6 +1297,12 @@ impl AppState {
             return None;
         }
         if self.deck_path.trim().is_empty() {
+            // Only a first save fills the box, so "save" would not help here.
+            if let Some(own) = &self.editor.file_path {
+                return Some(format!(
+                    "{READERS} read the deck file, and its box is empty; the editor holds {own}."
+                ));
+            }
             return Some(format!(
                 "{READERS} read a deck file: save the antenna first (Edit, Save as…). \
                  Apply + Solve works without a file."
@@ -1490,6 +1514,13 @@ impl AppState {
         // delivers a valid result that should land (FND-116).
         self.viewport.pending_currents = None;
         self.viewport.pending_pattern = None;
+        // The line described one of them, unless a geometry load is still running.
+        if self.viewport.pending_geometry.is_none() {
+            self.viewport.status = match &self.viewport.geometry {
+                Some(geo) => format!("{} wire segments", geo.wires.len()),
+                None => String::new(),
+            };
+        }
         self.viewport.rebuild_scene();
         // `rebuild_scene` does not touch the lobe, so the 3-D radiation overlay
         // would otherwise hang in the viewport after its grid was discarded —

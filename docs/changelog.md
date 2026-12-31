@@ -26,11 +26,13 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 ### Fixed
 
 - **Load deck into editor asks before it discards unsaved changes** (FND-581). It dropped them silently.
-- **Every button of `fnec-gui` can be reached in the window it opens** (FND-583). The **Edit** tab,
-  **Save as…** and **Apply + Solve** were squeezed to slivers, and scrollbars covered the last table
-  row. The window now opens at 1280 × 800, and rows of buttons wrap.
-- **The line above the 3-D view follows an edit** (FND-582). It kept describing the currents or
-  pattern that the edit had just cleared, or stayed at "Loading geometry…".
+- **The Edit tab, Save as… and Apply + Solve of `fnec-gui` can be reached in the window it opens**
+  (FND-583). They were squeezed to slivers, and scrollbars covered the last table row. The window
+  now opens at 1280 × 800, and the tabs, the editor's buttons and the sweep inputs wrap.
+- **Undo after a save counts as an unsaved change** (FND-584). The editor showed a different
+  antenna from the file and called it saved.
+- **The line above the 3-D view follows an edit and a change of solver** (FND-582). It kept
+  describing the currents or pattern that had just been cleared, or stayed at "Loading geometry…".
 - **`--help` works after a subcommand** (FND-577): `fnec sweep --help` prints that command's usage
   and exits 0. It was an error, and `fnec worker --help` started the worker and waited.
 - **The SWR formula in `docs/json-output-schema.md` was wrong** (FND-576): it gave 3.36 for an
