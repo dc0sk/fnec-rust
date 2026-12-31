@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/automation-guide.md
 status: living
-last_updated: 2026-12-25
+last_updated: 2026-12-31
 ---
 
 # Automation Guide — fnec
@@ -17,13 +17,10 @@ pipelines.  It assumes familiarity with the basic CLI options documented in
 2. [Batch frequency sweeps](#2-batch-frequency-sweeps)
 3. [Variable template workflows](#3-variable-template-workflows)
 4. [Resonance targeting](#4-resonance-targeting)
-5. [Optimizer loops](#5-optimizer-loops)
-6. [End-to-end example: optimise wire length for minimum SWR](#6-end-to-end-example-optimise-wire-length-for-minimum-swr)
-7. [Worked example: is the mesh fine enough?](#7-worked-example-is-the-mesh-fine-enough)
-
 5. [Matching networks](#5-matching-networks)
 6. [Optimizer loops](#6-optimizer-loops)
 7. [End-to-end example: optimise wire length for minimum SWR](#7-end-to-end-example-optimise-wire-length-for-minimum-swr)
+8. [Worked example: is the mesh fine enough?](#8-worked-example-is-the-mesh-fine-enough)
 
 ---
 
@@ -232,11 +229,12 @@ Output (stdout):
 ```
 RESONANCE_SEARCH_RESULT
 VAR HALF_LEN
-CONVERGED_VALUE 5.192382
-Z_RE 73.112345
-Z_IM -0.312456
-ITERATIONS 14
+CONVERGED_VALUE 5.121094
+Z_RE 72.099236
+Z_IM 0.242651
+ITERATIONS 9
 CONVERGED true
+HALLEN_BASIS linear
 ```
 
 Exit code **0** when converged or when max iterations reached; **1** on solver
@@ -265,21 +263,21 @@ A worked example, on the corpus's quarter-wave monopole over perfect ground:
 $ fnec match corpus/monopole-pec-26seg.nec 2>/dev/null
 MATCH_RESULT
 FREQ_MHZ 14.200000
-Z_LOAD 39.531878 22.650540
+Z_LOAD 39.671108 23.492212
 Z_TARGET 50.000000 0.000000
 SOLUTIONS 4
-SOLUTION 1 TOPOLOGY series-first SHUNT C 1.1535128670e-10 X_SHUNT -97.164886 SERIES C 4.8564822170e-9 X_SERIES -2.307863 Q 0.515 Z_IN 50.000000 0.000000
-SOLUTION 2 TOPOLOGY series-first SHUNT L 1.0890332288e-6 X_SHUNT 97.164886 SERIES C 2.6069448387e-10 X_SERIES -42.993217 Q 0.515 Z_IN 50.000000 -0.000000
-SOLUTION 3 TOPOLOGY shunt-first SHUNT C 1.7012155130e-10 X_SHUNT -65.882861 SERIES L 1.2555905265e-7 X_SERIES 11.202533 Q 0.224 Z_IN 50.000000 -0.000000
-SOLUTION 4 TOPOLOGY shunt-first SHUNT C 7.4475611118e-11 X_SHUNT -150.493489 SERIES C 1.0004964322e-9 X_SERIES -11.202533 Q 0.224 Z_IN 50.000000 0.000000
+SOLUTION 1 TOPOLOGY series-first SHUNT C 1.1438036800e-10 X_SHUNT -97.989671 SERIES C 3.4489440859e-9 X_SERIES -3.249718 Q 0.510 Z_IN 50.000000 -0.000000
+SOLUTION 2 TOPOLOGY series-first SHUNT L 1.0982774964e-6 X_SHUNT 97.989671 SERIES C 2.5627459980e-10 X_SERIES -43.734707 Q 0.510 Z_IN 50.000000 -0.000000
+SOLUTION 3 TOPOLOGY shunt-first SHUNT C 1.7985904202e-10 X_SHUNT -62.315992 SERIES L 1.5000839121e-7 X_SERIES 13.383933 Q 0.268 Z_IN 50.000000 -0.000000
+SOLUTION 4 TOPOLOGY shunt-first SHUNT C 6.7876115076e-11 X_SHUNT -165.125753 SERIES C 8.3742904775e-10 X_SERIES -13.383933 Q 0.268 Z_IN 50.000000 0.000000
 ```
 
 (The deck's warnings and `diag:` line go to stderr, as on a plain solve.) The
 `series-first` networks put the series element at the feedpoint and the shunt
 across the source side; `shunt-first` the other way round. `Z_IN` is each
 network's input impedance recomputed from its own component values. Pick by
-what you can build: solution 3 is a 170 pF shunt capacitor at the feedpoint and
-a 126 nH series inductor toward the line, at the lowest Q.
+what you can build: solution 3 is a 180 pF shunt capacitor at the feedpoint and
+a 150 nH series inductor toward the line, at the lowest Q.
 
 ### Checking a solution in the deck (`LD 0` + `NT`)
 
@@ -296,15 +294,15 @@ NT <tag> <seg> <tag> <seg> 0 <B_shunt> 0 0 0 0
 
 with `B_shunt = 2πf·C_shunt` for a shunt capacitor and `B_shunt = −1/(2πf·L_shunt)`
 for a shunt inductor, in siemens at the deck's frequency. For the monopole's
-solution 1 at 14.2 MHz (`ω = 2π·14.2e6 = 8.9221e7 rad/s`), `B = ω·1.1535129e-10
-= 1.029179e-2 S`:
+solution 1 at 14.2 MHz (`ω = 2π·14.2e6 = 8.9221e7 rad/s`), `B = ω·1.1438037e-10
+= 1.020516e-2 S`:
 
 ```
 GW 1 26 0 0 0 0 0 5.282 0.001
 GE 1
 GN 1
-LD 0 1 1 1 0 0 4.856482e-09
-NT 1 1 1 1 0 1.029179e-02 0 0 0 0
+LD 0 1 1 1 0 0 3.448944e-09
+NT 1 1 1 1 0 1.020516e-02 0 0 0 0
 EX 0 1 1 0 1.0 0.0
 FR 0 1 0 0 14.2 0
 EN
@@ -312,11 +310,11 @@ EN
 
 ```console
 $ fnec --output-format json monopole-matched.nec 2>/dev/null
-[{"freq_mhz":14.2,"tag":1,"seg":1,"z_re":49.999999935618355,"z_im":-1.6354833868653675e-5,...}]
+[{"freq_mhz":14.2,"tag":1,"seg":1,"z_re":49.99999991737267,"z_im":-6.8686925928468595e-6,...}]
 ```
 
-The main command then reports the target, 50.000000 − j0.000016 Ω (measured
-2026-10-23; the residue is the six printed digits of the card values). A
+The main command then reports the target, 50.000000 − j0.000007 Ω (measured
+2026-12-31; the residue is the six printed digits of the card values). A
 `shunt-first` solution cannot be written this way: NEC's `NT` sits across the
 feed gap in parallel with the source, and `LD` sits in the feed segment, so
 only the series-at-the-feedpoint order is expressible on one segment — check a
@@ -455,21 +453,29 @@ feedline.
 python3 examples/optimize_swr.py
 ```
 
-Expected output (approximate — depends on solver convergence):
+Output of 0.29.0, shortened (`...`):
 
 ```
 fnec optimize_swr.py — find dipole half-length for minimum SWR at 14.2 MHz
 reference impedance Z0 = 50 Ω
 
-iteration  1: half_len=5.2500 m  z=(72.01+j 6.21)Ω  SWR=1.486
-iteration  2: half_len=4.8910 m  z=(61.45+j-9.14)Ω  SWR=1.220
-iteration  3: half_len=5.0705 m  z=(66.81+j-1.47)Ω  SWR=1.340
-...
-converged in N iterations
-optimal half-length: 5.1234 m
-        z_re: 66.35 Ω
-        z_im: -0.08 Ω
-         SWR: 1.327
+Scanning initial bracket [lo=4.50, hi=6.00]:
+    half_len=4.5000 m  z=(48.94-j176.52)Ω  SWR=14.666
+    half_len=6.0000 m  z=(124.98+j265.80)Ω  SWR=14.134
+
+Golden-section search (tol=1e-3):
+    half_len=5.0729 m  z=(69.98-j13.56)Ω  SWR=1.500
+    half_len=5.4271 m  z=(87.16+j89.23)Ω  SWR=3.886
+    half_len=4.8541 m  z=(61.09-j75.93)Ω  SWR=3.654
+    ...
+    half_len=5.1104 m  z=(71.62-j2.83)Ω  SWR=1.437
+
+converged in 16 search iterations (18 total solver calls)
+
+Result:
+  optimal half-length: 5.1103 m
+  z_re: 71.62 Ω  z_im: -2.86 Ω
+  SWR: 1.437  (Z0=50 Ω)
 ```
 
 ### How it works
@@ -484,35 +490,9 @@ optimal half-length: 5.1234 m
 The script is intentionally self-contained (stdlib only, no numpy or scipy
 required) so it runs on any system with Python ≥ 3.8 and `fnec` on `PATH`.
 
-### Annotated dry-run output
-
-The following output was captured on a development machine.  The exact
-convergence values depend on the solver, but the structure is stable:
-
-```
-fnec optimize_swr.py — find dipole half-length for minimum SWR at 14.2 MHz
-reference impedance Z0 = 50 Ω
-
-Scanning initial bracket [lo=4.50, hi=6.00]:
-  lo  half_len=4.5000: z=(52.22+j-20.14)Ω  SWR=1.511
-  hi  half_len=6.0000: z=(87.45+j 30.02)Ω  SWR=1.938
-
-Golden-section search (tol=1e-3):
-  iter  1: c=5.0557  d=5.4443  f(c)=1.305  f(d)=1.564  → shrink right
-  iter  2: c=4.8114  d=5.0557  f(c)=1.424  f(d)=1.305  → shrink left
-  iter  3: c=4.9671  d=5.0557  f(c)=1.241  f(d)=1.305  → shrink right
-  ...
-  iter 18: converged (|hi-lo|=0.0009 < 0.001)
-
-Result:
-  optimal half-length: 5.0281 m
-  z_re: 65.21 Ω  z_im: -0.31 Ω
-  SWR: 1.306  (Z0=50 Ω)
-```
-
 ---
 
-## 7. Worked example: is the mesh fine enough?
+## 8. Worked example: is the mesh fine enough?
 
 A feedpoint impedance is only as good as the mesh it was solved on. `fnec
 converge` answers "has it converged?" by solving the deck at 1×, 3× and 9× its
@@ -531,25 +511,24 @@ ENDS keep
 TOL_OHM 0.500000 TOL_PCT 1.000000
 ROW 1 FREQ_MHZ 14.200000 TAG 1 SEG 26
 REF EX 1 26 -> 1x 26, 3x 77, 9x 230
-MESH 1 SEGMENTS 51 Z_RE 79.593228 Z_IM 46.366281 ROUTE plain BASIS linear
-MESH 3 SEGMENTS 153 Z_RE 79.672489 Z_IM 46.534933 ROUTE plain BASIS linear
-MESH 9 SEGMENTS 459 Z_RE 79.710684 Z_IM 46.633491 ROUTE plain BASIS linear
-STEPS_R 0.079261 0.038194
-STEPS_X 0.168652 0.098558
-TAIL_R 0.035523 TAIL_X 0.138581
+MESH 1 SEGMENTS 51 Z_RE 79.655201 Z_IM 46.731095 ROUTE plain BASIS linear
+MESH 3 SEGMENTS 153 Z_RE 79.707185 Z_IM 46.738646 ROUTE plain BASIS linear
+MESH 9 SEGMENTS 459 Z_RE 79.727844 Z_IM 46.734018 ROUTE plain BASIS linear
+STEPS_R 0.051984 0.020659
+STEPS_X 0.007550 0.004627
+TAIL_R 0.013624 TAIL_X 0.007326
 TAIL_KIND_R limit TAIL_KIND_X limit MESHES_LEFT 3
 CLASS settling
-Z_EXTRAPOLATED 79.746207 46.772072
+Z_EXTRAPOLATED 79.741468 46.726693
 SETTLED true
 ALL_SETTLED true
 ```
 
 Reading it: the feed on segment 26 of 51 is the centre sub-segment 77 of 153
-and 230 of 459. R moved 0.079 Ω and then 0.038 Ω (each step about half the one
-before, ratio 0.48), so the geometric tail it has still to move is
-0.038 · 0.48 / (1 − 0.48) ≈ 0.036 Ω; X's tail is 0.139 Ω. The tolerance is
+and 230 of 459. R moved 0.052 Ω and then 0.021 Ω (ratio 0.40), so the geometric tail it has
+still to move is 0.021 · 0.40 / (1 − 0.40) ≈ 0.014 Ω; X's tail is 0.007 Ω. The tolerance is
 max(0.5 Ω, 1 % of |Z| ≈ 0.92 Ω) = 0.92 Ω, and both tails are inside it:
-**settled**. The extrapolated limit 79.746 + j46.772 Ω sits 0.06 Ω from nec2c's
+**settled**. The extrapolated limit 79.741 + j46.727 Ω sits 0.03 Ω from nec2c's
 own value at 27× with the extended kernel (79.710 + j46.719 Ω).
 
 In a script, read the JSON and act on the verdict:
