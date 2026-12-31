@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/usability-benchmark-ph3.md
 status: living
-last_updated: 2026-05-02
+last_updated: 2026-12-31
 ---
 
 # Phase 3 Usability Benchmark
@@ -21,7 +21,28 @@ benchmarks for `fnec-gui` as defined in the Phase 3 usability acceptance minima
 
 ## Benchmark 1 — 5-point frequency sweep from a blank project
 
-### Goal
+> **Corrected 2026-12-31 (FND-580).** The run recorded below did not start from a
+> blank project: its deck file was written beforehand, which is the larger part of
+> the task. Until **New antenna** was added, `fnec-gui` could not do the task at
+> all. The sequence from an empty window is now:
+>
+> | # | Action |
+> |---|--------|
+> | 1 | Launch `fnec-gui` |
+> | 2 | Click **New antenna** |
+> | 3 | Click **Save as…** |
+> | 4 | Accept the file name in the system dialog |
+> | 5 | Click the **Sweep** tab |
+> | 6 | Enter step `1.0` (the range is 14.0–18.0 MHz in a new installation) |
+> | 7 | Click **Run Sweep** |
+>
+> That is 7 actions with the default range, folder and file name; a range of one's
+> own adds two, a file name of one's own one. The save step exists because the
+> Sweep tab reads the deck file. The sweep range is kept in the session file, not
+> in the deck. `an_empty_window_reaches_a_five_point_sweep` takes this route
+> without a window; **nobody has timed it** (GAP-009).
+
+### Goal (2026-05-02 run)
 
 Create and run a 5-point frequency sweep for a half-wave dipole at 14 MHz using
 only the `fnec-gui` interface, starting from nothing.
@@ -125,7 +146,8 @@ From `docs/roadmap.md` § "Phase 3 usability acceptance minima":
 
 - [x] A saved 5-point FR sweep can be created from a blank GUI project in **7 or
   fewer explicit user actions**, with the action sequence documented for review.
-  → Benchmark 1 records exactly 7 actions.
+  → Not met by the 2026-05-02 run, which began with a finished deck; met since
+  **New antenna**, by the corrected sequence above (2026-12-31).
 - [x] Editing an existing sweep project and rerunning it requires **one explicit
   Run action** and reaches an inspectable result view without modal wizard flow.
   → Benchmark 2 (fnec-gui column) shows a single "Run Sweep" click delivers the
@@ -135,4 +157,4 @@ From `docs/roadmap.md` § "Phase 3 usability acceptance minima":
   step count.
   → Benchmark 2 records xnec2c as the comparator.
 
-All three Phase 3 usability acceptance minima are satisfied. ✓
+The elapsed times above are estimates; a timed run is open (GAP-009).

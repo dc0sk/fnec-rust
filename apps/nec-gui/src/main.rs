@@ -19,7 +19,7 @@ use iced::widget::{
 };
 use iced::{Border, Element, Length, Subscription, Task, Theme};
 use nec_gui::app_state::{
-    ActiveTab, AppState, CurrentsPhase, Message, PatternPhase, SolvePhase, SweepPhase,
+    ActiveTab, AppState, CurrentsPhase, DiscardFor, Message, PatternPhase, SolvePhase, SweepPhase,
     SweepSortCol, ViewportMsg,
 };
 use nec_gui::model_doc::{ControlEdit, ControlKind, PostSlot, WireField, WireRow};
@@ -79,6 +79,7 @@ fn main() -> iced::Result {
     iced::application("fnec-gui — Antenna Modeler", FnecGui::update, FnecGui::view)
         .subscription(FnecGui::subscription)
         .theme(|_| Theme::Dark)
+        .window_size((1280.0, 800.0))
         .run()
 }
 
@@ -164,7 +165,6 @@ impl FnecGui {
         let spawn_geometry = matches!(message, Message::LoadGeometry);
         let spawn_currents_3d = matches!(message, Message::LoadCurrents);
         let spawn_pattern_3d = matches!(message, Message::LoadPattern3d);
-        let spawn_edit_load = matches!(message, Message::EditDeckLoad);
         let spawn_save = matches!(message, Message::SaveDeck);
         let spawn_apply_solve = matches!(message, Message::EditApplySolve);
         // Any action that reads the deck refreshes its caveats, so they are current
@@ -175,7 +175,13 @@ impl FnecGui {
         if let Message::PaneResized(ratio) = message {
             self.panes.resize(self.main_split, ratio);
         }
+        let load_before = self.state.current_edit_load_run();
         self.state.apply(&message);
+        // The reducer decides whether a load starts (it asks first when the
+        // editor has unsaved changes), so the spawn follows a freshly armed run.
+        let spawn_edit_load = matches!(message, Message::EditDeckLoad | Message::DiscardConfirmed)
+            && self.state.current_edit_load_run().is_some()
+            && self.state.current_edit_load_run() != load_before;
 
         if persist {
             // Fails soft: a missing config dir just skips persistence.
@@ -571,7 +577,10 @@ impl FnecGui {
             tab("Currents", ActiveTab::Currents),
             tab("Edit", ActiveTab::Editor),
         ]
-        .spacing(4);
+        .spacing(4)
+        // Rows of buttons wrap: a row wider than the pane squeezes its last
+        // button to a sliver, and in a default window that was this Edit tab.
+        .wrap();
 
         // The solver picker sits with the deck inputs, above the tab bar's
         // content: it applies to every tab, so putting it inside one of them
@@ -600,6 +609,7 @@ impl FnecGui {
                 .on_input(Message::DeckPathChanged)
                 .width(Length::Fill),
             button(text("Browse…")).on_press(Message::BrowseDeck),
+            button(text("New antenna")).on_press(Message::NewDeck),
         ]
         .spacing(8)
         .align_y(iced::Alignment::Center);
@@ -651,12 +661,48 @@ impl FnecGui {
                 .map(|n| text(format!("refused: {n}")).width(Length::Fill)),
         );
 
+        // The question, on every tab as the New antenna button is.
+        let discard_question = self.state.editor.pending_discard.map(|what| {
+            let (question, yes) = match what {
+                DiscardFor::New => (
+                    "The antenna in the editor has unsaved changes. Discard them?".to_string(),
+                    "Discard and start new",
+                ),
+                DiscardFor::Load => (
+                    format!(
+                        "The antenna in the editor has unsaved changes. Discard them and load {}?",
+                        self.state.deck_path
+                    ),
+                    "Discard and load",
+                ),
+            };
+            column![
+                text(question).width(Length::Fill),
+                row![
+                    button(text(yes)).on_press(Message::DiscardConfirmed),
+                    button(text("Keep editing")).on_press(Message::DiscardCancelled),
+                ]
+                .spacing(8),
+            ]
+            .spacing(4)
+        });
+        // Which antenna the file-reading buttons solve, when it is not the editor's.
+        let file_notice = self
+            .state
+            .file_notice()
+            .map(|n| text(format!("note: {n}")).width(Length::Fill));
+        // One block, so that what is absent takes no room.
+        let notices = path_notice
+            .push_maybe(discard_question)
+            .push_maybe(file_notice)
+            .spacing(8);
+
         scrollable(
             column![
                 tab_bar,
                 path_row,
                 vars_row,
-                path_notice,
+                notices,
                 solver_row,
                 caveats,
                 tab_content
@@ -763,22 +809,33 @@ impl FnecGui {
 
     // ── Sweep view ───────────────────────────────────────────────────────
     fn sweep_view(&self) -> Element<'_, Message> {
+        let field = |label, hint, value, on: fn(String) -> Message| {
+            row![text(label), text_input(hint, value).on_input(on).width(80)]
+                .spacing(4)
+                .align_y(iced::Alignment::Center)
+        };
         let freq_inputs = row![
-            text("Start (MHz):").width(Length::Fixed(90.0)),
-            text_input("e.g. 14.0", &self.state.sweep_start)
-                .on_input(Message::SweepStartChanged)
-                .width(Length::Fixed(90.0)),
-            text("  End (MHz):").width(Length::Fixed(90.0)),
-            text_input("e.g. 18.0", &self.state.sweep_end)
-                .on_input(Message::SweepEndChanged)
-                .width(Length::Fixed(90.0)),
-            text("  Step (MHz):").width(Length::Fixed(90.0)),
-            text_input("e.g. 0.5", &self.state.sweep_step)
-                .on_input(Message::SweepStepChanged)
-                .width(Length::Fixed(80.0)),
+            field(
+                "Start (MHz):",
+                "e.g. 14.0",
+                &self.state.sweep_start,
+                Message::SweepStartChanged,
+            ),
+            field(
+                "End (MHz):",
+                "e.g. 18.0",
+                &self.state.sweep_end,
+                Message::SweepEndChanged,
+            ),
+            field(
+                "Step (MHz):",
+                "e.g. 0.5",
+                &self.state.sweep_step,
+                Message::SweepStepChanged,
+            ),
         ]
-        .spacing(4)
-        .align_y(iced::Alignment::Center);
+        .spacing(12)
+        .wrap();
 
         let run_btn = if self.state.can_sweep() {
             button("Run Sweep").on_press(Message::RunSweep)
@@ -901,7 +958,7 @@ const W_INT: Length = Length::Fixed(52.0);
 /// Column width for the coordinate/radius fields.
 const W_COORD: Length = Length::Fixed(74.0);
 /// Column width for the delete button.
-const W_DEL: Length = Length::Fixed(44.0);
+const W_DEL: Length = Length::Fixed(52.0);
 
 /// One field text box in a wire row. Borrows the field string, so the returned
 /// element's lifetime is tied to the [`WireRow`] (the row can't be `'static`).
@@ -1251,8 +1308,8 @@ impl FnecGui {
             return column![
                 load_btn,
                 text(
-                    "Load a deck to edit its GW wires. Every valid edit previews \
-                     live in the 3-D view."
+                    "Load a deck to edit its GW wires, or click New antenna to start \
+                     from a simple dipole. Every valid edit previews live in the 3-D view."
                 )
                 .width(Length::Fill),
             ]
@@ -1278,10 +1335,12 @@ impl FnecGui {
         for (i, w) in self.state.editor.doc.wires.iter().enumerate() {
             table = table.push(wire_edit_row(i, w));
         }
-        let table = scrollable(table).direction(scrollable::Direction::Both {
-            vertical: scrollable::Scrollbar::default(),
-            horizontal: scrollable::Scrollbar::default(),
-        });
+        let table = scrollable(table)
+            // With a spacing the bar has its own room; without, it covers the last row.
+            .direction(scrollable::Direction::Horizontal(
+                scrollable::Scrollbar::default().spacing(4),
+            ))
+            .width(Length::Fill);
 
         let add_btn = button("+ Add wire").on_press(Message::EditWireAdd);
         let save_btn = button("Save deck").on_press(Message::SaveDeck);
@@ -1361,7 +1420,7 @@ impl FnecGui {
         }
         let controls = scrollable(controls)
             .direction(scrollable::Direction::Horizontal(
-                scrollable::Scrollbar::default(),
+                scrollable::Scrollbar::default().spacing(4),
             ))
             .width(Length::Fill);
 
@@ -1377,7 +1436,8 @@ impl FnecGui {
                 save_as_btn,
                 apply_btn
             ]
-            .spacing(8),
+            .spacing(8)
+            .wrap(),
             table,
             status,
             controls,
