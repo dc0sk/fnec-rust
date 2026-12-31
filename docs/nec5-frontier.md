@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/nec5-frontier.md
 status: living
-last_updated: 2026-05-05
+last_updated: 2026-12-31
 ---
 
 # NEC-5 Accuracy Frontier
@@ -108,14 +108,14 @@ junction node; specifically, that the cos(k|z|) homogeneous-term projection alon
 each arm's own axis gives physically correct current distribution at the bend.
 
 **Geometry:** Two 5.282 m arms at 120° included angle (each tilted 30° from
-vertical), common feed at the apex, 14.2 MHz, free space, 51 segments per arm,
+vertical), fed on the first segment of one arm (a source sits in a segment's middle, so it cannot stand at the apex), 14.2 MHz, free space, 51 segments per arm,
 wire radius 0.001 m.
 
-**Reference value:** nec2c — to be captured during fixture creation.
+**Reference value:** nec2c — captured 2026-12-31.
 
 **Corpus case ID:** `vdipole-bent-120deg-51seg`
 
-**Status:** pending fixture + capture
+**Status:** in the corpus since 2026-12-31 (FND-578): fnec 62.09 + j33.43 Ω, nec2c settled 62.059 + j33.379 Ω
 
 ### PH6N5-002: Close parallel dipoles (coupling stress)
 
@@ -126,12 +126,11 @@ whether the Z-matrix off-diagonal terms between the two wires are correct.
 **Geometry:** Two 10.564 m dipoles, 1.06 m apart (x-separation), both z-aligned,
 centre-fed, same frequency 14.2 MHz, free space, 51 segments each.
 
-**Reference value:** nec2c on both feedpoint impedances — to be captured during
-fixture creation.
+**Reference value:** nec2c on both feedpoint impedances — captured 2026-12-31.
 
 **Corpus case ID:** `coupled-parallel-dipoles-51seg`
 
-**Status:** pending fixture + capture
+**Status:** in the corpus since 2026-12-31 (FND-578): fnec 163.64 + j67.27 × 2 Ω, nec2c settled 163.79 + j67.19 Ω
 
 ### PH6N5-003: Loaded Yagi with element coupling (stress geometry)
 
@@ -141,26 +140,25 @@ but distinct-tag wires, correct EX routing to the driver only, and LD applicatio
 on a passive element.
 
 **Geometry:** Standard 3-element Yagi optimised for 14.2 MHz (reflector 10.9 m,
-driver 10.1 m, director 9.6 m), 21 segments each, 0.001 m radius; LD type 0
+driver 10.1 m, director 9.6 m) 4 m apart, 21 segments each, 0.001 m radius; LD type 0
 inductive load (XL = 150 Ω) at centre of reflector.
 
 **Reference value:** nec2c driver feedpoint impedance and reflector centre current
-— to be captured during fixture creation.
+— captured 2026-12-31.
 
 **Corpus case ID:** `yagi-3elm-loaded-reflector-21seg`
 
-**Status:** pending fixture + capture
+**Status:** in the corpus since 2026-12-31 (FND-578): fnec 47.01 − j20.39 Ω, nec2c settled 47.065 − j20.441 Ω
 
 ## Traceability — PH6-CHK-002 matrix rows
 
-These rows will be appended to `docs/corpus-validation-strategy.md` under a new
-`PH6-CHK-002 traceability matrix` section once the corpus fixtures are created.
+These rows are in `docs/corpus-validation-strategy.md`, section `PH6-CHK-002 traceability matrix`.
 
 | Row ID | NEC-5 validation class | Status | Corpus case IDs |
 |:-------|:------------------------|:-------|:----------------|
-| PH6N5-001 | Non-collinear wire junction (bent/V-dipole) | pending | `vdipole-bent-120deg-51seg` |
-| PH6N5-002 | Near-field inter-element coupling (close parallel dipoles) | pending | `coupled-parallel-dipoles-51seg` |
-| PH6N5-003 | Loaded passive element in multi-wire Yagi | pending | `yagi-3elm-loaded-reflector-21seg` |
+| PH6N5-001 | Non-collinear wire junction (bent/V-dipole) | in-scope implemented | `vdipole-bent-120deg-51seg` |
+| PH6N5-002 | Near-field inter-element coupling (close parallel dipoles) | in-scope implemented | `coupled-parallel-dipoles-51seg` |
+| PH6N5-003 | Loaded passive element in multi-wire Yagi | in-scope implemented | `yagi-3elm-loaded-reflector-21seg` |
 
 ## Review
 

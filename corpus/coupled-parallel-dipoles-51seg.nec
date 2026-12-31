@@ -1,0 +1,9 @@
+CM PH6N5-002 (FND-578): two half-wave dipoles 1.06 m (0.05 wavelengths) apart, fed in phase.
+CE
+GW 1 51 0 0 -5.282 0 0 5.282 .001
+GW 2 51 1.06 0 -5.282 1.06 0 5.282 .001
+GE
+EX 0 1 26 0 1.0 0.0
+EX 0 2 26 0 1.0 0.0
+FR 0 1 0 0 14.2 0.0
+EN

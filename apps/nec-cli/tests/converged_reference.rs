@@ -37,7 +37,8 @@ fn corpus() -> Value {
 
 /// Every case whose reference is a converged capture (it carries a mesh series).
 /// A case that gains or loses one changes this list on purpose.
-const CONVERGED: [&str; 11] = [
+const CONVERGED: [&str; 15] = [
+    "coupled-parallel-dipoles-51seg",
     "dipole-freesp-51seg",
     "dipole-ground-51seg",
     "dipole-ld-loaded-51seg",
@@ -47,8 +48,11 @@ const CONVERGED: [&str; 11] = [
     "monopole-pec-26seg",
     "multi-source",
     "split-v-conductor-path-freesp",
+    "square-loop-gn2-21seg",
     "tl-two-dipoles-linked",
     "tl-two-dipoles-linked-nseg0",
+    "vdipole-bent-120deg-51seg",
+    "yagi-3elm-loaded-reflector-21seg",
 ];
 
 fn pair(v: &Value) -> (f64, f64) {

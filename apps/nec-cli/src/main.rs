@@ -406,6 +406,43 @@ fn utf8_args(raw: Vec<std::ffi::OsString>) -> Result<Vec<String>, String> {
         .collect()
 }
 
+/// The subcommands that `main` dispatches, each with the usage its `--help` prints.
+/// `USAGE` lists the same ones; `the_help_table_and_usage_name_the_same_subcommands`
+/// holds the two together.
+const SUBCOMMANDS: [(&str, &str); 8] = [
+    ("sweep", SWEEP_USAGE),
+    ("converge", converge_cmd::CONVERGE_USAGE),
+    ("project", project_cmd::PROJECT_USAGE),
+    ("taper", TAPER_USAGE),
+    ("match", match_cmd::MATCH_USAGE),
+    ("worker", WORKER_USAGE),
+    ("calibrate", exec_calibration::CALIBRATE_USAGE),
+    ("nec2d-kernel", kernel::KERNEL_USAGE),
+];
+
+const SWEEP_USAGE: &str = "Usage: fnec sweep --resonance <file.nec.toml>\n\
+     The .nec.toml file must contain [search] and [deck] tables.";
+
+const TAPER_USAGE: &str = "Usage: fnec taper --sections \"<dia1>,<len1> <dia2>,<len2> ...\"\n\
+     Sections run from the element centre outward (diameter,length pairs,\n\
+     one consistent unit). Prints the Leeson equivalent uniform element.";
+
+const WORKER_USAGE: &str = "Usage: fnec worker --stdio\n\
+     Solves the points a controller sends on stdin and answers on stdout. `fnec --hosts`\n\
+     starts it over SSH; it is not run by hand.";
+
+/// The usage to print when `--help` or `-h` stands anywhere among the arguments: the
+/// subcommand's own, or the whole program's. No option takes a value spelled so; a file
+/// of that name is reached as `./-h`.
+fn help_asked(args: &[String]) -> Option<&'static str> {
+    let rest = args.get(1..)?;
+    if !rest.iter().any(|a| a == "--help" || a == "-h") {
+        return None;
+    }
+    let sub = SUBCOMMANDS.iter().find(|(name, _)| *name == rest[0]);
+    Some(sub.map_or(USAGE, |(_, usage)| usage))
+}
+
 fn main() -> ExitCode {
     let raw: Vec<std::ffi::OsString> = std::env::args_os().collect();
     // From the raw name, so a name that is not valid Unicode is `Native` rather
@@ -426,6 +463,14 @@ fn main() -> ExitCode {
     };
     let exec_flag_explicitly_set = args.iter().any(|arg| arg == "--exec");
 
+    // Help asked for anywhere is the answer, before anything is read or started: a
+    // worker or a kernel would wait on stdin (FND-577).
+    if let Some(usage) = help_asked(&args) {
+        println!("fnec {}", VERSION);
+        println!("{usage}");
+        return ExitCode::SUCCESS;
+    }
+
     // PAR-011: 4nec2 runs its kernel with no arguments and the two file names on
     // stdin. Under one of the kernel's names that is the kernel contract; with a
     // deck argument the same name is plain fnec.
@@ -441,20 +486,12 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
 
-    // Asked-for version and help are answers, not errors: stdout, exit 0. Both
+    // An asked-for version, like help, is an answer, not an error: stdout, exit 0. Both
     // used to be "unknown option", exit 2, with the usage on stderr — whose first
     // line, `fnec <version>`, a release smoke test read as a version report (FND-169).
-    match args[1].as_str() {
-        "--version" | "-V" => {
-            println!("fnec {}", VERSION);
-            return ExitCode::SUCCESS;
-        }
-        "--help" | "-h" => {
-            println!("fnec {}", VERSION);
-            println!("{USAGE}");
-            return ExitCode::SUCCESS;
-        }
-        _ => {}
+    if matches!(args[1].as_str(), "--version" | "-V") {
+        println!("fnec {}", VERSION);
+        return ExitCode::SUCCESS;
     }
 
     // --- sweep subcommand ---------------------------------------------------
@@ -2252,10 +2289,6 @@ fn run_worker_subcommand() -> ExitCode {
 /// Entry point for `fnec taper --sections "<dia>,<len> …"` — the Leeson
 /// step-tapered-radius correction. Prints the equivalent uniform element.
 fn run_taper_subcommand(args: &[String]) -> ExitCode {
-    const TAPER_USAGE: &str = "Usage: fnec taper --sections \"<dia1>,<len1> <dia2>,<len2> ...\"\n\
-         Sections run from the element centre outward (diameter,length pairs,\n\
-         one consistent unit). Prints the Leeson equivalent uniform element.";
-
     let mut sections_arg: Option<String> = None;
     let mut i = 2usize;
     while i < args.len() {
@@ -2332,8 +2365,6 @@ fn run_sweep_subcommand(args: &[String]) -> ExitCode {
     /// to check, so the MPIE is the user's own search (FND-271).
     const RESONANCE_REFUSAL_MPIE_REMEDY: &str = "this search runs the Hallén solver \
         only, so solve the deck at the values you want with `fnec --solver mpie`";
-    const SWEEP_USAGE: &str = "Usage: fnec sweep --resonance <file.nec.toml>\n\
-         The .nec.toml file must contain [search] and [deck] tables.";
 
     // Parse the sweep subcommand args (args[0] = binary, args[1] = "sweep").
     let mut resonance_path: Option<std::path::PathBuf> = None;
@@ -2563,6 +2594,24 @@ mod unsplit_runs;
 
 #[cfg(test)]
 mod tests {
+    /// A subcommand in `USAGE` has a `--help` of its own, and the other way round (FND-577).
+    #[test]
+    fn the_help_table_and_usage_name_the_same_subcommands() {
+        let mut listed: Vec<&str> = super::USAGE
+            .lines()
+            .skip(1)
+            .map(|l| l.split_whitespace().nth(1).expect("a subcommand"))
+            .collect();
+        let mut table: Vec<&str> = super::SUBCOMMANDS.iter().map(|(name, _)| *name).collect();
+        listed.sort_unstable();
+        table.sort_unstable();
+        assert_eq!(listed, table);
+        for (name, usage) in super::SUBCOMMANDS {
+            let first = format!("Usage: fnec {name}");
+            assert!(usage.starts_with(&first), "{name}: {usage}");
+        }
+    }
+
     use super::solve_session::{
         negative_resistance_warnings, run_negative_resistance_warnings, GroundSolver, SolverMode,
     };

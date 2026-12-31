@@ -15,8 +15,15 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ## [Unreleased]
 
+### Added
+
+- **Four antennas in the test corpus** (FND-578), held to nec2c within 0.7 Ω: a V-dipole, two close
+  dipoles, a Yagi with a loaded reflector, and a loop over average ground.
+
 ### Fixed
 
+- **`--help` works after a subcommand** (FND-577): `fnec sweep --help` prints that command's usage
+  and exits 0. It was an error, and `fnec worker --help` started the worker and waited.
 - **The SWR formula in `docs/json-output-schema.md` was wrong** (FND-576): it gave 3.36 for an
   antenna whose SWR is 2.34. If you copied it into a script, replace it. The sample outputs in the
   README and the guides are now what fnec prints, and a test compares them on every change.
