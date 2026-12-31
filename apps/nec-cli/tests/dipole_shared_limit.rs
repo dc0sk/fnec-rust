@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Simon Keimer (DC0SK)
 
-//! FND-315 — fnec's dipole converges to nec2c's limit; it only gets there more
-//! slowly.
+//! FND-315 — fnec's dipole converges to nec2c's limit; in the pulse basis, the default
+//! until FND-504, it only gets there more slowly.
 //!
-//! On a coarse mesh fnec's reactance sits 1–5 % of ‖Z‖ from nec2c's at the same
+//! On a coarse mesh the pulse basis's reactance sits 1–5 % of ‖Z‖ from nec2c's at the same
 //! mesh. Measured out to 2561 segments (2026-10-29), the gap at equal mesh
 //! contracts by 0.58–0.61 per halving with no floor, and any offset between the
 //! two codes' limits is at most 0.10 % of ‖Z‖ on the 0.2 mm wire; fnec's MPIE
-//! joins the same value. fnec's coarse-mesh error constant is 2.5–3× nec2c's, so
-//! it needs 3–4× the segments for nec2c's reactance error — a documented
+//! joins the same value. The pulse basis's coarse-mesh error constant is 2.5–3× nec2c's,
+//! so it needs 3–4× the segments for nec2c's reactance error — a documented
 //! limitation, not an offset to align out.
 //!
 //! What no other gate held: the shared limit. The corpus dipole's external gate
