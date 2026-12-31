@@ -14,8 +14,12 @@ substitutions take the 1/k_z out. No Sommerfeld table, no asymptotic form, no co
 either program: it tests the ground, NOT the currents, which it takes from the program.
 
 Usage: python3 plane_wave_reference.py [--fnec PATH] [--refine 9] [--nec2c] deck.nec ...
-Decks: straight GW wires above ground, one EX 0 feed, one FR, `GN 2 0 0 0 eps sigma` or
-`GN 1` (the control). --nec2c asks nec2c for its own share, under its own currents.
+Decks: straight GW wires above ground, each with its own tag, one EX 0 feed, one frequency,
+`GN 2 0 0 0 eps sigma` or `GN 1` (the control); anything else is refused. The currents run on
+the wires' axes, so a wire a few radii up is not covered. The sum is made twice, the second
+time on twice the points, and the change printed: on a wire under about 0.02 wl it is not
+small, and the row is worth no more than it. --nec2c asks nec2c for its own share, under its
+own currents.
 Needs numpy. Runs on the processor only. Nothing is asserted.
 """
 import argparse
@@ -33,23 +37,33 @@ EPS = 1 / (MU * C * C)
 
 def read_deck(path, refine):
     """(wires, feed, MHz, ground) with every wire on `refine` times its segments (odd)."""
-    wires, feed, mhz, ground = [], None, None, None
+    wires, feed, mhz, ground = [], None, None, "none"
     with open(path) as f:
         cards = [re.split(r"[ ,\t]+", line.strip()) for line in f]
     for c in cards:
         if c[0] == "GW":
             v = [float(x) for x in c[3:10]]
+            if any(w[0] == c[1] for w in wires):
+                raise SystemExit(f"{path}: tag {c[1]} is on two wires")
             wires.append((c[1], int(c[2]) * refine, np.array(v[:3]), np.array(v[3:6]), v[6]))
         elif c[0] == "EX":
             if c[1] != "0" or feed:
                 raise SystemExit(f"{path}: one EX 0 feed only")
             feed = (c[2], (int(c[3]) - 1) * refine + (refine + 1) // 2)
         elif c[0] == "FR":
+            if mhz or int(c[2]) > 1:
+                raise SystemExit(f"{path}: one frequency only")
             mhz = float(c[5])
         elif c[0] == "GN":
+            if ground != "none" or c[1] not in ("1", "2") or any(float(x) for x in c[2:5] + c[7:]):
+                raise SystemExit(f"{path}: one GN 1 or plain GN 2 card only")
             ground = None if c[1] == "1" else (float(c[5]), float(c[6]))
         elif c[0] not in ("CM", "CE", "GE", "XQ", "EN", ""):
             raise SystemExit(f"{path}: card {c[0]} is not covered")
+    if not wires or not feed or not mhz or ground == "none":
+        raise SystemExit(f"{path}: needs GW, EX, FR and GN 1 or GN 2")
+    if feed[0] not in [w[0] for w in wires]:
+        raise SystemExit(f"{path}: no wire has the feed's tag {feed[0]}")
     if min(min(w[2][2], w[3][2]) for w in wires) <= 0:
         raise SystemExit(f"{path}: a wire at or under the ground")
     return wires, feed, mhz, ground
@@ -75,6 +89,8 @@ def solve(program, text, segments):
         cmd = [program, "-i", "d.nec", "-o", "d.out"] if nec else [program, "--exec", "cpu", "d.nec"]
         run = subprocess.run(cmd, cwd=d, check=True, capture_output=True, text=True, timeout=600)
         out = run.stdout
+        if not nec and "\nGN 2" in text and "gsolver=sommerfeld-applied " not in run.stderr:
+            raise SystemExit("fnec did not solve this deck with the surface wave")
         if nec:
             with open(os.path.join(d, "d.out")) as f:
                 out = f.read()
@@ -171,9 +187,13 @@ def main():
             n = sum(w[1] for w in wires)
             zg, ig = solve(program, deck_text(wires, feed, mhz, gn), n)
             zf, i0 = solve(program, deck_text(wires, feed, mhz, ""), n)
-            ref = ground_share(wires, ig, i0, before + feed[1] - 1, mhz, ground)
+            at = (wires, ig, i0, before + feed[1] - 1, mhz, ground)
+            ref, coarse = ground_share(*at, nt=400, nu=400, nphi=256), ground_share(*at)
             own = zg - zf
-            print(f"  {os.path.basename(program):6s} plane waves {ref:.3f}  its own {own:.3f}  off {abs(own - ref):.3f} ohm")
+            print(
+                f"  {os.path.basename(program):6s} plane waves {ref:.3f} (sum moved {abs(ref - coarse):.4f})"
+                f"  its own {own:.3f}  off {abs(own - ref):.3f} ohm"
+            )
 
 
 if __name__ == "__main__":
