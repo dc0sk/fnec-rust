@@ -239,12 +239,13 @@ fn on_the_default_solver_a_card_is_its_polygon() {
             }
         };
         let near = mpie(&of(card));
-        for basis in ["linear", "pulse"] {
-            let run = |d: &str| fnec(d, &["--exec", "cpu", "--hallen-basis", basis]);
-            let ga = run(&of(card)).unwrap_or_else(|e| panic!("{what}, {basis}: {e}"));
+        let pulse: &[&str] = &["--exec", "cpu", "--hallen-basis", "pulse"];
+        for args in [&["--exec", "cpu"], pulse] {
+            let run = |d: &str| fnec(d, args);
+            let ga = run(&of(card)).unwrap_or_else(|e| panic!("{what}, {args:?}: {e}"));
             same(ga, run(&of(&twin)).expect("the polygon"), what);
             let (off, scale) = (dist(ga, near), near.0.hypot(near.1));
-            if basis == "linear" {
+            if args != pulse {
                 assert!(off < 0.02 * scale, "{what}: {ga:?}, the MPIE {near:?}");
             }
         }
