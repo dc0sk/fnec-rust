@@ -290,7 +290,7 @@ fn parallel_rlc(r: f64, l: f64, c: f64, omega: f64) -> Complex64 {
 /// segment and lands on its centre, once; a flank never takes one, even under
 /// "all segments". Conductivity (type 5) is per metre, so its loss is on all
 /// three thirds — a flank takes it as the deck segment it is part of, judged by
-/// its parent centre beside it.
+/// its centre.
 ///
 /// `pub(crate)` for `refine`, which expands a lumped load over a range into one
 /// load per deck segment by this rule, so the two cannot read a range apart.

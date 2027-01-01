@@ -332,6 +332,10 @@ pub enum SegmentPart {
     Flank {
         /// The deck segment number (`tag_index`) of the segment this piece is of.
         parent: u32,
+        /// How far its centre is in the segment list: positive before the centre, negative
+        /// after it, whatever number of pieces is between (FND-588). The pieces of one
+        /// segment stay together in every list, an image's included.
+        to_centre: i32,
     },
 }
 
@@ -339,7 +343,7 @@ impl Segment {
     /// The deck segment number this is, or is a piece of: what a message names.
     pub fn deck_number(&self) -> u32 {
         match self.part {
-            SegmentPart::Flank { parent } => parent,
+            SegmentPart::Flank { parent, .. } => parent,
             SegmentPart::Whole | SegmentPart::Centre => self.tag_index,
         }
     }
@@ -3223,21 +3227,15 @@ fn nec_name(segs: &[Segment], i: usize) -> (u32, u32) {
     )
 }
 
-/// The centre a flank at `segs[i]` is a third of (FND-227): the next segment when
-/// it is a centre (the start flank), else the one before — the rule [`number`]
-/// numbers a flank's parent by, so a caller that judges a flank as its deck
-/// segment (a type-5 load, per metre) reads the centre's `tag_index` and
-/// `abs_index`. `None` when `segs[i]` is not a flank.
+/// The centre of the deck segment a flank at `segs[i]` is a piece of (FND-227), for a caller
+/// that judges a flank as its deck segment (a type-5 load, per metre) and reads the centre's
+/// `tag_index` and `abs_index`. `None` when `segs[i]` is not a flank.
 pub(crate) fn flank_centre(segs: &[Segment], i: usize) -> Option<&Segment> {
-    if !matches!(segs.get(i)?.part, SegmentPart::Flank { .. }) {
+    let SegmentPart::Flank { to_centre, .. } = segs.get(i)?.part else {
         return None;
-    }
-    let next = segs.get(i + 1).filter(|s| s.part == SegmentPart::Centre);
-    next.or_else(|| {
-        i.checked_sub(1)
-            .and_then(|j| segs.get(j))
-            .filter(|s| s.part == SegmentPart::Centre)
-    })
+    };
+    let centre = segs.get(i.checked_add_signed(to_centre as isize)?)?;
+    (centre.part == SegmentPart::Centre).then_some(centre)
 }
 
 /// Re-number `global_index` in final order, `tag_index` as NEC counts it — the
@@ -3245,30 +3243,27 @@ pub(crate) fn flank_centre(segs: &[Segment], i: usize) -> Option<&Segment> {
 /// `abs_index` as NEC's absolute segment number, the running count of deck
 /// segments (FND-282). Both numberings in one loop, so they cannot drift apart. A
 /// flank does not count — the deck does not know it — and is numbered 0 in both,
-/// its parent the centre beside it.
+/// its parent the centre it is a piece of.
 fn number(mut segments: Vec<Segment>) -> Vec<Segment> {
     let mut seen: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
     let mut absolute = 0u32;
-    for i in 0..segments.len() {
-        segments[i].global_index = i;
-        let tag = segments[i].tag;
+    for (i, s) in segments.iter_mut().enumerate() {
+        s.global_index = i;
+        let tag = s.tag;
         let n = seen.entry(tag).or_insert(0);
-        match segments[i].part {
-            SegmentPart::Flank { .. } => {
-                // Before its centre (the start flank) it belongs to the next number.
-                let before_centre = segments
-                    .get(i + 1)
-                    .is_some_and(|s| s.part == SegmentPart::Centre);
-                let parent = if before_centre { *n + 1 } else { *n };
-                segments[i].tag_index = 0;
-                segments[i].abs_index = 0;
-                segments[i].part = SegmentPart::Flank { parent };
+        match s.part {
+            SegmentPart::Flank { to_centre, .. } => {
+                // Before its centre it belongs to the next number.
+                let parent = if to_centre > 0 { *n + 1 } else { *n };
+                s.tag_index = 0;
+                s.abs_index = 0;
+                s.part = SegmentPart::Flank { parent, to_centre };
             }
             _ => {
                 *n += 1;
                 absolute += 1;
-                segments[i].tag_index = *n;
-                segments[i].abs_index = absolute;
+                s.tag_index = *n;
+                s.abs_index = absolute;
             }
         }
     }
@@ -3360,7 +3355,7 @@ pub fn ground_joins_wire_ends(deck: &NecDeck) -> bool {
 ///
 /// On the Hallén geometry ([`build_geometry`]) a deck segment at a free end has
 /// been split into thirds and the deck's reference resolves to the centre third,
-/// whose own ends are shared with its flanks, so a flank beside it that is free
+/// whose own ends are shared with its flanks, so a flank of it that is free
 /// answers for it. That it is a centre does not: a straight run one segment long
 /// between two nodes is split too. On the deck's own geometry ([`build_deck_geometry`]: the
 /// MPIE, the pulse and continuity bases) every part is `Whole` and
@@ -3368,14 +3363,16 @@ pub fn ground_joins_wire_ends(deck: &NecDeck) -> bool {
 /// the Hallén caveat and the MPIE refusal (FND-294).
 pub fn at_free_end(segs: &[Segment], grounded: bool) -> Vec<bool> {
     let free = free_end_segments(segs, grounded);
-    let free_flank = |j: usize| free[j] && matches!(segs[j].part, SegmentPart::Flank { .. });
-    (0..segs.len())
-        .map(|i| {
-            free[i]
-                || segs[i].part == SegmentPart::Centre
-                    && (i > 0 && free_flank(i - 1) || i + 1 < segs.len() && free_flank(i + 1))
-        })
-        .collect()
+    let mut at_end = free.clone();
+    for (i, s) in segs.iter().enumerate() {
+        if let SegmentPart::Flank { to_centre, .. } = s.part {
+            let centre = i.checked_add_signed(to_centre as isize);
+            if let Some(answer) = centre.and_then(|c| at_end.get_mut(c)).filter(|_| free[i]) {
+                *answer = true;
+            }
+        }
+    }
+    at_end
 }
 
 /// FND-505's ratio threshold: a segment at least this many times longer than its
@@ -3674,49 +3671,64 @@ fn from_axis(s: &Segment, p: [f64; 3]) -> f64 {
 fn refine(segs: Vec<Segment>, cuts: &[Option<Cut>]) -> Vec<Segment> {
     let mut out = Vec::with_capacity(segs.len() + 2 * cuts.iter().flatten().count());
     for (s, cut) in segs.into_iter().zip(cuts) {
-        let Some(cut) = *cut else {
-            out.push(s);
-            continue;
-        };
-        let at = |t: f64| {
-            [
-                s.start[0] + (s.end[0] - s.start[0]) * t,
-                s.start[1] + (s.end[1] - s.start[1]) * t,
-                s.start[2] + (s.end[2] - s.start[2]) * t,
-            ]
-        };
-        let [first, second] = cut.fractions();
-        let nodes = [0.0, first, second, 1.0];
-        for (k, part) in [
-            SegmentPart::Flank { parent: 0 },
-            SegmentPart::Centre,
-            SegmentPart::Flank { parent: 0 },
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let (t0, t1) = (nodes[k], nodes[k + 1]);
-            let (length, cut_from) = match cut {
-                Cut::Thirds => (s.length / 3.0, 3.0 * (s.length / 3.0)),
-                Cut::At(_) => (s.length * (t1 - t0), s.length),
-            };
-            out.push(Segment {
-                start: at(t0),
-                end: at(t1),
-                // The centre's midpoint is the deck segment's, exactly.
-                midpoint: if part == SegmentPart::Centre {
-                    s.midpoint
-                } else {
-                    at(0.5 * (t0 + t1))
-                },
-                length,
-                cut_from,
-                part,
-                ..s.clone()
-            });
+        match *cut {
+            None => out.push(s),
+            // A third is the length divided, as it was before there was another cut, so no
+            // other deck moves by a bit.
+            Some(cut @ Cut::Thirds) => {
+                let third = s.length / 3.0;
+                out.extend(pieces(&s, &cut.fractions(), 3.0 * third, |_| third));
+            }
+            Some(cut @ Cut::At(_)) => {
+                let length = s.length;
+                out.extend(pieces(&s, &cut.fractions(), length, |t| length * t));
+            }
         }
     }
     out
+}
+
+/// `s` cut at the fractions `at` of its length, an even number of them and symmetric, so that
+/// the middle piece is the centre and its midpoint the deck segment's. Every other piece is a
+/// flank that knows where its centre is. `length` gives a piece's from its share of `s`.
+fn pieces<'a>(
+    s: &'a Segment,
+    at: &[f64],
+    cut_from: f64,
+    length: impl Fn(f64) -> f64 + 'a,
+) -> impl Iterator<Item = Segment> + 'a {
+    debug_assert!(at.len() % 2 == 0, "{} cuts have no middle", at.len());
+    let centre = at.len() / 2;
+    let nodes: Vec<f64> = [0.0]
+        .into_iter()
+        .chain(at.iter().copied())
+        .chain([1.0])
+        .collect();
+    let point = move |t: f64| [0, 1, 2].map(|k| s.start[k] + (s.end[k] - s.start[k]) * t);
+    (0..=2 * centre).map(move |i| {
+        let (t0, t1) = (nodes[i], nodes[i + 1]);
+        let (part, midpoint) = if i == centre {
+            (SegmentPart::Centre, s.midpoint)
+        } else {
+            let to_centre = centre as i32 - i as i32;
+            (
+                SegmentPart::Flank {
+                    parent: 0,
+                    to_centre,
+                },
+                point(0.5 * (t0 + t1)),
+            )
+        };
+        Segment {
+            start: point(t0),
+            end: point(t1),
+            midpoint,
+            length: length(t1 - t0),
+            cut_from,
+            part,
+            ..s.clone()
+        }
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -5665,10 +5677,10 @@ mod tests {
         assert_eq!(
             flanks,
             vec![
-                (0, SegmentPart::Flank { parent: 1 }),
-                (2, SegmentPart::Flank { parent: 1 }),
-                (22, SegmentPart::Flank { parent: 21 }),
-                (24, SegmentPart::Flank { parent: 21 }),
+                (0, flank(1, 1)),
+                (2, flank(1, -1)),
+                (22, flank(21, 1)),
+                (24, flank(21, -1)),
             ]
         );
         let flank_numbers: Vec<u32> = segs
@@ -5711,6 +5723,48 @@ mod tests {
         );
     }
 
+    fn flank(parent: u32, to_centre: i32) -> SegmentPart {
+        SegmentPart::Flank { parent, to_centre }
+    }
+
+    /// A segment cut in five beside one cut in three: every outer piece is numbered by its own
+    /// centre, found by it, loaded per metre with it, and answers for it at a free end. By the
+    /// neighbour alone, an outer piece had no centre, or the other segment's.
+    #[test]
+    fn a_piece_two_from_its_centre_belongs_to_it() {
+        let text = "CE\nGW 1 2 0 0 0 0 0 1 .001\nGE 0\nLD 5 1 1 1 5.8E7\nEX 0 1 1 0 1 0\n\
+                    FR 0 1 0 0 30 0\nEN\n";
+        let deck = parsed(text);
+        let own = build_deck_geometry(&deck).unwrap();
+        let fifths = [0.1, 0.3, 0.7, 0.9];
+        let five = pieces(&own[0], &fifths, own[0].length, |t| own[0].length * t);
+        let three = pieces(&own[1], &[0.25, 0.75], own[1].length, |t| own[1].length * t);
+        let segs = number(five.chain(three).collect());
+        let (c, parts): (_, Vec<_>) = (SegmentPart::Centre, segs.iter().map(|s| s.part).collect());
+        let (one, two) = (|to| flank(1, to), |to| flank(2, to));
+        assert_eq!(
+            parts,
+            [one(2), one(1), c, one(-1), one(-2), two(1), c, two(-1)]
+        );
+        let centre_of = |i| flank_centre(&segs, i).map(|s| s.global_index);
+        let centres: Vec<_> = (0..8).map(centre_of).collect();
+        let (a, b) = (Some(2), Some(6));
+        assert_eq!(centres, [a, a, None, a, a, b, None, b]);
+        for (k, d) in own.iter().enumerate() {
+            let of = |s: &&Segment| s.deck_number() == k as u32 + 1;
+            let length: f64 = segs.iter().filter(of).map(|s| s.length).sum();
+            assert!((length - d.length).abs() < 1e-15, "{length}");
+            assert!(segs.iter().filter(of).all(|s| s.whole_length() == d.length));
+            assert_eq!(segs[[2, 6][k]].midpoint, d.midpoint);
+        }
+        // LD 5 on the deck's segment 1: all five of its pieces and no other.
+        let (loads, _) = crate::loads::build_loads(&deck, &segs, 30e6);
+        let loaded: Vec<bool> = loads.iter().map(|z| z.norm() > 0.0).collect();
+        assert_eq!(loaded, [[true; 5].as_slice(), &[false; 3]].concat());
+        let (t, f) = (true, false);
+        assert_eq!(at_free_end(&segs, false), [t, f, t, f, f, f, t, t]);
+    }
+
     /// A one-segment wire with two free ends is split once, not twice.
     #[test]
     fn a_one_segment_wire_is_split_once() {
@@ -5719,14 +5773,7 @@ mod tests {
         ))
         .unwrap();
         let parts: Vec<SegmentPart> = segs.iter().map(|s| s.part).collect();
-        assert_eq!(
-            parts,
-            [
-                SegmentPart::Flank { parent: 1 },
-                SegmentPart::Centre,
-                SegmentPart::Flank { parent: 1 }
-            ]
-        );
+        assert_eq!(parts, [flank(1, 1), SegmentPart::Centre, flank(1, -1)]);
     }
 
     /// Refinement runs on the final structure: a GM copy's free ends are refined
