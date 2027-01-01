@@ -705,8 +705,11 @@ feed one segment in.
 
 `LD` loads and `--loads-config` are solved: a load at a point (`LD` 0, 1, 4) sits where a
 source would, and a load per metre (`LD` 2, 3, 5) is spread along its segment. So a lossy
-fed segment does not add exactly its own impedance to the feedpoint, as it does by default:
-the two meet as the mesh is refined. The solver takes voltage sources (`EX` 0, 5) only; `TL`
+fed segment does not add exactly its own impedance to the feedpoint, here or by default (2 % less
+on a half-wave dipole in 11 segments, 0.3 % in 101), as a load at a point there does.
+A heavy load per metre on thick wire needs a finer mesh than the bare wire: with j4000 Ω/m on a 1 λ
+dipole of 5 mm radius at 200 MHz the reactance reads 58, 51 and 47.5 Ω by default on 45, 75 and 141
+segments, where a solve of the tube itself has 45.3, and nothing of use on 15 (FND-590). The solver takes voltage sources (`EX` 0, 5) only; `TL`
 transmission lines, `NT` networks, incident plane waves, and current sources are
 rejected on this path.
 

@@ -1090,8 +1090,9 @@ impl ConstantColumns {
 /// ampere. The loads of the midpoint rows are the matrix stamp's
 /// ([`PathLinear::paths`]), which keeps the same rule on its own.
 ///
-/// Zero at its own midpoint: right for a voltage spread along the piece, as a load per metre
-/// and the ground's reaction are. A gap of a set width is [`own_gap`] there.
+/// Zero at its own midpoint, as at a point. A gap of a set width is [`own_gap`] there, and a
+/// load spread along its piece [`own_spread`]. The ground's reaction is spread too and has no
+/// such term yet.
 fn gap_at(midpoints: &[Site], at: &Site, f: usize, volts: Complex64, k: f64) -> Complex64 {
     let src = &midpoints[f];
     if at.conductor != src.conductor {
@@ -1106,6 +1107,63 @@ fn own_gap(at: &Site, volts: Complex64, k: f64) -> Complex64 {
     let radius = at.obs.radius;
     let from = radius * crate::port_gap::self_distance_radii(at.length / radius);
     crate::excitation::path_gap_entry(k, from, volts, at.sign * at.sign)
+}
+
+/// `sin(x)/x`.
+fn sinc(x: f64) -> f64 {
+    if x == 0.0 {
+        1.0
+    } else {
+        x.sin() / x
+    }
+}
+
+/// The loads of `segs` as they act everywhere but on their own piece: what is not `lumped` is
+/// spread evenly along its piece (`LD` 2, 3 and 5), and the source term of a voltage spread
+/// over a length `l` is the point's times `sinc(k·l/2)` from the piece's ends on (FND-590).
+/// What a route and its matrix's columns are built with.
+pub(crate) fn acting_loads(
+    segs: &[Segment],
+    freq_hz: f64,
+    loads: &[Complex64],
+    lumped: &[Complex64],
+) -> Vec<Complex64> {
+    let k = 2.0 * std::f64::consts::PI * freq_hz / C0;
+    let parts = loads.iter().zip(lumped).zip(segs);
+    parts
+        .map(|((&all, &point), s)| {
+            let spread = all - point;
+            if spread == Complex64::new(0.0, 0.0) {
+                all
+            } else {
+                point + spread * sinc(0.5 * k * s.length)
+            }
+        })
+        .collect()
+}
+
+/// [`gap_at`] of `volts` spread evenly along the piece at `at`, at its own midpoint: the mean of
+/// `sin k|s|` over the piece, `(2/kl)·(1 − cos(kl/2)) = sin(kl/4)·sinc(kl/4)` (FND-590).
+fn own_spread(at: &Site, volts: Complex64, k: f64) -> Complex64 {
+    let quarter = 0.25 * at.length;
+    let volts = volts * sinc(k * quarter);
+    crate::excitation::path_gap_entry(k, quarter, volts, at.sign * at.sign)
+}
+
+/// [`LinearRoute::spread_loads`], of a route's midpoints.
+fn spread_loads(
+    midpoints: &[Site],
+    k: f64,
+    z: &mut ZMatrix,
+    loads: &[Complex64],
+    lumped: &[Complex64],
+) {
+    for (p, (at, (&all, &point))) in midpoints.iter().zip(loads.iter().zip(lumped)).enumerate() {
+        let spread = all - point;
+        if spread != Complex64::new(0.0, 0.0) {
+            z.add_to_entry(p, p, own_spread(at, spread, k));
+        }
+    }
 }
 
 /// [`LinearRoute::widen_loads`], of a route's midpoints.
@@ -1322,6 +1380,17 @@ impl<'a> LinearRoute<'a> {
             Self::Graph(g) => g.sites(),
         };
         widen_loads(midpoints, k, z, lumped);
+    }
+
+    /// Gives each load spread along its piece, what `loads` has beyond `lumped` (ohms, by piece),
+    /// its own term in `z`, the entry its column leaves at zero ([`own_spread`]). The column is
+    /// of [`acting_loads`]. Before [`Self::factor`].
+    pub(crate) fn spread_loads(&self, z: &mut ZMatrix, loads: &[Complex64], lumped: &[Complex64]) {
+        let (midpoints, k) = match self {
+            Self::Path(p) => (&p.midpoints, p.k),
+            Self::Graph(g) => g.sites(),
+        };
+        spread_loads(midpoints, k, z, loads, lumped);
     }
 
     /// The currents under the gaps `fed` and, along every piece, the voltages `spread`.

@@ -839,7 +839,9 @@ pub fn build_current_source_shape_paths(
 ///
 /// The stamp contributes nothing to its own row, since `sin(0) = 0`. That reads
 /// wrong and is right: a load's effect on the current at its own position comes
-/// through the rest of the column, not through a self term.
+/// through the rest of the column, not through a self term. That is a load at a
+/// point: the linear basis adds the term a gap's width makes (FND-588), or a load's spread
+/// along the segment (FND-590).
 ///
 /// Returns `(column_index, column)` pairs; segments with a zero load are skipped.
 pub fn hallen_load_columns(
