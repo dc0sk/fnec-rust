@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2026-12-31
+last_updated: 2027-01-01
 ---
 
 # Changelog
@@ -14,6 +14,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). S
 from 0.13.0 and earlier predate the Keep a Changelog headings and are left as written.
 
 ## [Unreleased]
+
+## [0.30.0] — 2027-01-01 — A blank page
 
 ### Added
 
@@ -6847,7 +6849,8 @@ Hallén path is unchanged, so the validated corpus is untouched.
      v0.8.0 and v0.9.0 were released without tags, so there is no ref to compare
      against and inventing one would be worse than the gap (FND-043). -->
 
-[Unreleased]: https://github.com/dc0sk/fnec-rust/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/dc0sk/fnec-rust/compare/v0.30.0...HEAD
+[0.30.0]: https://github.com/dc0sk/fnec-rust/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/dc0sk/fnec-rust/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/dc0sk/fnec-rust/compare/v0.27.1...v0.28.0
 [0.27.1]: https://github.com/dc0sk/fnec-rust/compare/v0.27.0...v0.27.1

@@ -2,10 +2,56 @@
 project: fnec-rust
 doc: docs/releasenotes.md
 status: living
-last_updated: 2026-12-30
+last_updated: 2027-01-01
 ---
 
 # Release Notes
+
+## 0.30.0 — A blank page
+
+The GUI can start an antenna without a deck file, and its editor can be reached in the window it
+opens. **No result changes:** all 397 decks in the repository, run on the processor with each of the
+four solver choices, give the same report and the same messages as 0.29.0, apart from the
+`FNEC_BUILD` line.
+
+**If you copied the SWR formula from `docs/json-output-schema.md` into a script, replace it**
+(FND-576). It gave 3.36 for an antenna whose SWR is 2.34. The SWR fnec
+shows was right. The correct formula, with Z the feedpoint impedance and Z0 the line's, is
+Γ = (Z − Z0)/(Z + Z0), SWR = (1 + |Γ|)/(1 − |Γ|). Z is the complex number, not its magnitude.
+
+**In the GUI:**
+
+- **New antenna** opens the editor with a half-wave dipole for 14.2 MHz to change. **Save as…**
+  writes it to a file, which the Solve and Sweep tabs then use. They read files, not the editor, and
+  a note now says when the two differ.
+- **The window opens at 1280 × 800**, and the tabs, the editor's buttons and the sweep inputs wrap.
+  The Edit tab, **Save as…** and **Apply + Solve** were squeezed to slivers in the old one (FND-583).
+- **Unsaved changes are safer.** **Load deck into editor** asks before it discards them (FND-581),
+  and undoing past a save counts as a change again (FND-584). Closing the window still does not ask.
+- The line above the 3-D view no longer describes a result that was cleared (FND-582).
+
+**In the command line,** `--help` works after a subcommand: `fnec sweep --help` prints that
+command's usage and exits 0. It was an error, and `fnec worker --help` started a worker (FND-577).
+
+**If you compare fnec with nec2c over real ground,** note that nec2c's `GN 2` goes wrong on larger
+antennas (FND-579). What counts is the distance from one point of the antenna to the mirror image
+of another:
+
+| Ground (ε_r, σ in S/m) | nec2c's `GN 2` is off beyond |
+|---|---|
+| 13, 0.005 and 20, 0.01 | 0.95 wavelengths |
+| 13, 0.03 | 0.83 wavelengths |
+| 30, 0.005 | 0.83 wavelengths |
+| 30, 0.03 | 0.58 wavelengths |
+
+Other grounds were not measured.
+
+fnec was compared with an independent calculation from plane waves. On five antennas with a fine mesh
+it agrees within 0.001 Ω in what the ground adds to the impedance; nec2c is 0.3 to 0.8 Ω off on four
+of them. The test runs with every change from now on, and `docs/corpus-validation-strategy.md` has
+the details.
+
+The Python bindings move to fnec_py 0.20.1, rebuilt without a change.
 
 ## 0.29.0 — Around the bend
 
