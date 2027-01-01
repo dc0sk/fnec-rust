@@ -309,7 +309,8 @@ with tempfile.TemporaryDirectory(prefix="hgrt") as tmp:
 
     d = copy_data("feed")
     fams_doc = json.loads((d / "families.json").read_text())
-    next(f for f in fams_doc["families"] if f["id"] == "F12h7")["deck"] = "families/F12h15.nec"
+    h7, h15 = (next(f for f in fams_doc["families"] if f["id"] == i) for i in ("F12h7", "F12h15"))
+    h7.update(deck=h15["deck"], ladder=h15["ladder"])
     (d / "families.json").write_text(json.dumps(fams_doc))
     exits("8: a limit fed elsewhere than its rows", 1, "check", "--data", str(d),
           says=("F12.U.n7: not the antenna of its limit F12h7", "the place of the sources"))
