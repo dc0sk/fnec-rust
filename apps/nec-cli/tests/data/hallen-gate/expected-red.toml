@@ -321,26 +321,26 @@ bound_ohm = 0.008303
 [[red]]
 deck = "F12.U.n7"
 clause = "C1"
-d_ohm = 1.84
-bound_ohm = 0.64
+d_ohm = 2.36
+bound_ohm = 0.94
 
 [[red]]
 deck = "F12.U.n15"
 clause = "C1"
-d_ohm = 1.19
-bound_ohm = 0.74
+d_ohm = 1.33
+bound_ohm = 0.68
 
 [[red]]
 deck = "F12.T27.n7"
 clause = "C1"
-d_ohm = 7.16
-bound_ohm = 0.63
+d_ohm = 6.63
+bound_ohm = 0.56
 
 [[red]]
 deck = "F12.T27.n15"
 clause = "C1"
-d_ohm = 3.61
-bound_ohm = 0.61
+d_ohm = 3.43
+bound_ohm = 0.40
 
 [[red]]
 deck = "F13.U.n15"

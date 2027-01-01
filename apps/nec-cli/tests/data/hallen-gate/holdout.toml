@@ -242,6 +242,13 @@ text = "The prediction holds. 15 rows JUDGED, all green on C1, C2 and C4', the s
 [[registered]]
 id = "P9C"
 date = "2026-12-23"
+# Added 2027-01-01 (FND-591), approved by the user that day; every other line is as registered.
+# The limit this was made from is for a feed at the foot of the wire; the rows feed it 0.38 and
+# 0.18 m up. They are judged by limits for those places since (F12h7, F12h15). The bounds
+# below are checked against the limit they were computed from, named here, and no later
+# registration may name one. The derived values pass C1, C2, C3 and C4' by either limit, with
+# the same one listing.
+registered_limit = "F12"
 made_at = "c915f8a49e7cc36ca391132d5732ddea74583a93"
 decision = "user decisions of 2026-12-23 (fnd504-505-pr9-graph-ground-planewave.md, sec. 16): Version S (exact derived prediction, clauses judged openly), arrays before ground images"
 candidate = "PR 8's system, unchanged, plus PEC contact (spec sec. 4.1, 15.9): the grounded deck solved as its doubled free-space path, the ground point an interior node of the pinned hats, each gap mirrored as -V in the image's frame; no new term and no new row"
