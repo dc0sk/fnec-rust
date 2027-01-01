@@ -2,13 +2,11 @@
 // Copyright (C) 2026 Simon Keimer (DC0SK)
 
 //! PH10-CHK-002 — the `GA` (wire arc) and `GH` (helix) cards, as nec2c builds
-//! them, solved on the MPIE.
+//! them, solved on the MPIE and, since FND-587, on the default solver.
 //!
 //! Every node of an arc or helix is a bend, so every straight run is one segment
-//! long; Hallén's section graph refuses that, and the per-wire fallback read a
-//! half-circle arc 39.1 + j115.9 Ω against nec2c's 63.9 + j90.8. So the Hallén
-//! geometry refuses both cards, naming the MPIE, which models the bends and
-//! converges to nec2c. The segment tables themselves are pinned against nec2c's
+//! long. The default solver refused both cards for that until FND-587, though it has
+//! split such runs in three since FND-504. The segment tables themselves are pinned against nec2c's
 //! in `nec_solver::geometry`'s unit tests; here each card equals its written-out
 //! `GW` twin in fnec, and refining approaches nec2c's finest-mesh value (nec2c
 //! 1.3.1, captured 2026-10-14).
@@ -197,22 +195,94 @@ fn arcs_compose_with_gm_gr_and_gs() {
     );
 }
 
-/// Refused by name, each beside the deck that solves: either card on the Hallén
-/// geometry (the default solver), and the values nec2c hangs on, builds wrong or
-/// reads otherwise than NEC-2 defines.
+/// FND-587: on the default solver and in the pulse basis a card is its `GW` polygon, to
+/// the digit: a half circle, a full circle (one wire closing on itself, which read 0.6 Ω
+/// off its polygon while it was one wire for the section graph), a copy, and real ground.
+/// In the default basis these thin, open-wound decks are within 2 % of the MPIE.
 #[test]
-fn what_cannot_be_built_or_solved_is_refused_by_name() {
-    let e = fnec(&deck("GA 1 10 0.5 0 180 .001", 5), &[]).expect_err("Hallén GA");
-    assert!(
-        e.contains("a wire arc (GA)") && e.contains("--solver mpie"),
-        "{e}"
-    );
-    let e = fnec(
-        &deck("GH 1 40 0.3 0.6 0.1 0.1 0.1 0.1 .0005", 20),
-        &["--solver", "hallen"],
-    )
-    .expect_err("Hallén GH");
-    assert!(e.contains("a helix (GH)"), "{e}");
+fn on_the_default_solver_a_card_is_its_polygon() {
+    let half = |n| polygon(&arc_points(0.5, 0.0, 180.0, n), 0.001);
+    let ring = polygon(&arc_points(0.5, 0.0, 360.0, 36), 0.001);
+    let up = "GM 0 0 0 0 0 0 0 3 0";
+    for (what, card, twin, rest) in [
+        (
+            "half circle",
+            "GA 1 20 0.5 0 180 .001",
+            half(20),
+            String::new(),
+        ),
+        (
+            "full circle",
+            "GA 1 36 0.5 0 360 .001",
+            ring.clone(),
+            String::new(),
+        ),
+        (
+            "full circle, copied",
+            "GA 1 36 0.5 0 360 .001",
+            ring.clone(),
+            "\nGM 1 1 0 0 0 0 .4 0 0".into(),
+        ),
+        (
+            "full circle over soil",
+            "GA 1 36 0.5 0 360 .001",
+            ring,
+            format!("\n{up}\nGE 0\nGN 2 0 0 0 13 .005"),
+        ),
+    ] {
+        let of = |geometry: &str| {
+            let d = deck(&format!("{geometry}{rest}"), 10);
+            if rest.contains("GE 0") {
+                d.replacen("\nGE 0\nEX", "\nEX", 1)
+            } else {
+                d
+            }
+        };
+        let near = mpie(&of(card));
+        for basis in ["linear", "pulse"] {
+            let run = |d: &str| fnec(d, &["--exec", "cpu", "--hallen-basis", basis]);
+            let ga = run(&of(card)).unwrap_or_else(|e| panic!("{what}, {basis}: {e}"));
+            same(ga, run(&of(&twin)).expect("the polygon"), what);
+            let (off, scale) = (dist(ga, near), near.0.hypot(near.1));
+            if basis == "linear" {
+                assert!(off < 0.02 * scale, "{what}: {ga:?}, the MPIE {near:?}");
+            }
+        }
+    }
+}
+
+/// FND-587: what no solver here took while the default refused the cards, against nec2c
+/// 1.3.1 on the same mesh: a half circle standing on perfect ground, and one linked by
+/// a line to a dipole beside it. The MPIE still refuses both.
+#[test]
+fn the_default_solver_takes_arcs_the_mpie_refuses() {
+    for (what, text, nec2c, refusal) in [
+        (
+            "standing on perfect ground",
+            "CE\nGA 1 20 0.5 0 180 .001\nGE 1\nGN 1\nEX 0 1 3 0 1 0\nFR 0 1 0 0 100 0\nEN\n",
+            (81.48, 4.17),
+            "above the ground plane",
+        ),
+        (
+            "with a transmission line",
+            "CE\nGA 1 20 0.5 0 180 .001\nGW 2 21 -.7 .3 0 .7 .3 0 .001\nGE 0\n\
+             TL 1 10 2 11 50 1 0 0 0 0\nEX 0 1 10 0 1 0\nFR 0 1 0 0 100 0\nEN\n",
+            (54.58, 32.26),
+            "TL (transmission line)",
+        ),
+    ] {
+        let z = fnec(text, &["--exec", "cpu"]).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let off = dist(z, nec2c) / f64::hypot(nec2c.0, nec2c.1);
+        assert!(off < 0.04, "{what}: {z:?} against nec2c's {nec2c:?}");
+        let e = fnec(text, MPIE).expect_err(what);
+        assert!(e.contains(refusal), "{what}, the MPIE: {e}");
+    }
+}
+
+/// Refused by name, each beside the deck that solves: the values nec2c hangs on, builds
+/// wrong or reads otherwise than NEC-2 defines.
+#[test]
+fn what_cannot_be_built_is_refused_by_name() {
     for (card, needle) in [
         ("GA 1 0 0.5 0 180 .001", "at least 1"),
         ("GA 1 10 0 0 180 .001", "an arc radius must be positive"),

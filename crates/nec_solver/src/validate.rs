@@ -350,18 +350,10 @@ fn narrow_joint_in_pulse_warning(
     ))
 }
 
-/// The geometry caveats that hold whatever the solver (FND-274): part of
-/// [`solver_neutral_warnings`], the one list every frontend prints.
-pub fn solver_neutral_geometry_warnings(segs: &[Segment], ground: &GroundModel) -> Vec<String> {
-    unjoined_touch_warning(segs)
-        .into_iter()
-        .chain(current_crowding_warning(segs, ground))
-        .collect()
-}
-
 /// Every caveat that holds whatever the solver, and the only list of them: the
 /// `FR` caveats (`superseded_frequency_warnings`) when the run solves the
-/// deck's own `FR` cards, then [`solver_neutral_geometry_warnings`] and the
+/// deck's own `FR` cards, then the geometry's ([`unjoined_touch_warning`],
+/// [`current_crowding_warning`], FND-274) and the
 /// warning for each `EX` card NEC-2 overrides ([`overridden_source_warnings`],
 /// FND-305), which describes the drive every solver applies. The CLI prints it
 /// once per run (above `--hosts`, so a distributed run carries it), the probe
@@ -384,9 +376,21 @@ pub fn solver_neutral_warnings(
         RunFrequencies::Deck => superseded_frequency_warnings(deck),
         RunFrequencies::Given { .. } => Vec::new(),
     };
-    out.extend(solver_neutral_geometry_warnings(
-        segs,
-        &crate::geometry::ground_model_from_deck(deck),
+    let ground = crate::geometry::ground_model_from_deck(deck);
+    // The turns of a coil carry like currents, which do not crowd. The Hallén mesh has a
+    // wire a piece of a `GH`, so the crowding of a deck with one is asked of its own
+    // segments, where a helix is one wire, as the MPIE asks it (FND-587).
+    let curved = deck
+        .cards
+        .iter()
+        .any(|c| matches!(c, Card::Ga(_) | Card::Gh(_)));
+    let own = curved
+        .then(|| crate::geometry::build_deck_geometry(deck).ok())
+        .flatten();
+    out.extend(unjoined_touch_warning(segs));
+    out.extend(current_crowding_warning(
+        own.as_deref().unwrap_or(segs),
+        &ground,
     ));
     out.extend(low_end_warning(
         deck,
@@ -5623,6 +5627,31 @@ mod tests {
         );
     }
 
+    /// FND-587: the turns of a coil carry like currents, so neither solver's mesh gets the
+    /// line on crowding; two wires of the same deck do, on both.
+    #[test]
+    fn a_coils_own_turns_do_not_crowd() {
+        let crowded = |beside: &str| {
+            let text = format!(
+                "CE\nGH 1 200 .002 .04 .01 .01 .01 .01 .0005\n{beside}GE 0\nEX 0 1 90 0 1 0\n\
+                 FR 0 1 0 0 14 0\nEN\n"
+            );
+            let deck = nec_parser::parse(&text).unwrap().deck;
+            [
+                crate::geometry::build_geometry(&deck).unwrap(),
+                crate::geometry::build_deck_geometry(&deck).unwrap(),
+            ]
+            .map(|segs| {
+                solver_neutral_warnings(&deck, &segs, RunFrequencies::Deck)
+                    .iter()
+                    .any(|w| w.contains("crowd"))
+            })
+        };
+        assert_eq!(crowded(""), [false, false]);
+        let pair = "GW 2 5 1 0 0 1 0 1 .001\nGW 3 5 1.004 0 0 1.004 0 1 .001\n";
+        assert_eq!(crowded(pair), [true, true]);
+    }
+
     /// FND-534: a coil's turns that touch are one wire's, an exact crossing is refused and
     /// carries no second line, and a pair inside the radii is not also called crowded.
     #[test]
@@ -5647,10 +5676,11 @@ mod tests {
             let text = format!("CE\n{cards}GE 0\nEX 0 1 3 0 1 0\nFR 0 1 0 0 28.4 0\nEN\n");
             let deck = nec_parser::parse(&text).unwrap().deck;
             let segs = crate::geometry::build_deck_geometry(&deck).unwrap();
-            (
-                segment_intersection_error(&segs).is_some(),
-                solver_neutral_geometry_warnings(&segs, &GroundModel::FreeSpace),
-            )
+            let said = unjoined_touch_warning(&segs)
+                .into_iter()
+                .chain(current_crowding_warning(&segs, &GroundModel::FreeSpace))
+                .collect::<Vec<_>>();
+            (segment_intersection_error(&segs).is_some(), said)
         };
         assert_eq!(lines(&over(-0.3, 0.3, 0.0)), (true, Vec::new()));
         // Nearly parallel, apart by 1.5 mm at one end, then by 2.1 mm.

@@ -321,8 +321,8 @@ pub fn load_geometry_str(deck_text: &str) -> Result<crate::mesh::SceneGeometry, 
     let parsed = parse(deck_text).map_err(|e| e.to_string())?;
     let deck = &parsed.deck;
     // The view draws the mesh that is solved: Hallén's (free ends in thirds,
-    // FND-227) — except for a deck only Hallén refuses (a GA/GH arc, a loop or
-    // junction with a one-segment run), which only the MPIE solves, so its own
+    // FND-227) — except for a deck only Hallén refuses (a loop or junction with a
+    // one-segment run too short to split), which only the MPIE solves, so its own
     // segments are the solved mesh and what the view shows.
     let segs = match build_geometry(deck) {
         Err(e) if e.is_hallen_only() => nec_solver::build_deck_geometry(deck),
@@ -1566,11 +1566,14 @@ mod tests {
     /// MPIE, once, and not the CLI's flag.
     #[test]
     fn a_hallen_only_refusal_names_the_solver_picker() {
-        let arc = "CE\nGA 1 10 0.5 0 180 .001\nGE 0\nEX 0 1 2 0 1 0\nFR 0 1 0 0 30 0\nEN\n";
-        let err = solve_deck_str(arc, SolverKind::Hallen).expect_err("refused");
+        let deck = &format!(
+            "CE\nGW 1 10 0 0 1 0 0 2 .001\n{}GE 0\nEX 0 1 2 0 1 0\nFR 0 1 0 0 30 0\nEN\n",
+            crate::unsplit_runs::STUB_LOOP
+        );
+        let err = solve_deck_str(deck, SolverKind::Hallen).expect_err("refused");
         assert_eq!(err.matches(GUI_MPIE_REMEDY).count(), 1, "{err}");
         assert!(!err.contains("--solver"), "{err}");
-        assert!(solve_deck_str(arc, SolverKind::Mpie).is_ok());
+        assert!(solve_deck_str(deck, SolverKind::Mpie).is_ok());
     }
 
     /// FND-330: nec2c 1.3.1's phased pair (29.9 MHz, drives 1∠0 and 1∠−135°) has
