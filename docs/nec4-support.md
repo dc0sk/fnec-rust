@@ -33,7 +33,7 @@ Each line was checked against the 0.21.7 binary on 2026-10-13.
 
 | Mode | Status |
 |:-----|:-------|
-| `--solver hallen` (default) | Production. The 51-segment λ/2 reference dipole is 79.66 + j46.73 Ω against nec2c's 79.35 + j46.22 on the same mesh and 79.71 + j46.74 at 27 times it |
+| `--solver hallen` (default) | Production. The 51-segment λ/2 reference dipole is 79.70 + j46.72 Ω against nec2c's 79.35 + j46.22 on the same mesh and 79.71 + j46.74 at 27 times it |
 | `--solver sinusoidal` | Production for straight wires and collinear chains, in any card order; refuses bends and junctions |
 | `--solver mpie` | Production; junctions, loops and wires over ground, including the Sommerfeld kernel |
 | `--solver pulse`, `continuity` | Unvalidated: refused unless `--experimental-solver` is given, and then every result carries a caveat (FND-080) |

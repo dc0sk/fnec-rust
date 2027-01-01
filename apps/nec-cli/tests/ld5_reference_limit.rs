@@ -69,14 +69,15 @@ fn ld5_away_from_copper_is_the_exact_internal_impedance_not_nec2cs_surface_form(
     let exact: (f64, f64) = (757.883, 2.237);
     let nec2c: (f64, f64) = (41.19, 41.18);
     let nec2c_norm = nec2c.0.hypot(nec2c.1);
-    // The MPIE spreads the loss along the segment, whose current it resolves, so the load is
+    // The MPIE and, since it cuts a fed segment round its gap (FND-588), the linear basis
+    // spread the loss along the segment, whose current they resolve, so the load is
     // not the series impedance a lumped one is (FND-527). No mesh of either
     // method settles its reactance: at 1, 3, 9, 27, 81 times the pieces the linear basis reads
     // +2, -38, -46, -49, -53 and the MPIE -40, -43, -46, -46, -48. It is held near the
-    // linear basis at nine times, 759.02 - j45.57; on straight-line currents it read +2.
+    // linear basis at nine times, 759.02 - j45.57; on straight-line currents the MPIE read +2.
     let spread = (759.02, -45.57);
     for (args, exact, within) in [
-        (["--solver", "hallen"], exact, 0.02),
+        (["--solver", "hallen"], spread, 8.0),
         (["--solver", "mpie"], spread, 8.0),
         (["--solver", "sinusoidal"], exact, 0.02),
     ] {
@@ -104,10 +105,11 @@ fn ld5_away_from_copper_is_the_exact_internal_impedance_not_nec2cs_surface_form(
 }
 
 /// The next point on the curve (delta/a = 0.92) and copper, where the two forms
-/// agree: the exact value on Hallen, and copper still close to nec2c.
+/// agree: the exact value as a series impedance, and copper still close to nec2c.
 #[test]
 fn ld5_at_a_skin_depth_under_the_radius_and_copper() {
-    let h = delta("1e4", &["--solver", "hallen"]);
+    // One current along the segment, so the load is the series impedance.
+    let h = delta("1e4", &["--solver", "sinusoidal"]);
     assert!(
         (h.0 - 7.794).abs() < 0.01 && (h.1 - 2.205).abs() < 0.01,
         "sigma = 1e4: {h:?}"

@@ -304,7 +304,9 @@ fn low_corners_and_ends_read_as_nec2c_does() {
         (
             "thick, 2 mm",
             upright(63, 0.002, 0.01, 23),
-            (32.5, -392.0),
+            // On the deck's own mesh, whose pieces are the gap's four radii: on finer ones
+            // nec2c's gap is narrower (−j384 and −j369 at 3 and 5 times, FND-588).
+            (32.81, -402.5),
             0.02,
         ),
         (

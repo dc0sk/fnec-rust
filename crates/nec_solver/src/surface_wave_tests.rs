@@ -174,26 +174,24 @@ fn the_currents_are_the_plain_solves_under_the_grounds_voltages() {
         let a = antenna(cards);
         let i = a.solved(true).expect("solves").currents;
         let d = GroundReaction::new(&a.segs, F, SOIL).expect("finite");
-        let mut volts = vec![c(0.0, 0.0); a.segs.len()];
-        for (s, v) in crate::driven_segments(&a.deck, &a.segs)
+        let fed = crate::driven_segments(&a.deck, &a.segs)
             .expect("fed")
-            .sources()
-        {
-            volts[s] += v;
-        }
-        for (v, row) in volts.iter_mut().zip(d.rows()) {
-            *v -= row.iter().zip(&i).map(|(d, i)| d * i).sum::<Complex64>();
-        }
+            .sources();
+        // The ground's, spread along each piece: no gap, so no gap's width.
+        let volts: Vec<Complex64> = d
+            .rows()
+            .iter()
+            .map(|row| -row.iter().zip(&i).map(|(d, i)| d * i).sum::<Complex64>())
+            .collect();
         let ground = crate::ground_model_from_deck(&a.deck);
         let (loads, _) = crate::build_loads(&a.deck, &a.segs, F);
         let route = LinearRoute::new(&a.segs, &ground, F, &loads).expect("a linear route");
         let mut z = route.matrix();
         crate::stamps::stamp_hallen_load_columns(&mut z, &a.segs, F, &loads, Some(route.paths()));
-        let gaps: Vec<(usize, Complex64)> = volts.into_iter().enumerate().collect();
-        let plain = route.factor(&z).expect("factors");
-        let back = plain.solve(&gaps).expect("solves");
+        route.widen_loads(&mut z, &loads);
+        let back = route.solve_under(&z, &fed, &volts);
         let peak = i.iter().map(|v| v.norm()).fold(0.0, f64::max);
-        for (p, q) in i.iter().zip(&back.currents) {
+        for (p, q) in i.iter().zip(&back) {
             assert!((p - q).norm() < 1e-9 * peak, "{cards}: {p} {q}");
         }
     }
@@ -534,7 +532,7 @@ fn a_receive_plan_keeps_the_surface_wave_for_every_direction() {
     let first = at("EX 1 1 1 0 30 90 90");
     let ground = crate::ground_model_from_deck(&first.deck);
     let plan = |basis, reflected| {
-        crate::plan_hallen_planewave(&first.segs, F, &ground, &[], basis, reflected)
+        crate::plan_hallen_planewave(&first.segs, F, &ground, &[], &[], basis, reflected)
     };
     let linear = plan(crate::DEFAULT_HALLEN_BASIS, ReflectedField::SurfaceWave).expect("plans");
     let z = crate::assemble_z_matrix_with_ground(&first.segs, F, &ground);

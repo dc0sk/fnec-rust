@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Simon Keimer (DC0SK)
 
 //! FND-504 — a coarse mesh is less exact: a 1 λ wire in 5 segments reads its admittance
-//! 17 % off in the default basis, 4 % in the MPIE and 45 % in the pulse basis (against each
+//! 2 % off in the default basis (17 % until FND-588), 4 % in the MPIE and 45 % in the pulse basis (against each
 //! one's own 501-segment value). One warning line, once per run, when at the run's
 //! highest usable frequency any segment of the deck's own mesh is longer than
 //! λ/20 (a scope boundary, user, 2026-12-19). Every solver, every frontend.

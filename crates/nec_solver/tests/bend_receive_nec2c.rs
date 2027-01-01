@@ -177,6 +177,7 @@ fn a_planned_receive_solve_equals_the_one_shot_solve() {
         FREQ,
         &ground_model_from_deck(&plan_deck),
         &nec_solver::build_deck_stamps(&plan_deck, &segs, FREQ).diagonal,
+        &[],
         nec_solver::HallenBasis::Pulse,
         nec_solver::surface_wave::ReflectedField::ScalarImage,
     )

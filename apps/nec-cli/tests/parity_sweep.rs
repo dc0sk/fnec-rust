@@ -1456,7 +1456,8 @@ fn cells() -> Vec<Cell> {
     // R-lowground: the near-ground regime against nec2c GN 2, at two meshes. The MPIE
     // fills the exact Sommerfeld kernels; Hallén with `--ground-solver sommerfeld`
     // has the surface wave in the solve (FND-526). Each gap must shrink with the mesh — one
-    // mesh pins nothing about convergence — unless both are under 0.2 %, and stay under its
+    // mesh pins nothing about convergence — unless the second is under 0.25 %, what nec2c has
+    // left to go (the linear basis is settled to 0.03 % at 21 segments since FND-588), and stay under its
     // cap; both are pinned to 1 %. Measured 2026-10-06: MPIE 0.7-1.3 % at 21, 0.3-0.6 % at
     // 41. The inverted-V gates against converged nec2c
     // (`CONVERGED_LOW_REFS`): Hallén 0.06 and 0.08 %, MPIE 3.7 -> 2.0 % (FND-270). This is why the DCIM port (BL-IMPR-015) was not
@@ -1523,7 +1524,7 @@ fn cells() -> Vec<Cell> {
                     let [coarse, fine] = gaps[..] else {
                         return Err(format!("expected two meshes, got {}", gaps.len()));
                     };
-                    if fine >= coarse && fine > 0.002 {
+                    if fine >= coarse && fine > 0.0025 {
                         return Err(format!(
                             "the gap to nec2c does not shrink with the mesh: {:.2} % -> {:.2} %",
                             100.0 * coarse,

@@ -128,8 +128,8 @@ the named variable must appear at least once as a `$VAR` token.
 RESONANCE_SEARCH_RESULT
 VAR HALF_LEN
 CONVERGED_VALUE 5.121094
-Z_RE 72.099236
-Z_IM 0.242651
+Z_RE 72.109321
+Z_IM 0.216911
 ITERATIONS 9
 CONVERGED true
 HALLEN_BASIS linear
@@ -232,15 +232,15 @@ ENDS keep
 TOL_OHM 0.500000 TOL_PCT 1.000000
 ROW 1 FREQ_MHZ 14.200000 TAG 1 SEG 26
 REF EX 1 26 -> 1x 26, 3x 77, 9x 230
-MESH 1 SEGMENTS 51 Z_RE 79.655201 Z_IM 46.731095 ROUTE plain BASIS linear
-MESH 3 SEGMENTS 153 Z_RE 79.707185 Z_IM 46.738646 ROUTE plain BASIS linear
-MESH 9 SEGMENTS 459 Z_RE 79.727844 Z_IM 46.734018 ROUTE plain BASIS linear
-STEPS_R 0.051984 0.020659
-STEPS_X 0.007550 0.004627
-TAIL_R 0.013624 TAIL_X 0.007326
+MESH 1 SEGMENTS 51 Z_RE 79.703313 Z_IM 46.715892 ROUTE plain BASIS linear
+MESH 3 SEGMENTS 153 Z_RE 79.721953 Z_IM 46.731940 ROUTE plain BASIS linear
+MESH 9 SEGMENTS 459 Z_RE 79.724539 Z_IM 46.736070 ROUTE plain BASIS linear
+STEPS_R 0.018639 0.002586
+STEPS_X 0.016048 0.004130
+TAIL_R 0.001293 TAIL_X 0.002065
 TAIL_KIND_R limit TAIL_KIND_X limit MESHES_LEFT 3
 CLASS settling
-Z_EXTRAPOLATED 79.741468 46.726693
+Z_EXTRAPOLATED 79.725832 46.738135
 SETTLED true
 ALL_SETTLED true
 ```
@@ -454,6 +454,26 @@ at 81, nec2c on the same meshes 2.5 and 0.6 %, `--hallen-basis pulse` 7.1 and 1.
 `pulse` give a wire 3–4× nec2c's segments for nec2c's reactance error (FND-315);
 `fnec converge` shows where the series stands.
 
+**The gap of a source** is four wire radii wide in the default basis, whatever the mesh, as
+in `--solver mpie` (FND-588); so is that of a network port and of a lumped load (`LD` 0, 1, 4
+and `--loads-config`). Up to 0.30.0 it was as wide as the segment allowed, so a finer mesh was
+a different antenna: a full-wave dipole of 5 mm radius at 200 MHz fell from 593 to 326 Ω between
+3 and 75 segments. It now reads 465 to 467 Ω on all of them, and a boundary-element solve of the
+tube itself 465.5. `pulse` keeps its gap. To place the gap, a segment with one of these that is
+over four radii long is solved in shorter pieces. The deck's segment numbers, `CURRENTS` rows and
+cards mean what they did, and a deck solves four or more extra pieces for each. What is left:
+
+- Short segments beside a long fed one, or the reverse, move the result by up to 1.5 %.
+- Two such places side by side on segments under six radii long share part of their gaps:
+  2 % at five radii, 5 % at three and a half.
+- The transfer between two ports on coarse wires differs by direction by up to 1.2 %, and by
+  0.1 % with three times the segments.
+- A source on the last segment of a free end still has no limit in the mesh; move it one
+  segment in.
+- The far field of a long wire in segments near λ/10 can be a few hundredths of a decibel further
+  off than before; finer segments remove it.
+- With more than 64 loaded segments the loads are not placed this way, and the run says so.
+
 **Steps in wire radius.** Where the radius changes along a wire, or at a corner, fnec and
 nec2c can differ by tens of percent, more with a larger step or a finer mesh. The error is
 nec2c's (FND-252, FND-572): its value goes on moving as the mesh is refined, and in free
@@ -553,8 +573,8 @@ such a joint too. The limit is empirical; at it the error is
 mostly 5 to 10 %, up to 20 % at a ratio of 5.
 
 A **mesh coarser than λ/20** warns on every solver and in both bases (FND-504): such
-a mesh is less exact. A 1 λ wire in 5 segments reads its admittance 17 % off by default, 4 %
-in the MPIE and 45 % in the `pulse` basis; a λ/2 dipole in 3 segments 3 %, 1 % and 33 %. The run warns once when any segment of the deck's own
+a mesh is less exact. A 1 λ wire in 5 segments reads its admittance 2 % off by default, 4 %
+in the MPIE and 45 % in the `pulse` basis; a λ/2 dipole in 3 segments 1 %, 1 % and 33 %. The run warns once when any segment of the deck's own
 mesh (not Hallén's refined free ends) is longer than λ/20 at the run's highest
 usable frequency — the deck's `FR`, or `--sweep-config`'s list where it replaces
 it — naming the longest segment and the count on its tag that brings it under:
@@ -576,7 +596,7 @@ accepted for backward compatibility and silently ignored.
 Validated result — 51-segment λ/2 dipole, 14.2 MHz:
 
 ```
-79.655201 + j46.731095 Ω  (nec2c: 79.35 + j46.22 Ω on this mesh, 79.71 + j46.74 at 27 times it;
+79.703313 + j46.715892 Ω  (nec2c: 79.35 + j46.22 Ω on this mesh, 79.71 + j46.74 at 27 times it;
                            --hallen-basis pulse: 79.331433 + j45.036800 Ω)
 ```
 
@@ -649,7 +669,7 @@ vector and scalar potentials separately. It solves:
   `z = 0` plane is rejected.
 
 On the 51-segment λ/2 dipole the MPIE gives 79.65 + j46.44 Ω, against
-Hallén's 79.66 + j46.73 Ω and nec2c's 79.35 + j46.22 Ω. It reads 8.16 + j57.35 Ω on the 5-element Yagi (Hallén 8.13 + j57.89, nec2c 8.17 + j56.54) and
+Hallén's 79.70 + j46.72 Ω and nec2c's 79.35 + j46.22 Ω. It reads 8.16 + j57.35 Ω on the 5-element Yagi (Hallén 8.13 + j57.92, nec2c 8.17 + j56.54) and
 66.98 − j62.55 Ω on a Y-junction (nec2c 67.22 − j63.03).
 
 **Coarse meshes** (FND-527). Up to 0.28.0 the MPIE's current was a straight line between two
@@ -658,20 +678,19 @@ converged value, before and now:
 
 | antenna, segments | up to 0.28.0 | now | default solver |
 |---|---|---|---|
-| λ/2 dipole, 5 | 24 % | 1.1 % | 2.7 % |
-| 1 λ wire, 7 | 208 % | 3.6 % | 11 % |
-| inverted V, 3 a leg | 38 % | 3.0 % | 2.9 % |
-| two-element Yagi, 5 an element | 49 % | 2.0 % | 2.7 % |
-| λ/2 dipole with a 500 Ω coil, 9 | 56 % | 2.2 % | 2.5 % |
+| λ/2 dipole, 5 | 24 % | 1.1 % | 0.7 % |
+| 1 λ wire, 7 | 208 % | 3.7 % | 2.4 % |
+| inverted V, 3 a leg | 38 % | 3.0 % | 1.0 % |
+| two-element Yagi, 5 an element | 49 % | 2.0 % | 0.9 % |
+| λ/2 dipole with a 500 Ω coil, 9 | 56 % | 2.0 % | 0.1 % |
 | ground plane, 4 radials 5 cm over soil, 5 a wire | 8.4 % | 1.1 % | 28 % |
 
 - Thick wire still drifts as the mesh is refined (FND-530): a λ/2 dipole 214 radii long by
   about 2 % in impedance, and a 5 m dipole of 6 mm radius by about 1 % in conductance down to 2
-  radii a segment. Near a full wave the resistance moves more, in the default solver most of
-  all: a 1 λ wire of 1 cm radius at 14 MHz loses 6 % of it from 21 to 701 segments, 18 % in the
-  default, while its conductance moves by 0.1 and 0.4 %. In the default the gap at the source
-  narrows with every finer mesh; in the MPIE only once a segment is shorter than four radii,
-  and more than half of its 6 % is the coarse mesh at 21 segments.
+  radii a segment. Near a full wave the resistance moves more: a 1 λ wire of 1 cm radius at
+  14 MHz loses 6 % of it from 21 to 701 segments, more than half of that on the coarse mesh at
+  21. The gap at the source narrows once a segment is shorter than four radii. The default
+  solver's does not, and it moves by 0.4 %.
 - **A segment longer than about 0.45 λ is refused**, by tag and number: one sine cannot
   describe its current.
 - **An `LD` 0, 1 or 4 or a Laplace load on a segment under 2 wire radii long is refused**, as a

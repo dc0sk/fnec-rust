@@ -369,6 +369,7 @@ fn a_receive_plan_answers_every_direction_as_its_own_solve() {
                     F,
                     &model,
                     &loads,
+                    &loads,
                     HallenBasis::Linear,
                     crate::surface_wave::ReflectedField::ScalarImage,
                 )
@@ -602,12 +603,14 @@ fn the_registered_tolerance_of_the_receiving_antenna_follows_its_rule() {
     let decks = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../apps/nec-cli/tests/data/hallen-gate/decks");
     let registered = [
-        ("U.n15", 8.2e-3),
-        ("U.n31", 2.0e-3),
-        ("T27.n15", 7.4e-3),
-        ("T27.n31", 1.8e-3),
+        // Registered, and by the rule now: the width of the feed's gap (FND-588) moved the
+        // transmit antenna's current by enough to round two of them up.
+        ("U.n15", 8.2e-3, 8.3e-3),
+        ("U.n31", 2.0e-3, 2.0e-3),
+        ("T27.n15", 7.4e-3, 7.5e-3),
+        ("T27.n31", 1.8e-3, 1.8e-3),
     ];
-    for (mesh, want) in registered {
+    for (mesh, registered, want) in registered {
         // F1, the transmit antenna: no deck of the receiving one is read.
         let text = std::fs::read_to_string(decks.join(format!("F1.{mesh}.nec"))).expect("F1");
         let of = |card: &str| -> String {
@@ -636,7 +639,7 @@ fn the_registered_tolerance_of_the_receiving_antenna_follows_its_rule() {
             if basis == HallenBasis::Linear {
                 assert!(
                     (tau - want).abs() < 1e-9,
-                    "{mesh}: {tau:e}, registered {want:e}"
+                    "{mesh}: {tau:e} for {want:e}, registered {registered:e}"
                 );
             }
         }

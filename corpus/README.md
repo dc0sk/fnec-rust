@@ -398,21 +398,21 @@ produced its series and the test that pins it.
 
 | Case | Deck file | Segments | Wires | Sources | Ground | Reference Z_in (Ω) |
 |:-----|:----------|:---------|:------|:--------|:-------|:------------------|
-| 1 | dipole-freesp-51seg.nec | 51 | 1 | 1 | None | 79.66 + j46.73 |
-| 1b | dipole-freesp-gm-inplace-shifted.nec | 51 | 1 | 1 | None | 79.66 + j46.73 |
-| 1c | dipole-freesp-rp-51seg.nec | 51 | 1 | 1 | None | 79.66 + j46.73 |
-| 1d | dipole-xaxis-rp-grid-51seg.nec | 51 | 1 | 1 | None | 79.66 + j46.73 |
-| 2 | dipole-ground-51seg.nec | 51 | 1 | 1 | Perfect | 75.07 + j44.46 |
-| 3 | yagi-5elm-51seg.nec | 51 | 5 | 1 | None | 8.13 + j57.89 |
-| 4 | dipole-loaded.nec | ≈51 | 2 | 1 | None | 13.13 − j882.19 |
+| 1 | dipole-freesp-51seg.nec | 51 | 1 | 1 | None | 79.70 + j46.72 |
+| 1b | dipole-freesp-gm-inplace-shifted.nec | 51 | 1 | 1 | None | 79.70 + j46.72 |
+| 1c | dipole-freesp-rp-51seg.nec | 51 | 1 | 1 | None | 79.70 + j46.72 |
+| 1d | dipole-xaxis-rp-grid-51seg.nec | 51 | 1 | 1 | None | 79.70 + j46.72 |
+| 2 | dipole-ground-51seg.nec | 51 | 1 | 1 | Perfect | 75.12 + j44.45 |
+| 3 | yagi-5elm-51seg.nec | 51 | 5 | 1 | None | 8.13 + j57.92 |
+| 4 | dipole-loaded.nec | ≈51 | 2 | 1 | None | 13.07 − j880.38 |
 | 5 | frequency-sweep-dipole.nec | 51 | 1 | 1 (5× freq) | None | [TBD] × 5 |
-| 6 | multi-source.nec | 51 | 2 | 2 | None | 164.06 + j68.55 × 2 |
-| 7 | multi-source-gr-180.nec | 51 | 2 | 2 | None | 164.06 + j68.55 × 2 |
-| 8 | multi-source-gm-copy.nec | 51 | 2 | 2 | None | 164.06 + j68.55 × 2 |
-| 9 | vdipole-bent-120deg-51seg.nec | 51 | 2 | 1 | None | 62.09 + j33.43 |
-| 10 | coupled-parallel-dipoles-51seg.nec | 51 | 2 | 2 | None | 163.64 + j67.27 × 2 |
-| 11 | yagi-3elm-loaded-reflector-21seg.nec | 21 | 3 | 1 | None | 47.01 − j20.39 |
-| 12 | square-loop-gn2-21seg.nec | 21 | 4 | 1 | GN 2 | 111.59 − j121.25 |
+| 6 | multi-source.nec | 51 | 2 | 2 | None | 164.19 + j68.44 × 2 |
+| 7 | multi-source-gr-180.nec | 51 | 2 | 2 | None | 164.19 + j68.44 × 2 |
+| 8 | multi-source-gm-copy.nec | 51 | 2 | 2 | None | 164.19 + j68.44 × 2 |
+| 9 | vdipole-bent-120deg-51seg.nec | 51 | 2 | 1 | None | 62.11 + j33.42 |
+| 10 | coupled-parallel-dipoles-51seg.nec | 51 | 2 | 2 | None | 163.78 + j67.16 × 2 |
+| 11 | yagi-3elm-loaded-reflector-21seg.nec | 21 | 3 | 1 | None | 47.03 − j20.43 |
+| 12 | square-loop-gn2-21seg.nec | 21 | 4 | 1 | GN 2 | 111.46 − j121.27 |
 
 The values are the regression references of `reference-results.json`; other decks of this directory are listed there only.
 

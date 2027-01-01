@@ -383,7 +383,7 @@ fn graph_feeds(deck: &NecDeck, segs: &[Segment]) -> Vec<crate::section_graph::Gr
 /// Every driven segment of `deck` — delta gap or current source, one per segment
 /// (FND-305) — as global indices, for the gaps a node row must not extrapolate
 /// across. Empty for a deck whose cards do not resolve.
-fn feed_segments(deck: &NecDeck, segs: &[Segment]) -> Vec<usize> {
+pub(crate) fn feed_segments(deck: &NecDeck, segs: &[Segment]) -> Vec<usize> {
     crate::excitation::driven_segments(deck, segs)
         .map(|d| d.iter().map(|s| s.idx).collect())
         .unwrap_or_default()
@@ -1625,6 +1625,7 @@ fn planewave_routed(
         freq_hz,
         &crate::ground_model_from_deck(deck),
         loads,
+        &crate::loads::lumped_part(deck, segs, freq_hz, loads),
         basis,
         reflected,
     )?;
@@ -1802,6 +1803,10 @@ pub(crate) fn planewave_graph(
 /// ([`linear_geometry_unimplemented`]; FND-504). A linear plan holds its own matrix, so
 /// the one a caller hands [`solve_hallen_planewave_planned`], a pulse fill, is not read.
 ///
+/// `lumped` is the part of `loads` that is at a point of the wire
+/// ([`crate::loads::lumped_part`]), which the linear basis gives the width of a gap (FND-588);
+/// empty where there is none.
+///
 /// `reflected` is what the antenna's coupling to itself takes of the ground; the wave
 /// arrives with its exact Fresnel reflection either way (FND-526).
 pub fn plan_hallen_planewave(
@@ -1809,6 +1814,7 @@ pub fn plan_hallen_planewave(
     freq_hz: f64,
     ground: &crate::GroundModel,
     loads: &[Complex64],
+    lumped: &[Complex64],
     basis: HallenBasis,
     reflected: ReflectedField,
 ) -> Result<PlaneWavePlan, HallenSessionError> {
@@ -1822,20 +1828,22 @@ pub fn plan_hallen_planewave(
             return Err(HallenSessionError::BasisUnimplemented { route });
         }
     }
-    plan_checked(segs, freq_hz, ground, loads, basis, reflected)
+    plan_checked(segs, freq_hz, ground, loads, lumped, basis, reflected)
 }
 
 /// [`plan_hallen_planewave`] once the basis is known to be implemented.
+#[allow(clippy::too_many_arguments)] // one solve's inputs
 fn plan_checked(
     segs: &[Segment],
     freq_hz: f64,
     ground: &crate::GroundModel,
     loads: &[Complex64],
+    lumped: &[Complex64],
     basis: HallenBasis,
     reflected: ReflectedField,
 ) -> Result<PlaneWavePlan, HallenSessionError> {
     if !loads.is_empty() && loads.len() != segs.len() {
-        let mut plan = plan_on(segs, freq_hz, ground, ground, &[], basis, reflected)?;
+        let mut plan = plan_on(segs, freq_hz, ground, ground, &[], &[], basis, reflected)?;
         plan.load_error = Some(format!(
             "{} loads given for {} segments: the load list must have one entry per segment",
             loads.len(),
@@ -1868,6 +1876,8 @@ fn plan_checked(
             &free,
             &crate::GroundModel::PerfectConductor,
             &image_loads,
+            // The pulse basis, which has no width to give a gap.
+            &[],
             basis,
             ReflectedField::ScalarImage,
         )?;
@@ -1892,17 +1902,21 @@ fn plan_checked(
             linear: None,
         });
     }
-    plan_on(segs, freq_hz, ground, ground, loads, basis, reflected)
+    plan_on(
+        segs, freq_hz, ground, ground, loads, lumped, basis, reflected,
+    )
 }
 
 /// The plan for `segs` as they stand, its matrix over `matrix_ground` and the
 /// incident wave reflecting off `incident_ground`.
+#[allow(clippy::too_many_arguments)] // one solve's inputs
 fn plan_on(
     segs: &[Segment],
     freq_hz: f64,
     matrix_ground: &crate::GroundModel,
     incident_ground: &crate::GroundModel,
     loads: &[Complex64],
+    lumped: &[Complex64],
     basis: HallenBasis,
     reflected: ReflectedField,
 ) -> Result<PlaneWavePlan, HallenSessionError> {
@@ -1916,6 +1930,7 @@ fn plan_on(
                 .map_err(HallenSessionError::SurfaceWave)?;
         }
         crate::stamps::stamp_hallen_load_columns(&mut z, segs, freq_hz, loads, Some(route.paths()));
+        route.widen_loads(&mut z, lumped);
         return Ok(PlaneWavePlan {
             paths: None,
             grouped: None,
@@ -2769,6 +2784,12 @@ fn solve_hallen_routed_inner(
         None => paths.as_deref(),
     };
     crate::stamps::stamp_hallen_load_columns(z_mat, segs, freq_hz, loads, stamp_paths);
+    if let Some(l) = &linear {
+        l.widen_loads(
+            z_mat,
+            &crate::loads::lumped_part(deck, segs, freq_hz, loads),
+        );
+    }
 
     let (networks, _) =
         crate::network::build_networks(deck, segs, freq_hz).map_err(HallenSessionError::Network)?;
@@ -4164,6 +4185,7 @@ mod basis_tests {
                     F,
                     &ground,
                     &[],
+                    &[],
                     linear,
                     ReflectedField::ScalarImage,
                 );
@@ -4207,6 +4229,7 @@ mod basis_tests {
                 &segs,
                 F,
                 &ground,
+                &[],
                 &[],
                 HallenBasis::Linear,
                 ReflectedField::ScalarImage,
@@ -4321,7 +4344,7 @@ mod basis_tests {
     /// R1 in the linear basis (PR 6): the session replaces the caller's pulse
     /// matrix by the linear one in place, reports the basis from that matrix's
     /// tag, and answers the number kept for it (79.176919 + j44.958659 before FND-529's
-    /// current at the tips), 3.24 Ω from the pulse basis's.
+    /// current at the tips, 79.273490 + j45.530750 before FND-588's width of the gap), 3.24 Ω from the pulse basis's.
     #[test]
     fn the_routed_solve_answers_r1_in_both_bases() {
         let (lin, z_lin, segs, _) = routed(R1, HallenBasis::Linear);
@@ -4332,7 +4355,7 @@ mod basis_tests {
             HallenBasis::Linear,
             "the caller's matrix is the solved one"
         );
-        let m_prime = Complex64::new(79.273_490, 45.530_750);
+        let m_prime = Complex64::new(79.334_628, 45.497_183);
         assert!((z_feed(&lin) - m_prime).norm() < 1e-5, "{}", z_feed(&lin));
         let (pulse, z_pulse, _, _) = routed(R1, HallenBasis::Pulse);
         assert_eq!(pulse.basis, HallenBasis::Pulse);
@@ -4503,6 +4526,7 @@ mod basis_tests {
                 F,
                 &ground,
                 &[],
+                &[],
                 HallenBasis::Linear,
                 ReflectedField::ScalarImage,
             )
@@ -4516,6 +4540,7 @@ mod basis_tests {
                 F,
                 &ground,
                 &[],
+                &[],
                 HallenBasis::Pulse,
                 ReflectedField::ScalarImage,
             )
@@ -4524,9 +4549,16 @@ mod basis_tests {
         let (deck, segs, ground) = build(&r1_with(Some(wave), ""));
         let z = assemble_z_matrix_with_ground(&segs, F, &ground);
         let solved = |basis: HallenBasis, z: &ZMatrix| {
-            let plan =
-                plan_hallen_planewave(&segs, F, &ground, &[], basis, ReflectedField::ScalarImage)
-                    .expect("plans");
+            let plan = plan_hallen_planewave(
+                &segs,
+                F,
+                &ground,
+                &[],
+                &[],
+                basis,
+                ReflectedField::ScalarImage,
+            )
+            .expect("plans");
             assert_eq!(plan.basis(), basis);
             solve_hallen_planewave_planned(&deck, &segs, z, F, &plan)
         };
@@ -4570,9 +4602,16 @@ mod basis_tests {
         };
         for basis in [HallenBasis::Pulse, HallenBasis::Linear] {
             let (_, segs, ground) = build(&text(""));
-            let plan =
-                plan_hallen_planewave(&segs, F, &ground, &[], basis, ReflectedField::ScalarImage)
-                    .expect("plans");
+            let plan = plan_hallen_planewave(
+                &segs,
+                F,
+                &ground,
+                &[],
+                &[],
+                basis,
+                ReflectedField::ScalarImage,
+            )
+            .expect("plans");
             assert_eq!(plan.image.is_some(), basis == HallenBasis::Pulse);
             for network in ["TL 1 1 2 1 50 3\n", "NT 1 1 2 1 0 .02 0 0 0 .02\n"] {
                 let solve = |cards: &str| {
@@ -4924,6 +4963,7 @@ pub(crate) mod linear_port_tests {
         let mut z = route.matrix();
         let paths = route.paths();
         crate::stamps::stamp_hallen_load_columns(&mut z, &s.segs, F, &s.loads, Some(paths));
+        route.widen_loads(&mut z, &s.loads);
         for &(row, col, x) in route.corner() {
             z.add_to_entry(row, col, x);
         }
@@ -5167,6 +5207,7 @@ pub(crate) mod linear_port_tests {
         let paths = route.paths();
         let path = &paths[0];
         crate::stamps::stamp_hallen_load_columns(&mut z, &s.segs, F, &s.loads, Some(paths));
+        route.widen_loads(&mut z, &s.loads);
         for &(row, col, x) in route.corner() {
             z.add_to_entry(row, col, x);
         }

@@ -285,10 +285,17 @@ fn a_close_pair_moves_by_less_than_two_millimetres_an_end() {
 #[test]
 fn a_gap_near_one_tip_is_heard_near_another_as_the_other_way_round() {
     let cards = "GW 1 21 0 0 -2.5 0 0 2.5 0.001\nGW 2 13 1.0 0.3 -1.2 1.9 0.8 1.7 0.001\n";
-    let segs = wires(cards, 29.9e6);
+    let gaps = [(11, 7), (2, 7), (11, 12), (2, 12), (1, 13), (20, 2)];
+    // The mesh the product solves, cut round each gap (FND-588): a card of no ohms marks it.
+    let marks: String = gaps
+        .iter()
+        .map(|(a, b)| format!("LD 4 1 {a} {a} 0 0\nLD 4 2 {b} {b} 0 0\n"))
+        .collect();
+    let deck = nec_parser::parse(&format!("CE\n{cards}GE 0\n{marks}EN\n")).expect("parses");
+    let segs = crate::build_port_geometry(&deck.deck, &[]).expect("geometry");
     let p = route(&segs, 29.9e6);
     let mut worst = 0.0_f64;
-    for (a, b) in [(11, 7), (2, 7), (11, 12), (2, 12), (1, 13), (20, 2)] {
+    for (a, b) in gaps {
         let (a, b) = (at(&segs, 1, a), at(&segs, 2, b));
         let there = currents(&p, &[(a, ONE)])[b];
         let back = currents(&p, &[(b, ONE)])[a];

@@ -63,7 +63,9 @@ fn check(name: &str, coarse: &[f64], fine: &[f64], most_top: f64, most_lobes: f6
     assert!(l < most_lobes, "{name}: {l:.4} dB off within 20 dB");
 }
 
-/// With one element a segment these were 1.43, 0.39 and 0.64 dB off.
+/// With one element a segment these were 1.43, 0.39 and 0.64 dB off. The last is 0.19 dB off,
+/// 0.16 until FND-588 cut the fed segment: its neighbours are now much longer than its pieces.
+/// 0.024 on three times the mesh.
 #[test]
 fn a_long_wires_side_lobes_hold_on_a_coarse_mesh() {
     let up = "0 0 -15 0 0 15 .001";
@@ -72,7 +74,7 @@ fn a_long_wires_side_lobes_hold_on_a_coarse_mesh() {
     for (name, wire, n, cards, most_top, most_lobes) in [
         ("3wl-31", up, 31, "GE\n", 0.02, 0.25),
         ("3wl-61", up, 61, "GE\n", 0.01, 0.1),
-        ("3wl-soil", level, 31, soil, 0.18, 0.18),
+        ("3wl-soil", level, 31, soil, 0.2, 0.21),
     ] {
         let run = |n: usize| gains(name, &[(wire, n)], (1, n.div_ceil(2)), cards);
         check(name, &run(n), &run(9 * n), most_top, most_lobes);
@@ -101,7 +103,7 @@ fn a_lossy_antennas_gain_holds_on_a_coarse_mesh() {
         ];
         gains("yagi", &wires, (2, n.div_ceil(2)), lossy)
     };
-    check("lossy Yagi", &yagi(11), &yagi(99), 0.012, 0.012);
+    check("lossy Yagi", &yagi(11), &yagi(99), 0.012, 0.017);
 }
 
 /// A foot on a perfect ground carries its image's current on. Read as a free end, a

@@ -243,10 +243,10 @@ fn the_worked_example_settles_and_matches_the_main_command() {
     // (79.3315 + j45.0368, 79.5431 + j45.9348, 79.6473 + j46.3620 in the pulse
     // basis) and 2026-12-24 in the linear one, the default (FND-504; with FND-524's
     // kernel, 2026-12-25, 79.7107 + j46.6335 at 9x; with FND-529's current at the tips
-    // 79.7278 + j46.7340): a settling series, against nec2c's 27× EK value 79.710 + j46.719.
+    // 79.7278 + j46.7340; with FND-588's width of the gap 79.7245 + j46.7361): a settling series, against nec2c's 27× EK value 79.710 + j46.719.
     same(
         z_at(&v, 0, 9),
-        (79.727844, 46.734018),
+        (79.724539, 46.736070),
         1e-3,
         "9x as measured",
     );
@@ -259,7 +259,8 @@ fn the_worked_example_settles_and_matches_the_main_command() {
     let steps = |v: &[f64]| [(v[1] - v[0]).abs(), (v[2] - v[1]).abs()];
     let tail = |v: &[f64]| {
         let [d1, d2] = steps(v);
-        let q = d2 / d1;
+        // A ratio under 1/3 is not taken at its word: three times the mesh, first order.
+        let q = (d2 / d1).max(1.0 / 3.0);
         d2 * q / (1.0 - q)
     };
     for (axis, values) in [("r", &r), ("x", &x)] {
@@ -281,9 +282,9 @@ fn the_worked_example_settles_and_matches_the_main_command() {
             tail(values)
         );
     }
-    // The worked example's numbers: R steps 0.0520, 0.0207 (ratio 0.40), tail
-    // 0.014; X tail 0.007; the tolerance max(0.5, 1 % of |Z| = 0.92) holds both.
-    assert!((tail(&r) - 0.0136).abs() < 1e-3 && (tail(&x) - 0.0073).abs() < 1e-3);
+    // The worked example's numbers: R steps 0.0186, 0.0026 (ratio 0.14), tail
+    // 0.0013; X tail 0.0021; the tolerance max(0.5, 1 % of |Z| = 0.92) holds both.
+    assert!((tail(&r) - 0.0013).abs() < 1e-4 && (tail(&x) - 0.0021).abs() < 1e-4);
     let sign = |v: &[f64]| (v[2] - v[1]).signum();
     let ex = (
         row["extrapolated"]["z_re"].as_f64().unwrap(),
@@ -420,16 +421,16 @@ fn a_series_that_does_not_settle_is_a_result() {
     );
 }
 
-/// FND-523: a square loop whose R moves 0.022 then 0.073 Ω against a tolerance of
-/// 1.7 Ω read `CLASS diverging`, `SETTLED false`. It is a slow drift, priced by the
-/// three refinements a 53-radii piece still allows.
+/// FND-523: a dipole beside another whose R moves 0.0008 then 0.0014 Ω against a tolerance
+/// of 0.8 Ω read `CLASS diverging`, `SETTLED false`. It is a slow drift, priced by the
+/// three refinements a 54-radii piece still allows. (A square loop that moved 0.022 then
+/// 0.073 Ω until FND-588 settled it.)
 #[test]
 fn a_drift_far_under_the_tolerance_is_settled_and_not_diverging() {
     let deck = temp_deck(
-        "c3-loop",
-        "CE\nGW 1 11 -2.65 -2.65 0 2.65 -2.65 0 .001\nGW 2 11 2.65 -2.65 0 2.65 2.65 0 .001\n\
-         GW 3 11 2.65 2.65 0 -2.65 2.65 0 .001\nGW 4 11 -2.65 2.65 0 -2.65 -2.65 0 .001\nGE 0\n\
-         EX 0 1 6 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n",
+        "c3-pair",
+        "CE\nGW 1 11 0 0 -2.65 0 0 2.65 .001\nGW 2 11 2 0 -2.7825 2 0 2.7825 .001\nGE 0\n\
+         EX 0 1 3 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n",
     );
     let out = converge(&deck, &[]);
     let (stdout, stderr) = text(&out);
@@ -449,7 +450,7 @@ fn a_drift_far_under_the_tolerance_is_settled_and_not_diverging() {
     assert_eq!(row["settled"], true);
     assert_eq!(
         row["tail_kind"],
-        serde_json::json!({"r": "meshes-left", "x": "limit"})
+        serde_json::json!({"r": "meshes-left", "x": "meshes-left"})
     );
     assert_eq!(row["meshes_left"], 3);
     let tail = row["tail"]["r"].as_f64().expect("a finite tail");

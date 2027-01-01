@@ -843,7 +843,7 @@ fn main() -> ExitCode {
     // `EX`. Same exit code either way. This is the order `validate::diagnose`
     // already uses, which the GUI and the Python bindings adopted in #369/#370, so
     // the three frontends now agree on it.
-    let segs = match solver_mode.geometry(deck) {
+    let segs = match solver_mode.geometry(deck, hallen_basis, &laplace_loads) {
         Ok(s) => s,
         Err(e) => {
             // The remedy as this run reaches the MPIE: `--hosts` refuses the

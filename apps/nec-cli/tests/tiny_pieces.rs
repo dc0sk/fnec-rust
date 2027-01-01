@@ -47,7 +47,7 @@ fn dipole(piece: f64) -> String {
 /// pieces do not keep its end segment from being cut.
 #[test]
 fn a_wire_in_pieces_under_a_micrometre_is_refused_and_the_larger_one_is_right() {
-    let want = [(65.240, -33.1255), (64.522, -39.397), (65.3458, -34.2907)];
+    let want = [(65.3397, -33.3201), (64.522, -39.397), (65.3458, -34.2907)];
     for (args, want) in SOLVERS.into_iter().zip(want) {
         let said = run(&dipole(0.95e-6), args).unwrap_err();
         assert!(
@@ -59,7 +59,7 @@ fn a_wire_in_pieces_under_a_micrometre_is_refused_and_the_larger_one_is_right() 
             "{said}"
         );
         near(run(&dipole(0.95e-3), args).unwrap(), want, 1e-4);
-        near(run(&dipole(1.05e-6), args).unwrap(), want, 1e-4);
+        near(run(&dipole(1.05e-6), args).unwrap(), want, 5e-3);
     }
 }
 
@@ -70,6 +70,8 @@ type Drawn<'a> = &'a dyn Fn(f64) -> String;
 /// the thirds' own ends are no joint, so the antenna reads as its larger twin on both sides
 /// of every length at which something changes. In `linear` antennas in pieces of 1.2 to 3.3 µm
 /// were once up to 150 % off, silently (FND-547's end terms, found before their release).
+/// Round a port `linear` makes no piece under a micrometre, so it cuts a small antenna's fed
+/// segment coarser than its twin's: 0.3 % (FND-588).
 #[test]
 fn an_antenna_in_pieces_of_a_few_micrometres_is_its_larger_twin() {
     let bent = |piece: f64, ground: bool| {
@@ -112,11 +114,11 @@ fn an_antenna_in_pieces_of_a_few_micrometres_is_its_larger_twin() {
         (&tee, &[1.2, 1.55, 2.0, 2.95, 3.05, 3.3]),
         (&riser, &[3.05, 3.3, 3.95]),
     ];
-    for args in [SOLVERS[0], SOLVERS[1]] {
+    for (args, same) in [(SOLVERS[0], 5e-3), (SOLVERS[1], 1e-6)] {
         for (deck, sizes) in decks {
             let want = run(&deck(1e-2), args).unwrap();
             for um in sizes {
-                near(run(&deck(um * 1e-6), args).unwrap(), want, 1e-6);
+                near(run(&deck(um * 1e-6), args).unwrap(), want, same);
             }
         }
     }

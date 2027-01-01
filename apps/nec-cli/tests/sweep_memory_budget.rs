@@ -14,7 +14,7 @@ use std::process::Command;
 
 mod common;
 
-/// A 51-segment dipole swept over four frequencies: about 0.29 MB per point.
+/// A 51-segment dipole swept over four frequencies: about half a MB per point.
 const SWEEP: &str = "CE\nGW 1 51 0 0 -5.282 0 0 5.282 .001\nGE 0\nEX 0 1 26 0 1 0\n\
                      FR 0 4 0 0 14.0 0.1\nEN\n";
 
@@ -49,19 +49,19 @@ fn frequencies(stdout: &str) -> Vec<String> {
         .collect()
 }
 
-/// 11 MB less the process's fixed 10 MB fits two 0.34 MB points: two at a time,
-/// not the eight the pool would take. (Three 0.29 MB points until FND-227: the
-/// two free ends refined into thirds make the 51-segment deck 55 solved segments.)
+/// 12 MB less the process's fixed 10 MB fits three points at a time, not the eight the pool
+/// would take. (The deck's 51 segments are solved as 67: the two free ends in thirds since
+/// FND-227 and the fed one in 13 since FND-588.)
 #[test]
 fn a_small_budget_caps_the_points_in_flight_and_says_so() {
-    let (stdout, stderr) = run("11");
+    let (stdout, stderr) = run("12");
     assert!(
-        stderr.contains("the sweep solves 2 of its points at a time, not 8"),
+        stderr.contains("the sweep solves 3 of its points at a time, not 8"),
         "{stderr}"
     );
     // The budget is the override's, not "half the available memory" (FND-437).
     assert!(
-        stderr.contains("the memory budget is 11 MB (set by FNEC_SWEEP_MEMORY_BUDGET_MB; FND-187)"),
+        stderr.contains("the memory budget is 12 MB (set by FNEC_SWEEP_MEMORY_BUDGET_MB; FND-187)"),
         "{stderr}"
     );
     assert_eq!(

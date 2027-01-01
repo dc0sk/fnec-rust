@@ -26,7 +26,7 @@ EN
 ";
 /// 51 segments and 4 more: the view draws the solved mesh, which divides the end
 /// segment of each free wire end in three.
-const STARTER_STATUS: &str = "55 wire segments";
+const STARTER_STATUS: &str = "67 wire segments";
 const PATH_A: &str = "/tmp/fnec-new-antenna-A.nec";
 const PATH_B: &str = "/tmp/fnec-new-antenna-B.nec";
 const PATH_C: &str = "/tmp/fnec-new-antenna-C.nec";
@@ -612,7 +612,7 @@ fn a_solver_change_does_not_leave_the_old_3d_status_line() {
     let mut state = with_a();
     state.apply(&Message::LoadCurrents);
     state.apply(&Message::SolverSelected(SolverKind::Mpie));
-    assert_eq!(state.viewport.status, "15 wire segments");
+    assert_eq!(state.viewport.status, "27 wire segments");
 
     let mut state = with_a();
     state.apply(&Message::LoadGeometry);
@@ -627,7 +627,7 @@ fn an_edit_does_not_leave_the_old_3d_status_line() {
     let mut state = with_a();
     state.viewport.status = "21.000 MHz | old".into();
     edit(&mut state);
-    assert_eq!(state.viewport.status, "15 wire segments");
+    assert_eq!(state.viewport.status, "25 wire segments");
 
     let mut state = with_a();
     state.apply(&Message::LoadCurrents);

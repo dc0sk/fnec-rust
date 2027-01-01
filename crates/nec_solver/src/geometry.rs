@@ -382,6 +382,21 @@ impl Segment {
         }
     }
 
+    /// The share of a load per metre on the whole deck segment that a piece cut round a port
+    /// takes, its length's; `None` for a piece of a segment cut in three, whose centre takes
+    /// all of it. (`segs[i]` is this segment.)
+    pub(crate) fn share_round_a_port(segs: &[Segment], i: usize) -> Option<f64> {
+        let centre = match segs[i].part {
+            SegmentPart::Whole => return None,
+            SegmentPart::Centre => i,
+            SegmentPart::Flank { to_centre, .. } => i.checked_add_signed(to_centre as isize)?,
+        };
+        // Cut round a port, the centre has two pieces or more on each side.
+        let second = segs.get(centre.checked_sub(2)?)?;
+        let round = matches!(second.part, SegmentPart::Flank { to_centre: 2, .. });
+        round.then(|| segs[i].length / segs[i].cut_from)
+    }
+
     /// The length of the deck segment this is, or is the centre of; a flank's own.
     pub fn deck_length(&self) -> f64 {
         match self.part {
@@ -1757,8 +1772,74 @@ fn has_high_degree_node(segs: &[Segment]) -> bool {
 /// - `GS` scales and `GX` reflects everything defined so far.
 ///
 /// Segments are assigned consecutive `global_index` values in output order.
+///
+/// The mesh of the `pulse` and `sinusoidal` bases; the linear one's is [`build_port_geometry`].
 pub fn build_geometry(deck: &NecDeck) -> Result<Vec<Segment>, GeometryError> {
-    let segments = build_unnumbered(deck, true)?;
+    build_cut(deck, |_| Vec::new())
+}
+
+/// The most segments with a lumped load that are cut round it: past them a deck loads its
+/// wires all along, and each cut costs four to some twenty unknowns.
+pub const MAX_CUT_LOADS: usize = 64;
+
+/// The geometry the linear Hallén basis solves (FND-588): [`build_geometry`]'s, and each
+/// segment with a source, a `TL`/`NT` port or a lumped load on it (`LD` 0, 1, 4 and `laplace`,
+/// the `--loads-config` loads) cut round that gap ([`Cut::Port`]), unless it is shorter than
+/// the gap.
+///
+/// Loads stay uncut where there are more than [`MAX_CUT_LOADS`], and every port where the cuts
+/// would take the deck past [`MAX_SEGMENTS`]: it solved before, and still does.
+pub fn build_port_geometry(
+    deck: &NecDeck,
+    laplace: &[crate::loads::LaplaceLoad],
+) -> Result<Vec<Segment>, GeometryError> {
+    build_cut(deck, |segs| {
+        let loaded = crate::loads::lumped_load_segments(deck, laplace, segs);
+        let mut driven = crate::hallen_session::feed_segments(deck, segs);
+        // A card whose ports do not resolve is refused by the solve, in its own words.
+        for p in crate::network::port_segments(deck, segs).unwrap_or_default() {
+            driven.extend([p.seg_a, p.seg_b]);
+        }
+        let mut choices = vec![driven.clone()];
+        if loaded.len() <= MAX_CUT_LOADS {
+            driven.extend(loaded);
+            choices.insert(0, driven);
+        }
+        choices
+    })
+}
+
+/// How many segments of [`build_port_geometry`]'s with a source, a port or a lumped load on
+/// them are as long as the gap and not cut round it: too many loads, too many segments, or
+/// another wire in the way of every cut.
+pub(crate) fn uncut_ports(
+    deck: &NecDeck,
+    laplace: &[crate::loads::LaplaceLoad],
+    segs: &[Segment],
+) -> usize {
+    let mut at = crate::loads::lumped_load_segments(deck, laplace, segs);
+    at.extend(crate::hallen_session::feed_segments(deck, segs));
+    for p in crate::network::port_segments(deck, segs).unwrap_or_default() {
+        at.extend([p.seg_a, p.seg_b]);
+    }
+    at.sort_unstable();
+    at.dedup();
+    let cut = |i: usize| {
+        let second = i.checked_sub(2).map(|j| segs[j].part);
+        matches!(second, Some(SegmentPart::Flank { to_centre: 2, .. }))
+    };
+    at.into_iter()
+        .filter(|&i| segs[i].length >= crate::port_gap::GAP_RADII * segs[i].radius && !cut(i))
+        .count()
+}
+
+/// [`build_geometry`], with the segments of the first of `ports`' choices that stays within
+/// [`MAX_SEGMENTS`] cut round a port. It is asked of the deck's segments, numbered.
+fn build_cut(
+    deck: &NecDeck,
+    ports: impl FnOnce(&[Segment]) -> Vec<Vec<usize>>,
+) -> Result<Vec<Segment>, GeometryError> {
+    let segments = number(build_unnumbered(deck, true)?);
     let mut split = free_end_segments(&segments, ground_joins_wire_ends(deck));
     let cut = runs_to_split(&segments, &split);
     let runs = cut.len() as u64;
@@ -1774,14 +1855,28 @@ pub fn build_geometry(deck: &NecDeck) -> Result<Vec<Segment>, GeometryError> {
             mpie: crate::validate::mpie_compatible_deck(deck),
         });
     }
-    let cuts = match cut_points(&segments, &split) {
-        Ok(cuts) => cuts,
-        Err(i) => {
-            return Err(GeometryError::NoFreeCut {
-                segment: nec_name(&segments, i),
-                mpie: crate::validate::mpie_compatible_deck(deck),
-            })
+    let cut = |ports: &[usize]| {
+        let mut at_port = vec![false; segments.len()];
+        for &i in ports {
+            at_port[i] = true;
         }
+        cut_points(&segments, &split, &at_port).map_err(|i| GeometryError::NoFreeCut {
+            segment: nec_name(&segments, i),
+            mpie: crate::validate::mpie_compatible_deck(deck),
+        })
+    };
+    let mut cuts = None;
+    for choice in ports(&segments) {
+        let tried = cut(&choice)?;
+        let added: usize = tried.iter().flatten().map(|c| c.added()).sum();
+        if segments.len() + added <= MAX_SEGMENTS {
+            cuts = Some(tried);
+            break;
+        }
+    }
+    let cuts = match cuts {
+        Some(cuts) => cuts,
+        None => cut(&[])?,
     };
     let segs = number(refine(segments, &cuts));
     // What the split is for, asked as it was before there was one: no run of one segment
@@ -1879,7 +1974,8 @@ pub fn build_deck_geometry(deck: &NecDeck) -> Result<Vec<Segment>, GeometryError
 }
 
 /// The geometry `solver` solves: refined at free ends ([`build_geometry`]) for
-/// Hallén, the deck's own ([`build_deck_geometry`]) for the MPIE.
+/// Hallén, and round each gap in its linear basis ([`build_port_geometry`], which reads
+/// `laplace`), the deck's own ([`build_deck_geometry`]) for the MPIE.
 ///
 /// Chosen before the geometry is built, not coarsened after: the far and near
 /// field weight each segment as a point source, so three thirds carrying one
@@ -1888,9 +1984,14 @@ pub fn build_deck_geometry(deck: &NecDeck) -> Result<Vec<Segment>, GeometryError
 pub fn geometry_for(
     deck: &NecDeck,
     solver: crate::validate::SolverKind,
+    basis: crate::HallenBasis,
+    laplace: &[crate::loads::LaplaceLoad],
 ) -> Result<Vec<Segment>, GeometryError> {
     match solver {
-        crate::validate::SolverKind::Hallen => build_geometry(deck),
+        crate::validate::SolverKind::Hallen => match basis {
+            crate::HallenBasis::Linear => build_port_geometry(deck, laplace),
+            crate::HallenBasis::Pulse => build_geometry(deck),
+        },
         crate::validate::SolverKind::Mpie => build_deck_geometry(deck),
     }
 }
@@ -3537,8 +3638,8 @@ pub fn coarse_segments(segs: &[Segment], wavelength_m: f64) -> Option<CoarseMesh
     })
 }
 
-/// Where a segment is cut in three: at the fraction `t` of its length from each end.
-/// Symmetric, so that the centre's midpoint is the deck segment's, which every feed, load,
+/// Where a segment is cut: in three, at the fraction `t` of its length from each end, or
+/// round a port. Symmetric, so that the centre's midpoint is the deck segment's, which every feed, load,
 /// port and report relies on.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Cut {
@@ -3546,6 +3647,11 @@ enum Cut {
     Thirds,
     /// `t`, in place of the third.
     At(f64),
+    /// Round the gap of a source, a lumped load or a network port (FND-588): a centre, two
+    /// pieces as long on each side, then each twice the last, this many a side. The gap then
+    /// stands among equal short pieces whatever the deck's mesh, a bend or an end beside it,
+    /// which [`crate::port_gap`] rests on.
+    Port(u32),
 }
 
 impl Cut {
@@ -3555,13 +3661,56 @@ impl Cut {
         0.3, 0.36, 0.27, 0.39, 0.24, 0.315, 0.345, 0.285, 0.375, 0.255,
     ];
 
-    /// Both cuts as fractions of the segment. The thirds are divided as they were before
+    /// The cuts as fractions of the segment. The thirds are divided as they were before
     /// there was another cut, so no other deck moves by a bit.
-    fn fractions(self) -> [f64; 2] {
+    fn fractions(self) -> Vec<f64> {
         match self {
-            Cut::Thirds => [1.0 / 3.0, 2.0 / 3.0],
-            Cut::At(t) => [t, 1.0 - t],
+            Cut::Thirds => vec![1.0 / 3.0, 2.0 / 3.0],
+            Cut::At(t) => vec![t, 1.0 - t],
+            Cut::Port(side) => {
+                // In centre lengths: the pieces of a side from the centre out are 1, 1, 2,
+                // 4, …, so `i` of them reach 2^(i−1) + 1/2 from the middle of `whole`.
+                let whole = Cut::port_centres(side);
+                let reach = |i: u32| {
+                    let from_centre = if i == 0 { 0 } else { 1 << (i - 1) };
+                    (f64::from(from_centre) + 0.5) / whole
+                };
+                let before = (0..side).rev().map(|i| 0.5 - reach(i));
+                before.chain((0..side).map(|i| 0.5 + reach(i))).collect()
+            }
         }
+    }
+
+    /// The length of a segment cut with `side` pieces a side, in lengths of its centre.
+    fn port_centres(side: u32) -> f64 {
+        f64::from((1u32 << side) + 1)
+    }
+
+    /// The pieces this cut adds.
+    fn added(self) -> usize {
+        match self {
+            Cut::Thirds | Cut::At(_) => 2,
+            Cut::Port(side) => 2 * side as usize,
+        }
+    }
+
+    /// The cuts round a port of a segment `radii` long, the one whose centre is nearest the
+    /// gap ([`crate::port_gap::GAP_RADII`]) first; none for a segment shorter than the gap,
+    /// which is wider than any piece of it. No piece is so short (the segment is `length`
+    /// metres) that its two ends would be one node.
+    fn round_a_port(radii: f64, length: f64) -> Vec<Cut> {
+        let gap = crate::port_gap::GAP_RADII;
+        if radii.is_nan() || radii < gap {
+            return Vec::new();
+        }
+        let off = |side: u32| (radii / Cut::port_centres(side) / gap).ln().abs();
+        let joint = crate::hallen_session::JUNCTION_TOL_M;
+        let mut sides: Vec<u32> = (2..=24)
+            .filter(|&side| length / Cut::port_centres(side) > joint)
+            .collect();
+        sides.sort_by(|&a, &b| off(a).total_cmp(&off(b)));
+        sides.truncate(3);
+        sides.into_iter().map(Cut::Port).collect()
     }
 }
 
@@ -3582,7 +3731,11 @@ const CUT_CLEARANCE_M: f64 = 2.0 * crate::hallen_session::JUNCTION_TOL_M;
 /// place, and joins nothing except at its nodes: of such a one only the ends and cuts count. A segment joined to this one is not in the way: two straight
 /// segments that share an end meet nowhere else. Nor is one further along the same
 /// straight run, which comes that near only in pieces under two micrometres (FND-543).
-fn cut_points(segs: &[Segment], split: &[bool]) -> Result<Vec<Option<Cut>>, usize> {
+///
+/// A segment `ports` marks is cut round its port ([`Cut::round_a_port`]), by the same rule; one
+/// that has no such place, or is too short for it, is cut as `split` says, or left whole.
+fn cut_points(segs: &[Segment], split: &[bool], ports: &[bool]) -> Result<Vec<Option<Cut>>, usize> {
+    let marked: Vec<bool> = split.iter().zip(ports).map(|(&s, &p)| s || p).collect();
     let bounds: Vec<[[f64; 3]; 2]> = segs
         .iter()
         .map(|s| {
@@ -3595,9 +3748,9 @@ fn cut_points(segs: &[Segment], split: &[bool]) -> Result<Vec<Option<Cut>>, usiz
     let mut cuts: Vec<Option<Cut>> = vec![None; segs.len()];
     let on = |s: &Segment, t: f64| [0, 1, 2].map(|k| s.start[k] + (s.end[k] - s.start[k]) * t);
     let tiny = |(s, &cut): (&Segment, &bool)| cut && s.length <= 2.0 * CUT_CLEARANCE_M;
-    let runs = (segs.iter().zip(split).any(tiny)).then(|| StraightRuns::of(segs).run_of);
+    let runs = (segs.iter().zip(&marked).any(tiny)).then(|| StraightRuns::of(segs).run_of);
     let one_run = |i: usize, j: usize| runs.as_ref().is_some_and(|r| r[i] == r[j]);
-    for (i, s) in segs.iter().enumerate().filter(|&(i, _)| split[i]) {
+    for (i, s) in segs.iter().enumerate().filter(|&(i, _)| marked[i]) {
         let [lo, hi] = bounds[i];
         let near: Vec<(usize, &Segment)> = segs
             .iter()
@@ -3619,19 +3772,22 @@ fn cut_points(segs: &[Segment], split: &[bool]) -> Result<Vec<Option<Cut>>, usiz
         let long_enough =
             |t: f64| t.min(1.0 - 2.0 * t) * s.length > crate::hallen_session::JUNCTION_TOL_M;
         let others = Cut::OTHERS.into_iter().filter(|&t| long_enough(t));
-        let places: Vec<Cut> = std::iter::once(Cut::Thirds)
-            .chain(others.map(Cut::At))
-            .collect();
+        let round_it = ports[i].then(|| Cut::round_a_port(s.length / s.radius, s.length));
+        let mut places: Vec<Cut> = round_it.into_iter().flatten().collect();
+        if split[i] {
+            places.push(Cut::Thirds);
+            places.extend(others.map(Cut::At));
+        }
         let off_axis = |o: &Segment, cut: Cut| {
             let near = |t| from_axis(o, on(s, t)) <= CUT_CLEARANCE_M;
             !cut.fractions().into_iter().any(near)
         };
         // The cuts of the segments before this one; those after it will keep clear of this.
         let off_nodes = |j: usize, o: &Segment, cut: Cut| {
-            let placed = cuts[j].map(|c: Cut| c.fractions().map(|t| on(o, t)));
+            let placed = cuts[j].map_or(Vec::new(), Cut::fractions);
             let nodes = [o.start, o.end]
                 .into_iter()
-                .chain(placed.into_iter().flatten());
+                .chain(placed.into_iter().map(|t| on(o, t)));
             nodes.into_iter().all(|q| {
                 cut.fractions().into_iter().all(|t| {
                     let p = on(s, t);
@@ -3653,7 +3809,10 @@ fn cut_points(segs: &[Segment], split: &[bool]) -> Result<Vec<Option<Cut>>, usiz
                 }
             })
         });
-        cuts[i] = Some(cut.ok_or(i)?);
+        if cut.is_none() && split[i] {
+            return Err(i);
+        }
+        cuts[i] = cut;
     }
     Ok(cuts)
 }
@@ -3667,9 +3826,10 @@ fn from_axis(s: &Segment, p: [f64; 3]) -> f64 {
     dot(d, d).sqrt()
 }
 
-/// Cut each segment `cuts` names in three: flank, centre, flank.
+/// Cut each segment `cuts` names: flanks, centre, flanks.
 fn refine(segs: Vec<Segment>, cuts: &[Option<Cut>]) -> Vec<Segment> {
-    let mut out = Vec::with_capacity(segs.len() + 2 * cuts.iter().flatten().count());
+    let added: usize = cuts.iter().flatten().map(|c| c.added()).sum();
+    let mut out = Vec::with_capacity(segs.len() + added);
     for (s, cut) in segs.into_iter().zip(cuts) {
         match *cut {
             None => out.push(s),
@@ -3679,7 +3839,7 @@ fn refine(segs: Vec<Segment>, cuts: &[Option<Cut>]) -> Vec<Segment> {
                 let third = s.length / 3.0;
                 out.extend(pieces(&s, &cut.fractions(), 3.0 * third, |_| third));
             }
-            Some(cut @ Cut::At(_)) => {
+            Some(cut) => {
                 let length = s.length;
                 out.extend(pieces(&s, &cut.fractions(), length, |t| length * t));
             }
@@ -5413,7 +5573,10 @@ mod tests {
         let mut split = free_end_segments(&own, false);
         assert_eq!(split, [true, false, false, false, false, false, true]);
         split[3] = true;
-        let segs = number(refine(own.clone(), &cut_points(&own, &split).unwrap()));
+        let segs = number(refine(
+            own.clone(),
+            &cut_points(&own, &split, &vec![false; own.len()]).unwrap(),
+        ));
         let at = at_free_end(&segs, false);
         let of = |tag, n| at[crate::find_deck_segment(&segs, tag, n).unwrap()];
         assert!(!of(2, 1), "the feed wire's centre");
@@ -5446,7 +5609,7 @@ mod tests {
         for i in runs_to_split(&own, &split) {
             split[i] = true;
         }
-        cut_points(&own, &split)
+        cut_points(&own, &split, &vec![false; own.len()])
             .unwrap()
             .into_iter()
             .flatten()
@@ -5518,7 +5681,7 @@ mod tests {
             ..build_unnumbered(&parsed(&touched(&stem(2, 1.5))), true).unwrap()[0].clone()
         };
         let cuts = |other: Segment, split: bool| {
-            cut_points(&[seg(0.0, 3.0, 0.0), other], &[true, split]).unwrap()
+            cut_points(&[seg(0.0, 3.0, 0.0), other], &[true, split], &[false; 2]).unwrap()
         };
         assert_eq!(cuts(seg(-3.0, 6.0, 1e-6), false), [Some(Thirds), None]);
         // Two wires that meet on the third: the first is off 0.36, the second is all along
@@ -5529,7 +5692,7 @@ mod tests {
             seg(0.0, 3.0, 0.0),
         ];
         assert_eq!(
-            cut_points(&halves, &[false, false, true]).unwrap()[2],
+            cut_points(&halves, &[false, false, true], &[false; 3]).unwrap()[2],
             Some(At(0.36))
         );
         assert_eq!(
@@ -5588,7 +5751,7 @@ mod tests {
             let wire = seg([0.0; 3], [l, 0.0, 0.0]);
             // Beside the first third by just less than the clearance.
             let other = seg([l / 3.0, 1.99e-6, 0.0], [l / 3.0, 1.0, 0.0]);
-            cut_points(&[wire, other], &[true, false]).map(|c| c[0])
+            cut_points(&[wire, other], &[true, false], &[false; 2]).map(|c| c[0])
         };
         // 0.3 of 3.2 µm is under a micrometre, 0.36 leaves a centre of 0.9.
         assert_eq!(at(3.2e-6), Err(0));
@@ -5599,7 +5762,7 @@ mod tests {
         let run = seg([0.0; 3], [4.5e-6, 0.0, 0.0]);
         let bend = seg([0.0; 3], [0.0, 1.0, 0.0]);
         assert_eq!(
-            cut_points(&[run, bend], &[true, false]),
+            cut_points(&[run, bend], &[true, false], &[false; 2]),
             Ok(vec![Some(Cut::Thirds), None])
         );
     }
@@ -5609,7 +5772,11 @@ mod tests {
     #[test]
     fn no_deck_in_the_repository_moves_a_cut() {
         assert_eq!(
-            Cut::Thirds.fractions().map(f64::to_bits),
+            Cut::Thirds
+                .fractions()
+                .iter()
+                .map(|t| t.to_bits())
+                .collect::<Vec<_>>(),
             [1.0f64 / 3.0, 2.0 / 3.0].map(f64::to_bits)
         );
         for s in &build_geometry(&parsed(&touched(&stem(2, 1.5)))).unwrap()[..3] {
@@ -5643,7 +5810,11 @@ mod tests {
                 for i in runs_to_split(&own, &split) {
                     split[i] = true;
                 }
-                for cut in cut_points(&own, &split).unwrap().into_iter().flatten() {
+                for cut in cut_points(&own, &split, &vec![false; own.len()])
+                    .unwrap()
+                    .into_iter()
+                    .flatten()
+                {
                     assert_eq!(cut, Cut::Thirds, "{}", p.display());
                 }
                 decks += 1;
@@ -5725,6 +5896,135 @@ mod tests {
 
     fn flank(parent: u32, to_centre: i32) -> SegmentPart {
         SegmentPart::Flank { parent, to_centre }
+    }
+
+    /// FND-588: a source, a port and a lumped load are each cut round, in a centre near four
+    /// radii and pieces that double away from it; a load along the wire is not.
+    #[test]
+    fn a_port_is_cut_round_its_gap() {
+        let deck = |cards: &str| {
+            parsed(&format!(
+                "CE\nGW 1 11 0 0 0 0 0 5.5 .005\nGW 2 11 2 0 0 2 0 5.5 .005\nGE 0\n{cards}\
+                 EX 0 1 6 0 1 0\nFR 0 1 0 0 30 0\nEN\n"
+            ))
+        };
+        let pieces_of = |cards: &str, laplace: &[crate::loads::LaplaceLoad]| -> Vec<usize> {
+            let segs = build_port_geometry(&deck(cards), laplace).unwrap();
+            let of = |k: u32| {
+                let at = |s: &&Segment| (s.tag - 1) * 11 + s.deck_number() == k;
+                segs.iter().filter(at).count()
+            };
+            (1..=22).map(of).collect()
+        };
+        // 100 radii: 33 centres make 3 radii, 17 make 5.9. Four doublings a side and the centre.
+        let only = |at: &[usize]| -> Vec<usize> {
+            let whole = |k| if [1, 11, 12, 22].contains(&k) { 3 } else { 1 };
+            (1..=22)
+                .map(|k| if at.contains(&k) { 11 } else { whole(k) })
+                .collect()
+        };
+        assert_eq!(pieces_of("", &[]), only(&[6]));
+        for card in ["LD 0 2 3 3 5 0 0", "LD 1 2 3 3 5 0 0", "LD 4 2 3 3 0 0"] {
+            assert_eq!(
+                pieces_of(&format!("{card}\n"), &[]),
+                only(&[6, 14]),
+                "{card}"
+            );
+        }
+        for card in ["LD 2 2 3 3 5 0 0", "LD 3 2 3 3 5 0 0", "LD 5 2 3 3 1e5"] {
+            assert_eq!(pieces_of(&format!("{card}\n"), &[]), only(&[6]), "{card}");
+        }
+        for card in ["TL 1 3 2 4 300 1", "NT 1 3 2 4 0 0 .01 0 0 0"] {
+            assert_eq!(
+                pieces_of(&format!("{card}\n"), &[]),
+                only(&[3, 6, 15]),
+                "{card}"
+            );
+        }
+        let segs = build_port_geometry(&deck(""), &[]).unwrap();
+        let fed: Vec<&Segment> = segs
+            .iter()
+            .filter(|s| s.tag == 1 && s.deck_number() == 6)
+            .collect();
+        let own = build_deck_geometry(&deck("")).unwrap();
+        assert_eq!(fed[5].part, SegmentPart::Centre);
+        assert_eq!(fed[5].midpoint, own[5].midpoint);
+        let centre = fed[5].length;
+        assert!((centre / 0.02).ln().abs() < 0.5, "{centre}");
+        for (k, times) in [(4, 1.0), (3, 1.0), (2, 2.0), (1, 4.0), (0, 8.0)] {
+            for s in [fed[k], fed[10 - k]] {
+                assert!(
+                    (s.length / centre - times).abs() < 1e-9,
+                    "{k}: {}",
+                    s.length
+                );
+            }
+        }
+        // The pulse and sinusoidal bases' mesh has none of it.
+        assert_eq!(build_geometry(&deck("LD 4 2 3 3 5 0\n")).unwrap().len(), 30);
+        // No piece is so short that its ends are one node, 1 µm: a drawing that small is cut
+        // coarser than its larger twin, or not at all.
+        for (length, some) in [(1.0, true), (1.2e-5, true), (3e-6, false)] {
+            let cuts = Cut::round_a_port(100.0, length);
+            assert_eq!(!cuts.is_empty(), some, "{length}");
+            for cut in cuts {
+                let Cut::Port(side) = cut else {
+                    panic!("{cut:?}")
+                };
+                let piece = length / Cut::port_centres(side);
+                assert!(piece > crate::hallen_session::JUNCTION_TOL_M, "{length}");
+            }
+        }
+        // A segment shorter than the gap is not cut.
+        let short = parsed("CE\nGW 1 11 0 0 0 0 0 .5 .0125\nGE 0\nEX 0 1 6 0 1 0\nEN\n");
+        let (a, b) = (build_port_geometry(&short, &[]), build_geometry(&short));
+        assert_eq!(a.unwrap().len(), b.unwrap().len());
+    }
+
+    /// FND-588: past 64 loaded segments the loads stay whole and the feed does not, and a deck
+    /// the cuts would take past the limit solves without any. Both are said, in the linear
+    /// basis only.
+    #[test]
+    fn too_many_loads_are_left_whole_and_said() {
+        let said = |deck: &NecDeck, segs: &[Segment], basis| -> Vec<String> {
+            let none = crate::validate::Remedies {
+                mpie: None,
+                mpie_low_ground: None,
+                sommerfeld: None,
+                linear: None,
+            };
+            let free = GroundModel::FreeSpace;
+            let all = crate::validate::hallen_geometry_caveats_swept(
+                deck,
+                segs,
+                &[],
+                &free,
+                &[30e6],
+                true,
+                none,
+                basis,
+            );
+            all.into_iter().filter(|w| w.contains("FND-588")).collect()
+        };
+        for (to, added) in [(64, 4 * 64 + 4), (65, 4)] {
+            let deck = parsed(&format!(
+                "CE\nGW 1 101 0 0 0 0 0 5.05 .005\nGE 0\nLD 4 1 11 {} 5 0\nEX 0 1 5 0 1 0\n\
+                 FR 0 1 0 0 30 0\nEN\n",
+                10 + to
+            ));
+            let whole = build_geometry(&deck).unwrap().len();
+            let segs = build_port_geometry(&deck, &[]).unwrap();
+            assert_eq!(segs.len(), whole + added, "{to} loads");
+            let note = said(&deck, &segs, crate::HallenBasis::Linear);
+            assert_eq!(note.len(), usize::from(to > 64), "{note:?}");
+            assert!(note.iter().all(|w| w.contains("round 65 of")), "{note:?}");
+            assert!(said(&deck, &segs, crate::HallenBasis::Pulse).is_empty());
+        }
+        let n = MAX_SEGMENTS - 4;
+        let long = parsed(&format!(
+            "CE\nGW 1 {n} 0 0 0 0 0 {n} .005\nGE 0\nEX 0 1 50 0 1 0\nEN\n"
+        ));
+        assert_eq!(build_port_geometry(&long, &[]).unwrap().len(), MAX_SEGMENTS);
     }
 
     /// A segment cut in five beside one cut in three: every outer piece is numbered by its own

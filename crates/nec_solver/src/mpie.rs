@@ -51,6 +51,7 @@
 
 use crate::geometry::{GroundModel, Segment};
 use crate::linear::{solve_square_in_place, SolveError};
+use crate::port_gap::GAP_RADII;
 use crate::sommerfeld::{ground_image_factor, ReflectedRemainder};
 use num_complex::Complex64;
 
@@ -986,14 +987,6 @@ const TIP_CUT_AT_MOST: [f64; 2] = [0.7, 1.0 / 3.0];
 
 /// A tip's cut nearer than this to the middle's, in wire radii, is that one.
 const ONE_CUT_RADII: f64 = 0.1;
-
-/// The width of a source or a lumped load, in wire radii. At a point instead, the
-/// conductance of a full-wave wire of 1 cm radius drifts 17 % from 9 segments to 361,
-/// against 7 %, and segments of two radii could not be halved: a 10° vee's reactance was
-/// 5 % off. With the width they can, however short: not halving them moves a full-wave wire
-/// of 5 cm radius by 33 Ω where it stops, against 7 Ω for the same step of the mesh
-/// (FND-527).
-const GAP_RADII: f64 = 4.0;
 
 /// The longest piece whose current one sine describes, as `kℓ`: `sin(kℓ)` is 0 at half a
 /// wavelength. At 2.83 a wire beside short segments is still right to 2 %, at 2.93 not.

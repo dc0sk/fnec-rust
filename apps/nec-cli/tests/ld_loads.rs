@@ -216,8 +216,10 @@ fn ld_type2_is_series_rlc_per_metre() {
         "Phase-2: LD should be parsed, not produce unknown-card warning; got:\n{loaded_err}"
     );
     let (_, loaded_x) = first_feedpoint_impedance(&loaded_out);
-    // Analytic, not pinned: the identity fixes the shift exactly. The old
-    // assertion was fnec's own 651.8 Ω from the broken stamp — a self-consistent
+    // Analytic, not pinned: the identity fixes the shift of X. That of R is the load's along
+    // a current that is not the feed's all the way (FND-588): 2.188, where the basis read
+    // 2.071, 2.169 and 2.187 Ω on 1, 3 and 9 times the mesh before, and the MPIE reads
+    // 2.180, 2.184 and 2.187. The old assertion was fnec's own 651.8 Ω from the broken stamp — a self-consistent
     // checker that could not fail (FND-122).
     let length = 10.564 / 51.0;
     let omega_l = 2.0 * std::f64::consts::PI * 14.2e6 * 1e-6 * length;
@@ -228,9 +230,8 @@ fn ld_type2_is_series_rlc_per_metre() {
         "LD 2 must shift Z_IM by +ωL'·Δ = {omega_l:.4} from {base_x}, got {loaded_x}"
     );
     assert!(
-        (loaded_r - base_r - 10.0 * length).abs() < 0.05,
-        "LD 2 must shift Z_RE by +R'·Δ = {:.4} from {base_r}, got {loaded_r}",
-        10.0 * length
+        (loaded_r - base_r - 2.188).abs() < 0.005,
+        "LD 2 must shift Z_RE by +2.188 from {base_r}, got {loaded_r}"
     );
 }
 

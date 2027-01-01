@@ -467,7 +467,7 @@ pub fn coarse_mesh_warning(deck: &NecDeck, frequencies: RunFrequencies<'_>) -> O
     Some(format!(
         "coarse mesh: tag {tag} segment {seg} is {len_lambda:.3} λ long at {f_mhz:.3} MHz, \
          and {n_coarse} of the deck's {n_total} segments are longer than λ/20; such \
-         a mesh is less exact — a 1 λ wire in 5 segments reads its admittance 17 % off by \
+         a mesh is less exact — a 1 λ wire in 5 segments reads its admittance 2 % off by \
          default, 4 % in the MPIE and 45 % in the pulse basis (FND-504) — use at least {k} segments on tag {tag}{near}",
         tag = s.tag,
         seg = s.tag_index,
@@ -2024,6 +2024,8 @@ pub fn hallen_geometry_caveats(
         ));
         out.extend(short_free_end_warnings(deck, segs, freq_hz, remedies));
         out.extend(split_run_warning(deck, segs, remedies.linear));
+    } else {
+        out.extend(uncut_ports_note(deck, segs, laplace));
     }
     out.extend(unreferenced_graph_caveats(deck, segs, basis));
     if let Some(w) = low_finite_ground_warning(segs, ground, freq_hz, surface_wave_modelled) {
@@ -2846,6 +2848,8 @@ pub fn hallen_geometry_caveats_swept(
     }
     if basis == crate::HallenBasis::Pulse {
         out.extend(split_run_warning(deck, segs, remedies.linear));
+    } else {
+        out.extend(uncut_ports_note(deck, segs, laplace));
     }
     out.extend(unreferenced_graph_caveats(deck, segs, basis));
     if let Some(w) = low_ground_caveat_swept(
@@ -2860,6 +2864,26 @@ pub fn hallen_geometry_caveats_swept(
         out.push(w);
     }
     out
+}
+
+/// FND-588: a source, a port or a load on a segment the linear basis did not cut round its
+/// gap. It solves as it did before there was a cut, and reads a little differently on a finer
+/// mesh: too many loads, or a cut that would touch another wire.
+fn uncut_ports_note(
+    deck: &NecDeck,
+    segs: &[Segment],
+    laplace: &[crate::loads::LaplaceLoad],
+) -> Option<String> {
+    let n = crate::geometry::uncut_ports(deck, laplace, segs);
+    (n > 0).then(|| {
+        format!(
+            "the mesh is not refined round {n} of the sources, ports and loads (more than {} \
+             loaded segments, more than {} segments in all, or another wire in the way), so Z \
+             depends more on the length of their segments; compare it on a finer mesh (FND-588)",
+            crate::geometry::MAX_CUT_LOADS,
+            crate::geometry::MAX_SEGMENTS,
+        )
+    })
 }
 
 /// The caveats that hold for the deck regardless of frequency.
@@ -3192,7 +3216,7 @@ pub fn ground_contact_topology_error(
         "tag {} seg {} ends on the ground plane but {why}: NEC-2 then solves the base as \
          an open end and its answer does not converge (a quarter-wave vertical on GN 1 reads \
          58 - j7611 ohm at 21 segments, 56 - j15556 at 63); fnec does not model that end. \
-         Set `GE 1` if the wire stands on the ground (nec2c 39.88 + j23.11 ohm, fnec 40.00 + \
+         Set `GE 1` if the wire stands on the ground (nec2c 39.88 + j23.11 ohm, fnec 40.03 + \
          j23.47 at 21 segments), or raise it strictly above z = 0",
         s.tag, seg
     ))
@@ -6748,7 +6772,8 @@ mod coarse_mesh_tests {
         for (n, want) in [(9, 1), (11, 0)] {
             let d = deck(&dipole(n, "FR 0 1 0 0 14 0\n"));
             for kind in [SolverKind::Hallen, SolverKind::Mpie] {
-                let segs = crate::geometry::geometry_for(&d, kind).expect("builds");
+                let segs = crate::geometry::geometry_for(&d, kind, crate::HallenBasis::Pulse, &[])
+                    .expect("builds");
                 let ctx = SolverContext {
                     kind,
                     ..SolverContext::cli_hallen(crate::HallenBasis::Pulse)
@@ -6802,6 +6827,13 @@ mod short_tip_basis_tests {
         (parsed.deck, segs)
     }
 
+    /// Without the line that the ports of the linear basis are not cut round (FND-588): these
+    /// tests ask both bases about one mesh, the pulse basis's.
+    fn of_one_mesh(caveats: Vec<String>) -> Vec<String> {
+        let other = |w: &String| !w.contains("FND-588");
+        caveats.into_iter().filter(other).collect()
+    }
+
     /// FND-278's joined-gaps caveat describes a pulse row the linear basis does not have
     /// (PR 8 decision D6): not printed under `linear` by either producer or `diagnose`,
     /// and nothing else goes with it. No solve is made.
@@ -6838,7 +6870,7 @@ mod short_tip_basis_tests {
             ]
         };
         let pulse = all(crate::HallenBasis::Pulse);
-        let linear = all(crate::HallenBasis::Linear);
+        let linear = all(crate::HallenBasis::Linear).map(of_one_mesh);
         for (p, l) in pulse.iter().zip(&linear) {
             let joined = |w: &[String]| w.iter().filter(|w| w.contains("FND-278")).count();
             assert_eq!(joined(p), 1, "{p:?}");
@@ -7088,7 +7120,8 @@ mod short_tip_basis_tests {
     /// Of every committed deck of the gate and of the development antennas, the label is on
     /// these alone, in pulse on those with a radius step, and no other caveat came or went
     /// with the graph route: the linear list is the pulse list but for the pulse rows' own
-    /// caveats and the label. Nothing is solved,
+    /// caveats, the label, and the line on uncut ports, since one mesh is asked about. Nothing
+    /// is solved,
     /// the reserved rows included.
     #[test]
     fn the_unreferenced_label_is_on_the_listed_decks_only() {
@@ -7107,9 +7140,14 @@ mod short_tip_basis_tests {
                 let pulse = both(&src, crate::HallenBasis::Pulse);
                 for (p, l) in pulse.iter().zip(&both(&src, crate::HallenBasis::Linear)) {
                     let rest = |w: &&String| {
-                        !["FND-278", "FND-505", "no trusted reference value exists"]
-                            .iter()
-                            .any(|id| w.contains(id))
+                        ![
+                            "FND-278",
+                            "FND-505",
+                            "FND-588",
+                            "no trusted reference value exists",
+                        ]
+                        .iter()
+                        .any(|id| w.contains(id))
                     };
                     let (p, l): (Vec<_>, Vec<_>) = (
                         p.iter().filter(rest).collect(),
@@ -7246,7 +7284,7 @@ mod short_tip_basis_tests {
         };
         let (pulse, linear) = (
             all(crate::HallenBasis::Pulse),
-            all(crate::HallenBasis::Linear),
+            of_one_mesh(all(crate::HallenBasis::Linear)),
         );
         for id in ["FND-278", "FND-505"] {
             let count = |w: &[String]| w.iter().filter(|w| w.contains(id)).count();
@@ -7296,7 +7334,7 @@ mod short_tip_basis_tests {
         };
         let (p, l) = (
             at(crate::HallenBasis::Pulse),
-            at(crate::HallenBasis::Linear),
+            of_one_mesh(at(crate::HallenBasis::Linear)),
         );
         assert_eq!(short(&p), 2, "both tips under pulse: {p:?}");
         assert_eq!(short(&l), 0, "{l:?}");
@@ -7307,7 +7345,7 @@ mod short_tip_basis_tests {
         );
         let (p, l) = (
             swept(crate::HallenBasis::Pulse),
-            swept(crate::HallenBasis::Linear),
+            of_one_mesh(swept(crate::HallenBasis::Linear)),
         );
         assert!(short(&p) > 0, "{p:?}");
         assert_eq!(short(&l), 0, "{l:?}");

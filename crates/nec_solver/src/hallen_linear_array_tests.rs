@@ -83,8 +83,9 @@ fn a_source_enters_the_rows_of_its_own_conductor_only() {
             }
         }
     }
-    // Every row of the source's conductor but the source's own, where sin(0) = 0.
-    let want: usize = PIECES.iter().map(|n| n * (n - 1) + 2 * n).sum();
+    // Every row of the source's conductor, the source's own included: its gap has a width
+    // (FND-588).
+    let want: usize = PIECES.iter().map(|n| n * n + 2 * n).sum();
     assert_eq!(own, want);
 }
 
