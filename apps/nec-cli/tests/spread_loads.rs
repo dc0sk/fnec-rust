@@ -99,7 +99,8 @@ fn a_joint_of_loaded_wires_holds_too() {
     assert!((x - 565.0).abs() < 40.0, "{x}");
 }
 
-/// A receiving antenna is solved on its own route: 10 % off before, against 225 segments.
+/// A receiving antenna is solved on its own route. Against 225 segments it is 6 % off on 31,
+/// 9 % without the `sinc` and over 10 % before.
 #[test]
 fn a_loaded_antenna_receives_alike_on_a_coarse_mesh() {
     let current = |n: usize| {
@@ -123,6 +124,6 @@ fn a_loaded_antenna_receives_alike_on_a_coarse_mesh() {
         let part = |i: usize| row[i].parse::<f64>().expect("a current");
         (part(2), part(3))
     };
-    let (coarse, fine) = (current(45), current(225));
-    assert!(off(coarse, fine) < 0.05, "{coarse:?} {fine:?}");
+    let (coarse, fine) = (current(31), current(225));
+    assert!(off(coarse, fine) < 0.07, "{coarse:?} {fine:?}");
 }

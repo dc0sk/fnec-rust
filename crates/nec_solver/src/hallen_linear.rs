@@ -1091,8 +1091,8 @@ impl ConstantColumns {
 /// ([`PathLinear::paths`]), which keeps the same rule on its own.
 ///
 /// Zero at its own midpoint, as at a point. A gap of a set width is [`own_gap`] there, and a
-/// load spread along its piece [`own_spread`]. The ground's reaction is spread too and has no
-/// such term yet.
+/// load spread along its piece [`own_spread`]. The ground's reaction is spread too, but
+/// that term gains it nothing (FND-592).
 fn gap_at(midpoints: &[Site], at: &Site, f: usize, volts: Complex64, k: f64) -> Complex64 {
     let src = &midpoints[f];
     if at.conductor != src.conductor {
