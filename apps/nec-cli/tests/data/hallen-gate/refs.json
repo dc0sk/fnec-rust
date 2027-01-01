@@ -3786,7 +3786,7 @@
   },
   "F12.U.n7": {
    "family": "F12",
-   "limit_family": "F12",
+   "limit_family": "F12h7",
    "observable": "z",
    "deck_sha256": "9c12bf82b8786e064eacd63b7e16dbed8d8add4e64192b749c4480268dccaa4c",
    "segments": 7,
@@ -3809,7 +3809,7 @@
   },
   "F12.U.n15": {
    "family": "F12",
-   "limit_family": "F12",
+   "limit_family": "F12h15",
    "observable": "z",
    "deck_sha256": "4869852457fae43bf98b05f3e2f1dadd402c35af7e3e6b1d3269b7a2e724a36c",
    "segments": 15,
@@ -3832,7 +3832,7 @@
   },
   "F12.T27.n7": {
    "family": "F12",
-   "limit_family": "F12",
+   "limit_family": "F12h7",
    "observable": "z",
    "deck_sha256": "c326e2d604a7792a570caeaf8b0dfd53232d67bc715ddcc4ba79f9a7127a05aa",
    "segments": 8,
@@ -3855,7 +3855,7 @@
   },
   "F12.T27.n15": {
    "family": "F12",
-   "limit_family": "F12",
+   "limit_family": "F12h15",
    "observable": "z",
    "deck_sha256": "0a60b6e63de3db798a79165ad5afb05c9dfdff16e6184fbc2146cca2ee0c09d9",
    "segments": 16,

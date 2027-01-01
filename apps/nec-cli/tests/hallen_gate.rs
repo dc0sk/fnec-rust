@@ -4187,6 +4187,37 @@ fn exception_pins_on_a_current_row_are_relative() {
     assert_eq!(pinned(ohm, 7e-3, 0.0).len(), 1, "an ohm row's pin 7e-3 off");
 }
 
+/// The gate as P9C was registered in: its rows by the limit they were bounded by, which is for
+/// another feed than theirs (FND-591). For the tests of that record only; [`load`], and so
+/// every live pass, does not read the key. The one use is listed here: a registration that
+/// would name a limit of its own changes this function.
+fn as_registered() -> Gate {
+    let mut g = load();
+    let doc = toml_file(&data_dir().join("holdout.toml")).expect("holdout.toml");
+    assert!(doc.get("registered_limit").is_none(), "H1 names no limit");
+    let named: Vec<&toml::Value> = doc["registered"]
+        .as_array()
+        .expect("registered")
+        .iter()
+        .filter(|t| t.get("registered_limit").is_some())
+        .collect();
+    let [t] = named[..] else {
+        panic!("one registration names its limit, not {}", named.len())
+    };
+    assert_eq!(t["id"].as_str(), Some("P9C"));
+    assert_eq!(t["registered_limit"].as_str(), Some("F12"));
+    assert!(t.get("result").is_some(), "its one run is over");
+    for id in t["rows"].as_array().expect("rows") {
+        let id = id.as_str().expect("a row");
+        let row = g.rows.iter().find(|r| r.id == id).expect("row");
+        assert_eq!(row.family, "F12", "the rows' own family");
+        let r = g.refs.get_mut(id).expect("ref");
+        assert_ne!(r.limit_family, "F12", "{id} is judged by another limit");
+        r.limit_family = "F12".into();
+    }
+    g
+}
+
 /// Test 22: PR 9's registrations (PR 9 spec §6.3, §8.1, §15.7, §15.10, §16; P9J:
 /// `fnd504-505-pr9g-graph-product.md` §7, §11). Each
 /// lists exactly its class's rows; its bounds are every judged row's, recomputed here
@@ -4195,7 +4226,7 @@ fn exception_pins_on_a_current_row_are_relative() {
 /// a development antenna first.
 #[test]
 fn the_pr9_registrations_carry_their_rows_bounds_and_claims() {
-    let g = load();
+    let g = as_registered();
     let doc = toml_file(&data_dir().join("holdout.toml")).expect("holdout.toml");
     let j = pulse_judgement(&g);
     let claimed = claimed_set(&g);
@@ -4445,10 +4476,16 @@ fn a_derived_prediction_gates_its_run_and_is_checked_by_it() {
 
 /// Test 24: the derived values of P9C and P9W judged openly (PR 9 spec §15.17, §16): as a
 /// fix subject they pass every clause of theirs, claims included, and the one listing they
-/// require is the one `holdout.toml` reports.
+/// require is the one `holdout.toml` reports. So they do by the limits F12's rows are judged
+/// by since FND-591.
 #[test]
 fn the_derived_values_pass_the_gates_clauses() {
-    let g = load();
+    for g in [as_registered(), load()] {
+        derived_values_pass(g);
+    }
+}
+
+fn derived_values_pass(g: Gate) {
     let (main, scope) = base_values(&g);
     let values: BTreeMap<String, C> = g
         .registrations

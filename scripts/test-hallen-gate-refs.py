@@ -237,6 +237,44 @@ expect("6b: DW-v", accepted("6b", hgr.parse, "DW-v.U.s3", dwv_deck, dwv, "i-segm
 refused("6b: on another output's mesh", hgr.parse, "DW-v.U.s1", (DEV / "decks/DW-v.U.s1.nec").read_text(), dwv,
         "i-segment", dict(obs, seg=4), says=("expected 14 segments",))
 
+# 7b. Every row is the antenna of its limit (FND-591). F12's own ladder feeds the wire at its
+# foot, so its rows are not judged by it; and each part of a deck counts.
+fams_ = hgr.family_map(hgr.read_json(DATA / "families.json"))
+rows_ = hgr.load_rows(DATA / "rows.json")
+gen_ = hgr.generate(rows_, fams_)
+expect("7b: the committed rows", hgr.place_errors(rows_, gen_, fams_), [])
+f12 = [r for r in rows_ if r["family"] == "F12"]
+own = hgr.limit_family
+hgr.limit_family = lambda r: r["family"]
+wrong = hgr.place_errors(f12, gen_, fams_)
+hgr.limit_family = own
+expect("7b: F12 by its own ladder", [w.split(":")[0] for w in wrong], [r["id"] for r in f12])
+expect("7b: what is off", all("the place of the sources" in w for w in wrong), True)
+ONE = "GW 1 3 0 0 -5 0 0 5 .001\nGE 0\nLD 4 1 1 1 9 0\nLD 5 1 1 3 1e7\nEX 0 1 2 0 1 0\nFR 0 1 0 0 14 0\n"
+FINER = ("GW 1 3 0 0 -5 0 0 -1.6666666666666667 .001\nGW 2 6 0 0 5 0 0 -1.6666666666666667 .001\nGE 0\n"
+         "LD 4 1 2 2 9 0\nLD 5 1 1 3 1e7\nLD 5 2 1 6 1e7\nEX 4 2 5 0 3 0\nFR 0 1 0 0 14 0\n")
+
+
+def differs(a, b, *read):
+    return hgr.antenna_differs(*(hgr.antenna_of(t, o) for t, o in zip((a, b), read or (None, None))))
+
+
+expect("7b: another mesh, the same antenna", differs(ONE, FINER), None)
+expect("7b: fed one segment on", differs(ONE, FINER.replace("EX 4 2 5", "EX 4 2 4")),
+       "the place of the sources, by 1.111 m")
+SAME = FINER.replace("GW 2 6", "GW 2 10").replace("LD 5 2 1 6", "LD 5 2 1 10").replace("EX 4 2 5", "EX 4 2 8")
+expect("7b: on a third mesh", differs(ONE, SAME), None)
+for a, b, what in (("GW 1 3 0 0 -5 0 0 -1.6", "GW 1 3 0 0 -5.1 0 0 -1.6", "the wires"),
+                   ("-1.6666666666666667 .001\nGE", "-1.6666666666666667 .002\nGE", "the wires"),
+                   ("LD 5 2 1 10 1e7\n", "", "the spread loads"), ("LD 5 2 1 10 1e7", "LD 5 2 1 10 2e7", "the spread loads"),
+                   ("LD 4 1 2 2 9", "LD 4 1 2 2 8", "a value of the loads"), ("LD 4 1 2 2", "LD 4 1 3 3", "the place of the loads, by 1.111 m"),
+                   ("LD 4 1 2 2 9 0\n", "", "the number of loads"), ("14 0", "15 0", "the frequency or ground cards"),
+                   ("GE 0", "GE 1\nGN 1", "the frequency or ground cards")):
+    expect(f"7b: {a!r} as {b!r}", (SAME.count(a), differs(ONE, SAME.replace(a, b))), (1, what))
+at = {"tag": 1, "seg": 2}
+expect("7b: read at the same segment", differs(ONE, ONE, at, at), None)
+expect("7b: read elsewhere", differs(ONE, ONE, at, {"tag": 1, "seg": 3}), "the place of the sources, by 3.333 m")
+
 # 8. `check` on the committed files, and on altered copies.
 passes("8: check on the committed data", "check")
 with tempfile.TemporaryDirectory(prefix="hgrt") as tmp:
@@ -268,6 +306,14 @@ with tempfile.TemporaryDirectory(prefix="hgrt") as tmp:
     (d / "refs.json").write_text(json.dumps(refs))
     exits("8: a reading on a NO-REFERENCE row", 1, "check", "--data", str(d),
           says=("F3.T27.n11: a nec2c reading present",))
+
+    d = copy_data("feed")
+    fams_doc = json.loads((d / "families.json").read_text())
+    h7, h15 = (next(f for f in fams_doc["families"] if f["id"] == i) for i in ("F12h7", "F12h15"))
+    h7.update(deck=h15["deck"], ladder=h15["ladder"])
+    (d / "families.json").write_text(json.dumps(fams_doc))
+    exits("8: a limit fed elsewhere than its rows", 1, "check", "--data", str(d),
+          says=("F12.U.n7: not the antenna of its limit F12h7", "the place of the sources"))
 
     names = "`added` names a row twice, or one that is not stored"
     for label, change, said in (("twice", lambda a: a[0]["rows"].append(a[0]["rows"][0]), names),

@@ -428,7 +428,156 @@ def ratio_verdict(text: str):
 
 
 def limit_family(row: dict) -> str:
+    """The family whose limit judges the row: its own, but for F10's twins of F1, and for F12,
+    whose own ladder feeds the wire at its foot and whose rows feed it in the middle of a
+    first segment 0.77 or 0.36 m long (FND-591)."""
+    if row["family"] == "F12":
+        return f"F12h{mesh_value(row['mesh'])}"
     return "F1" if row["family"] == "F10" else row["family"]
+
+
+# How far a row's wires, sources and loads may lie from its limit family's, in wavelengths.
+# The feed of F12's rows was 0.018 off; no other row is more than 5e-6.
+SAME_PLACE = 1e-4
+
+
+def antenna_of(text: str, observe: dict | None = None) -> dict:
+    """What a deck is an antenna of, whatever its mesh: the straight wires (pieces end to end
+    along one line and of one radius are one), the frequency and ground cards, and where each
+    source and load is, and the segment `observe` whose current is read. In wavelengths."""
+    cards = lim.deck_cards(text)
+    fr = next(f for f in cards if f[0] == "FR")
+    wave = 299.792458 / float(fr[5])
+    segs, runs = [], []
+
+    def along(a, b, t):
+        return tuple(x + (y - x) * t for x, y in zip(a, b))
+
+    for f in cards:
+        if f[0] != "GW":
+            continue
+        tag, n, a, b = int(f[1]), int(f[2]), *(tuple(float(x) / wave for x in f[i:i + 3]) for i in (3, 6))
+        segs += [(tag, j + 1, along(a, b, j / n), along(a, b, (j + 1) / n)) for j in range(n)]
+        runs.append((a, b, float(f[9]) / wave))
+
+    def joined(p, q):
+        """Two straight pieces of one kind as one, where they meet end to end on one line."""
+        if p[2] != q[2]:
+            return None
+        for a, m in ((p[0], p[1]), (p[1], p[0])):
+            for n, b in ((q[0], q[1]), (q[1], q[0])):
+                straight = math.dist(a, m) + math.dist(m, b) - math.dist(a, b)
+                if math.dist(m, n) < 1e-9 and straight < 1e-9:
+                    return (a, b, p[2])
+        return None
+
+    def whole(pieces):
+        """`pieces`, each `(end, end, kind)`, with every two that join made one."""
+        for i, p in enumerate(pieces):
+            for j in range(i + 1, len(pieces)):
+                one = joined(p, pieces[j])
+                if one:
+                    return whole([one if k == i else q for k, q in enumerate(pieces) if k != j])
+        return pieces
+
+    def place(tag, first, last):
+        last = last or first or len(segs)
+        hit = [s for i, s in enumerate(segs) if (s[0] == tag and first <= s[1] <= last)
+               or (tag == 0 and first <= i + 1 <= last)]
+        a, b = hit[0][2], hit[-1][3]
+        return a, b, along(a, b, 0.5)
+
+    sources, loads, spread = [], [], []
+    for f in cards:
+        if f[0] == "EX" and f[1] in ("0", "4", "5"):
+            sources.append((f[1], [float(x) for x in f[5:7]], [place(int(f[2]), int(f[3]), int(f[3]))[2]]))
+        elif f[0] == "EX":
+            sources.append((f[1], [float(x) for x in f[2:]], []))
+        elif f[0] == "LD":
+            a, b, mid = place(int(f[2]), int(f[3]), int(f[4]))
+            if f[1] in ("0", "1", "4"):
+                loads.append((f[1], [float(x) for x in f[5:]], [mid]))
+            else:
+                spread.append((a, b, (f[1], *map(float, f[5:]))))
+    if len(sources) == 1 and sources[0][0] in ("0", "4", "5"):
+        # An impedance is the same whatever drives it: F10's rows are F1's, fed by a current.
+        sources = [("any", [], sources[0][2])]
+    if observe is not None:
+        sources.append(("read", [], [place(observe["tag"], observe["seg"], observe["seg"])[2]]))
+    return {"wires": whole(runs), "spread loads": whole(spread), "FR": fr,
+            "GN": [f for f in cards if f[0] in ("GN", "GE")], "sources": sources, "loads": loads, "wave": wave}
+
+
+def antenna_differs(a: dict, b: dict) -> str | None:
+    """What makes two decks two antennas, or None."""
+    def near(p, q):
+        return math.dist(p, q) <= SAME_PLACE
+
+    if (a["FR"], a["GN"]) != (b["FR"], b["GN"]):
+        return "the frequency or ground cards"
+    for what in ("wires", "spread loads"):
+        left = list(b[what])
+        for p in a[what]:
+            same = [q for q in left if p[2] == q[2]
+                    and (near(p[0], q[0]) and near(p[1], q[1]) or near(p[0], q[1]) and near(p[1], q[0]))]
+            if not same:
+                return f"the {what}"
+            left.remove(same[0])
+        if left:
+            return f"the {what}"
+    for what in ("sources", "loads"):
+        if len(a[what]) != len(b[what]):
+            return f"the number of {what}"
+        for p, q in zip(a[what], b[what]):
+            if p[:2] != q[:2]:
+                return f"a value of the {what}"
+            far = [math.dist(x, y) for x, y in zip(p[2], q[2]) if not near(x, y)]
+            if far:
+                return f"the place of the {what}, by {max(far) * a['wave']:.3f} m"
+    return None
+
+
+def observed_in(row: dict, fam: dict, text: str, meta: dict) -> dict | None:
+    """The segment of a row's deck whose current is read, for a receiving antenna."""
+    if fam.get("observable") == "i-centre":
+        return meta["centre"]
+    if fam.get("observable") == "i-segment":
+        named = lim.named_segment(text, lim.observed_at(fam, mesh_value(row["mesh"])))
+        return {k: named[k] for k in ("tag", "seg")}
+    return None
+
+
+def place_errors(rows: list, gen: dict, fams: dict) -> list:
+    """Every row is the antenna its limit is for: the same wires, sources and loads at the same
+    places, at the coarsest point of the limit's ladder and at the finest. A segment number
+    names another place on every mesh (FND-591)."""
+    def read_at(fam, v, text):
+        """The segment whose current a ladder point is read at, for a receiving antenna."""
+        if fam["observable"] == "i-segment":
+            return lim.observed_at(fam, v)
+        if fam["observable"] != "i-centre":
+            return None
+        (n, *_), = lim.wires(text)
+        return {"tag": int(next(f for f in lim.deck_cards(text) if f[0] == "GW")[1]), "seg": (n + 1) // 2}
+
+    errs, known = [], {}
+    with tempfile.TemporaryDirectory(prefix="hgp") as tmp:
+        for r in rows:
+            fam = fams[limit_family(r)]
+            if fam["kind"] in ("alias", "none"):
+                continue
+            if fam["id"] not in known:
+                ends = (min(fam["ladder"]), max(fam["ladder"]))
+                decks = [(v, lim.point_deck(fam, v, False, Path(tmp))) for v in ends]
+                known[fam["id"]] = [(v, antenna_of(t, read_at(fam, v, t))) for v, t in decks]
+            text, meta, _ = gen[r["deck"]]
+            mine = antenna_of(text, observed_in(r, fam, text, meta))
+            for v, theirs in known[fam["id"]]:
+                what = antenna_differs(mine, theirs)
+                if what:
+                    errs.append(f"{r['id']}: not the antenna of its limit {fam['id']} at ladder point {v}: {what}")
+                    break
+    return errs
 
 
 def twin_of(row: dict):
@@ -676,7 +825,7 @@ def cmd_run(args):
 def cmd_check(args):
     rows, fams, limits = inputs(args)
     gen = generate(rows, fams)
-    errs = compare_decks(gen, args.data) + check_twins(rows, gen)
+    errs = compare_decks(gen, args.data) + check_twins(rows, gen) + place_errors(rows, gen, fams)
     refs = read_json(args.data / "refs.json")
     stored = refs["rows"]
     want = plan(rows, gen, limits, fams)
