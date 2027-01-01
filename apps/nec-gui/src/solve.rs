@@ -228,6 +228,21 @@ fn feed_rows(priced: &[nec_solver::PricedFeed]) -> Vec<FeedRow> {
         .collect()
 }
 
+/// What the picker says about a solver, beside its name. `solver_hints.rs` solves
+/// what each line claims.
+pub fn solver_hint(solver: SolverKind) -> &'static str {
+    match solver {
+        SolverKind::Hallen => {
+            "Hallén's integral equation — the default; solves junctions, loops, loads, \
+             networks and real ground"
+        }
+        SolverKind::Mpie => {
+            "mixed-potential EFIE — an independent second opinion; no TL or NT cards, no wire \
+             touching the ground"
+        }
+    }
+}
+
 /// The result panel's lines. One feed reads as it always did; several name each
 /// feed by its tag and segment and give the net input power, so a number is never
 /// shown without saying which port it belongs to (FND-336).
