@@ -352,13 +352,13 @@ fn viewport_tab_selectable() {
     assert_eq!(state.active_tab, ActiveTab::Solve);
 }
 
-/// A GA arc deck, which only the MPIE solves (the Hallén geometry refuses it),
-/// still draws: its own segments are the solved mesh.
+/// A GA arc deck draws the mesh that is solved: each of its ten segments, a straight run
+/// by itself, in thirds (FND-587).
 #[test]
-fn an_arc_deck_draws_its_own_segments() {
+fn an_arc_deck_draws_the_solved_mesh() {
     let deck = "CE\nGA 1 10 0.5 0 180 .001\nGE 0\nEX 0 1 5 0 1 0\nFR 0 1 0 0 100 0\nEN\n";
     let geo = nec_gui::solve::load_geometry_str(deck).expect("an arc deck draws");
-    assert_eq!(geo.wires.len(), 10, "the arc's ten segments");
+    assert_eq!(geo.wires.len(), 30, "the arc's ten segments in thirds");
 }
 
 /// A loop with a run one segment long and too short to split (FND-504), which the Hallén

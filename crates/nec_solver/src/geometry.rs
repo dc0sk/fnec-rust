@@ -550,13 +550,6 @@ pub enum GeometryError {
     /// killed the process without emitting a result line at all, which the
     /// controller cannot tell from a dead worker (FND-113).
     TagOverflow { card: &'static str, detail: String },
-    /// A `GA` arc or `GH` helix asked of the Hallén geometry. Each is a bend at
-    /// every node, so every straight run is one segment long; Hallén's section
-    /// graph refuses that, and the per-wire fallback read a half-circle arc 40 %
-    /// off nec2c (39.1 + j115.9 against 63.9 + j90.8, with only a warning) and a
-    /// full circle as a false zero-current error. The MPIE models the bends;
-    /// `mpie` says whether it takes the rest of the deck.
-    CurvedForHallen { card: &'static str, mpie: bool },
     /// A `GX` reflection of a segment that lies in, or crosses, its plane of
     /// symmetry: the copy would coincide with or overlap the original. nec2c stops
     /// on it ("LIES IN PLANE OF SYMMETRY").
@@ -678,12 +671,6 @@ impl std::fmt::Display for GeometryError {
                 "GM card: no wire is defined before this card, so tag {tag} names \
                  nothing; a GM moves only the wires above it (nec2c ignores the card \
                  here and solves the wires after it unmoved)"
-            ),
-            GeometryError::CurvedForHallen { card, .. } => write!(
-                f,
-                "geometry contains {card}, which is a bend at every segment; the Hallén solve \
-                 cannot model a bend on a straight run one segment long (a half-circle arc \
-                 reads 40 % off nec2c), so the deck is refused"
             ),
             GeometryError::InSymmetryPlane { tag, segment, axis } => write!(
                 f,
@@ -836,13 +823,11 @@ impl GeometryError {
     /// Whether only the Hallén geometry refuses this, the deck's own segments being
     /// well formed: a frontend drawing the deck, or solving it with the MPIE, can
     /// take [`build_deck_geometry`] instead. The one list, so a new Hallén-only
-    /// refusal cannot be missed by one caller (the GUI viewport matched on
-    /// `CurvedForHallen` by hand).
+    /// refusal cannot be missed by one caller.
     pub fn is_hallen_only(&self) -> bool {
         matches!(
             self,
-            GeometryError::CurvedForHallen { .. }
-                | GeometryError::OneSegmentRunTopology { .. }
+            GeometryError::OneSegmentRunTopology { .. }
                 | GeometryError::RunSplitExceedsBudget { .. }
                 | GeometryError::NoFreeCut { .. }
         )
@@ -853,8 +838,7 @@ impl GeometryError {
     pub fn mpie_solves_it(&self) -> bool {
         matches!(
             self,
-            GeometryError::CurvedForHallen { mpie: true, .. }
-                | GeometryError::OneSegmentRunTopology { mpie: true, .. }
+            GeometryError::OneSegmentRunTopology { mpie: true, .. }
                 | GeometryError::RunSplitExceedsBudget { mpie: true, .. }
                 | GeometryError::NoFreeCut { mpie: true, .. }
         )
@@ -1770,19 +1754,6 @@ fn has_high_degree_node(segs: &[Segment]) -> bool {
 ///
 /// Segments are assigned consecutive `global_index` values in output order.
 pub fn build_geometry(deck: &NecDeck) -> Result<Vec<Segment>, GeometryError> {
-    // The Hallén geometry: every Hallén route builds it here, and none can take a
-    // GA or GH (see GeometryError::CurvedForHallen). The MPIE's build_deck_geometry
-    // and the GUI's viewport, which draws the deck's own segments, do not refuse.
-    if let Some(card) = deck.cards.iter().find_map(|c| match c {
-        Card::Ga(_) => Some("a wire arc (GA)"),
-        Card::Gh(_) => Some("a helix (GH)"),
-        _ => None,
-    }) {
-        return Err(GeometryError::CurvedForHallen {
-            card,
-            mpie: crate::validate::mpie_compatible_deck(deck),
-        });
-    }
     let segments = build_unnumbered(deck, true)?;
     let mut split = free_end_segments(&segments, ground_joins_wire_ends(deck));
     let cut = runs_to_split(&segments, &split);
@@ -1922,13 +1893,14 @@ pub fn geometry_for(
 
 /// The segments the deck's cards make, before they are numbered.
 ///
-/// `tapers_apart` gives each segment of a `GC` taper a wire of its own, as the taper
-/// written as one `GW` a piece has: the Hallén geometry's, whose sections end where the
-/// radius steps and whose graph sees a step only at a wire's end. One antenna then has one
+/// `pieces_apart` gives each segment of a `GC` taper, a `GA` arc or a `GH` helix a wire of
+/// its own, as the same written as one `GW` a piece has: the Hallén geometry's, whose
+/// sections end where the radius steps or the wire turns, and whose graph sees either only
+/// at a wire's end (FND-587). One antenna then has one
 /// answer however it is written. The deck's own segments, which the MPIE solves and the
 /// reports name, keep the one wire (`Segment::wire`).
-fn build_unnumbered(deck: &NecDeck, tapers_apart: bool) -> Result<Vec<Segment>, GeometryError> {
-    let drawn = expand_cards(deck, tapers_apart)?;
+fn build_unnumbered(deck: &NecDeck, pieces_apart: bool) -> Result<Vec<Segment>, GeometryError> {
+    let drawn = expand_cards(deck, pieces_apart)?;
     let mut segments = drawn.clone();
     if ends_join_ground(deck) {
         snap_ground_contacts(&mut segments);
@@ -1966,7 +1938,7 @@ fn build_unnumbered(deck: &NecDeck, tapers_apart: bool) -> Result<Vec<Segment>, 
 }
 
 /// The deck's segments as its cards draw them, no end moved onto a joint or the ground.
-fn expand_cards(deck: &NecDeck, tapers_apart: bool) -> Result<Vec<Segment>, GeometryError> {
+fn expand_cards(deck: &NecDeck, pieces_apart: bool) -> Result<Vec<Segment>, GeometryError> {
     nec_model::card::taper_pairing(&deck.cards).map_err(GeometryError::TaperPairing)?;
     let mut segments: Vec<Segment> = Vec::new();
     // The segments each GC made, by index: GM, GR and GX only append and GS keeps
@@ -2000,7 +1972,9 @@ fn expand_cards(deck: &NecDeck, tapers_apart: bool) -> Result<Vec<Segment>, Geom
         }
         // A wire-making card made exactly one wire; the copy cards stamped theirs.
         if matches!(card, Card::Gw(_) | Card::Ga(_) | Card::Gh(_)) {
-            let apart = tapers_apart && tapered.last().is_some_and(|r| r.start == first);
+            let apart = pieces_apart
+                && (matches!(card, Card::Ga(_) | Card::Gh(_))
+                    || tapered.last().is_some_and(|r| r.start == first));
             for s in &mut segments[first..] {
                 s.wire = next_wire;
                 next_wire += u32::from(apart);
@@ -5286,40 +5260,27 @@ mod tests {
         assert!(build("GW 1 3 0 0 0 0 0 7.5e-6 0\nGC 0 0 1 1e-6 1e-6\nGS 0 0 1000").is_ok());
     }
 
-    /// The Hallén geometry refuses GA/GH; the deck geometry (the MPIE's, and the
-    /// viewport's) builds them. The text names no remedy: each frontend joins its
-    /// own on, and only where the MPIE takes the deck — not this one, which has
-    /// no feed (FND-271).
+    /// A GA or GH is the wires its segments written as `GW` cards are, in the Hallén mesh
+    /// and after a copy (FND-587): the section graph takes each wire as straight. The
+    /// deck's own segments keep the card's one wire.
     #[test]
-    fn the_hallen_geometry_refuses_arcs_and_helices() {
-        for card in [
-            "GA 1 10 0.5 0 180 .001",
-            "GH 1 8 0.2 0.4 0.1 0.1 0.1 0.1 .0005",
+    fn an_arc_and_a_helix_are_one_wire_a_piece_for_hallen() {
+        for (card, n) in [
+            ("GA 1 10 0.5 0 180 .001", 10),
+            ("GA 1 10 0.5 0 360 .001", 10),
+            ("GH 1 8 0.2 0.4 0.1 0.1 0.1 0.1 .0005", 8),
         ] {
-            let deck = parsed(&format!("{card}\nGE 0\nEN\n"));
-            let e = build_geometry(&deck).expect_err(card);
-            assert!(
-                matches!(e, GeometryError::CurvedForHallen { .. }),
-                "{card}: {e:?}"
-            );
-            assert!(!e.to_string().contains("--solver"), "{e}");
-            assert!(!e.mpie_solves_it(), "{card}: no feed, so no MPIE solve");
-            assert_eq!(e.with_mpie_remedy("REMEDY"), e.to_string());
-            assert!(build_deck_geometry(&deck).is_ok(), "{card}");
-            let fed = |seg: u32| {
-                parsed(&format!(
-                    "{card}\nGE 0\nEX 0 1 {seg} 0 1 0\nFR 0 1 0 0 30 0\nEN\n"
-                ))
-            };
-            let e = build_geometry(&fed(2)).expect_err(card);
-            assert!(e.mpie_solves_it(), "{card}");
-            assert_eq!(e.with_mpie_remedy("REMEDY").matches("REMEDY").count(), 1);
-            // Fed at its end the MPIE refuses it too (FND-228): no remedy (FND-276).
-            let e = build_geometry(&fed(1)).expect_err(card);
-            assert!(!e.mpie_solves_it(), "{card}: an end feed");
-            assert_eq!(e.with_mpie_remedy("REMEDY"), e.to_string());
+            for (copy, times) in [("", 1), ("GM 1 1 0 0 0 0 3 0 0\n", 2)] {
+                let deck = parsed(&format!("{card}\n{copy}GE 0\nEN\n"));
+                let wires = |segs: &[Segment]| {
+                    let mut w: Vec<u32> = segs.iter().map(|s| s.wire).collect();
+                    w.dedup();
+                    w.len()
+                };
+                assert_eq!(wires(&build_geometry(&deck).unwrap()), times * n, "{card}");
+                assert_eq!(wires(&build_deck_geometry(&deck).unwrap()), times, "{card}");
+            }
         }
-        assert!(build_geometry(&parsed("GW 1 3 0 0 0 0 0 1 .001\nGE 0\nEN\n")).is_ok());
     }
 
     /// Exactly the two tips of a dipole are free; inside the wire nothing is.
@@ -6576,10 +6537,9 @@ mod wire_ordinal_tests {
 
     /// The same deck as the Hallén solve builds it: free ends refined, a wire
     /// ordinal inherited by every third.
-    /// `None` for a deck Hallén refuses by name (a `GA` arc is MPIE-only).
-    fn refined(text: &str) -> Option<Vec<Segment>> {
+    fn refined(text: &str) -> Vec<Segment> {
         let deck = nec_parser::parse(text).expect("parses").deck;
-        build_geometry(&deck).ok()
+        build_geometry(&deck).expect("geometry")
     }
 
     /// The invariant every consumer of the wire list leans on, checked over built
@@ -6659,9 +6619,7 @@ mod wire_ordinal_tests {
     fn wire_ordinals_are_contiguous_runs() {
         for (what, text) in DECKS {
             assert_wire_runs(&built(text), what);
-            if let Some(segs) = refined(text) {
-                assert_wire_runs(&segs, what);
-            }
+            assert_wire_runs(&refined(text), what);
         }
     }
 

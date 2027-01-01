@@ -233,8 +233,8 @@ fn walk(
     basis: HallenBasis,
     mut found: Option<&mut Vec<usize>>,
 ) -> Result<SectionGraph, GraphRefusal> {
-    // One generated wire per entry (`Segment::wire`), straight by construction for a
-    // `GW`; a `GA` or `GH` is refused for Hallén upstream. The tag is not read: a
+    // One generated wire per entry (`Segment::wire`), straight by construction: a
+    // `GA` or `GH` gives one a segment in the Hallén mesh (FND-587). The tag is not read: a
     // loop written on one tag is four wires, not one run with three bends in it
     // (FND-335).
     let wires = wire_endpoints_from_segs(segs);

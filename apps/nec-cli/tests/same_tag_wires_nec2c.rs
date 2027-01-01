@@ -733,17 +733,14 @@ fn a_crossing_made_a_junction_solves_against_nec2c() {
 /// business and not the crossing's). A zero-pitch helix, the other overlapping
 /// same-wire shape, never reaches the check: the parser refuses `GH` with HL = 0.
 ///
-/// The Hallén solve refuses arcs and helices for their bends (a different, older
-/// refusal), so the arc decks are solved on the MPIE and the straight ones on both.
+/// Every deck solves on both solvers (arcs and helices on Hallén since FND-587).
 #[test]
 fn what_is_not_a_crossing_is_not_refused() {
     let tail = |seg: u32| format!("GE 0\nEX 0 1 {seg} 0 1 0\nFR 0 1 0 0 29.9 0\nEN\n");
-    // (name, deck, solved on Hallén too)
     let decks = [
         (
             "GA full circle, one tag",
             format!("CE\nGA 1 36 1.0 0 360 0.001\n{}", tail(18)),
-            false,
         ),
         (
             "GA full circle, two cards on one tag, ends meeting",
@@ -751,12 +748,10 @@ fn what_is_not_a_crossing_is_not_refused() {
                 "CE\nGA 1 18 1.0 0 180 0.001\nGA 1 18 1.0 180 360 0.001\n{}",
                 tail(9)
             ),
-            false,
         ),
         (
             "GH helix, 37 segments over 2 turns",
             format!("CE\nGH 1 37 0.5 1.0 0.3 0.3 0.3 0.3 0.001\n{}", tail(18)),
-            false,
         ),
         (
             "GM copy beside the wire, one tag",
@@ -764,27 +759,17 @@ fn what_is_not_a_crossing_is_not_refused() {
                 "CE\nGW 1 11 0 0 0.5 2.5 0 0.5 0.001\nGM 0 1 0 0 0 0 0.5 0 0\n{}",
                 tail(6)
             ),
-            true,
         ),
         (
             "GR copies of a wire off the axis, tag kept",
             format!("CE\nGW 1 11 1.0 0 0.5 2.5 0 0.5 0.001\nGR 0 4\n{}", tail(6)),
-            true,
         ),
     ];
-    for (name, deck, hallen_too) in &decks {
+    for (name, deck) in &decks {
         let m = fnec(deck, MPIE);
         assert!(m.is_ok(), "{name} MPIE: {m:?}\n{deck}");
         let h = fnec(deck, HALLEN);
-        if let Err(e) = &h {
-            assert!(
-                !e.contains("unsupported intersecting-wire geometry"),
-                "{name} Hallén: refused as a crossing — the check is over-eager: {e}"
-            );
-        }
-        if *hallen_too {
-            assert!(h.is_ok(), "{name} Hallén: {h:?}\n{deck}");
-        }
+        assert!(h.is_ok(), "{name} Hallén: {h:?}\n{deck}");
     }
     // A reflection in the plane containing the wire is a coincident copy: refused
     // as an overlap, as it is on two tags, and not as a crossing.
