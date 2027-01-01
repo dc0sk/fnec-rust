@@ -259,10 +259,11 @@ def differs(a, b, *read):
     return hgr.antenna_differs(*(hgr.antenna_of(t, o) for t, o in zip((a, b), read or (None, None))))
 
 
-expect("7b: another mesh, the same antenna", differs(ONE, FINER.replace("EX 4 2 5", "EX 4 2 5")),
+expect("7b: another mesh, the same antenna", differs(ONE, FINER), None)
+expect("7b: fed one segment on", differs(ONE, FINER.replace("EX 4 2 5", "EX 4 2 4")),
        "the place of the sources, by 1.111 m")
 SAME = FINER.replace("GW 2 6", "GW 2 10").replace("LD 5 2 1 6", "LD 5 2 1 10").replace("EX 4 2 5", "EX 4 2 8")
-expect("7b: fed at the same place", differs(ONE, SAME), None)
+expect("7b: on a third mesh", differs(ONE, SAME), None)
 for a, b, what in (("GW 1 3 0 0 -5 0 0 -1.6", "GW 1 3 0 0 -5.1 0 0 -1.6", "the wires"),
                    ("-1.6666666666666667 .001\nGE", "-1.6666666666666667 .002\nGE", "the wires"),
                    ("LD 5 2 1 10 1e7\n", "", "the spread loads"), ("LD 5 2 1 10 1e7", "LD 5 2 1 10 2e7", "the spread loads"),
@@ -305,6 +306,13 @@ with tempfile.TemporaryDirectory(prefix="hgrt") as tmp:
     (d / "refs.json").write_text(json.dumps(refs))
     exits("8: a reading on a NO-REFERENCE row", 1, "check", "--data", str(d),
           says=("F3.T27.n11: a nec2c reading present",))
+
+    d = copy_data("feed")
+    fams_doc = json.loads((d / "families.json").read_text())
+    next(f for f in fams_doc["families"] if f["id"] == "F12h7")["deck"] = "families/F12h15.nec"
+    (d / "families.json").write_text(json.dumps(fams_doc))
+    exits("8: a limit fed elsewhere than its rows", 1, "check", "--data", str(d),
+          says=("F12.U.n7: not the antenna of its limit F12h7", "the place of the sources"))
 
     names = "`added` names a row twice, or one that is not stored"
     for label, change, said in (("twice", lambda a: a[0]["rows"].append(a[0]["rows"][0]), names),

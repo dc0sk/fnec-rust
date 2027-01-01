@@ -232,18 +232,6 @@ ledger = "FND-505"
 approved = "2026-12-23 user, from PR 8b's one run (e03964c), each entry and ceiling"
 
 [[listed]]
-deck = "F12.T27.n7"
-kind = "worse-than-nec2c"
-nec_ohm = 0.3316
-measured_ohm = 0.4043
-ceiling_ohm = 0.5513
-corner_range_ohm = [0.067, 0.075]
-u_ohm = 0.1470
-reason = "C1-green, no waiver: corner-definite worse than nec2c at all five points of the estimator box; the fix is closer to the limit than main (7.1644)"
-ledger = "FND-505"
-approved = "2026-12-23 user, from PR 9a's derived value (2895de1), the entry and its ceiling; PR 9b's one run (10f6f87) read the same"
-
-[[listed]]
 deck = "F1.T100.n11"
 kind = "worse-than-nec2c"
 nec_ohm = 1.2158
@@ -254,16 +242,3 @@ u_ohm = 0.1962
 reason = "C1-green, no waiver: corner-definite worse than nec2c at all five points of the estimator box. 1.2217 with the reduced kernel, whose error at the short tip pieces hid part of the coarse mesh's; refined, the fix goes on improving where that one turned round"
 ledger = "FND-524"
 approved = "2026-12-25 user, the entry, from the gate's print at d99587f4; ceiling = measured + u, design v2.1 sec. 1.5"
-
-
-[[listed]]
-deck = "F12.U.n7"
-kind = "worse-than-nec2c"
-nec_ohm = 0.3486
-measured_ohm = 0.5189
-ceiling_ohm = 0.6659
-corner_range_ohm = [0.084, 0.287]
-u_ohm = 0.1470
-reason = "C1-green, no waiver: the answer hardly moves with the mesh (0.519 ohm from the limit here, 0.501 at 27 times the segments), nec2c's moves there too (0.442 at 27 times), so the limit is what is off"
-ledger = "FND-529"
-approved = "2026-12-27 user, the entry; ceiling = measured + u, design v2.1 sec. 1.5"
