@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/gui-guide.md
 status: living
-last_updated: 2026-12-31
+last_updated: 2027-01-01
 ---
 
 # fnec-gui user guide
@@ -88,10 +88,9 @@ their range on the Sweep tab, or run `fnec` on the deck, which solves every poin
 > - **Hallén** — the default, and the right answer for most decks.
 > - **MPIE** — the mixed-potential second solver, a second opinion on the same
 >   antenna, independent of the first; close to a finite ground too. It also solves
->   junctions where three or more wires meet and closed loops — as does Hallén,
->   on its section graph, for voltage-driven decks without loads, networks or
->   perfect-ground contact.
->
+>   junctions where three or more wires meet and closed loops, as does Hallén, and
+>   takes `LD` loads. It refuses `TL` and `NT` cards and a wire that touches the
+>   ground; Hallén solves networks, and a wire standing on perfect ground.
 >
 > A Hallén solve's Solve tab ends with `Basis      : linear`, the Hallén current basis
 > it was solved in (FND-504). The window has no control for the basis: for the `pulse`

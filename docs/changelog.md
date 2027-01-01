@@ -15,6 +15,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ## [Unreleased]
 
+### Fixed
+
+- **The line beside the solver picker in `fnec-gui` was wrong** (FND-586). It said the default solver
+  cannot do junctions of three or more wires or closed loops, and the MPIE no loads. They can, and
+  did; no result changes. The GUI and command-line guides understated the default solver too.
+
 ## [0.30.0] — 2027-01-01 — A blank page
 
 ### Added

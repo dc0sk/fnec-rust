@@ -592,13 +592,7 @@ impl FnecGui {
                 Some(self.state.solver),
                 Message::SolverSelected,
             ),
-            text(match self.state.solver {
-                nec_gui::solve::SolverKind::Hallen =>
-                    "Hallén's integral equation — the default; not valid for T/Y junctions or closed loops",
-                nec_gui::solve::SolverKind::Mpie =>
-                    "mixed-potential EFIE — solves T/Y junctions, closed loops and near-ground currents; no loads (LD/TL/NT)",
-            })
-            .width(Length::Fill),
+            text(nec_gui::solve::solver_hint(self.state.solver)).width(Length::Fill),
         ]
         .spacing(8)
         .align_y(iced::Alignment::Center);
