@@ -674,8 +674,8 @@ fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
 pub enum SolverKind {
     /// Hallén's integral equation — the default everywhere.
     Hallen,
-    /// The mixed-potential EFIE: degree-3 junctions, closed loops, near-ground
-    /// currents.
+    /// The mixed-potential EFIE: an independent second solver for the same
+    /// antennas, without `TL`/`NT` or a wire touching the ground.
     Mpie,
 }
 
@@ -683,7 +683,7 @@ impl SolverKind {
     /// The solvers a frontend may offer, in the order a picker should list them.
     ///
     /// Hallén first because it is the default and the right answer for most
-    /// decks; the MPIE is the opt-in for the topologies Hallén cannot reach.
+    /// decks; the MPIE is the opt-in second opinion.
     pub const ALL: [SolverKind; 2] = [SolverKind::Hallen, SolverKind::Mpie];
 
     /// A short human label, for a menu entry or a report line.

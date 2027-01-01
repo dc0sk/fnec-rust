@@ -394,12 +394,11 @@ absent from both this guide and the binary's own usage text (FND-086); see
 
 ## Solver modes
 
-### `hallen` (recommended for collinear wire sets)
+### `hallen` (the default)
 
 Augmented Hallén integral equation with 8-point Gauss-Legendre quadrature and
 analytic singularity subtraction.  Produces physically accurate feedpoint
-impedance for thin-wire antennas when all wires are collinear with the driven
-segment axis.
+impedance for thin-wire antennas, straight, bent or joined.
 
 The current is expanded in one of two bases (FND-504), printed as `current_basis=` on the
 `diag:` line and `HALLEN_BASIS` in the report. **`linear`**, the default, is piecewise
@@ -434,12 +433,13 @@ curve written as one card a segment is cut at every second joint at best, and tu
 stay unseen: about 15 Ω per radian on a one-wave loop. Against nec2c 1.3.1
 at 11/21/41 segments per wire the feedpoint error falls 3.19 → 1.68 → 0.74 % on
 a stem-fed Y and 1.84 → 1.05 → 0.57 % on a 1 λ square loop
-(`crates/nec_solver/tests/graph_nec2c.rs`). The graph route takes a deck only
-when it is driven by voltage sources (EX 0/5) alone — no plane wave, no current
-source (lumped `LD` loads and `TL`/`NT` networks are in, FND-162 stage 5) — on perfect ground solved as its doubled image (a top-hat or folded monopole), has every straight
-section solved in at least two segments (a run of one is split in three, below), and has no wire end on another wire's
-interior. Over `GN 2` it uses the usual reflection-coefficient ground (so the
-low-height caveats apply). A junction or loop deck outside that scope keeps the
+(`crates/nec_solver/tests/graph_nec2c.rs`). The graph route takes a deck
+driven by voltage sources, current sources (`EX 4`) or a plane wave, with `LD` loads and, on a
+voltage drive, `TL`/`NT` networks (FND-162 stage 5). One standing on perfect ground is solved as
+its doubled image (a top-hat or folded monopole). Every straight section must be solved in at
+least two segments (a run of one is split in three, below), and no wire may end on another
+wire's interior. Over `GN 0` and `GN 2` the default basis solves with the ground's surface wave;
+`pulse` uses the reflection-coefficient ground, where the low-height caveats apply. A junction or loop deck outside that scope keeps the
 old per-wire fallback and is **warned about, not blocked**; the warning names
 `--solver mpie` where the MPIE takes the deck. A negative feedpoint resistance
 is reported as an explicit warning, since a passive antenna with one source
