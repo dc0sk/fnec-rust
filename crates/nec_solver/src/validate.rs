@@ -3181,7 +3181,7 @@ pub fn ground_contact_topology_error(
     let on = |z: f64, s: &Segment| crate::geometry::on_ground_plane(z, s.whole_length());
     let s = segs.iter().find(|s| on(s.start[2], s) || on(s.end[2], s))?;
     let seg = match s.part {
-        crate::geometry::SegmentPart::Flank { parent } => parent,
+        crate::geometry::SegmentPart::Flank { parent, .. } => parent,
         _ => s.tag_index,
     };
     let why = match ge {
