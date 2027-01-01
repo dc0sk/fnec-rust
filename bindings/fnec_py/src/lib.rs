@@ -121,8 +121,8 @@ fn solve_structure(
     ground_solver: GroundSolver,
     deck_caveats: DeckCaveats,
 ) -> Result<SolvedStructure, String> {
-    let segs =
-        nec_solver::geometry_for(deck, solver, basis, &[]).map_err(|e| e.with_mpie_remedy(PY_MPIE_REMEDY))?;
+    let segs = nec_solver::geometry_for(deck, solver, basis, &[])
+        .map_err(|e| e.with_mpie_remedy(PY_MPIE_REMEDY))?;
     if segs.is_empty() {
         return Err("deck has no geometry (no GW cards)".to_string());
     }
