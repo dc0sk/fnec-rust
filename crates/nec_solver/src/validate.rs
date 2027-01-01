@@ -231,6 +231,29 @@ pub fn current_crowding_warning(segs: &[Segment], ground: &GroundModel) -> Optio
     ))
 }
 
+/// A `GH` whose turns are so close that charge and current gather on the facing sides
+/// (FND-589). Its own sentence, as the turns of a coil are no line with opposite currents:
+/// the charge between them is what reads wrong. The figures are from
+/// a calculation with charge free to move round the wire, and a second of another build.
+fn close_turns_warning(deck: &NecDeck) -> Option<String> {
+    let (tag, d) = deck
+        .cards
+        .iter()
+        .filter_map(|c| match c {
+            Card::Gh(gh) => Some((gh.tag, crate::geometry::helix_turn_spacing(gh)?)),
+            _ => None,
+        })
+        .filter(|&(_, d)| (1.0..crate::geometry::CROWDING_RADII).contains(&d))
+        .min_by(|a, b| a.1.total_cmp(&b.1))?;
+    Some(format!(
+        "the turns of the GH on tag {tag} are {d:.1} wire diameters apart: charge and current \
+         gather on the facing sides of turns this close, which no solver here models. The \
+         capacitance between turns reads about 30 % low at 1.2 diameters, 12 % at 1.6 and 3 % \
+         at 3; a coil of 10 turns read its self-resonance 10, 3.5 and 1 % high and its \
+         inductance up to 4 % high (FND-589)"
+    ))
+}
+
 /// `wires tag 1 and tag 2 run parallel 5.000e-3 m apart`, or the same of an image.
 fn beside(p: &crate::geometry::CloseParallel) -> String {
     let (a, b) = p.tags;
@@ -353,7 +376,7 @@ fn narrow_joint_in_pulse_warning(
 /// Every caveat that holds whatever the solver, and the only list of them: the
 /// `FR` caveats (`superseded_frequency_warnings`) when the run solves the
 /// deck's own `FR` cards, then the geometry's ([`unjoined_touch_warning`],
-/// [`current_crowding_warning`], FND-274) and the
+/// [`current_crowding_warning`], FND-274; `close_turns_warning`, FND-589) and the
 /// warning for each `EX` card NEC-2 overrides ([`overridden_source_warnings`],
 /// FND-305), which describes the drive every solver applies. The CLI prints it
 /// once per run (above `--hosts`, so a distributed run carries it), the probe
@@ -377,9 +400,10 @@ pub fn solver_neutral_warnings(
         RunFrequencies::Given { .. } => Vec::new(),
     };
     let ground = crate::geometry::ground_model_from_deck(deck);
-    // The turns of a coil carry like currents, which do not crowd. The Hallén mesh has a
-    // wire a piece of a `GH`, so the crowding of a deck with one is asked of its own
-    // segments, where a helix is one wire, as the MPIE asks it (FND-587).
+    // The line on crowding speaks of opposite currents, and the turns of a coil carry like
+    // ones: they have `close_turns_warning`. The Hallén mesh has a wire a piece of a `GH`,
+    // so the crowding of a deck with one is asked of its own segments, where a helix is
+    // one wire, as the MPIE asks it (FND-587).
     let curved = deck
         .cards
         .iter()
@@ -392,6 +416,7 @@ pub fn solver_neutral_warnings(
         own.as_deref().unwrap_or(segs),
         &ground,
     ));
+    out.extend(close_turns_warning(deck));
     out.extend(low_end_warning(
         deck,
         segs,
@@ -5627,8 +5652,62 @@ mod tests {
         );
     }
 
-    /// FND-587: the turns of a coil carry like currents, so neither solver's mesh gets the
-    /// line on crowding; two wires of the same deck do, on both.
+    /// FND-589: a coil with close turns has one line, the same on both solvers' meshes, and
+    /// the distance in it is the next turn's however the sides of the turns lie to each
+    /// other: 18.5 sides a turn (the next turn's are 10° off parallel), 20, 6.5, two turns,
+    /// a cone, scaled, copied. Turns three diameters apart, an open helix and less than a
+    /// turn have none.
+    #[test]
+    fn close_turns_of_a_coil_have_their_own_line() {
+        let lines = |card: &str| {
+            let text = format!("CE\n{card}\nGE 0\nEX 0 1 5 0 1 0\nFR 0 1 0 0 14 0\nEN\n");
+            let deck = nec_parser::parse(&text).unwrap().deck;
+            [
+                crate::geometry::build_geometry(&deck).unwrap(),
+                crate::geometry::build_deck_geometry(&deck).unwrap(),
+            ]
+            .map(|segs| {
+                let mut all = solver_neutral_warnings(&deck, &segs, RunFrequencies::Deck);
+                all.retain(|w| w.contains("FND-589") || w.contains("crowd"));
+                all
+            })
+        };
+        for (card, d) in [
+            ("GH 1 185 .0012 .012 .01 .01 .01 .01 .0005", "1.2"),
+            ("GH 1 200 .002 .02 .01 .01 .01 .01 .0005", "2.0"),
+            ("GH 1 200 .002 -.02 .01 .01 .01 .01 .0005", "2.0"),
+            ("GH 1 65 .002 .02 .01 .01 .01 .01 .0005", "2.0"),
+            ("GH 1 37 .0016 .0032 .01 .01 .01 .01 .0005", "1.6"),
+            ("GH 7 400 .002 .02 .01 .01 .025 .025 .0005", "2.5"),
+            ("GH 1 200 .002 .02 .01 .01 .01 .01 .0005\nGS 0 0 2", "2.0"),
+            (
+                "GH 1 99 .0016 .016 .01 .01 .01 .01 .0005\nGM 1 1 0 0 0 1 0 0 0",
+                "1.6",
+            ),
+            (
+                "GH 1 99 .0025 .02 .01 .01 .01 .01 .0005\nGM 0 0 0 0 0 1 0 0 0\n\
+                 GH 2 99 .0016 .016 .01 .01 .01 .01 .0005",
+                "1.6",
+            ),
+        ] {
+            let want = format!(" are {d} wire diameters apart");
+            for all in lines(card) {
+                assert_eq!(all.len(), 1, "{card}: {all:?}");
+                assert!(all[0].contains(&want), "{card}: {all:?}");
+            }
+        }
+        for card in [
+            "GH 1 200 .0031 .031 .01 .01 .01 .01 .0005",
+            "GH 1 48 .1 .4 .1 .1 .1 .1 .0005",
+            "GH 1 20 .002 .0009 .01 .01 .01 .01 .0005",
+            "GA 1 36 .5 0 360 .001",
+        ] {
+            assert_eq!(lines(card), [const { Vec::<String>::new() }; 2], "{card}");
+        }
+    }
+
+    /// FND-587: a coil's own turns do not get the line on crowding, which speaks of opposite
+    /// currents, on either solver's mesh; two wires of the same deck do, on both.
     #[test]
     fn a_coils_own_turns_do_not_crowd() {
         let crowded = |beside: &str| {

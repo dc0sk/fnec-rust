@@ -2243,6 +2243,34 @@ impl CloseParallel {
 /// with Hallén says nothing about it.
 pub const CROWDING_RADII: f64 = 3.0;
 
+/// How far apart the turns of a `GH` are where they are nearest, in wire diameters:
+/// from each side of the helix to the sides half a turn to one and a half turns on.
+/// Read from the card and not by [`close_parallel_segments`], which sees only sides
+/// parallel within 1°: whether the next turn's are depends on the sides a turn has, so it
+/// named the turn after next, or none (FND-589). `None` with no turn beside another.
+pub(crate) fn helix_turn_spacing(gh: &GhCard) -> Option<f64> {
+    let mut sides = Vec::new();
+    expand_helix(gh, &mut sides).ok()?;
+    let turn = f64::from(gh.segments) * (gh.turn_spacing / gh.length).abs();
+    // `turn` is NaN or infinite only on a card the expansion refuses.
+    if turn.is_nan() || turn < 3.0 {
+        return None;
+    }
+    let (from, to) = ((turn / 2.0).ceil() as usize, (turn * 1.5).ceil() as usize);
+    let mut nearest = f64::INFINITY;
+    for (i, a) in sides.iter().enumerate() {
+        for b in sides.iter().take(i.saturating_add(to)).skip(i + from) {
+            nearest = nearest.min(
+                crate::validate::segment_closest_distance_and_params(
+                    a.start, a.end, b.start, b.end,
+                )
+                .0,
+            );
+        }
+    }
+    nearest.is_finite().then(|| nearest / (2.0 * gh.radius))
+}
+
 /// The spacing, in lengths of the longer segment, under which the pulse matrix's eight
 /// points a segment do not resolve a parallel wire: a level wire over `GN 1` is 10 % off
 /// at 0.06, 2.6 % at 0.10 and 1.2 % at 0.125; two wires of 1 mm 2.2 cm apart with half
