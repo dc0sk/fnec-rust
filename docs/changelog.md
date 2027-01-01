@@ -20,8 +20,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 - **Arcs (`GA`) and helices (`GH`) solve in the default solver** (FND-587), and with
   `--hallen-basis pulse`. Only `--solver mpie` took them, which refuses `TL` and `NT` cards, current
   sources, plane waves and a wire on the ground; an arc with one of those had no solver. A card
-  gives the numbers its segments written as `GW` cards give. For a close-wound coil the MPIE stays
-  the better choice (FND-589).
+  gives the numbers its segments written as `GW` cards give. A coil
+  whose turns are under three wire diameters apart gets a warning on every solver (FND-589).
 
 ### Fixed
 

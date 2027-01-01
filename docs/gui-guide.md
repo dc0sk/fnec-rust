@@ -130,7 +130,8 @@ their range on the Sweep tab, or run `fnec` on the deck, which solves every poin
 > added before it is reflected too, so it appears twice (or four or eight times).
 >
 > A deck with a `GA` arc or `GH` helix solves with either solver, within what each takes
-> (above). For a close-wound coil choose the MPIE.
+> (above). A coil with turns under three wire diameters apart gets a warning with either:
+> neither models it well (`cli-guide.md`, the `GH` row).
 
 ## Sweep tab
 
