@@ -128,8 +128,9 @@ fn a_drive_next_to_the_null_solution_is_refused_and_not_answered_with_rounding()
         let (ok, stdout, stderr) = at(mhz);
         assert!(!ok && stderr.contains(REFUSAL), "{mhz}: {stdout}{stderr}");
     }
-    // Twelve wires from one point at 0.29 Hz, with pivots a thousand times sounder (2e-7): the
-    // solution alone gave −j8e11 Ω.
+    // Twelve wires from one point at 0.2 Hz, with pivots a thousand times sounder (2e-7), which
+    // the solution alone answers. (0.29 Hz until FND-588: that now solves, and rightly, with
+    // the reactance times the frequency it has at 0.1 MHz.)
     let star: String = (0..12)
         .map(|i| {
             let (i, turn) = (f64::from(i), 2.1 * f64::from(i));
@@ -142,7 +143,7 @@ fn a_drive_next_to_the_null_solution_is_refused_and_not_answered_with_rounding()
             )
         })
         .collect();
-    let deck = format!("CE\n{star}GE 0\nEX 0 1 2 0 1 0\nFR 0 1 0 0 2.88275e-7 0\nEN\n");
+    let deck = format!("CE\n{star}GE 0\nEX 0 1 2 0 1 0\nFR 0 1 0 0 2e-7 0\nEN\n");
     let (ok, stdout, stderr) = run(&["--exec", "cpu"], &deck);
     assert!(!ok && stderr.contains(REFUSAL), "{stdout}{stderr}");
 }

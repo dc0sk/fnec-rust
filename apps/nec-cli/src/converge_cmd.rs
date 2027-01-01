@@ -694,6 +694,7 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     let mut size_refusal: Option<String> = None;
     // The shortest segment in radii at each factor kept, for the refinements left.
     let mut thinnest_at: Vec<(u32, f64)> = Vec::new();
+    let mesh_basis = solve_session::mode_basis(args.solver_mode, args.hallen_basis);
     for &factor in &args.factors {
         let r = match refine_deck(deck, factor, args.ends) {
             Ok(r) => r,
@@ -709,7 +710,7 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
             return refuse(&why);
         }
         // The segment budget (MAX_SEGMENTS) is the geometry builder's refusal.
-        let segs = match args.solver_mode.geometry(&r.deck) {
+        let segs = match args.solver_mode.geometry(&r.deck, mesh_basis, &[]) {
             Ok(s) => s,
             Err(e) => {
                 let e = e.with_mpie_remedy(CLI_MPIE_REMEDY);

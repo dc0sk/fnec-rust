@@ -429,8 +429,9 @@ fn an_octagon_on_one_tag_is_the_loop_or_is_refused() {
 
 /// A loop with a vertex on the ground: all-zero tags gave a FOURTH answer, because
 /// the image's tag `tag + max_tag` is 0 again and the original and its image chain
-/// into one wire. nec2c 41.996 − j1099.2 on every numbering; fnec is 6.8 % off in
-/// X on all of them (before: −43.788 + j1672.573, −49.930 − j977.277,
+/// into one wire. nec2c 41.996 − j1099.2 on every numbering; fnec is 8.2 % off in
+/// X on all of them, and nec2c not settled (38.05 − j1047.0 on three times the mesh and
+/// 36.43 − j1024.9 on nine, where fnec reads 35.35 − j1009.5 on each) (before: −43.788 + j1672.573, −49.930 − j977.277,
 /// 36.870 − j1024.294).
 #[test]
 fn a_loop_on_the_ground_is_one_answer_on_every_numbering() {
@@ -450,7 +451,7 @@ fn a_loop_on_the_ground_is_one_answer_on_every_numbering() {
         );
     }
     assert!(
-        dist(reference.z, nec2c) < 0.08 * nec2c.0.hypot(nec2c.1),
+        dist(reference.z, nec2c) < 0.085 * nec2c.0.hypot(nec2c.1),
         "{:?} vs nec2c {nec2c:?}",
         reference.z
     );
@@ -463,7 +464,7 @@ fn a_loop_on_the_ground_is_one_answer_on_every_numbering() {
 /// A straight uniform conductor split across two cards does not move with the tag:
 /// one tag or two (80.902 + j39.846 in the pulse basis before and after FND-335,
 /// 81.993 + j44.148 in the linear one, the default since FND-504; 81.741 + j43.072 until
-/// FND-529).
+/// FND-529; and 82.175 + j44.109 since FND-588).
 #[test]
 fn a_straight_uniform_split_does_not_move() {
     let split = |a: u32, b: u32, ex: &str| {
@@ -476,7 +477,7 @@ fn a_straight_uniform_split_does_not_move() {
     let two = solve(&split(1, 2, "2 1"), HALLEN);
     assert!(dist(one.z, two.z) < 1e-6, "{:?} vs {:?}", one.z, two.z);
     assert!(
-        (one.z.0 - 81.993).abs() < 1e-3 && (one.z.1 - 44.1475).abs() < 1e-3,
+        (one.z.0 - 82.1748).abs() < 1e-3 && (one.z.1 - 44.1088).abs() < 1e-3,
         "{:?}",
         one.z
     );

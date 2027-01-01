@@ -204,6 +204,8 @@ pub(crate) struct Site {
     /// `obs.dir` against the walk: −1 at the midpoint of a piece walked in reverse,
     /// whose row is written in its own sense; +1 at a tip.
     sign: f64,
+    /// The length of the piece it is on.
+    length: f64,
 }
 
 /// A row of the linear system that is not a row of its matrix:
@@ -309,6 +311,7 @@ fn site_at(
         conductor: c,
         s: path.s_mid[i] + side * sg.length / 2.0,
         sign: 1.0,
+        length: sg.length,
     }
 }
 
@@ -825,6 +828,12 @@ impl<'a> PathLinear<'a> {
         (at.sign * cos, at.sign * sin, rhs)
     }
 
+    /// [`LinearRoute::widen_loads`].
+    #[cfg(test)]
+    pub(crate) fn widen_loads(&self, z: &mut ZMatrix, lumped: &[Complex64]) {
+        widen_loads(&self.midpoints, self.k, z, lumped);
+    }
+
     /// The midpoint rows' vectors for `drive`.
     pub(crate) fn midpoint_vectors<'e>(&self, drive: impl Into<Excitation<'e>>) -> HallenRhs {
         let drive = drive.into();
@@ -1080,6 +1089,9 @@ impl ConstantColumns {
 /// term `sin k|s − s_f|` has no meaning. A load `Z_p` there is a gap of `Z_p` volts per
 /// ampere. The loads of the midpoint rows are the matrix stamp's
 /// ([`PathLinear::paths`]), which keeps the same rule on its own.
+///
+/// Zero at its own midpoint: right for a voltage spread along the piece, as a load per metre
+/// and the ground's reaction are. A gap of a set width is [`own_gap`] there.
 fn gap_at(midpoints: &[Site], at: &Site, f: usize, volts: Complex64, k: f64) -> Complex64 {
     let src = &midpoints[f];
     if at.conductor != src.conductor {
@@ -1088,11 +1100,33 @@ fn gap_at(midpoints: &[Site], at: &Site, f: usize, volts: Complex64, k: f64) -> 
     crate::excitation::path_gap_entry(k, (at.s - src.s).abs(), volts, at.sign * src.sign)
 }
 
-/// [`gap_at`] of every gap `(segment, volts)`.
+/// [`gap_at`] at the gap's own midpoint `at`, for a source, a lumped load or a network port:
+/// not zero, as at a point, but what gives the gap its width ([`crate::port_gap`], FND-588).
+fn own_gap(at: &Site, volts: Complex64, k: f64) -> Complex64 {
+    let radius = at.obs.radius;
+    let from = radius * crate::port_gap::self_distance_radii(at.length / radius);
+    crate::excitation::path_gap_entry(k, from, volts, at.sign * at.sign)
+}
+
+/// [`LinearRoute::widen_loads`], of a route's midpoints.
+fn widen_loads(midpoints: &[Site], k: f64, z: &mut ZMatrix, lumped: &[Complex64]) {
+    for (p, (at, &load)) in midpoints.iter().zip(lumped).enumerate() {
+        if load != Complex64::new(0.0, 0.0) {
+            z.add_to_entry(p, p, own_gap(at, load, k));
+        }
+    }
+}
+
+/// [`gap_at`] of every source or port `(segment, volts)`, each with its width ([`own_gap`]).
 fn gaps_at(midpoints: &[Site], at: &Site, gaps: &[(usize, Complex64)], k: f64) -> Complex64 {
     let mut sum = Complex64::new(0.0, 0.0);
     for &(f, v) in gaps {
-        sum += gap_at(midpoints, at, f, v, k);
+        let own = at.conductor == midpoints[f].conductor && at.s == midpoints[f].s;
+        sum += if own {
+            own_gap(at, v, k)
+        } else {
+            gap_at(midpoints, at, f, v, k)
+        };
     }
     sum
 }
@@ -1277,6 +1311,43 @@ impl<'a> LinearRoute<'a> {
             Self::Path(p) => p.paths(),
             Self::Graph(g) => g.paths(),
         }
+    }
+
+    /// Gives each load of `lumped` (ohms, by piece; [`crate::loads::lumped_part`]) the width of a
+    /// gap in `z`, which has the loads' columns: the one entry they leave at zero, a load's on
+    /// the current at itself ([`own_gap`]). Before [`Self::factor`].
+    pub(crate) fn widen_loads(&self, z: &mut ZMatrix, lumped: &[Complex64]) {
+        let (midpoints, k) = match self {
+            Self::Path(p) => (&p.midpoints, p.k),
+            Self::Graph(g) => g.sites(),
+        };
+        widen_loads(midpoints, k, z, lumped);
+    }
+
+    /// The currents under the gaps `fed` and, along every piece, the voltages `spread`.
+    #[cfg(test)]
+    pub(crate) fn solve_under(
+        &self,
+        z: &ZMatrix,
+        fed: &[(usize, Complex64)],
+        spread: &[Complex64],
+    ) -> Vec<Complex64> {
+        let (system, midpoints, k): (&dyn LinearSystem, _, _) = match self {
+            Self::Path(p) => (p, &p.midpoints, p.k),
+            Self::Graph(g) => (g, g.sites().0, g.sites().1),
+        };
+        let all: Vec<(usize, Complex64)> = spread.iter().copied().enumerate().collect();
+        let mut y = system.right_side(Excitation::Gaps(&all));
+        for ((y, at), &v) in y.iter_mut().zip(midpoints).zip(spread) {
+            *y -= own_gap(at, v, k);
+        }
+        for (y, f) in y.iter_mut().zip(system.right_side(Excitation::Gaps(fed))) {
+            *y += f;
+        }
+        let lu = FactoredSquare::new(system.system(z).expect("a system")).expect("factors");
+        let mut x = lu.solve(&y).expect("solves");
+        x.truncate(spread.len());
+        x
     }
 
     /// The route with its system factored over `z`, which is [`Self::matrix`] with the same
@@ -1532,6 +1603,7 @@ mod tests {
                     ..p.tips[0].0.obs
                 },
                 s: p.paths[0].s_mid[i],
+                length: s.length,
                 ..p.tips[0].0
             };
             let row = row_at(&at.obs, &p.sources, &p.cols, p.k);

@@ -26,6 +26,7 @@ pub mod mpie_session;
 pub mod near_ground;
 pub mod network;
 pub mod planewave;
+mod port_gap;
 pub mod refine;
 mod ring;
 pub mod section_graph;
@@ -66,12 +67,13 @@ pub use frequency::{
     linear_range_mhz, lowest_usable_hz, superseded_fr_warnings, FrSweep, RangeError, MAX_FR_POINTS,
 };
 pub use geometry::{
-    build_conductor_paths, build_deck_geometry, build_geometry, classify_unsupported_topology,
-    deck_segment_in_range, deck_values, detect_wire_junctions, find_deck_segment,
-    free_end_segments, geometry_for, ground_joins_wire_ends, ground_model_from_deck, joint_change,
-    merge_collinear_wire_endpoints, missing_reference, one_segment_runs, wire_endpoints_from_segs,
-    ConductorPath, GeometryError, GroundModel, JointChange, Segment, SegmentOrder, SegmentPart,
-    UnsupportedTopology, WireJunction, MAX_SEGMENTS, MERGE_POS_TOL_M,
+    build_conductor_paths, build_deck_geometry, build_geometry, build_port_geometry,
+    classify_unsupported_topology, deck_segment_in_range, deck_values, detect_wire_junctions,
+    find_deck_segment, free_end_segments, geometry_for, ground_joins_wire_ends,
+    ground_model_from_deck, joint_change, merge_collinear_wire_endpoints, missing_reference,
+    one_segment_runs, wire_endpoints_from_segs, ConductorPath, GeometryError, GroundModel,
+    JointChange, Segment, SegmentOrder, SegmentPart, UnsupportedTopology, WireJunction,
+    MAX_SEGMENTS, MERGE_POS_TOL_M,
 };
 // `classify_paths`, `group_paths` and `PathRoute` are deliberately NOT re-exported:
 // they are `pub(crate)`, because nothing outside this crate consumes them and a
@@ -98,7 +100,7 @@ pub use linear::{
 };
 pub use loads::{
     add_laplace_loads, build_loads, laplace_impedance, laplace_load_error, ld_card_problem,
-    run_load_diagonal, LaplaceLoad, LoadWarning,
+    lumped_part, run_load_diagonal, LaplaceLoad, LoadWarning,
 };
 pub use matrix::{
     assemble_pocklington_matrix, assemble_z_matrix, assemble_z_matrix_with_ground, ZMatrix,

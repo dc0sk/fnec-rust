@@ -22,14 +22,22 @@ pub(super) enum SolverMode {
 
 impl SolverMode {
     /// The geometry this mode solves (FND-227): refined at free ends for the Hallén
-    /// family, the deck's own for the MPIE and the experimental bases, which do not
-    /// take the refinement. Exhaustive, so a new mode has to choose.
+    /// family, and round each source, port and lumped load (`laplace`'s, the
+    /// `--loads-config` loads, included) in its linear basis (FND-588); the deck's own for
+    /// the MPIE and the experimental bases, which do not take the refinement. `basis` is
+    /// read for `Hallen` only. Exhaustive, so a new mode has to choose.
     pub(super) fn geometry(
         self,
         deck: &nec_model::deck::NecDeck,
+        basis: HallenBasis,
+        laplace: &[nec_solver::LaplaceLoad],
     ) -> Result<Vec<Segment>, nec_solver::GeometryError> {
         match self {
-            SolverMode::Hallen | SolverMode::Sinusoidal => nec_solver::build_geometry(deck),
+            SolverMode::Hallen => {
+                let kind = nec_solver::validate::SolverKind::Hallen;
+                nec_solver::geometry_for(deck, kind, basis, laplace)
+            }
+            SolverMode::Sinusoidal => nec_solver::build_geometry(deck),
             SolverMode::Pulse | SolverMode::Continuity | SolverMode::Mpie => {
                 nec_solver::build_deck_geometry(deck)
             }
@@ -485,9 +493,17 @@ fn plane_wave_receive_sweep(
     // incident field its reflected wave (FND-170).
     // The loads in full — deck LD and --loads-config — so the plan builds its own
     // loaded matrix and never reads `z_mat`'s stamps (FND-197).
-    let plan =
-        nec_solver::plan_hallen_planewave(segs, freq_hz, ground, loads, hallen_basis, reflected)
-            .map_err(|e| e.to_string())?;
+    let lumped = nec_solver::lumped_part(deck, segs, freq_hz, loads);
+    let plan = nec_solver::plan_hallen_planewave(
+        segs,
+        freq_hz,
+        ground,
+        loads,
+        &lumped,
+        hallen_basis,
+        reflected,
+    )
+    .map_err(|e| e.to_string())?;
     // The output-layer check of this table (FND-504): the plan answers in the basis
     // asked for, or the sweep prints nothing.
     HallenBasis::confirm(hallen_basis, plan.basis()).map_err(|e| e.to_string())?;
@@ -1902,7 +1918,7 @@ pub(crate) fn probe_feedpoints(
 ) -> Result<Vec<ProbePoint>, String> {
     let segs = cfg
         .solver_mode
-        .geometry(deck)
+        .geometry(deck, cfg.hallen_basis, &[])
         .map_err(|e| e.with_mpie_remedy(cfg.refusal_mpie_remedy))?;
     let ground = nec_solver::ground_model_from_deck(deck);
     if let Some(err) = nec_solver::validate::pre_solve_error(deck, &segs, &ground) {

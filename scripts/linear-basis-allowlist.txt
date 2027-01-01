@@ -19,6 +19,7 @@ crates/nec_solver/src/linear.rs  # no-solve: the linear solve itself; its tests 
 crates/nec_solver/src/matrix.rs  # no-solve: tags a matrix with its basis
 crates/nec_solver/src/surface_wave.rs  # no-solve: the default ground goes with the basis; its own tests are in surface_wave_tests.rs
 crates/nec_solver/src/section_graph.rs  # no-solve: its test sees a linear-tagged matrix refused
+crates/nec_solver/src/geometry.rs  # no-solve: which mesh goes with the basis; its tests cut two 5.5 m wires and a wire of many loads, and read caveats
 crates/nec_solver/src/validate.rs  # no-solve: its tests read the caveats of a deck and solve nothing
 bindings/fnec_py/src/lib.rs  # no-solve: passes the basis through; its tests ask for the pulse basis
 crates/nec_worker/src/pool.rs  # no-solve: compares the basis a worker's reply names

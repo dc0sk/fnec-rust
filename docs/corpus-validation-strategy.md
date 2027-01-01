@@ -166,8 +166,8 @@ For each corpus case:
    {
      "dipole-freesp-51seg": {
        "feedpoint_impedance": {
-         "real_ohm": 79.655201,
-         "imag_ohm": 46.731095
+         "real_ohm": 79.703313,
+         "imag_ohm": 46.715892
        },
        "tolerance_gates": {
          "R_percent_rel": 0.1,
@@ -188,8 +188,8 @@ CI runs `cargo test -p nec-cli --test corpus_validation`:
 #[test]
 fn corpus_validation_dipole_freesp() {
     // Run fnec-rust: fnec --solver hallen corpus/dipole-freesp-51seg.nec
-    // Extract impedance from output: 79.655201+46.731095j
-    // Compare: |79.655 - 79.655| <= 0.05 Ω ✓, |46.731 - 46.731| <= 0.05 Ω ✓
+    // Extract impedance from output: 79.703313+46.715892j
+    // Compare: |79.703 - 79.703| <= 0.05 Ω ✓, |46.716 - 46.716| <= 0.05 Ω ✓
     // Assert pass or fail
 }
 ```
@@ -233,7 +233,7 @@ Example PR comment:
 
 | Case | Status | R (Ω) | X (Ω) | Tolerance | Pass |
 |:-----|:-------|:------|:------|:----------|:-----|
-| dipole-freesp | ✓ | 79.66 | 46.73 | ±0.05 | PASS |
+| dipole-freesp | ✓ | 79.70 | 46.72 | ±0.05 | PASS |
 | dipole-ground | ⏳ | — | — | — | SKIPPED (ref TBD) |
 | yagi-5elm | ⏳ | — | — | — | SKIPPED (ref TBD) |
 

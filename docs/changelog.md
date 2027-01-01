@@ -23,6 +23,17 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   gives the numbers its segments written as `GW` cards give. A coil
   whose turns are under three wire diameters apart gets a warning on every solver (FND-589).
 
+### Changed
+
+- **Results of the default solver move, most at high-impedance feeds** (FND-588). The gap of a
+  source, of a `TL` or `NT` port and of a lumped load is now four wire radii wide, as in
+  `--solver mpie`. It was as wide as the segment allowed, so a finer mesh gave another answer: a
+  full-wave dipole of 5 mm radius fell from 593 to 326 Ω between 3 and 75 segments, and now reads
+  465 to 467, for 465.5 from a solve of the tube itself. A half-wave dipole of thin wire moves by
+  0.1 to 0.2 Ω. Coarse meshes gain most: a 1 λ wire in 5 segments is 2 % off where it was 17.
+  `--hallen-basis pulse`, `--solver sinusoidal` and `--solver mpie` give what they gave. The guide
+  lists what is left, under "The gap of a source".
+
 ### Fixed
 
 - **The line beside the solver picker in `fnec-gui` was wrong** (FND-586). It said the default solver

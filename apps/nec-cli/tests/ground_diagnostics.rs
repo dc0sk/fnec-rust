@@ -257,8 +257,8 @@ fn gn_negative1_null_ground_is_silent_free_space() {
         .expect("no feedpoint row in output");
 
     assert!(
-        (z_re - 79.60).abs() < 0.1,
-        "Z_RE mismatch for GN -1 deck: got {z_re}, expected ~79.60 (free-space)"
+        (z_re - 79.70).abs() < 0.1,
+        "Z_RE mismatch for GN -1 deck: got {z_re}, expected ~79.70 (free-space)"
     );
 }
 
@@ -383,10 +383,11 @@ fn near_ground_wire_with_active_ground_runs_without_deferred_warning() {
     // delta, between FND-156 and FND-158: the cos-only homogeneous term's error
     // cancelled the RCM model's, and the match was coincidence. 92.73 until
     // FND-227 refined the free ends, 93.37 until the linear basis became the
-    // default, FND-504, 93.70 until FND-529's current at a wire's tip.)
+    // default, FND-504, 93.70 until FND-529's current at a wire's tip, 97.70 until FND-588's width of
+    // the feed's gap.)
     assert!(
-        (z_re - 97.701863).abs() < 0.05,
-        "near-ground GN2 regression mismatch: got Z_RE={z_re}, expected ~97.70"
+        (z_re - 97.758077).abs() < 0.05,
+        "near-ground GN2 regression mismatch: got Z_RE={z_re}, expected ~97.76"
     );
 }
 

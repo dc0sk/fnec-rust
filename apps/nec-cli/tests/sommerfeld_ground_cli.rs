@@ -351,7 +351,7 @@ fn a_non_finite_sommerfeld_correction_is_refused_on_every_route() {
     // 95.069605 + j33.340136 in the pulse basis; 95.741109 + j36.136648 in the linear one
     // until FND-529's current at a wire's tip.
     refused_past_f64(CORRECTED, (95.069597, 33.340134));
-    refused_past_f64(SOLVED, (95.920937, 36.888796));
+    refused_past_f64(SOLVED, (96.087560, 36.811727));
 }
 
 fn refused_past_f64(somm: [&str; 4], want: (f64, f64)) {

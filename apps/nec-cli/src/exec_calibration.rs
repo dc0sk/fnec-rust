@@ -651,7 +651,7 @@ fn time_run(exe: &Path, deck: &Path, exec: &str) -> Result<(f64, bool), String> 
 pub(crate) fn solved_segments(n: usize) -> Result<usize, String> {
     let parsed = nec_parser::parse(&dipole(n, 1)).map_err(|e| e.to_string())?;
     crate::solve_session::SolverMode::Hallen
-        .geometry(&parsed.deck)
+        .geometry(&parsed.deck, nec_solver::HallenBasis::Pulse, &[])
         .map(|segs| segs.len())
         .map_err(|e| e.to_string())
 }
@@ -1096,7 +1096,7 @@ pub(crate) mod tests {
         for n in [100, 550, 2000] {
             let deck = nec_parser::parse(&dipole(n, 1)).expect("parses").deck;
             let mesh = crate::solve_session::SolverMode::Hallen
-                .geometry(&deck)
+                .geometry(&deck, nec_solver::HallenBasis::Pulse, &[])
                 .expect("meshes")
                 .len();
             assert_eq!(solved_segments(n), Ok(mesh));

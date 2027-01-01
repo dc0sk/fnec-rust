@@ -425,8 +425,7 @@ mod tests {
 
 use nec_solver::surface_wave::GroundSolver;
 use nec_solver::{
-    assemble_z_matrix_with_ground, build_geometry, build_hallen_rhs, ground_model_from_deck,
-    HallenBasis,
+    assemble_z_matrix_with_ground, build_hallen_rhs, ground_model_from_deck, HallenBasis,
 };
 use num_complex::Complex64;
 
@@ -595,7 +594,8 @@ fn solve_inner(
     warnings.extend(parse_result.warnings.iter().map(ToString::to_string));
 
     // 2. Build geometry
-    let segs = build_geometry(&deck).map_err(|e| match e {
+    let kind = nec_solver::validate::SolverKind::Hallen;
+    let segs = nec_solver::geometry_for(&deck, kind, requested, &[]).map_err(|e| match e {
         // Well-formed deck, supported geometry, simply too big — a different
         // remedy from "this config is not supported", so a different code.
         nec_solver::GeometryError::SegmentBudgetExceeded { .. }

@@ -353,12 +353,16 @@ fn viewport_tab_selectable() {
 }
 
 /// A GA arc deck draws the mesh that is solved: each of its ten segments, a straight run
-/// by itself, in thirds (FND-587).
+/// by itself, in thirds (FND-587), and the fed one cut finer round its gap (FND-588).
 #[test]
 fn an_arc_deck_draws_the_solved_mesh() {
     let deck = "CE\nGA 1 10 0.5 0 180 .001\nGE 0\nEX 0 1 5 0 1 0\nFR 0 1 0 0 100 0\nEN\n";
     let geo = nec_gui::solve::load_geometry_str(deck).expect("an arc deck draws");
-    assert_eq!(geo.wires.len(), 30, "the arc's ten segments in thirds");
+    assert_eq!(
+        geo.wires.len(),
+        38,
+        "nine segments in thirds and the fed one in 11 pieces"
+    );
 }
 
 /// A loop with a run one segment long and too short to split (FND-504), which the Hallén
@@ -376,14 +380,15 @@ fn a_loop_the_hallen_geometry_refuses_still_draws() {
 }
 
 /// A loop of four one-segment wires draws the mesh that is solved, each as its three
-/// thirds (FND-504); it was refused, and drew four.
+/// thirds (FND-504), the fed one finer round its gap (FND-588); it was refused, and drew
+/// four.
 #[test]
 fn a_loop_of_one_segment_runs_draws_its_thirds() {
     let deck = "CE\nGW 1 1 0 0 0 1 0 0 .001\nGW 2 1 1 0 0 1 1 0 .001\n\
                 GW 3 1 1 1 0 0 1 0 .001\nGW 4 1 0 1 0 0 0 0 .001\nGE 0\n\
                 EX 0 1 1 0 1 0\nFR 0 1 0 0 100 0\nEN\n";
     let geo = nec_gui::solve::load_geometry_str(deck).expect("draws");
-    assert_eq!(geo.wires.len(), 12);
+    assert_eq!(geo.wires.len(), 26, "three in thirds, the fed one in 17");
 }
 
 /// GUI-CHK-002: loading a deck's geometry builds a scene mesh, bumps the scene
@@ -395,8 +400,9 @@ fn geometry_load_builds_scene_and_fits_camera() {
 CM dipole\nCE\nGW 1 11 0 0 -5 0 0 5 0.001\nGE 0\nEX 0 1 6 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
     let geo = nec_gui::solve::load_geometry_str(deck).expect("geometry builds");
     // The view draws the mesh that is solved: 11 deck segments, the two at the
-    // free ends as their three thirds (FND-227).
-    assert_eq!(geo.wires.len(), 15, "11 segments → 15 wire lines");
+    // free ends as their three thirds (FND-227), the fed one in 17 pieces round its gap
+    // (FND-588).
+    assert_eq!(geo.wires.len(), 31, "11 segments → 31 wire lines");
     assert!(!geo.has_ground, "free-space deck has no ground");
     assert!((geo.bbox_min[2] + 5.0).abs() < 1e-3 && (geo.bbox_max[2] - 5.0).abs() < 1e-3);
 
@@ -416,7 +422,7 @@ CM dipole\nCE\nGW 1 11 0 0 -5 0 0 5 0.001\nGE 0\nEX 0 1 6 0 1 0\nFR 0 1 0 0 14.2
     assert!(vp.camera.distance > 5.0, "camera outside the geometry");
     // The solved count, as the CLI's `info:` line reports it (FND-227).
     assert!(
-        vp.status.contains("15"),
+        vp.status.contains("31"),
         "status reports segment count: {}",
         vp.status
     );
@@ -470,10 +476,11 @@ fn currents_solve_colors_wires_and_toggles() {
     let deck = "CM\nCE\nGW 1 11 0 0 -5 0 0 5 0.001\nGE 0\nEX 0 1 6 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
     let gc = nec_gui::solve::load_currents_str(deck, nec_gui::solve::SolverKind::Hallen)
         .expect("currents solve");
-    // One current per drawn line: the solved mesh, free ends in thirds (FND-227).
-    assert_eq!(gc.currents_ma.len(), 15);
+    // One current per drawn line: the solved mesh, free ends in thirds (FND-227), the fed
+    // segment in 17 pieces (FND-588).
+    assert_eq!(gc.currents_ma.len(), 31);
     // The peak |I| is at (or adjacent to) the center-fed segment, not a tip: the
-    // deck's segment 6 is drawn line 7, after the first end's three thirds.
+    // deck's segment 6 is drawn from line 7 to 23, after the first end's three thirds.
     let peak_i = gc
         .currents_ma
         .iter()
@@ -482,7 +489,7 @@ fn currents_solve_colors_wires_and_toggles() {
         .unwrap()
         .0;
     assert!(
-        (6..=8).contains(&peak_i),
+        (6..=24).contains(&peak_i),
         "current should peak near center, got seg {peak_i}"
     );
 

@@ -16,8 +16,8 @@
       "ground": "none",
       "reference_source": "fnec Hallen solve (self-pinned); studies/mom-kernel-accuracy/hallen_reference.py reproduces it to 0.01 ohm (78.825 + j42.435) but shares the formulation, so it is a cross-check, not an oracle; the external gate is nec2c",
       "feedpoint_impedance": {
-        "real_ohm": 79.655201,
-        "imag_ohm": 46.731095
+        "real_ohm": 79.703313,
+        "imag_ohm": 46.715892
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -34,24 +34,24 @@
           "wire_id": 1,
           "segment_id": 1,
           "amplitude_db": 0.000473,
-          "phase_deg": -35.1601
+          "phase_deg": -35.1594
         },
         {
           "wire_id": 1,
           "segment_id": 26,
-          "amplitude_db": 0.010828,
-          "phase_deg": -30.3988
+          "amplitude_db": 0.010824,
+          "phase_deg": -30.3755
         },
         {
           "wire_id": 1,
           "segment_id": 51,
           "amplitude_db": 0.000473,
-          "phase_deg": -35.1601
+          "phase_deg": -35.1594
         }
       ],
-      "status": "Reference captured from Python study; xnec2c validation TBD Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). External nec2c gate added 2026-09-25 (FND-156): the reference dipole had none, so a one-segment length error in every Hallen answer went ungated for its whole life. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
+      "status": "Reference captured from Python study; xnec2c validation TBD Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). External nec2c gate added 2026-09-25 (FND-156): the reference dipole had none, so a one-segment length error in every Hallen answer went ungated for its whole life. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
       "external_reference_candidate": {
         "source": "nec2c 1.3.1 on a 9x mesh (every GW's segments x9, each segment reference k -> 9k - 4: the same point; scripts/nec2c-fine-mesh.py), captured 2026-10-11 (FND-232). The previous reference was nec2c 1.3.1 on the deck's own mesh (\"nec2c 1.3.1 on Arch Linux (deck copy with XQ appended), captured 2026-09-25\"), which the 1x run reproduces; the series at 1 / 3 / 9 x is in 'convergence' and contracts. fnec refined the same way converges to the same value.",
         "engine": "nec2c",
@@ -78,7 +78,7 @@
           }
         ]
       },
-      "last_produced_fingerprint": "64c9211c8fc1149a361593a73050af82ab48a2756861d3c6789d253054532ee8"
+      "last_produced_fingerprint": "16d84c57b4b1d1891f7bb8df75f4babe769b196be8a05c03df7fa775702a65a3"
     },
     "dipole-ex3-freesp-51seg": {
       "deck_file": "dipole-ex3-freesp-51seg.nec",
@@ -222,8 +222,8 @@
       "expected_warning_substrings": [],
       "forbidden_warning_substrings": [],
       "feedpoint_impedance": {
-        "real_ohm": 79.655201,
-        "imag_ohm": 46.731095
+        "real_ohm": 79.703313,
+        "imag_ohm": 46.715892
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -231,10 +231,10 @@
         "R_absolute_ohm": 0.05,
         "X_absolute_ohm": 0.05
       },
-      "status": "PH8-CHK-001: EX type 4 = current source; solves on --solver hallen with feedpoint Z=V/i0 matching the voltage-source dipole. Re-pinned 2026-08-30 (FND-118): was 74.23 + j13.9, fnec's old bespoke current-source solver, which agreed with the voltage drive to 0.02 percent rather than exactly. The current drive is now the voltage solve rescaled, so this is the voltage-drive value to the digit. The change is 0.015 ohm and the row passed its tolerance either way; it is re-pinned so the reference states what the code produces rather than what it produced. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "96d53935beed600c2ea184aa3f6312884dd2db6736bbaff0b3c71a582f23a52d"
+      "status": "PH8-CHK-001: EX type 4 = current source; solves on --solver hallen with feedpoint Z=V/i0 matching the voltage-source dipole. Re-pinned 2026-08-30 (FND-118): was 74.23 + j13.9, fnec's old bespoke current-source solver, which agreed with the voltage drive to 0.02 percent rather than exactly. The current drive is now the voltage solve rescaled, so this is the voltage-drive value to the digit. The change is 0.015 ohm and the row passed its tolerance either way; it is re-pinned so the reference states what the code produces rather than what it produced. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "1e98a8a70e46bae2393c0c27d180ce1dd292482f7169fb2438913195d756fa1f"
     },
     "dipole-ex4-pulse-current-freesp-51seg": {
       "deck_file": "dipole-ex4-pulse-current-freesp-51seg.nec",
@@ -281,8 +281,8 @@
       ],
       "forbidden_warning_substrings": [],
       "feedpoint_impedance": {
-        "real_ohm": 79.655201,
-        "imag_ohm": 46.731095
+        "real_ohm": 79.703313,
+        "imag_ohm": 46.715892
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -290,10 +290,10 @@
         "R_absolute_ohm": 0.05,
         "X_absolute_ohm": 0.05
       },
-      "status": "PH8-CHK-003: EX type 5 = voltage source (applied-field model); solves == type 0. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "2711c14e5ddb2f9b7f6a247aa686f286646aeea6a126f0b5b7f65ea1e81dce75"
+      "status": "PH8-CHK-003: EX type 5 = voltage source (applied-field model); solves == type 0. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "aabbda80361684ae0d5b25de9426e3ea0de83820b910d0a3b4eea011d9295b1e"
     },
     "dipole-ex5-pulse-current-freesp-51seg": {
       "deck_file": "dipole-ex5-pulse-current-freesp-51seg.nec",
@@ -342,8 +342,8 @@
         "PT card support is currently deferred"
       ],
       "feedpoint_impedance": {
-        "real_ohm": 79.655201,
-        "imag_ohm": 46.731095
+        "real_ohm": 79.703313,
+        "imag_ohm": 46.715892
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -351,10 +351,10 @@
         "R_absolute_ohm": 0.05,
         "X_absolute_ohm": 0.05
       },
-      "status": "Regression lock for PT deck portability while PT runtime semantics remain deferred. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "74e68397b4d22866b697ca0fab7a667e677508a6b75b54e6cbb65bdd5a454c96"
+      "status": "Regression lock for PT deck portability while PT runtime semantics remain deferred. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "71bd961ea5ba6f719258519ac3d9bab704996adc97ffa7ec799ca30638797f0f"
     },
     "dipole-nt-freesp-51seg": {
       "deck_file": "dipole-nt-freesp-51seg.nec",
@@ -371,8 +371,8 @@
         "unknown card 'NT'"
       ],
       "feedpoint_impedance": {
-        "real_ohm": 30.479737,
-        "imag_ohm": -882.968792
+        "real_ohm": 30.327408,
+        "imag_ohm": -877.233682
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -382,9 +382,9 @@
         "ExternalR_absolute_ohm": 2.5,
         "ExternalX_percent_rel": 7.0
       },
-      "status": "PH8-CHK-004: NT implemented; this malformed NT card is warned + skipped. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
+      "status": "PH8-CHK-004: NT implemented; this malformed NT card is warned + skipped. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
       "external_reference_candidate": {
         "source": "nec2c 1.3.1 on a 27x mesh (every GW's segments x27, each segment reference k -> 27k - 13: the same point; scripts/nec2c-fine-mesh.py) with the extended kernel (EK 0: 27x is below the thin-wire limit), captured 2026-12-24 by scripts/nec2c-converged-series.py --ek --to 27 (FND-504: the 1 / 3 / 9 x series of 2026-10-11 (FND-232) had settled within its gate, but its 9x point, 30.551 - j885.32, is farther from the limit than the linear basis is on the deck's own mesh, so it could not judge a finer fnec). The series at 1 / 3 / 9 / 27 x is in 'convergence', all on the extended kernel; '9x_thin' is the 9x point on the thin kernel, the earlier reference. Before FND-232 the reference was nec2c 1.3.1 on the deck's own mesh (\"nec2c 1.3.1 on Arch Linux (deck copy with XQ appended, leading CE lines as CM), captured 2026-09-26\"), which the 1x run reproduces.",
         "engine": "nec2c",
@@ -419,7 +419,7 @@
           }
         ]
       },
-      "last_produced_fingerprint": "b26970500522fc73fef06258f8e6a22fd1d103dda19c15b18afc57eaea543239"
+      "last_produced_fingerprint": "26d49490293e6d426be366e7c1bdb00a24a09ab0ebae4e001deeaa9dc6ca2108"
     },
     "dipole-nt-tl-equiv-freesp-51seg": {
       "deck_file": "dipole-nt-tl-equiv-freesp-51seg.nec",
@@ -436,8 +436,8 @@
         "deferred"
       ],
       "feedpoint_impedance": {
-        "real_ohm": 63.763517,
-        "imag_ohm": -209.828084
+        "real_ohm": 63.662346,
+        "imag_ohm": -209.474866
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -447,9 +447,9 @@
         "ExternalR_absolute_ohm": 2.5,
         "ExternalX_absolute_ohm": 3.0
       },
-      "status": "PH8-CHK-004: well-formed NT two-port stamped into Z; reproduces the equivalent TL impedance. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Until FND-123 this pinned 75.02 + j42.29 from the series-Z stamp; nec2c gives 64.51 - j212.78 for this deck, so the old model was not merely inaccurate but a different answer. Now 63.35 - j213.68. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
+      "status": "PH8-CHK-004: well-formed NT two-port stamped into Z; reproduces the equivalent TL impedance. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Until FND-123 this pinned 75.02 + j42.29 from the series-Z stamp; nec2c gives 64.51 - j212.78 for this deck, so the old model was not merely inaccurate but a different answer. Now 63.35 - j213.68. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
       "external_reference_candidate": {
         "source": "nec2c 1.3.1 on a 27x mesh (every GW's segments x27, each segment reference k -> 27k - 13: the same point; scripts/nec2c-fine-mesh.py) with the extended kernel (EK 0: 27x is below the thin-wire limit), captured 2026-10-16 by scripts/nec2c-converged-series.py --ek --to 27 (FND-255: the 1 / 3 / 9 x series of 2026-10-11 (FND-232) had not settled within the gate). The series at 1 / 3 / 9 / 27 x is in 'convergence', all on the extended kernel; '9x_thin' is the 9x point on the thin kernel, the earlier reference. Before FND-232 the reference was nec2c 1.3.1 on the deck's own mesh (\"nec2c 1.3.1 on Arch Linux (deck copy with XQ appended, leading CE lines as CM), captured 2026-09-26\"), which the 1x run reproduces.",
         "engine": "nec2c",
@@ -484,7 +484,7 @@
           }
         ]
       },
-      "last_produced_fingerprint": "36aff1ec4e76309f284a0ed2b86487cc526ba8117c06873997393ea1e75fc00c"
+      "last_produced_fingerprint": "35c65e3da4c0c96d925635442eb52d9f7e9d93999bb4b75460f2fbc7babe4a33"
     },
     "dipole-pt-nt-freesp-51seg": {
       "deck_file": "dipole-pt-nt-freesp-51seg.nec",
@@ -501,8 +501,8 @@
         "unknown card 'NT'"
       ],
       "feedpoint_impedance": {
-        "real_ohm": 30.479737,
-        "imag_ohm": -882.968792
+        "real_ohm": 30.327408,
+        "imag_ohm": -877.233682
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -510,10 +510,10 @@
         "R_absolute_ohm": 0.05,
         "X_absolute_ohm": 0.05
       },
-      "status": "Phase-2 regression lock: PT still unknown-card; NT parsed with deferred-support warning. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "d1d3a16dbf8b9f30790c32d2f16b65ed31819f04e55b8aaaa36a8fc032eb56f0"
+      "status": "Phase-2 regression lock: PT still unknown-card; NT parsed with deferred-support warning. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "3edcdc0dce138fb0770e442692609e3d5f26df6f5d79304e33fe5a4fd81011bc"
     },
     "dipole-nt-pt-freesp-51seg": {
       "deck_file": "dipole-nt-pt-freesp-51seg.nec",
@@ -530,8 +530,8 @@
         "unknown card 'NT'"
       ],
       "feedpoint_impedance": {
-        "real_ohm": 30.479737,
-        "imag_ohm": -882.968792
+        "real_ohm": 30.327408,
+        "imag_ohm": -877.233682
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -539,10 +539,10 @@
         "R_absolute_ohm": 0.05,
         "X_absolute_ohm": 0.05
       },
-      "status": "Phase-2 regression lock: NT+PT card-order variant; NT parsed with deferred-support warning, PT still unknown-card. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "bf15e22bcdd2c690c20bd546f336d35b9145275058c3154ef92fca227ff7e4d1"
+      "status": "Phase-2 regression lock: NT+PT card-order variant; NT parsed with deferred-support warning, PT still unknown-card. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "e133eb323e136ad808d66fc9e9d4b95eafe4bdfc7ed467ff7273eb4c19c71f4e"
     },
     "dipole-pt-nt-repeated-freesp-51seg": {
       "deck_file": "dipole-pt-nt-repeated-freesp-51seg.nec",
@@ -559,8 +559,8 @@
         "unknown card 'NT'"
       ],
       "feedpoint_impedance": {
-        "real_ohm": 16.97491,
-        "imag_ohm": -1077.64198
+        "real_ohm": 16.874354,
+        "imag_ohm": -1070.384353
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -568,10 +568,10 @@
         "R_absolute_ohm": 0.05,
         "X_absolute_ohm": 0.05
       },
-      "status": "Phase-2 regression lock: repeated PT+NT; PT still unknown-card, NT parsed with deferred-support warning. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "ffa8d6eea3508fa166a0cba3e66a0570e77c5ce069dd0be84f41340cbaee8c8b"
+      "status": "Phase-2 regression lock: repeated PT+NT; PT still unknown-card, NT parsed with deferred-support warning. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "15c3b6997f1dbd60cad43bb6eca6558b39d06e68aef12dfd67790f2b75d94399"
     },
     "dipole-nt-pt-repeated-freesp-51seg": {
       "deck_file": "dipole-nt-pt-repeated-freesp-51seg.nec",
@@ -588,8 +588,8 @@
         "unknown card 'NT'"
       ],
       "feedpoint_impedance": {
-        "real_ohm": 16.97491,
-        "imag_ohm": -1077.64198
+        "real_ohm": 16.874354,
+        "imag_ohm": -1070.384353
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -597,10 +597,10 @@
         "R_absolute_ohm": 0.05,
         "X_absolute_ohm": 0.05
       },
-      "status": "Phase-2 regression lock: repeated NT+PT card-order; NT parsed with deferred-support warning, PT still unknown-card. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "ed3a5e15dec7476baa3286b820f43be886e681944d6799f108feaa4b509f9a93"
+      "status": "Phase-2 regression lock: repeated NT+PT card-order; NT parsed with deferred-support warning, PT still unknown-card. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "995ee21c4eabd3d3361b5fe979e03a1521eea73fa5f4f9f5206e75ebd5b03a16"
     },
     "dipole-pt-nt-interleaved-freesp-51seg": {
       "deck_file": "dipole-pt-nt-interleaved-freesp-51seg.nec",
@@ -613,8 +613,8 @@
       "reference_source": "fnec Hallen solver with the NT solved as a network across the port gaps (FND-123); regression reference for NT/PT card handling",
       "expected_warning_substrings": [],
       "feedpoint_impedance": {
-        "real_ohm": 16.97491,
-        "imag_ohm": -1077.64198
+        "real_ohm": 16.874354,
+        "imag_ohm": -1070.384353
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -622,14 +622,14 @@
         "R_absolute_ohm": 0.05,
         "X_absolute_ohm": 0.05
       },
-      "status": "Phase-2 regression lock: interleaved PT+NT; PT still unknown-card, NT parsed with deferred-support warning. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
+      "status": "Phase-2 regression lock: interleaved PT+NT; PT still unknown-card, NT parsed with deferred-support warning. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
       "forbidden_warning_substrings": [
         "NT card ignored",
         "unknown card 'NT'"
       ],
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "f399cecbe08489daab1b2a0e9f0bb3d2ab1999cabe60a77a798a651d255071a6"
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "6ea8614dee761f62a6b77f2283cfd3b0a545d0f9255546ae4a8f68506ae4ea87"
     },
     "dipole-nt-pt-interleaved-freesp-51seg": {
       "deck_file": "dipole-nt-pt-interleaved-freesp-51seg.nec",
@@ -642,8 +642,8 @@
       "reference_source": "fnec Hallen solver with the NT solved as a network across the port gaps (FND-123); regression reference for NT/PT card handling",
       "expected_warning_substrings": [],
       "feedpoint_impedance": {
-        "real_ohm": 16.97491,
-        "imag_ohm": -1077.64198
+        "real_ohm": 16.874354,
+        "imag_ohm": -1070.384353
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -651,14 +651,14 @@
         "R_absolute_ohm": 0.05,
         "X_absolute_ohm": 0.05
       },
-      "status": "Phase-2 regression lock: interleaved NT+PT card-order; NT parsed with deferred-support warning, PT still unknown-card. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
+      "status": "Phase-2 regression lock: interleaved NT+PT card-order; NT parsed with deferred-support warning, PT still unknown-card. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
       "forbidden_warning_substrings": [
         "NT card ignored",
         "unknown card 'NT'"
       ],
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "21f1b9d1832ed999d5f1ef9c51043941410da61e35ff012b0ca5c17191da75ee"
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "8e97d7e7ff16808dae59b54e2815e4099e82a095b35cc048fc1c277e55b18a26"
     },
     "dipole-ex3-i4-freesp-51seg": {
       "deck_file": "dipole-ex3-i4-freesp-51seg.nec",
@@ -770,8 +770,8 @@
       "ground": "none",
       "reference_source": "fnec Hallen solver (regression reference; RP table support)",
       "feedpoint_impedance": {
-        "real_ohm": 79.655201,
-        "imag_ohm": 46.731095
+        "real_ohm": 79.703313,
+        "imag_ohm": 46.715892
       },
       "external_reference_candidate": {
         "source": "nec2c 1.3.1, run on the deck as committed (2026-10-23, FND-301). Until then the deck's RP was fnec's 7-field form with a real XNDA, which nec2c refuses, and these samples came from a hand-normalized copy; the deck now carries NEC-2's 8-field RP and the re-run printed the same samples",
@@ -846,8 +846,8 @@
         {
           "theta_deg": 30.0,
           "phi_deg": 0.0,
-          "gain_db": -5.4874,
-          "gain_v_db": -5.4874,
+          "gain_db": -5.4866,
+          "gain_v_db": -5.4866,
           "gain_h_db": -999.99,
           "axial_ratio": 0.0
         },
@@ -862,8 +862,8 @@
         {
           "theta_deg": 90.0,
           "phi_deg": 0.0,
-          "gain_db": 2.1681,
-          "gain_v_db": 2.1681,
+          "gain_db": 2.1679,
+          "gain_v_db": 2.1679,
           "gain_h_db": -999.99,
           "axial_ratio": 0.0
         },
@@ -878,8 +878,8 @@
         {
           "theta_deg": 150.0,
           "phi_deg": 0.0,
-          "gain_db": -5.4874,
-          "gain_v_db": -5.4874,
+          "gain_db": -5.4866,
+          "gain_v_db": -5.4866,
           "gain_h_db": -999.99,
           "axial_ratio": 0.0
         },
@@ -902,10 +902,10 @@
         "ExternalGain_absolute_dB": 0.08,
         "ExternalAxialRatio_absolute": 0.0001
       },
-      "status": "Regression reference locks RP execution path and radiation-pattern table contract; nec2c external pattern samples captured for parity tracking. ExternalGain gate tightened 0.1→0.08 on 2026-04-29 (actual max |dGain|=0.068). Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-measured 2026-10-23 (FND-301): the deck's RP was rewritten to the 8-field form `RP 0 … 0 θ0 φ0 Δθ Δφ` (XNDA 0), which nec2c reads as committed; nec2c 1.3.1 on it: 79.348 + j46.223 Ω and the external samples unchanged. Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "f9b7039329581e1454b7528fbea226c28af0f9a9b9fa172d7c52b7d005bbebfc"
+      "status": "Regression reference locks RP execution path and radiation-pattern table contract; nec2c external pattern samples captured for parity tracking. ExternalGain gate tightened 0.1→0.08 on 2026-04-29 (actual max |dGain|=0.068). Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-measured 2026-10-23 (FND-301): the deck's RP was rewritten to the 8-field form `RP 0 … 0 θ0 φ0 Δθ Δφ` (XNDA 0), which nec2c reads as committed; nec2c 1.3.1 on it: 79.348 + j46.223 Ω and the external samples unchanged. Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "b9cf084d876090440e20ef4120716d5648df6e8b2fcf9fbbf2299c3d4c06ea3c"
     },
     "dipole-ground-rp-51seg": {
       "deck_file": "dipole-ground-rp-51seg.nec",
@@ -917,8 +917,8 @@
       "ground": "PEC",
       "reference_source": "fnec Hallen solver (regression reference; PEC image far-field) (updated 2026-07-08: ground-image current-direction sign fix, PH9-CHK-006; ground-effect delta validated vs nec2c)",
       "feedpoint_impedance": {
-        "real_ohm": 75.071404,
-        "imag_ohm": 44.462742
+        "real_ohm": 75.115019,
+        "imag_ohm": 44.449827
       },
       "external_reference_candidate": {
         "source": "nec2c 1.3.1, run on the deck as committed (2026-10-23, FND-301): 74.792 + j43.942 Ohm; gains as printed (0.01 dB)",
@@ -1001,32 +1001,32 @@
         {
           "theta_deg": 10.0,
           "phi_deg": 0.0,
-          "gain_db": -9.0937,
-          "gain_v_db": -9.0937,
+          "gain_db": -9.0924,
+          "gain_v_db": -9.0924,
           "gain_h_db": -999.99,
           "axial_ratio": 0.0
         },
         {
           "theta_deg": 20.0,
           "phi_deg": 0.0,
-          "gain_db": -3.3401,
-          "gain_v_db": -3.3401,
+          "gain_db": -3.339,
+          "gain_v_db": -3.339,
           "gain_h_db": -999.99,
           "axial_ratio": 0.0
         },
         {
           "theta_deg": 30.0,
           "phi_deg": 0.0,
-          "gain_db": -0.6744,
-          "gain_v_db": -0.6744,
+          "gain_db": -0.6734,
+          "gain_v_db": -0.6734,
           "gain_h_db": -999.99,
           "axial_ratio": 0.0
         },
         {
           "theta_deg": 40.0,
           "phi_deg": 0.0,
-          "gain_db": -0.3882,
-          "gain_v_db": -0.3882,
+          "gain_db": -0.3876,
+          "gain_v_db": -0.3876,
           "gain_h_db": -999.99,
           "axial_ratio": 0.0
         },
@@ -1041,8 +1041,8 @@
         {
           "theta_deg": 60.0,
           "phi_deg": 0.0,
-          "gain_db": -15.1019,
-          "gain_v_db": -15.1019,
+          "gain_db": -15.1015,
+          "gain_v_db": -15.1015,
           "gain_h_db": -999.99,
           "axial_ratio": 0.0
         },
@@ -1057,16 +1057,16 @@
         {
           "theta_deg": 80.0,
           "phi_deg": 0.0,
-          "gain_db": 7.0194,
-          "gain_v_db": 7.0194,
+          "gain_db": 7.0193,
+          "gain_v_db": 7.0193,
           "gain_h_db": -999.99,
           "axial_ratio": 0.0
         },
         {
           "theta_deg": 90.0,
           "phi_deg": 0.0,
-          "gain_db": 8.4335,
-          "gain_v_db": 8.4335,
+          "gain_db": 8.4333,
+          "gain_v_db": 8.4333,
           "gain_h_db": -999.99,
           "axial_ratio": 0.0
         }
@@ -1081,10 +1081,10 @@
         "ExternalGain_absolute_dB": 0.02,
         "ExternalAxialRatio_absolute": 0.0001
       },
-      "status": "Regression reference for PEC ground far-field (image method); captures null at theta≈60° from destructive interference and max gain at horizon. Locked 2026-04-29. (pattern_samples refreshed 2026-07-08 for the PH9-CHK-006 ground-image sign fix) Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Gated against nec2c 2026-10-23 (FND-301): the deck's RP was fnec's 7-field form with a real XNDA, which nec2c refuses, so no nec2c run stood behind it; rewritten to the 8-field form, nec2c 1.3.1 reads it as committed: 74.792 + j43.942 Ohm (fnec 74.763 + j42.775) and gains within 0.006 dB of fnec's at every sample (nec2c prints 0.01 dB), so ExternalGain_absolute_dB is 0.02. Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "918df3dd7e776fc50c92353ab6e7f060e7d33ac21264a59370915f9223587da7"
+      "status": "Regression reference for PEC ground far-field (image method); captures null at theta≈60° from destructive interference and max gain at horizon. Locked 2026-04-29. (pattern_samples refreshed 2026-07-08 for the PH9-CHK-006 ground-image sign fix) Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Gated against nec2c 2026-10-23 (FND-301): the deck's RP was fnec's 7-field form with a real XNDA, which nec2c refuses, so no nec2c run stood behind it; rewritten to the 8-field form, nec2c 1.3.1 reads it as committed: 74.792 + j43.942 Ohm (fnec 74.763 + j42.775) and gains within 0.006 dB of fnec's at every sample (nec2c prints 0.01 dB), so ExternalGain_absolute_dB is 0.02. Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "032754d76dc32b008f9f0788b560f399fef2cd40e6b9d9ce033521a0b214da9f"
     },
     "dipole-xaxis-rp-grid-51seg": {
       "deck_file": "dipole-xaxis-rp-grid-51seg.nec",
@@ -1096,8 +1096,8 @@
       "ground": "none",
       "reference_source": "fnec Hallen solver (regression reference; multi-phi RP grid support)",
       "feedpoint_impedance": {
-        "real_ohm": 79.655201,
-        "imag_ohm": 46.731095
+        "real_ohm": 79.703313,
+        "imag_ohm": 46.715892
       },
       "external_reference_candidate": {
         "source": "nec2c 1.3.1, run on the deck as committed (2026-10-23, FND-301). Until then the deck's RP was fnec's 7-field form with a real XNDA, which nec2c refuses, and these samples came from a hand-normalized copy; the deck now carries NEC-2's 8-field RP and the re-run printed the same samples",
@@ -1172,8 +1172,8 @@
         {
           "theta_deg": 0.0,
           "phi_deg": 0.0,
-          "gain_db": 2.1683,
-          "gain_v_db": 2.1683,
+          "gain_db": 2.1681,
+          "gain_v_db": 2.1681,
           "gain_h_db": -999.99,
           "axial_ratio": 0.0
         },
@@ -1196,41 +1196,41 @@
         {
           "theta_deg": 0.0,
           "phi_deg": 90.0,
-          "gain_db": 2.1683,
+          "gain_db": 2.1681,
           "gain_v_db": -999.99,
-          "gain_h_db": 2.1683,
+          "gain_h_db": 2.1681,
           "axial_ratio": 0.0
         },
         {
           "theta_deg": 45.0,
           "phi_deg": 90.0,
-          "gain_db": 2.1683,
+          "gain_db": 2.1681,
           "gain_v_db": -999.99,
-          "gain_h_db": 2.1683,
+          "gain_h_db": 2.1681,
           "axial_ratio": 0.0
         },
         {
           "theta_deg": 90.0,
           "phi_deg": 90.0,
-          "gain_db": 2.1683,
+          "gain_db": 2.1681,
           "gain_v_db": -999.99,
-          "gain_h_db": 2.1683,
+          "gain_h_db": 2.1681,
           "axial_ratio": 0.0
         },
         {
           "theta_deg": 0.0,
           "phi_deg": 270.0,
-          "gain_db": 2.1683,
+          "gain_db": 2.1681,
           "gain_v_db": -999.99,
-          "gain_h_db": 2.1683,
+          "gain_h_db": 2.1681,
           "axial_ratio": 0.0
         },
         {
           "theta_deg": 90.0,
           "phi_deg": 270.0,
-          "gain_db": 2.1683,
+          "gain_db": 2.1681,
           "gain_v_db": -999.99,
-          "gain_h_db": 2.1683,
+          "gain_h_db": 2.1681,
           "axial_ratio": 0.0
         }
       ],
@@ -1244,10 +1244,10 @@
         "ExternalGain_absolute_dB": 0.04,
         "ExternalAxialRatio_absolute": 0.0001
       },
-      "status": "Regression reference locks multi-phi RP table support on a non-z-axis dipole; nec2c external pattern samples captured for parity tracking. ExternalGain gate tightened 0.1→0.04 on 2026-04-29 (actual max |dGain|=0.034). Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-measured 2026-10-23 (FND-301): the deck's RP was rewritten to the 8-field form `RP 0 … 0 θ0 φ0 Δθ Δφ` (XNDA 0), which nec2c reads as committed; nec2c 1.3.1 on it: 79.348 + j46.223 Ω and the external samples unchanged. Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "0982f7308d63dba325370aab61cab931d7171e3fff0302321aad6797a0a500b7"
+      "status": "Regression reference locks multi-phi RP table support on a non-z-axis dipole; nec2c external pattern samples captured for parity tracking. ExternalGain gate tightened 0.1→0.04 on 2026-04-29 (actual max |dGain|=0.034). Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-measured 2026-10-23 (FND-301): the deck's RP was rewritten to the 8-field form `RP 0 … 0 θ0 φ0 Δθ Δφ` (XNDA 0), which nec2c reads as committed; nec2c 1.3.1 on it: 79.348 + j46.223 Ω and the external samples unchanged. Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "f5b1117765655cc9af6cf80dcd77954b38781e64c7211817e8998f8020dd89c3"
     },
     "dipole-freesp-gm-inplace-shifted": {
       "deck_file": "dipole-freesp-gm-inplace-shifted.nec",
@@ -1259,8 +1259,8 @@
       "ground": "none",
       "reference_source": "fnec Hallen solver (regression reference; GM in-place translation validated against baseline free-space dipole)",
       "feedpoint_impedance": {
-        "real_ohm": 79.655201,
-        "imag_ohm": 46.731095
+        "real_ohm": 79.703313,
+        "imag_ohm": 46.715892
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -1268,10 +1268,10 @@
         "R_absolute_ohm": 0.05,
         "X_absolute_ohm": 0.05
       },
-      "status": "Regression reference matches dipole-freesp-51seg exactly; added to lock GM in-place translation into corpus validation Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "451fc24adace788591bd79d5f5ee91ac50fb87504d5627aeae72f8d8c887b996"
+      "status": "Regression reference matches dipole-freesp-51seg exactly; added to lock GM in-place translation into corpus validation Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "760ceadb3091bf9c3bdc8601c290a067ab9e6af89408f7eff7e04a4886baa482"
     },
     "dipole-ground-51seg": {
       "deck_file": "dipole-ground-51seg.nec",
@@ -1283,8 +1283,8 @@
       "ground": "perfect conductor (infinite)",
       "reference_source": "fnec Hallén solver with GN=1 PEC image-method ground (regression) (updated 2026-07-08: ground-image current-direction sign fix, PH9-CHK-006; ground-effect delta validated vs nec2c)",
       "feedpoint_impedance": {
-        "real_ohm": 75.071404,
-        "imag_ohm": 44.462742
+        "real_ohm": 75.115019,
+        "imag_ohm": 44.449827
       },
       "external_reference_candidate": {
         "source": "nec2c 1.3.1 on a 9x mesh (every GW's segments x9, each segment reference k -> 9k - 4: the same point; scripts/nec2c-fine-mesh.py), captured 2026-10-11 (FND-232). The previous reference was nec2c 1.3.1 on the deck's own mesh (\"nec2c 1.3.1 on Arch Linux (deck copy with XQ appended)\"), which the 1x run reproduces; the series at 1 / 3 / 9 x is in 'convergence' and contracts. fnec refined the same way converges to the same value.",
@@ -1332,20 +1332,20 @@
         {
           "wire_id": 1,
           "segment_id": 26,
-          "amplitude_db": 0.011461,
-          "phase_deg": -30.6371
+          "amplitude_db": 0.011457,
+          "phase_deg": -30.6152
         },
         {
           "wire_id": 1,
           "segment_id": 51,
           "amplitude_db": 0.000501,
-          "phase_deg": -35.1705
+          "phase_deg": -35.1697
         }
       ],
-      "status": "GN=1 PEC image-method support active; regression-gated in CI. External reference candidate captured via nec2c 1.3.1 with XQ-appended deck copy, and now CI-gated with absolute external R/X thresholds. ExternalR gate tightened 10→8 on 2026-04-29 (actual |dR|=7.12). ExternalX gate widened 30->35 on 2026-07-08: fnec's Hallen operator carries a documented ~32 ohm systematic reactance offset vs nec2c (present in free space too: fs X 13.9 vs nec2c 46.2), so the absolute-X gate must exceed it; the PH9-CHK-006 ground-image sign fix TIGHTENED ExternalR from ~7 to 0.93 ohm and made the ground reactance delta match nec2c's sign, the meaningful checks. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). External gates tightened 2026-09-25 (FND-156) from R 8 / X 35 ohm to R 6 / X 5: the old X band existed to absorb the one-segment shortening, which is gone. Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). External R gate tightened 2026-09-26 (FND-158) from 6 to 2 ohm: with the sin homogeneous term, R agrees with nec2c to 0.51 ohm (was 2.61). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "137c9df90593bb8131c8300f0834381d049be85a314e24497a91f772b0d5036f"
+      "status": "GN=1 PEC image-method support active; regression-gated in CI. External reference candidate captured via nec2c 1.3.1 with XQ-appended deck copy, and now CI-gated with absolute external R/X thresholds. ExternalR gate tightened 10→8 on 2026-04-29 (actual |dR|=7.12). ExternalX gate widened 30->35 on 2026-07-08: fnec's Hallen operator carries a documented ~32 ohm systematic reactance offset vs nec2c (present in free space too: fs X 13.9 vs nec2c 46.2), so the absolute-X gate must exceed it; the PH9-CHK-006 ground-image sign fix TIGHTENED ExternalR from ~7 to 0.93 ohm and made the ground reactance delta match nec2c's sign, the meaningful checks. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). External gates tightened 2026-09-25 (FND-156) from R 8 / X 35 ohm to R 6 / X 5: the old X band existed to absorb the one-segment shortening, which is gone. Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). External R gate tightened 2026-09-26 (FND-158) from 6 to 2 ohm: with the sin homogeneous term, R agrees with nec2c to 0.51 ohm (was 2.61). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "e4895a5c6046800f14b7eebf5b9b7a2945debb1a116f7496484f14a40d39fd61"
     },
     "dipole-gn0-fresnel-51seg": {
       "deck_file": "dipole-gn0-fresnel-51seg.nec",
@@ -1357,8 +1357,8 @@
       "ground": "finite ground GN0 (simple Fresnel approximation)",
       "reference_source": "fnec Hallen solver with GN=0 simple finite-ground model (regression) (updated 2026-07-08: ground-image current-direction sign fix, PH9-CHK-006; ground-effect delta validated vs nec2c)",
       "feedpoint_impedance": {
-        "real_ohm": 76.328293,
-        "imag_ohm": 45.98456
+        "real_ohm": 76.373849,
+        "imag_ohm": 45.971622
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -1371,10 +1371,10 @@
         "GN type 0 is not yet supported; treating this deck as free-space"
       ],
       "expected_warning_counts": {},
-      "status": "GN=0 simple finite-ground model active. Regression-gated in CI and explicitly forbids the former deferred-ground warning contract. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2026-12-28 (FND-526): the surface wave of a real ground is in the default solve; the reflection coefficient's value was 76.79 + j45.74.",
-      "last_produced_on": "2026-12-28",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "77627c295e45c816258baa3da7152c3f5470de54a2fad92d94b0b677385acd1f"
+      "status": "GN=0 simple finite-ground model active. Regression-gated in CI and explicitly forbids the former deferred-ground warning contract. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2026-12-28 (FND-526): the surface wave of a real ground is in the default solve; the reflection coefficient's value was 76.79 + j45.74. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "a59032ee4404258beed965ed493ffa5a06e0f379277fec8e69a5d8847366a822"
     },
     "dipole-gn2-deferred": {
       "deck_file": "dipole-gn2-deferred.nec",
@@ -1386,8 +1386,8 @@
       "ground": "finite conductivity GN2 (scoped runtime path; simple finite-ground approximation)",
       "reference_source": "fnec Hallén solver with GN2 scoped finite-ground path (regression) (updated 2026-07-08: ground-image current-direction sign fix, PH9-CHK-006; ground-effect delta validated vs nec2c)",
       "feedpoint_impedance": {
-        "real_ohm": 76.328293,
-        "imag_ohm": 45.98456
+        "real_ohm": 76.373849,
+        "imag_ohm": 45.971622
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -1400,10 +1400,10 @@
         "GN type 2 is not yet supported; treating this deck as free-space"
       ],
       "expected_warning_counts": {},
-      "status": "PAR-002 scoped runtime-ground fixture. GN2 no longer uses deferred free-space fallback; regression values are gated on the active finite-ground approximation and explicitly forbid the old deferred warning contract. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2026-12-28 (FND-526): the surface wave of a real ground is in the default solve; the reflection coefficient's value was 76.79 + j45.74.",
-      "last_produced_on": "2026-12-28",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "387703bd12e4bf8c21948edb88a26e0a58b57eb4d747724ecfd5de3867f70d15"
+      "status": "PAR-002 scoped runtime-ground fixture. GN2 no longer uses deferred free-space fallback; regression values are gated on the active finite-ground approximation and explicitly forbid the old deferred warning contract. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2026-12-28 (FND-526): the surface wave of a real ground is in the default solve; the reflection coefficient's value was 76.79 + j45.74. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "1ff58a4359eb4c7953615fd39accab9cbfcb4fcc392d47d8b670e0ea4a21048d"
     },
     "dipole-gn2-buried-unsupported": {
       "deck_file": "dipole-gn2-buried-unsupported.nec",
@@ -1436,8 +1436,8 @@
       "ground": "finite conductivity GN2 near-ground class",
       "reference_source": "fnec Hallén solver with GN2 scoped finite-ground path on low above-ground geometry (regression) (updated 2026-07-08: ground-image current-direction sign fix, PH9-CHK-006; ground-effect delta validated vs nec2c)",
       "feedpoint_impedance": {
-        "real_ohm": 97.701863,
-        "imag_ohm": 44.566485
+        "real_ohm": 97.758077,
+        "imag_ohm": 44.533503
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -1451,10 +1451,10 @@
         "unsupported buried-wire geometry for active ground model"
       ],
       "expected_warning_counts": {},
-      "status": "PH2-CHK-002 supported-class contract: low above-ground GN2 near-ground geometry remains solveable, regression-gated, and explicitly forbids both deferred-ground and buried-wire guardrail text. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2026-12-28 (FND-526): the surface wave of a real ground is in the default solve; the reflection coefficient's value was 93.77 + j46.26.",
-      "last_produced_on": "2026-12-28",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "40d40ae7e675d8ed07d14c95beeffae5b0e59406cba78bef77d276e520d8a688"
+      "status": "PH2-CHK-002 supported-class contract: low above-ground GN2 near-ground geometry remains solveable, regression-gated, and explicitly forbids both deferred-ground and buried-wire guardrail text. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2026-12-28 (FND-526): the surface wave of a real ground is in the default solve; the reflection coefficient's value was 93.77 + j46.26. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "e022e93c37b7b33888f1909f9208fd7793a13750f98613b1896a952cdb8be9b9"
     },
     "dipole-ex4-gn2-near-ground-51seg": {
       "deck_file": "dipole-ex4-gn2-near-ground-51seg.nec",
@@ -1466,8 +1466,8 @@
       "ground": "finite conductivity GN2 near-ground class",
       "reference_source": "fnec Hallen current-source solve over the GN2 scoped finite-ground path. Since FND-118 a current source is the unit-voltage solve rescaled by i0/I_feed, so this is the SAME number as the voltage-drive row dipole-gn2-near-ground-51seg -- identical by construction, not by coincidence.",
       "feedpoint_impedance": {
-        "real_ohm": 97.701863,
-        "imag_ohm": 44.566485
+        "real_ohm": 97.758077,
+        "imag_ohm": 44.533503
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -1481,10 +1481,10 @@
         "unsupported buried-wire geometry for active ground model"
       ],
       "expected_warning_counts": {},
-      "status": "FND-118 gate, RE-PINNED. This row was frozen at 86.237810 + j12.681089 to DOCUMENT a defect: the current drive disagreed with the voltage drive by 6.5 percent over ground, and every EX4 fixture was free space so the class was ungated. The defect is now fixed and the row records the corrected answer. The two drives agree to the digit because Z = V/I is a property of the port and not of how it is driven; a current source is the voltage solve scaled by i0/I_feed, exactly, for a linear system. MY FIRST DIAGNOSIS WAS WRONG and the ablation refuted it: I attributed the split to a constraint weight of 1e6 in the bespoke current-source solver, but sweeping that across nine orders of magnitude moves R by 0.28 percent against a 6.5 percent gap, and equalising the weight on both drives leaves the split intact. The real cause is that over finite ground the augmented Hallen system becomes INCONSISTENT -- the free-space homogeneous basis no longer satisfies the ground-modified operator, measured residual rising from 3e-7 to 5.8 percent -- so the port voltage is pinned only to about 4 percent and the two drives minimised slightly different objectives over a nearly flat valley. Which drive to keep was settled by an oracle that is NEITHER: the MPIE solver, a different kernel with a different ground model, answers this geometry R = 91.208. The voltage drive is 1.2 percent away; the old current drive was 5.4 percent away. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2026-12-28 (FND-526): the surface wave of a real ground is in the default solve; the reflection coefficient's value was 93.77 + j46.26.",
-      "last_produced_on": "2026-12-28",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "12101be3173e03fab86300eb0c3e53dec3da5f4417e50e138785fb41b8316773"
+      "status": "FND-118 gate, RE-PINNED. This row was frozen at 86.237810 + j12.681089 to DOCUMENT a defect: the current drive disagreed with the voltage drive by 6.5 percent over ground, and every EX4 fixture was free space so the class was ungated. The defect is now fixed and the row records the corrected answer. The two drives agree to the digit because Z = V/I is a property of the port and not of how it is driven; a current source is the voltage solve scaled by i0/I_feed, exactly, for a linear system. MY FIRST DIAGNOSIS WAS WRONG and the ablation refuted it: I attributed the split to a constraint weight of 1e6 in the bespoke current-source solver, but sweeping that across nine orders of magnitude moves R by 0.28 percent against a 6.5 percent gap, and equalising the weight on both drives leaves the split intact. The real cause is that over finite ground the augmented Hallen system becomes INCONSISTENT -- the free-space homogeneous basis no longer satisfies the ground-modified operator, measured residual rising from 3e-7 to 5.8 percent -- so the port voltage is pinned only to about 4 percent and the two drives minimised slightly different objectives over a nearly flat valley. Which drive to keep was settled by an oracle that is NEITHER: the MPIE solver, a different kernel with a different ground model, answers this geometry R = 91.208. The voltage drive is 1.2 percent away; the old current drive was 5.4 percent away. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2026-12-28 (FND-526): the surface wave of a real ground is in the default solve; the reflection coefficient's value was 93.77 + j46.26. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "6e24daee1142d823c24733f5535556584b31585153cd402f334f84199fd18883"
     },
     "dipole-gn-1-null": {
       "deck_file": "dipole-gn-1-null.nec",
@@ -1496,8 +1496,8 @@
       "ground": "none (GN -1 null ground → free-space)",
       "reference_source": "fnec Hallén solver free-space (regression; GN -1 treated as free-space per NEC spec)",
       "feedpoint_impedance": {
-        "real_ohm": 79.655201,
-        "imag_ohm": 46.731095
+        "real_ohm": 79.703313,
+        "imag_ohm": 46.715892
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -1510,10 +1510,10 @@
         "GN type -1 is not yet supported"
       ],
       "expected_warning_counts": {},
-      "status": "PAR-002 GN -1 null-ground correctness fixture. GN -1 must map to FreeSpace silently; no deferred-ground warning should be emitted. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "5fcbf697db491b657ed2d1bac2bb3a326f75c5b464933e5ef0b1143fa194f498"
+      "status": "PAR-002 GN -1 null-ground correctness fixture. GN -1 must map to FreeSpace silently; no deferred-ground warning should be emitted. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "0eef832983bbb286633d1d0ae2910d3452d46084d2e3658e10fb092b0c16ffa5"
     },
     "yagi-5elm-51seg": {
       "deck_file": "yagi-5elm-51seg.nec",
@@ -1525,8 +1525,8 @@
       "ground": "none",
       "reference_source": "fnec Hallén solver (regression reference; multi-wire RHS/endpoints fixed 2026-04-25); updated to free-space (GN not parsed in Phase-1 parser)",
       "feedpoint_impedance": {
-        "real_ohm": 8.126023,
-        "imag_ohm": 57.892357
+        "real_ohm": 8.131899,
+        "imag_ohm": 57.916672
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -1534,10 +1534,10 @@
         "R_absolute_ohm": 1.0,
         "X_absolute_ohm": 2.0
       },
-      "status": "Reference updated after Hallen RHS fix (2026). Old reference (-18.32) was captured with incorrect code that applied source excitation to passive parasitic elements. New result (30.63+j5.02) reflects correct passive-wire handling with rhs=0 for non-EX wires. Passive Yagi elements couple only through Z-matrix. External NEC2 validation pending. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "b047eb4e8cf14a7fed8717dd147bdd1c3a7249869de5bb8801b38b611a3cd494"
+      "status": "Reference updated after Hallen RHS fix (2026). Old reference (-18.32) was captured with incorrect code that applied source excitation to passive parasitic elements. New result (30.63+j5.02) reflects correct passive-wire handling with rhs=0 for non-EX wires. Passive Yagi elements couple only through Z-matrix. External NEC2 validation pending. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "fc0be0a8a79fd76cf6fb23354ad6f5e4211c3c2dec4b51b256dfa864ab402741"
     },
     "dipole-ld-loaded-51seg": {
       "deck_file": "dipole-ld-loaded-51seg.nec",
@@ -1549,8 +1549,8 @@
       "ground": "none",
       "reference_source": "fnec Hallen solver, load stamp derived (FND-122). Verified independently of any reference engine by the port identity: LD 4 (50 Ohm) and LD 1 (1000 Ohm) at the feed series-accumulate to 1050 Ohm, and the measured shift from the unloaded 74.242874 + j13.899516 is +1049.9881 - j0.0024. nec2c performs the same accumulation and shifts by exactly +1050 + j0.",
       "feedpoint_impedance": {
-        "real_ohm": 1129.655201,
-        "imag_ohm": 46.731095
+        "real_ohm": 1129.703313,
+        "imag_ohm": 46.715892
       },
       "external_reference_candidate": {
         "source": "nec2c 1.3.1 on a 9x mesh (every GW's segments x9, each segment reference k -> 9k - 4: the same point; scripts/nec2c-fine-mesh.py), captured 2026-10-11 (FND-232). The previous reference was nec2c 1.3.1 on the deck's own mesh (\"nec2c 1.3.1 on Arch Linux (deck copy with XQ inserted before EN)\"), which the 1x run reproduces; the series at 1 / 3 / 9 x is in 'convergence' and contracts. fnec refined the same way converges to the same value.",
@@ -1586,10 +1586,10 @@
         "ExternalR_absolute_ohm": 2.0,
         "ExternalX_absolute_ohm": 8.0
       },
-      "status": "Re-derived on 2026-08-29 after FND-122: the previous value (7422.769493 + j1428.846488) was fnec's own output from the broken stamp, which added the load impedance in ohms to the dimensionless Hallen matrix and over-applied it by a factor of 7.0. This pin is now checked against a value known independently of fnec. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). External gates tightened 2026-09-25 (FND-156) from R 10.1 / X 40.4 ohm to R 2 / X 8: the old X band existed to absorb the one-segment shortening, which is gone. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "17447e007751d3e0dcf115c0bc74229a3edba33bf57bfb25940e935a29ea6be2"
+      "status": "Re-derived on 2026-08-29 after FND-122: the previous value (7422.769493 + j1428.846488) was fnec's own output from the broken stamp, which added the load impedance in ohms to the dimensionless Hallen matrix and over-applied it by a factor of 7.0. This pin is now checked against a value known independently of fnec. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). External gates tightened 2026-09-25 (FND-156) from R 10.1 / X 40.4 ohm to R 2 / X 8: the old X band existed to absorb the one-segment shortening, which is gone. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "abd09b885cfb53c715c5263f72127acf79a2e0243b2a9a0142fe0b65f60b9aa3"
     },
     "dipole-ld-per-metre-series-51seg": {
       "deck_file": "dipole-ld-per-metre-series-51seg.nec",
@@ -1601,8 +1601,8 @@
       "ground": "none",
       "reference_source": "fnec Hallen solver, load stamp derived (FND-122). Verified against the analytic value rather than against fnec's own prior output: LD 2 is series RLC per metre (FND-280), so R = 10 Ohm/m and L = 1e-6 H/m on the 10.564/51 m feed segment shift the feedpoint by +2.0714 + j18.481; nec2c 1.3.1 reads 81.420 + j64.704 against the unloaded 79.348 + j46.223, the same shift.",
       "feedpoint_impedance": {
-        "real_ohm": 81.726573,
-        "imag_ohm": 65.212136
+        "real_ohm": 81.891614,
+        "imag_ohm": 65.253015
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -1610,10 +1610,10 @@
         "R_absolute_ohm": 0.1,
         "X_absolute_ohm": 2.0
       },
-      "status": "Re-derived on 2026-08-29 after FND-122: the previous value (23.997576 + j651.798682) was fnec's own output from the broken stamp, which added the load impedance in ohms to the dimensionless Hallen matrix and over-applied it by a factor of 7.0. This pin is now checked against a value known independently of fnec. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-10-21 (FND-280): LD 2 and LD 3 are per metre, as NEC-2 and nec2c define them; fnec had read them as a lumped series RL and RC. Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "4385c711ef4a6c131873b5f6a3c3c2abb7f652ca0a346132f0c3e99da3d57e9f"
+      "status": "Re-derived on 2026-08-29 after FND-122: the previous value (23.997576 + j651.798682) was fnec's own output from the broken stamp, which added the load impedance in ohms to the dimensionless Hallen matrix and over-applied it by a factor of 7.0. This pin is now checked against a value known independently of fnec. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-10-21 (FND-280): LD 2 and LD 3 are per metre, as NEC-2 and nec2c define them; fnec had read them as a lumped series RL and RC. Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "32ab51d13a74becfb496df2e1d7b3d53afa478cd1cb73b34f909b5f7916a7610"
     },
     "dipole-ld-per-metre-parallel-51seg": {
       "deck_file": "dipole-ld-per-metre-parallel-51seg.nec",
@@ -1625,8 +1625,8 @@
       "ground": "none",
       "reference_source": "fnec Hallen solver, load stamp derived (FND-122). Verified against the analytic value: LD 3 is parallel RLC per metre (FND-280), so R = 10 Ohm/m across C = 1e-12 F/m on the 10.564/51 m feed segment is 2.0714 Ohm across 54 kOhm: a shift of +2.0714 + j0.000; nec2c 1.3.1 reads 81.420 + j46.223 against the unloaded 79.348 + j46.223.",
       "feedpoint_impedance": {
-        "real_ohm": 81.726573,
-        "imag_ohm": 46.731016
+        "real_ohm": 81.781182,
+        "imag_ohm": 46.703578
       },
       "tolerance_gates": {
         "R_percent_rel": 0.1,
@@ -1634,10 +1634,10 @@
         "R_absolute_ohm": 0.1,
         "X_absolute_ohm": 2.0
       },
-      "status": "Re-derived on 2026-08-29 after FND-122: the previous value (15247.905051 + j-78413.559716) was fnec's own output from the broken stamp, which added the load impedance in ohms to the dimensionless Hallen matrix and over-applied it by a factor of 7.0. This pin is now checked against a value known independently of fnec. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-10-21 (FND-280): LD 2 and LD 3 are per metre, as NEC-2 and nec2c define them; fnec had read them as a lumped series RL and RC. Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "da4417e2cef500f20ecf624b1ba1c5392b0da134b5d730b8b2fbd8bb744ac635"
+      "status": "Re-derived on 2026-08-29 after FND-122: the previous value (15247.905051 + j-78413.559716) was fnec's own output from the broken stamp, which added the load impedance in ohms to the dimensionless Hallen matrix and over-applied it by a factor of 7.0. This pin is now checked against a value known independently of fnec. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-10-21 (FND-280): LD 2 and LD 3 are per metre, as NEC-2 and nec2c define them; fnec had read them as a lumped series RL and RC. Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "55a2427e05fdc77da2f49adf5a9f38295df6888cb6c0ceca3b81eb74143c8cdf"
     },
     "tl-two-dipoles-linked": {
       "deck_file": "tl-two-dipoles-linked.nec",
@@ -1649,8 +1649,8 @@
       "ground": "none",
       "reference_source": "fnec Hallen solver (network solve); gated against nec2c, which gives 84.826 + j31.131",
       "feedpoint_impedance": {
-        "real_ohm": 85.270841,
-        "imag_ohm": 31.095621
+        "real_ohm": 85.335514,
+        "imag_ohm": 31.033897
       },
       "tolerance_gates": {
         "R_percent_rel": 1.0,
@@ -1660,9 +1660,9 @@
         "ExternalR_absolute_ohm": 2.0,
         "ExternalX_absolute_ohm": 5.0
       },
-      "status": "Phase-2 regression lock: TL card parsed and lossless Z-stamp applied. Z0=50 Ω, length=0.1 m stamp shifts Z_RE from no-TL base (3.305) to 3.670. External NEC2 validation pending. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Until FND-123 this pinned 0.256 + j34.698 from the series-Z stamp, against nec2c's 84.826 + j31.131: the line was effectively inert. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
+      "status": "Phase-2 regression lock: TL card parsed and lossless Z-stamp applied. Z0=50 Ω, length=0.1 m stamp shifts Z_RE from no-TL base (3.305) to 3.670. External NEC2 validation pending. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Until FND-123 this pinned 0.256 + j34.698 from the series-Z stamp, against nec2c's 84.826 + j31.131: the line was effectively inert. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
       "external_reference_candidate": {
         "source": "nec2c 1.3.1 on a 9x mesh (every GW's segments x9, each segment reference k -> 9k - 4: the same point; scripts/nec2c-fine-mesh.py), captured 2026-10-11 (FND-232). The previous reference was nec2c 1.3.1 on the deck's own mesh (\"nec2c 1.3.1 on Arch Linux (deck copy with XQ appended, leading CE lines as CM), captured 2026-09-26\"), which the 1x run reproduces; the series at 1 / 3 / 9 x is in 'convergence' and contracts. fnec refined the same way converges to the same value.",
         "engine": "nec2c",
@@ -1689,7 +1689,7 @@
           }
         ]
       },
-      "last_produced_fingerprint": "31c3df2852083a008e371846ccb3f99b9b1a9bdbb85cf32eb33690a63d472412"
+      "last_produced_fingerprint": "b3ecf19018d3d1fde2198041fb086952b9d7e04eb08d4c59e2ef8715adba6f28"
     },
     "tl-two-dipoles-linked-seg0": {
       "deck_file": "tl-two-dipoles-linked-seg0.nec",
@@ -1701,8 +1701,8 @@
       "ground": "none",
       "reference_source": "fnec Hallen solver (Phase-2 regression reference; TL card with seg=0 mapping parsed and solved as a network, FND-123)",
       "feedpoint_impedance": {
-        "real_ohm": 85.270841,
-        "imag_ohm": 31.095621
+        "real_ohm": 85.335514,
+        "imag_ohm": 31.033897
       },
       "tolerance_gates": {
         "R_percent_rel": 1.0,
@@ -1710,10 +1710,10 @@
         "R_absolute_ohm": 1.0,
         "X_absolute_ohm": 2.0
       },
-      "status": "Phase-2 regression lock: TL card with seg=0 center-mapping parsed and Z-stamp applied. Same Z-stamp as tl-two-dipoles-linked (seg=26 resolves to same position). Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "a29327cb0edfe98d75b8a5c892dd793607395ad4a4345ea502e3f29d3d7bf10b"
+      "status": "Phase-2 regression lock: TL card with seg=0 center-mapping parsed and Z-stamp applied. Same Z-stamp as tl-two-dipoles-linked (seg=26 resolves to same position). Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "f7fb42845cdb8507983fab017726758a6cf2a2ac4c681a6fd18ba012e43e5aa5"
     },
     "tl-two-dipoles-linked-nseg0": {
       "deck_file": "tl-two-dipoles-linked-nseg0.nec",
@@ -1725,8 +1725,8 @@
       "ground": "none",
       "reference_source": "fnec Hallen solver (network solve); gated against nec2c",
       "feedpoint_impedance": {
-        "real_ohm": 93.994308,
-        "imag_ohm": -12.271338
+        "real_ohm": 93.974692,
+        "imag_ohm": -12.367641
       },
       "tolerance_gates": {
         "R_percent_rel": 1.0,
@@ -1736,9 +1736,9 @@
         "ExternalR_absolute_ohm": 5.0,
         "ExternalX_absolute_ohm": 2.0
       },
-      "status": "Phase-2 regression lock: TL card with NSEG=0 shorthand treated as single-section; same Z-stamp as NSEG=1 case. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
+      "status": "Phase-2 regression lock: TL card with NSEG=0 shorthand treated as single-section; same Z-stamp as NSEG=1 case. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
       "external_reference_candidate": {
         "source": "nec2c 1.3.1 on a 27x mesh (every GW's segments x27, each segment reference k -> 27k - 13: the same point; scripts/nec2c-fine-mesh.py) with the extended kernel (EK 0: 27x is below the thin-wire limit), captured 2026-10-16 by scripts/nec2c-converged-series.py --ek --to 27 (FND-255: the 1 / 3 / 9 x series of 2026-10-11 (FND-232) had not settled within the gate). The series at 1 / 3 / 9 / 27 x is in 'convergence', all on the extended kernel; '9x_thin' is the 9x point on the thin kernel, the earlier reference. Before FND-232 the reference was nec2c 1.3.1 on the deck's own mesh (\"nec2c 1.3.1 on Arch Linux (deck copy with XQ appended, leading CE lines as CM), captured 2026-09-26\"), which the 1x run reproduces.",
         "engine": "nec2c",
@@ -1773,7 +1773,7 @@
           }
         ]
       },
-      "last_produced_fingerprint": "3c5ebf0196955f8311a8c6247c8c7bc9524067910632fabba55835139ff8f219"
+      "last_produced_fingerprint": "d7c994617ca54d4b22353c3da001c2c86de4787b22883dbb17e61c09ced30c5e"
     },
     "tl-two-dipoles-linked-seg0-even52": {
       "deck_file": "tl-two-dipoles-linked-seg0-even52.nec",
@@ -1785,8 +1785,8 @@
       "ground": "none",
       "reference_source": "fnec Hallen solver (Phase-2 regression reference; TL with seg=0 lower-center mapping on even-segment tags, solved as a network, FND-123)",
       "feedpoint_impedance": {
-        "real_ohm": 85.357472,
-        "imag_ohm": 31.105371
+        "real_ohm": 85.421017,
+        "imag_ohm": 31.04438
       },
       "tolerance_gates": {
         "R_percent_rel": 1.0,
@@ -1794,10 +1794,10 @@
         "R_absolute_ohm": 1.0,
         "X_absolute_ohm": 2.0
       },
-      "status": "Phase-2 regression lock: TL card with seg=0 lower-center mapping on even-segment (52-seg) wires; Z-stamp shifts Z_RE relative to no-TL base. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "244970e2ddbff3e6e4339e3a480cb1599ec9ce72aacd813762310527b51432c0"
+      "status": "Phase-2 regression lock: TL card with seg=0 lower-center mapping on even-segment (52-seg) wires; Z-stamp shifts Z_RE relative to no-TL base. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-26 (FND-111, FND-123): TL cards are read in the NEC-2 layout and TL/NT are solved as networks across the port gaps instead of stamped as series Z-parameters, which was inert; a malformed NT is refused rather than skipped, so this deck's filler NT became a well-formed one. Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "a60785e43a98e3c3f222c62ac400c8b976f145ecba8e87eda96333738d7603ab"
     },
     "dipole-loaded": {
       "deck_file": "dipole-loaded.nec",
@@ -1809,8 +1809,8 @@
       "ground": "none",
       "reference_source": "NEC2DXS500 via Wine (temporary XQ-inserted deck)",
       "feedpoint_impedance": {
-        "real_ohm": 13.125281,
-        "imag_ohm": -882.1946
+        "real_ohm": 13.068877,
+        "imag_ohm": -880.380798
       },
       "external_reference_candidate": {
         "source": "nec2c 1.3.1 on a 9x mesh (459 + 4x81 segments, feed on segment 230: the deck's feed point), captured 2026-10-10. The previous reference, NEC2DXS500 via Wine on the deck's own mesh (13.4632 - j896.032), was replaced after FND-227: nec2c converges -896.03 / -886.96 / -882.44 at 1 / 3 / 9 x the mesh, and fnec with refined free ends (-886.74) is nearer that limit than either engine on the deck's own mesh. The 9x point is nec2c's thin kernel below its thin-wire limit (the loop at 6.17 radii a segment); EK 0 reads -896.03 / -886.97 / -882.45 at 1 / 3 / 9 x, the 9x point 0.001 % apart (FND-260, checked 2026-10-19).",
@@ -1827,10 +1827,10 @@
         "ExternalR_absolute_ohm": 2.0,
         "ExternalX_absolute_ohm": 8.0
       },
-      "status": "Hallen solver now supports non-collinear multi-wire topologies via per-wire local cos and junction KCL constraints. Reference: NEC2DXS500 via Wine at 13.4632 - j896.032 ohm. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). External gates tightened 2026-09-25 (FND-156) from R 5 / X 35 ohm to R 2 / X 6: the old X band existed to absorb the one-segment shortening, which is gone. Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-09-30 for FND-162 stages 2+3: the top-hat loop is a closed loop, which Hallén now solves as a cycle of sections (Kirchhoff and equal potential at each corner) instead of the per-wire basis; 12.92 - j893.25 -> 13.10 - j889.05. Against nec2c 1.3.1 with the loop kept at an odd segment count (an even one puts a segment boundary under the dipole tip and nec2c joins the two): 51/9 0.78 %, 153/27 0.29 %, 255/45 0.17 %, so the new answer converges. ExternalX widened 6 -> 8 ohm: at this mesh it is 7.0 ohm off the Wine NEC2DXS500 value, inside the discretisation error that refinement removes. Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "cc8f28e05c037b7ba1bf72f9190374116ee95b7557a0794cd64e8d786b0d685a"
+      "status": "Hallen solver now supports non-collinear multi-wire topologies via per-wire local cos and junction KCL constraints. Reference: NEC2DXS500 via Wine at 13.4632 - j896.032 ohm. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). External gates tightened 2026-09-25 (FND-156) from R 5 / X 35 ohm to R 2 / X 6: the old X band existed to absorb the one-segment shortening, which is gone. Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-09-30 for FND-162 stages 2+3: the top-hat loop is a closed loop, which Hallén now solves as a cycle of sections (Kirchhoff and equal potential at each corner) instead of the per-wire basis; 12.92 - j893.25 -> 13.10 - j889.05. Against nec2c 1.3.1 with the loop kept at an odd segment count (an even one puts a segment boundary under the dipole tip and nec2c joins the two): 51/9 0.78 %, 153/27 0.29 %, 255/45 0.17 %, so the new answer converges. ExternalX widened 6 -> 8 ohm: at this mesh it is 7.0 ohm off the Wine NEC2DXS500 value, inside the discretisation error that refinement removes. Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "ea54a814566f68c4d1725f4a7a5dc88117fa7ac7b1ba5db2cbae918621c1cd61"
     },
     "dipole-loaded-noncollinear-hallen": {
       "deck_file": "dipole-loaded.nec",
@@ -1846,8 +1846,8 @@
       "reference_source": "fnec Hallen solver (experimental non-collinear projection path regression lock)",
       "expected_warning_substrings": [],
       "feedpoint_impedance": {
-        "real_ohm": 13.125281,
-        "imag_ohm": -882.1946
+        "real_ohm": 13.068877,
+        "imag_ohm": -880.380798
       },
       "external_reference_candidate": {
         "source": "nec2c 1.3.1 on a 9x mesh (459 + 4x81 segments, feed on segment 230: the deck's feed point), captured 2026-10-10. The previous reference, NEC2DXS500 via Wine on the deck's own mesh (13.4632 - j896.032), was replaced after FND-227: nec2c converges -896.03 / -886.96 / -882.44 at 1 / 3 / 9 x the mesh, and fnec with refined free ends (-886.74) is nearer that limit than either engine on the deck's own mesh. The 9x point is nec2c's thin kernel below its thin-wire limit (the loop at 6.17 radii a segment); EK 0 reads -896.03 / -886.97 / -882.45 at 1 / 3 / 9 x, the 9x point 0.001 % apart (FND-260, checked 2026-10-19).",
@@ -1864,10 +1864,10 @@
         "ExternalR_absolute_ohm": 2.0,
         "ExternalX_absolute_ohm": 8.0
       },
-      "status": "Regression lock for Hallen non-collinear path on dipole-loaded.nec. --allow-noncollinear-hallen is now silently ignored (non-collinear supported by default). Result matches dipole-loaded case. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). External gates tightened 2026-09-25 (FND-156) from R 5 / X 35 ohm to R 2 / X 6: the old X band existed to absorb the one-segment shortening, which is gone. Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-09-30 for FND-162 stages 2+3: the top-hat loop is a closed loop, which Hallén now solves as a cycle of sections (Kirchhoff and equal potential at each corner) instead of the per-wire basis; 12.92 - j893.25 -> 13.10 - j889.05. Against nec2c 1.3.1 with the loop kept at an odd segment count (an even one puts a segment boundary under the dipole tip and nec2c joins the two): 51/9 0.78 %, 153/27 0.29 %, 255/45 0.17 %, so the new answer converges. ExternalX widened 6 -> 8 ohm: at this mesh it is 7.0 ohm off the Wine NEC2DXS500 value, inside the discretisation error that refinement removes. Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "51727c6d48225dd010d1872a3b30722c524a205fdb9060a87ec76898cd8f7d60"
+      "status": "Regression lock for Hallen non-collinear path on dipole-loaded.nec. --allow-noncollinear-hallen is now silently ignored (non-collinear supported by default). Result matches dipole-loaded case. Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). External gates tightened 2026-09-25 (FND-156) from R 5 / X 35 ohm to R 2 / X 6: the old X band existed to absorb the one-segment shortening, which is gone. Re-pinned 2026-09-26 (FND-158): Hallén now carries both homogeneous solutions, cos(ks) and sin(ks), on every conductor with two free ends; the cos term alone could not represent a current that is asymmetric about the conductor's midpoint (off-centre feed, ground, asymmetric coupling). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-09-30 for FND-162 stages 2+3: the top-hat loop is a closed loop, which Hallén now solves as a cycle of sections (Kirchhoff and equal potential at each corner) instead of the per-wire basis; 12.92 - j893.25 -> 13.10 - j889.05. Against nec2c 1.3.1 with the loop kept at an odd segment count (an even one puts a segment boundary under the dipole tip and nec2c joins the two): 51/9 0.78 %, 153/27 0.29 %, 255/45 0.17 %, so the new answer converges. ExternalX widened 6 -> 8 ohm: at this mesh it is 7.0 ohm off the Wine NEC2DXS500 value, inside the discretisation error that refinement removes. Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "23407770cd4e24f6a67967343381cb97e1aafd73da1652dfcf8c326f324cdb26"
     },
     "frequency-sweep-dipole": {
       "deck_file": "frequency-sweep-dipole.nec",
@@ -1886,24 +1886,24 @@
       "reference_source": "fnec Hallen solver (regression reference)",
       "feedpoint_impedance": {
         "10.0": {
-          "real_ohm": 29.375415,
-          "imag_ohm": -428.55126
+          "real_ohm": 29.290477,
+          "imag_ohm": -427.970223
         },
         "12.0": {
-          "real_ohm": 47.779558,
-          "imag_ohm": -192.001448
+          "real_ohm": 47.708437,
+          "imag_ohm": -191.882439
         },
         "14.0": {
-          "real_ohm": 76.052923,
-          "imag_ohm": 25.119571
+          "real_ohm": 76.082165,
+          "imag_ohm": 25.09706
         },
         "16.0": {
-          "real_ohm": 121.490325,
-          "imag_ohm": 247.334594
+          "real_ohm": 121.844707,
+          "imag_ohm": 247.622821
         },
         "18.0": {
-          "real_ohm": 199.919608,
-          "imag_ohm": 499.872427
+          "real_ohm": 201.207576,
+          "imag_ohm": 501.240436
         }
       },
       "external_reference_candidate": {
@@ -2058,10 +2058,10 @@
         "ExternalR_absolute_ohm": 8.0,
         "ExternalX_absolute_ohm": 8.0
       },
-      "status": "fnec now solves all FR points and CI-gates the full sweep using Hallen regression values. External NEC2DXS500+XQ candidates are now gated with absolute external R/X thresholds. Gates tightened 15/50→14/47 on 2026-04-29 (actual max |dR|=12.34, max |dX|=45.92). Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). External gates tightened 2026-09-25 (FND-156) from R 14 / X 47 ohm to R 8 / X 8: the old X band existed to absorb the one-segment shortening, which is gone. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "4a21aea48e1195fa0d25c48ec51e4d79fb873371d6c56b23705653b69578c20b"
+      "status": "fnec now solves all FR points and CI-gates the full sweep using Hallen regression values. External NEC2DXS500+XQ candidates are now gated with absolute external R/X thresholds. Gates tightened 15/50→14/47 on 2026-04-29 (actual max |dR|=12.34, max |dX|=45.92). Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). External gates tightened 2026-09-25 (FND-156) from R 14 / X 47 ohm to R 8 / X 8: the old X band existed to absorb the one-segment shortening, which is gone. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "9a7f78dead639c0c5a1e56eb4b9f3cda5e161f1c0077a06325f7ce6b75a1c914"
     },
     "multi-source": {
       "deck_file": "multi-source.nec",
@@ -2074,12 +2074,12 @@
       "reference_source": "fnec Hallen solver (regression reference)",
       "feedpoint_impedance": {
         "source_1": {
-          "real_ohm": 164.059093,
-          "imag_ohm": 68.546033
+          "real_ohm": 164.194725,
+          "imag_ohm": 68.440237
         },
         "source_2": {
-          "real_ohm": 164.059093,
-          "imag_ohm": 68.546033
+          "real_ohm": 164.194725,
+          "imag_ohm": 68.440237
         }
       },
       "external_reference_candidate": {
@@ -2137,10 +2137,10 @@
         "ExternalR_absolute_ohm": 3.0,
         "ExternalX_absolute_ohm": 10.0
       },
-      "status": "Regression reference captured from fnec for both feedpoints; external candidate captured via nec2c 1.3.1 with XQ-appended deck copy and now CI-gated with absolute external R/X thresholds. Gates tightened 15/50→12/40 on 2026-04-29 (actual |dR|=10.85, |dX|=36.97). Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). External gates tightened 2026-09-25 (FND-156) from R 12 / X 40 ohm to R 3 / X 10: the old X band existed to absorb the one-segment shortening, which is gone. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "d197a0235439a09216583258db5e68a8600f90f738dc9631852df02aa6fff86b"
+      "status": "Regression reference captured from fnec for both feedpoints; external candidate captured via nec2c 1.3.1 with XQ-appended deck copy and now CI-gated with absolute external R/X thresholds. Gates tightened 15/50→12/40 on 2026-04-29 (actual |dR|=10.85, |dX|=36.97). Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). External gates tightened 2026-09-25 (FND-156) from R 12 / X 40 ohm to R 3 / X 10: the old X band existed to absorb the one-segment shortening, which is gone. Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "fe6bcafb92de136ed8e69e33ece75933f137768daac33b57a23e494b5769d1f1"
     },
     "multi-source-gr-180": {
       "deck_file": "multi-source-gr-180.nec",
@@ -2153,12 +2153,12 @@
       "reference_source": "fnec Hallen solver (regression reference; GR geometry expansion validated against handwritten multi-source deck)",
       "feedpoint_impedance": {
         "source_1": {
-          "real_ohm": 164.059093,
-          "imag_ohm": 68.546033
+          "real_ohm": 164.194725,
+          "imag_ohm": 68.440237
         },
         "source_2": {
-          "real_ohm": 164.059093,
-          "imag_ohm": 68.546033
+          "real_ohm": 164.194725,
+          "imag_ohm": 68.440237
         }
       },
       "tolerance_gates": {
@@ -2167,10 +2167,10 @@
         "R_absolute_ohm": 0.05,
         "X_absolute_ohm": 0.05
       },
-      "status": "Regression reference matches the handwritten multi-source deck exactly; added to lock GR geometry expansion into corpus validation Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "74a06f5216aa9ea9813f6f25efa4f76c08428464d5eab9a8664a4f6d9a0ce113"
+      "status": "Regression reference matches the handwritten multi-source deck exactly; added to lock GR geometry expansion into corpus validation Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "1c90ffe87ea363159a67e679a53e993cf515e5d98da68f08f746a139496dc608"
     },
     "multi-source-gm-copy": {
       "deck_file": "multi-source-gm-copy.nec",
@@ -2183,12 +2183,12 @@
       "reference_source": "fnec Hallen solver (regression reference; GM translated-copy expansion validated against handwritten multi-source deck)",
       "feedpoint_impedance": {
         "source_1": {
-          "real_ohm": 164.059093,
-          "imag_ohm": 68.546033
+          "real_ohm": 164.194725,
+          "imag_ohm": 68.440237
         },
         "source_2": {
-          "real_ohm": 164.059093,
-          "imag_ohm": 68.546033
+          "real_ohm": 164.194725,
+          "imag_ohm": 68.440237
         }
       },
       "tolerance_gates": {
@@ -2197,10 +2197,10 @@
         "R_absolute_ohm": 0.05,
         "X_absolute_ohm": 0.05
       },
-      "status": "Regression reference matches the handwritten multi-source deck exactly; added to lock GM translated-copy expansion into corpus validation Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "5952e70b940e30c0a1a78bc6fd7ae4e390d9839367d3e44379b482c52147873f"
+      "status": "Regression reference matches the handwritten multi-source deck exactly; added to lock GM translated-copy expansion into corpus validation Re-pinned 2026-09-25 (FND-156): the Hallén free-end rows now extrapolate the current to the physical wire tip instead of zeroing it at the end segment's midpoint, which had shortened every wire by one segment; the dipole moves 74.24 + j13.90 -> 78.83 + j42.44 (nec2c 79.35 + j46.22). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "52f527d4cf6296d4bd514921637f9f8963335a2857957f58e0e4e8b2142e25d5"
     },
     "dipole-sinusoidal-51seg": {
       "deck_file": "dipole-sinusoidal-51seg.nec",
@@ -2266,8 +2266,8 @@
       "ground": "none",
       "reference_source": "fnec Hallen conductor-path solve (self-pinned regression), cross-checked against nec2c 268.56 + j452.26 on the same deck",
       "feedpoint_impedance": {
-        "real_ohm": 279.297476,
-        "imag_ohm": 459.310686
+        "real_ohm": 280.892441,
+        "imag_ohm": 460.180556
       },
       "external_reference_candidate": {
         "source": "nec2c 1.3.1 on a 27x mesh (every GW's segments x27, each segment reference k -> 27k - 13: the same point; scripts/nec2c-fine-mesh.py) with the extended kernel (EK 0: 27x is below the thin-wire limit), captured 2026-10-16 by scripts/nec2c-converged-series.py --ek --to 27 (FND-255: the 1 / 3 / 9 x series of 2026-10-11 (FND-232) had not settled within the gate). The series at 1 / 3 / 9 / 27 x is in 'convergence', all on the extended kernel; '9x_thin' is the 9x point on the thin kernel, the earlier reference. Before FND-232 the reference was nec2c 1.3.1 on the deck's own mesh (\"nec2c 1.3.1 on Arch Linux, captured 2026-08-30\"), which the 1x run reproduces.",
@@ -2316,10 +2316,10 @@
       "expected_warning_substrings": [],
       "forbidden_warning_substrings": [],
       "expected_warning_counts": {},
-      "status": "FND-132 gate. Pins the conductor-path basis so it cannot silently regress. Probed 2026-08-30: of every deck then in corpus/, ZERO routed to this basis, because it needs a start-to-start or end-to-end REVERSED split and an ordinary end-to-start bend reduces to trivial paths. That matters beyond coverage: FND-121 was a CRITICAL finding about this exact basis being wired to only one frontend of four, and it was found by an audit rather than by the corpus, because the corpus could not reach the code. The external tolerances were 30 % / 20 % while Hallen had no bend condition; with FND-162 stage 1b (per-section homogeneous terms, bend rows and the corner term) this deck answers within 0.7 % in R and 2 % in X of nec2c, and the band is 3 %. Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "08058076045f4047bbeb4ff47e25a2fc07d22dc770a52cb4e390eb9ce229fa35"
+      "status": "FND-132 gate. Pins the conductor-path basis so it cannot silently regress. Probed 2026-08-30: of every deck then in corpus/, ZERO routed to this basis, because it needs a start-to-start or end-to-end REVERSED split and an ordinary end-to-start bend reduces to trivial paths. That matters beyond coverage: FND-121 was a CRITICAL finding about this exact basis being wired to only one frontend of four, and it was found by an audit rather than by the corpus, because the corpus could not reach the code. The external tolerances were 30 % / 20 % while Hallen had no bend condition; with FND-162 stage 1b (per-section homogeneous terms, bend rows and the corner term) this deck answers within 0.7 % in R and 2 % in X of nec2c, and the band is 3 %. Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "3535b949262a207b4558fde6a7f721844f55067dfdfbb291ba81256f9225e123"
     },
     "monopole-pec-26seg": {
       "deck_file": "monopole-pec-26seg.nec",
@@ -2335,8 +2335,8 @@
         "buried"
       ],
       "feedpoint_impedance": {
-        "real_ohm": 39.671108,
-        "imag_ohm": 23.492212
+        "real_ohm": 39.689456,
+        "imag_ohm": 23.488245
       },
       "external_reference_candidate": {
         "source": "nec2c 1.3.1 on a 9x mesh (every GW's segments x9, each segment reference k -> 9k - 4: the same point; scripts/nec2c-fine-mesh.py), captured 2026-10-11 (FND-232). The previous reference was nec2c 1.3.1 on the deck's own mesh (\"nec2c 1.3.1 on Arch Linux (deck copy with XQ appended, leading CE lines as CM), captured 2026-09-26\"), which the 1x run reproduces; the series at 1 / 3 / 9 x is in 'convergence' and contracts. fnec refined the same way converges to the same value.",
@@ -2372,10 +2372,10 @@
         "ExternalR_absolute_ohm": 1.5,
         "ExternalX_absolute_ohm": 4.0
       },
-      "status": "FND-082 gate, added 2026-09-26. The residual against nec2c is half the half-wave dipole's (FND-156), as image theory requires. Pinned 2026-09-26 (FND-082). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line.",
-      "last_produced_on": "2026-12-27",
-      "last_produced_in": "0.27.1",
-      "last_produced_fingerprint": "865e2a2982b55dbb0606b74ae228f9fdf12f067975f81315876eca59fe2da370"
+      "status": "FND-082 gate, added 2026-09-26. The residual against nec2c is half the half-wave dipole's (FND-156), as image theory requires. Pinned 2026-09-26 (FND-082). Re-pinned 2026-09-27 for FND-164 (unbiased regularisation, <= 0.24 %) and FND-162 stage 1b (bent conductor paths). Re-pinned 2026-10-10 (FND-227): every free wire end is refined into thirds; the reference dipole moves 78.83 + j42.43 -> 79.33 + j45.04 (nec2c 79.35 + j46.22). Re-pinned 2026-12-24 (FND-504): the linear basis is the Hallén default; the reference dipole moves 79.33 + j45.04 -> 79.60 + j46.49 (nec2c converged 79.65 + j46.36). Re-pinned 2026-12-27 (FND-529): the current between a free tip and the midpoint of its piece follows an open tube's, no longer a straight line. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "8a0b3d4d60b07d66dca39702f0db088f05e110d73261e7f35a95da80634871be"
     },
     "vdipole-bent-120deg-51seg": {
       "deck_file": "vdipole-bent-120deg-51seg.nec",
@@ -2389,8 +2389,8 @@
       "expected_warning_substrings": [],
       "forbidden_warning_substrings": [],
       "feedpoint_impedance": {
-        "real_ohm": 62.09218,
-        "imag_ohm": 33.430764
+        "real_ohm": 62.105817,
+        "imag_ohm": 33.424248
       },
       "external_reference_candidate": {
         "source": "nec2c 1.3.1 on a 9x mesh (every GW's segments x9, each segment reference at the same point; scripts/nec2c-converged-series.py), captured 2026-12-31 (FND-578); the series is in 'convergence'.",
@@ -2426,10 +2426,10 @@
         "ExternalR_absolute_ohm": 0.7,
         "ExternalX_absolute_ohm": 0.7
       },
-      "status": "Added 2026-12-31 (FND-578). The external gate is three times the drift left in nec2c's own series (0.67 ohm at most over the four cases of this finding), rounded up; the pulse basis misses it on each.",
-      "last_produced_on": "2026-12-31",
-      "last_produced_in": "0.29.0",
-      "last_produced_fingerprint": "c9a1231385047cb37c427785c42b8f8985f217a0d8eadb90a477c2ecfc33b52c"
+      "status": "Added 2026-12-31 (FND-578). The external gate is three times the drift left in nec2c's own series (0.67 ohm at most over the four cases of this finding), rounded up; the pulse basis misses it on each. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "fd4ee1969305e62220ebd86fe6ba3415758d88ebf0f81ef219aba6d764036fa8"
     },
     "coupled-parallel-dipoles-51seg": {
       "deck_file": "coupled-parallel-dipoles-51seg.nec",
@@ -2444,12 +2444,12 @@
       "forbidden_warning_substrings": [],
       "feedpoint_impedance": {
         "source_1": {
-          "real_ohm": 163.644057,
-          "imag_ohm": 67.265002
+          "real_ohm": 163.777047,
+          "imag_ohm": 67.159014
         },
         "source_2": {
-          "real_ohm": 163.644057,
-          "imag_ohm": 67.265002
+          "real_ohm": 163.777047,
+          "imag_ohm": 67.159014
         }
       },
       "external_reference_candidate": {
@@ -2523,10 +2523,10 @@
         "ExternalR_absolute_ohm": 0.7,
         "ExternalX_absolute_ohm": 0.7
       },
-      "status": "Added 2026-12-31 (FND-578). The external gate is three times the drift left in nec2c's own series (0.67 ohm at most over the four cases of this finding), rounded up; the pulse basis misses it on each.",
-      "last_produced_on": "2026-12-31",
-      "last_produced_in": "0.29.0",
-      "last_produced_fingerprint": "2fca3457005bcc18135bd90f4581cc8ccbca5c095b64cee145892339f36b18fc"
+      "status": "Added 2026-12-31 (FND-578). The external gate is three times the drift left in nec2c's own series (0.67 ohm at most over the four cases of this finding), rounded up; the pulse basis misses it on each. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "c111e7c6852250edef71a24658935be7d401b9fa520eed057440afd9f6ec4e59"
     },
     "yagi-3elm-loaded-reflector-21seg": {
       "deck_file": "yagi-3elm-loaded-reflector-21seg.nec",
@@ -2540,8 +2540,8 @@
       "expected_warning_substrings": [],
       "forbidden_warning_substrings": [],
       "feedpoint_impedance": {
-        "real_ohm": 47.006837,
-        "imag_ohm": -20.390925
+        "real_ohm": 47.025565,
+        "imag_ohm": -20.425407
       },
       "external_reference_candidate": {
         "source": "nec2c 1.3.1 on a 27x mesh (every GW's segments x27, each segment reference at the same point; scripts/nec2c-converged-series.py), captured 2026-12-31 (FND-578); the series is in 'convergence'.",
@@ -2581,10 +2581,10 @@
         "ExternalR_absolute_ohm": 0.7,
         "ExternalX_absolute_ohm": 0.7
       },
-      "status": "Added 2026-12-31 (FND-578). The external gate is three times the drift left in nec2c's own series (0.67 ohm at most over the four cases of this finding), rounded up; the pulse basis misses it on each.",
-      "last_produced_on": "2026-12-31",
-      "last_produced_in": "0.29.0",
-      "last_produced_fingerprint": "a50bac45a8f3365b92e8988b4910b8aefb338c4dfdb0387bd15290b015af747a"
+      "status": "Added 2026-12-31 (FND-578). The external gate is three times the drift left in nec2c's own series (0.67 ohm at most over the four cases of this finding), rounded up; the pulse basis misses it on each. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "21d18211a661934f8cbd7e212404d32fed7c68888d5ef6430b83696e853bc648"
     },
     "square-loop-gn2-21seg": {
       "deck_file": "square-loop-gn2-21seg.nec",
@@ -2600,8 +2600,8 @@
       ],
       "forbidden_warning_substrings": [],
       "feedpoint_impedance": {
-        "real_ohm": 111.593517,
-        "imag_ohm": -121.252241
+        "real_ohm": 111.459297,
+        "imag_ohm": -121.268401
       },
       "external_reference_candidate": {
         "source": "nec2c 1.3.1 on a 27x mesh (every GW's segments x27, each segment reference at the same point; scripts/nec2c-converged-series.py), captured 2026-12-31 (FND-578); the series is in 'convergence'.",
@@ -2641,10 +2641,10 @@
         "ExternalR_absolute_ohm": 0.7,
         "ExternalX_absolute_ohm": 0.7
       },
-      "status": "Added 2026-12-31 (FND-578). The external gate is three times the drift left in nec2c's own series (0.67 ohm at most over the four cases of this finding), rounded up; the pulse basis misses it on each.",
-      "last_produced_on": "2026-12-31",
-      "last_produced_in": "0.29.0",
-      "last_produced_fingerprint": "fb24739e7f0c2b76a8ece47d5c4b83b6644f65bac5186b61630198b0fdfa6d62"
+      "status": "Added 2026-12-31 (FND-578). The external gate is three times the drift left in nec2c's own series (0.67 ohm at most over the four cases of this finding), rounded up; the pulse basis misses it on each. Re-pinned 2027-01-01 (FND-588): the feed's gap is four wire radii wide, whatever the mesh.",
+      "last_produced_on": "2027-01-01",
+      "last_produced_in": "0.30.0",
+      "last_produced_fingerprint": "7393e5c3f3b028a0e577cbefb0e545ac7ef51e4b907824befd39334a5dd394e3"
     }
   }
 }

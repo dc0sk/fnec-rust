@@ -51,6 +51,7 @@ impl Case {
         let mut z = route.matrix();
         let paths = Some(route.paths());
         crate::stamps::stamp_hallen_load_columns(&mut z, &self.segs, F, &self.loads, paths);
+        route.widen_loads(&mut z, &self.loads);
         z
     }
 
@@ -129,10 +130,10 @@ fn elimination_and_the_unweighted_normal_equations_agree() {
 fn short_pieces_on_a_thick_wire_settle() {
     let mut seen = Vec::new();
     for (pieces, re, im) in [
-        (101, 2.785_798_624, -55.662_019_990),
-        (201, 2.790_065_959, -55.684_671_552),
-        (401, 2.785_095_023, -55.658_564_021),
-        (801, 2.782_586_743, -55.645_325_418),
+        (101, 2.784_095_431, -55.644_962_899),
+        (201, 2.788_359_427, -55.667_600_804),
+        (401, 2.783_392_372, -55.641_509_010),
+        (801, 2.780_886_052, -55.628_278_384),
     ] {
         let (z, ratio) = beside_a_thick_wire(0.05, pieces).solved();
         println!("{pieces}: {z:.9}, pivot ratio {ratio:.1e}");

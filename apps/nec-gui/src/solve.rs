@@ -14,8 +14,8 @@ use nec_model::deck::NecDeck;
 use nec_parser::parse;
 use nec_solver::validate;
 use nec_solver::{
-    assemble_z_matrix_with_ground, build_excitation, build_geometry, ground_model_from_deck,
-    CurrentShape, FarFieldPoint, GroundModel, HallenBasis, PatternInput, Segment,
+    assemble_z_matrix_with_ground, build_excitation, ground_model_from_deck, CurrentShape,
+    FarFieldPoint, GroundModel, HallenBasis, PatternInput, Segment,
 };
 use num_complex::Complex64;
 
@@ -336,10 +336,11 @@ pub fn load_geometry_str(deck_text: &str) -> Result<crate::mesh::SceneGeometry, 
     let parsed = parse(deck_text).map_err(|e| e.to_string())?;
     let deck = &parsed.deck;
     // The view draws the mesh that is solved: Hallén's (free ends in thirds,
-    // FND-227) — except for a deck only Hallén refuses (a loop or junction with a
+    // FND-227, a feed's or a load's segment in shorter pieces, FND-588) — except for a deck only Hallén refuses (a loop or junction with a
     // one-segment run too short to split), which only the MPIE solves, so its own
     // segments are the solved mesh and what the view shows.
-    let segs = match build_geometry(deck) {
+    let solved = nec_solver::geometry_for(deck, SolverKind::Hallen, GUI_HALLEN_BASIS, &[]);
+    let segs = match solved {
         Err(e) if e.is_hallen_only() => nec_solver::build_deck_geometry(deck),
         other => other,
     }
@@ -597,7 +598,7 @@ pub fn deck_warnings_at(
         return Vec::new();
     };
     let deck = &parsed.deck;
-    let Ok(segs) = nec_solver::geometry_for(deck, solver) else {
+    let Ok(segs) = nec_solver::geometry_for(deck, solver, GUI_HALLEN_BASIS, &[]) else {
         return Vec::new();
     };
     let ground = ground_model_from_deck(deck);
@@ -642,8 +643,8 @@ pub(crate) fn solve_deck_str_at(
     let deck = &parsed.deck;
 
     // --- geometry & excitation -------------------------------------------
-    let segs =
-        nec_solver::geometry_for(deck, solver).map_err(|e| e.with_mpie_remedy(GUI_MPIE_REMEDY))?;
+    let segs = nec_solver::geometry_for(deck, solver, GUI_HALLEN_BASIS, &[])
+        .map_err(|e| e.with_mpie_remedy(GUI_MPIE_REMEDY))?;
     let ground = ground_model_from_deck(deck);
 
     // --- frequency -------------------------------------------------------
@@ -1027,7 +1028,7 @@ impl SweepJob {
             .map_err(|e| range_error_text(e, "start_mhz", "end_mhz", "step_mhz"))?;
         let parsed = parse(deck_text).map_err(|e| e.to_string())?;
         let deck = parsed.deck;
-        let segs = nec_solver::geometry_for(&deck, solver)
+        let segs = nec_solver::geometry_for(&deck, solver, GUI_HALLEN_BASIS, &[])
             .map_err(|e| e.with_mpie_remedy(GUI_MPIE_REMEDY))?;
         let ground = ground_model_from_deck(&deck);
         // Reject geometry the solver cannot honestly take, before queueing a whole
@@ -1410,8 +1411,8 @@ fn solve_for_currents(deck_text: &str, solver: SolverKind) -> Result<SolvedDeck,
     let parsed = parse(deck_text).map_err(|e| e.to_string())?;
     let deck = &parsed.deck;
 
-    let segs =
-        nec_solver::geometry_for(deck, solver).map_err(|e| e.with_mpie_remedy(GUI_MPIE_REMEDY))?;
+    let segs = nec_solver::geometry_for(deck, solver, GUI_HALLEN_BASIS, &[])
+        .map_err(|e| e.with_mpie_remedy(GUI_MPIE_REMEDY))?;
     let ground = ground_model_from_deck(deck);
     // The currents/pattern views share this path; they must refuse the same decks
     // the impedance view does rather than draw a plausible-looking wrong pattern.
@@ -1519,9 +1520,9 @@ mod tests {
 
     use crate::unsplit_runs::{STUB_JOG, STUB_TEE};
 
-    // A wire cut far too coarsely, wrong on purpose (its header says so): the linear basis
-    // answers a negative feedpoint resistance, −123.8 − j912.1 Ω at 14.2 MHz and below
-    // zero across 13.8–14.6 (on a fine mesh it and nec2c read +233 and +251), which is
+    // Wires cut far too coarsely, wrong on purpose (its header says so): the linear basis
+    // answers a negative feedpoint resistance, −13.7 − j2781 Ω at 14.2 MHz and below
+    // zero across 13.8–14.6 (on a fine mesh it and nec2c read +57 and +55), which is
     // physically impossible for a passive antenna. Before FND-014 the GUI reported such a
     // number with no caveat at all. It was a coarse L that the pulse basis reads negative
     // until the linear one became the default (FND-504).
@@ -1645,7 +1646,7 @@ mod tests {
     /// [`PP`] with the two `EX` cards the other way round.
     const PP_SWAPPED: &str = "CE\nGW 1 21 0 0 -5 0 0 5 0.001\nGW 2 21 2.5 0 -5 2.5 0 5 0.001\nGE 0\nEX 0 2 11 0 0 1\nEX 0 1 11 0 1 0\nFR 0 1 0 0 14.2 0\nXQ\nEN\n";
     /// The coarse wire that solves to a wrong negative R ([`NEGATIVE_R`]) plus a 1 µV
-    /// dipole 500 m away: feed 1 −123.80 − j912.07 Ω, a negative net power.
+    /// dipole 500 m away: feed 1 −13.65 − j2781.24 Ω, a negative net power.
     const LOOPHOLE: &str = include_str!("../../nec-cli/tests/fixtures/fnd330/loophole-linear.nec");
 
     fn near(z: (f64, f64), want: (f64, f64), tol: (f64, f64)) -> bool {
@@ -1674,12 +1675,12 @@ mod tests {
         // And the CLI's own digits for the same deck, which the GUI must reproduce.
         assert!(near(
             (r.feeds[0].z_re, r.feeds[0].z_im),
-            (30.034465, -23.525609),
+            (30.042733, -23.544666),
             (5e-3, 5e-3)
         ));
         assert!(near(
             (r.feeds[1].z_re, r.feeds[1].z_im),
-            (-22.950488, -53.738961),
+            (-22.940862, -53.752317),
             (5e-3, 5e-3)
         ));
         // The shown feed is the first, named, and the net power closes against
@@ -1710,7 +1711,7 @@ mod tests {
         assert!(r.z_re < 0.0);
         assert!(near(
             (r.feeds[0].z_re, r.feeds[0].z_im),
-            (-22.950488, -53.738961),
+            (-22.940862, -53.752317),
             (5e-3, 5e-3)
         ));
         assert!(
@@ -1795,7 +1796,7 @@ mod tests {
                    GW 3 21 0.01 0 10 4.34 0 7.5 .001\nGE 0\nEX 0 1 1 0 1 0\nFR 0 1 0 0 14.2 0\nEN\n";
         let r = solve_deck_str(vee, SolverKind::Hallen).expect("solves");
         assert!(
-            near((r.z_re, r.z_im), (52.138, -43.787), (0.01, 0.01)),
+            near((r.z_re, r.z_im), (52.151, -43.784), (0.01, 0.01)),
             "{r:?}"
         );
         for list in [r.warnings, deck_warnings(vee, SolverKind::Hallen)] {
@@ -1856,7 +1857,8 @@ mod tests {
         // A deck cannot make one feed's current vanish (the other feed couples
         // into it), so the refusal is pinned where the GUI prices: zero currents.
         let deck = parse(PP).expect("parse").deck;
-        let segs = nec_solver::geometry_for(&deck, SolverKind::Hallen).expect("geometry");
+        let segs = nec_solver::geometry_for(&deck, SolverKind::Hallen, GUI_HALLEN_BASIS, &[])
+            .expect("geometry");
         let zero = vec![Complex64::new(0.0, 0.0); segs.len()];
         let e = price_deck_feeds(&deck, &segs, &zero, &zero, None).expect_err("refused");
         assert!(

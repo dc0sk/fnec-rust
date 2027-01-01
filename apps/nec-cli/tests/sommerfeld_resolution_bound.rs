@@ -659,7 +659,8 @@ fn the_tilted_branch_reads_the_reactance_nec2c_does_on_a_short_wire() {
 
 /// The same wire in the linear basis, the default (FND-504): pinned, and nearer nec2c on
 /// nine times the pieces (89.215 + j62.574) than the pulse basis is. It read
-/// 87.936 + j63.603 with the correction after the solve (FND-526).
+/// 87.936 + j63.603 with the correction after the solve (FND-526), and 89.219 + j62.544
+/// until FND-588.
 #[test]
 fn the_tilted_wire_in_the_linear_basis_is_nearer_the_refined_nec2c_value() {
     let z = |extra: &[&str]| {
@@ -673,8 +674,8 @@ fn the_tilted_wire_in_the_linear_basis_is_nearer_the_refined_nec2c_value() {
     assert!(out.lines().any(|l| l == "HALLEN_BASIS linear"), "{out}");
     let (pulse, _) = z(&["pulse"]);
     assert!(
-        (linear.0 - 89.219).hypot(linear.1 - 62.544) < 0.01,
-        "pinned value 89.219 + j62.544: {linear:?}"
+        (linear.0 - 89.288).hypot(linear.1 - 62.527) < 0.01,
+        "pinned value 89.288 + j62.527: {linear:?}"
     );
     let nec2c = (89.215, 62.574);
     assert!(

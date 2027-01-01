@@ -115,7 +115,7 @@ wire radius 0.001 m.
 
 **Corpus case ID:** `vdipole-bent-120deg-51seg`
 
-**Status:** in the corpus since 2026-12-31 (FND-578): fnec 62.09 + j33.43 Ω, nec2c settled 62.059 + j33.379 Ω
+**Status:** in the corpus since 2026-12-31 (FND-578): fnec 62.11 + j33.42 Ω, nec2c settled 62.059 + j33.379 Ω
 
 ### PH6N5-002: Close parallel dipoles (coupling stress)
 
@@ -130,7 +130,7 @@ centre-fed, same frequency 14.2 MHz, free space, 51 segments each.
 
 **Corpus case ID:** `coupled-parallel-dipoles-51seg`
 
-**Status:** in the corpus since 2026-12-31 (FND-578): fnec 163.64 + j67.27 × 2 Ω, nec2c settled 163.79 + j67.19 Ω
+**Status:** in the corpus since 2026-12-31 (FND-578): fnec 163.78 + j67.16 × 2 Ω, nec2c settled 163.79 + j67.19 Ω
 
 ### PH6N5-003: Loaded Yagi with element coupling (stress geometry)
 
@@ -148,7 +148,7 @@ inductive load (XL = 150 Ω) at centre of reflector.
 
 **Corpus case ID:** `yagi-3elm-loaded-reflector-21seg`
 
-**Status:** in the corpus since 2026-12-31 (FND-578): fnec 47.01 − j20.39 Ω, nec2c settled 47.065 − j20.441 Ω
+**Status:** in the corpus since 2026-12-31 (FND-578): fnec 47.03 − j20.43 Ω, nec2c settled 47.065 − j20.441 Ω
 
 ## Traceability — PH6-CHK-002 matrix rows
 

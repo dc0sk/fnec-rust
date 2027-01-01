@@ -205,8 +205,16 @@ pub fn build_loads(
             // Types 2 and 3 are types 0 and 1 per unit length: R (Ω/m), L (H/m)
             // and C (F/m) each times the deck segment's length, as nec2c applies
             // them (FND-280; measured to its print precision). A refined free end's
-            // centre takes the whole deck segment's.
-            let per_length = seg.deck_length();
+            // centre takes the whole deck segment's; of a segment cut round a port each
+            // piece takes its share, as its centre is no longer than the gap (FND-588).
+            let share = match ld.load_type {
+                2 | 3 => Segment::share_round_a_port(segs, i),
+                _ => None,
+            };
+            let per_length = match share {
+                Some(_) => seg.whole_length(),
+                None => seg.deck_length(),
+            };
             let z = match ld.load_type {
                 0 => series_rlc(ld.f1, ld.f2, ld.f3, omega),
                 1 => parallel_rlc(ld.f1, ld.f2, ld.f3, omega),
@@ -249,7 +257,7 @@ pub fn build_loads(
                 }
             };
 
-            loads[i] += z;
+            loads[i] += share.map_or(z, |s| z * s);
         }
     }
 
@@ -290,14 +298,19 @@ fn parallel_rlc(r: f64, l: f64, c: f64, omega: f64) -> Complex64 {
 /// segment and lands on its centre, once; a flank never takes one, even under
 /// "all segments". Conductivity (type 5) is per metre, so its loss is on all
 /// three thirds — a flank takes it as the deck segment it is part of, judged by
-/// its centre.
+/// its centre. So are types 2 and 3 on a segment cut round a port, whose centre is no
+/// longer than the gap ([`Segment::share_round_a_port`], FND-588).
 ///
 /// `pub(crate)` for `refine`, which expands a lumped load over a range into one
 /// load per deck segment by this rule, so the two cannot read a range apart.
 pub(crate) fn segment_matches(ld: &LdCard, segs: &[Segment], i: usize) -> bool {
     let seg = &segs[i];
     let subject = match seg.part {
-        crate::geometry::SegmentPart::Flank { .. } if ld.load_type == 5 => {
+        crate::geometry::SegmentPart::Flank { .. }
+            if ld.load_type == 5
+                || matches!(ld.load_type, 2 | 3)
+                    && Segment::share_round_a_port(segs, i).is_some() =>
+        {
             match crate::geometry::flank_centre(segs, i) {
                 Some(p) => p,
                 None => return false,
@@ -448,6 +461,54 @@ pub fn run_load_diagonal(
     let (mut diagonal, _) = build_loads(deck, segs, freq_hz);
     let warnings = add_laplace_loads(&mut diagonal, laplace, segs, freq_hz);
     (diagonal, warnings)
+}
+
+/// Whether an `LD` card's load is at a point of the wire, across a gap as a source is; the
+/// other types are spread along it.
+fn is_lumped(ld: &LdCard) -> bool {
+    matches!(ld.load_type, 0 | 1 | 4)
+}
+
+/// The segments a lumped load is on: the deck's `LD` 0, 1 and 4, and `laplace`'s. By the cards,
+/// whatever their value or the frequency, so that a sweep has one mesh.
+pub(crate) fn lumped_load_segments(
+    deck: &NecDeck,
+    laplace: &[LaplaceLoad],
+    segs: &[Segment],
+) -> Vec<usize> {
+    let cards: Vec<&LdCard> = deck
+        .cards
+        .iter()
+        .filter_map(|c| match c {
+            Card::Ld(ld) if is_lumped(ld) => Some(ld),
+            _ => None,
+        })
+        .collect();
+    (0..segs.len())
+        .filter(|&i| {
+            cards.iter().any(|ld| segment_matches(ld, segs, i))
+                || laplace
+                    .iter()
+                    .any(|ll| laplace_segment_matches(ll, &segs[i]))
+        })
+        .collect()
+}
+
+/// The part of the diagonal `loads` ([`run_load_diagonal`]) that is at a point of the wire: what
+/// is left without the deck's loads per metre (`LD` 2, 3 and 5). Exactly zero on a segment that
+/// has only those.
+pub fn lumped_part(
+    deck: &NecDeck,
+    segs: &[Segment],
+    freq_hz: f64,
+    loads: &[Complex64],
+) -> Vec<Complex64> {
+    let mut spread = deck.clone();
+    spread
+        .cards
+        .retain(|c| matches!(c, Card::Ld(ld) if !is_lumped(ld)));
+    let (spread, _) = build_loads(&spread, segs, freq_hz);
+    loads.iter().zip(&spread).map(|(all, s)| all - s).collect()
 }
 
 #[cfg(test)]
