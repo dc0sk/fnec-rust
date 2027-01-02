@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/sbom.md
 status: living
-last_updated: 2027-01-01
+last_updated: 2027-01-02
 ---
 
 # SBOM
@@ -15,6 +15,10 @@ The **complete** machine-readable SBOM is generated per release and attached to 
 release as `SBOM-v<version>.spdx.json` (SPDX 2.3, `cargo sbom`). It covers the full
 transitive graph — 525 packages at v0.19.0 — where this table covers the ones a reader
 needs to reason about. Both are shipped; neither replaces the other.
+
+**No dependency left, arrived or moved between v0.30.0 and v0.31.0.** Set difference over
+`(name, versionInfo)` pairs: 410 packages before and after; only the nine workspace members' own
+versions moved (0.30.0 → 0.31.0).
 
 **No dependency left, arrived or moved between v0.29.0 and v0.30.0.** Set difference over
 `(name, versionInfo)` pairs: 410 packages before and after; only the nine workspace members' own
