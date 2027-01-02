@@ -32,6 +32,7 @@ use nec_gui::solve::{
     load_model_doc_path, pattern_grid_path, pattern_slice_deck_str, read_deck_text, solve_deck_str,
     SolveResult, SweepPoint,
 };
+use nec_gui::starter::{Kind, Soil};
 use std::path::PathBuf;
 
 /// Read the deck ONCE and give the same text to the task that uses it and to the
@@ -1313,6 +1314,47 @@ impl FnecGui {
     }
 
     // ── Wire editor (GUI-CHK-007) ─────────────────────────────────────────
+    /// The new-antenna form: its choices, and what Build gives or why it cannot.
+    fn starter_form(&self) -> Element<'_, Message> {
+        let choice = &self.state.starter;
+        let built = choice.build();
+        let build_btn = button("Build").on_press_maybe(built.is_ok().then_some(Message::NewDeck));
+        let result = match built {
+            Ok(b) => text(format!("Build gives: {}", b.summary)),
+            Err(e) => text(format!("refused: {e}")),
+        };
+        column![
+            row![
+                pick_list(
+                    &Kind::ALL[..],
+                    Some(choice.kind),
+                    Message::StarterKindSelected
+                ),
+                pick_list(&BANDS[..], Some(choice.band), Message::StarterBandSelected),
+                pick_list(
+                    &Soil::ALL[..],
+                    Some(choice.soil),
+                    Message::StarterSoilSelected
+                ),
+            ]
+            .spacing(8)
+            .align_y(iced::Alignment::Center)
+            .wrap(),
+            row![
+                text(format!("Height {} (m):", choice.kind.height_of())),
+                text_input("10", &choice.height)
+                    .on_input(Message::StarterHeightChanged)
+                    .width(Length::Fixed(70.0)),
+                build_btn,
+            ]
+            .spacing(8)
+            .align_y(iced::Alignment::Center),
+            result.size(13).width(Length::Fill),
+        ]
+        .spacing(6)
+        .into()
+    }
+
     fn editor_view(&self) -> Element<'_, Message> {
         let load_btn = if self.state.deck_path.is_empty() {
             button("Load deck into editor")
@@ -1322,10 +1364,11 @@ impl FnecGui {
 
         if !self.state.editor.loaded {
             return column![
+                self.starter_form(),
                 load_btn,
                 text(
-                    "Load a deck to edit its GW wires, or click New antenna to start \
-                     from a simple dipole. Every valid edit previews live in the 3-D view."
+                    "Build a new antenna, or load a deck to edit its GW wires. \
+                     Every valid edit previews live in the 3-D view."
                 )
                 .width(Length::Fill),
             ]
@@ -1444,6 +1487,7 @@ impl FnecGui {
         let solve_line = text(self.state.status_text()).width(Length::Fill);
 
         column![
+            self.starter_form(),
             row![
                 load_btn,
                 add_btn,

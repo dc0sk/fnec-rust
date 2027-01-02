@@ -183,8 +183,9 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `apps/nec-cli/tests/worker_stray_line.rs` | 6 | FND-326 — a worker's answer is paired with the task it names: a banner line and a valid stale result before the real worker leave every point at its own frequency and the bare worker's impedance; `"unknown"` (an over-long task line the worker discards unread) reaches its task at once, while a task it cannot decode but can name is answered by its own id (FND-355); the right id at another frequency fails the task and keeps the worker; a worker that only babbles is evicted by the stray cap | FND-326 |
 | `apps/nec-cli/tests/worker_task_fault.rs` | 1 | FND-117 — a task fault must not evict the worker that reported it. | FND-117 |
 | `apps/nec-gui/tests/gui_smoke.rs` | 150 | Headless GUI state machine + solve pipeline; run-identity guards; editor save binding (FND-103); the sweep validates its own frequencies, not the deck's `FR` (FND-290, against nec2c), expands its range through the shared expander (FND-297 c), allows one point (D5) and refuses a step below the range's resolution (FND-316); two `EX` cards on one segment drive it with the last on both GUI paths (override warning, the one-card deck's gain), and a TL port on such a segment is refused on both (FND-305); the driven-port free-end caveat (FND-311); a loop of one-segment runs draws its thirds (FND-504); the MPIE's pattern reads the current as sines (FND-527) | PRT-004, PH3-CHK-009/010/011, FND-290, FND-297, FND-305, FND-311, FND-316; a several-point `FR` card is named on every single-frequency view (FND-428) |
-| `apps/nec-gui/tests/new_antenna.rs` | 16 | **New antenna**: the starter against the corpus dipole, nothing of the old antenna left, every late completion dropped, the question before unsaved changes go, the first save's path, the file note, an empty window to a five-point sweep, the window's rows wrap, undo past a save is unsaved | FND-580, FND-581, FND-582, FND-583, FND-584 |
-| `apps/nec-gui/tests/radio_swr.rs` | 17 | The Sweep tab's 50 Ω side: the transformer in every view, the edges of SWR 2 against closed forms, open, hidden and poorly sampled dips, the summary's wording, the band buttons and Wider, the session, an end-fed half wave through 49:1 on both solvers, and that the window uses these functions | GUI-CHK-011 |
+| `apps/nec-gui/tests/new_antenna.rs` | 15 | **New antenna**: nothing of the old antenna left, every late completion dropped, the question before unsaved changes go, the first save's path, the file note, an empty window to a five-point sweep, the window's rows wrap, undo past a save is unsaved | FND-580, FND-581, FND-582, FND-583, FND-584 |
+| `apps/nec-gui/tests/radio_swr.rs` | 16 | The Sweep tab's 50 Ω side: the transformer in every view, the edges of SWR 2 against closed forms, open, hidden and poorly sampled dips, the summary's wording, the band buttons and Wider, the session, an end-fed half wave through 49:1 on both solvers, and that the window uses these functions | GUI-CHK-011 |
+| `apps/nec-gui/tests/starter.rs` | 13 | The new-antenna form: each type's shape, its impedance against nec2c, the lowest SWR near the middle of the band, the same dip on three times the segments, every type, band and height refused in words or built without a warning, the lengths it names, what Build sets and a refused choice leaves, the session | GUI-CHK-012 |
 | `apps/nec-gui/tests/solver_hints.rs` | 1 | The line beside the solver picker: every claim is solved (junction, loop, load, network, real ground on Hallén; the MPIE refuses `TL`, `NT` and ground contact) | FND-586 |
 | `crates/nec_accel/tests/gpu_hallen_solve.rs` | 1 | Gate G7: GPU Z-fill + CPU Hallén solve end-to-end | PH5-CHK-007 |
 | `crates/nec_accel/tests/gpu_microbench.rs` | 1 | Microbench separates per-dispatch time from device init | PH7-CHK-002 |
@@ -254,7 +255,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/interior_joins.rs` | 4 | FND-192: a T drawn with its stem on a bar joint is the T (equal to the T drawn as halves, against nec2c), an X crossing at a shared joint is four arms, the merged wire list sees the junction, a plane wave on it is received exactly as on the T drawn as halves | FND-192 |
 | `crates/nec_worker/tests/gpu_exec.rs` | 2 | Worker-level GPU execution vs CPU parity | PH7-CHK-004 |
 
-Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1466 --> **1466** test
+Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1477 --> **1477** test
 functions across the `tests/` binaries listed above.
 
 ## Unit tests (in `src/`)
@@ -279,7 +280,7 @@ Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=1318 --> **1318** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=2791 --> **2791** = 1318 unit + 1466 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=2802 --> **2802** = 1318 unit + 1477 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 

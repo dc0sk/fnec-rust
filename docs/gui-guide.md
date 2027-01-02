@@ -31,10 +31,11 @@ At the top of the control pane:
 
 - **Deck file** — path to a `.nec` deck. Type it, or click **Browse…** for a
   native file picker.
-- **New antenna** — start without a file: the Edit tab opens with a half-wave
-  dipole for 14.2 MHz, 10 m above z = 0, in free space. Both path boxes are
-  emptied and everything solved for the previous antenna is cleared; your solver
-  and sweep range stay.
+- **New antenna** — start without a file: the Edit tab opens with the antenna of
+  its form (see [A new antenna](#a-new-antenna)), at first a dipole for 20 m, 10 m
+  up over average soil. Both path boxes are emptied and everything solved for the
+  previous antenna is cleared; the sweep range and the transformer become the new
+  antenna's, your solver stays.
 - **Vars file** — optional `.toml`/`.json` variable map for decks that use
   `$VAR` tokens. **Browse…** picks one.
 
@@ -204,9 +205,36 @@ the 3-D coloured view, use **Solve currents** in the viewport.
 ## Edit tab — the visual deck editor
 
 Click **Load deck into editor** to turn the deck into editable tables, or
-**New antenna** to start from a dipole. If the editor holds unsaved changes, both
+build a new antenna. If the editor holds unsaved changes, both
 ask before discarding them; closing the window does not ask. Every
 valid edit **previews live** in the 3-D viewport.
+
+### A new antenna
+
+Pick the type, the band, the ground and the height, read what it gives, and click
+**Build**. A choice alone changes nothing in the editor.
+
+| Type | Height is that of | Transformer |
+|------|-------------------|-------------|
+| Dipole, level | the wire, 1 m or more | none |
+| Inverted V, legs 30° below level | the top | none |
+| Vertical with 4 radials, 45° below level | the feed, where the radials meet | none |
+| End-fed half wave with a counterpoise of 0.05 wavelengths | the wire, 1 m or more | 49:1 |
+| Delta loop, point up, fed in the level side | the top | 2:1 |
+
+An antenna that does not fit under the height is refused, and the line says what
+it needs: the ends of a V stay 1.5 m up, those of radials 0.5 m, the level side of
+a loop 1 m.
+
+The lengths are a start, not a cutting list. Each type has one length in
+wavelengths for all bands, for bare wire of 1.6 mm. At 4 m up or more the lowest
+SWR fell within 2.5 % of the middle of the band; nearer the ground, over other
+soil or with insulated wire it lies elsewhere, so cut long and trim. An end-fed
+wire on 160 m and 2 m can stay a little above SWR 2 through 49:1. The delta loop
+carries the solver's standing note about closed loops.
+
+**Build** also puts the band in the Sweep tab and picks the transformer. Save the
+antenna with **Save as…** before you sweep: the Sweep tab reads the file.
 
 **Wires (GW).** One row per wire — Tag, Segments, x1/y1/z1, x2/y2/z2, radius.
 

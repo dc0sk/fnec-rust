@@ -19,6 +19,27 @@ pub struct Band {
     pub step: f64,
 }
 
+impl Band {
+    /// The middle of the band (MHz), to the kilohertz.
+    pub fn centre(&self) -> f64 {
+        ((self.start + self.end) / 2.0 * 1000.0).round() / 1000.0
+    }
+
+    /// The band a stored label names, or 20 m.
+    pub fn from_label(label: &str) -> Self {
+        BANDS
+            .into_iter()
+            .find(|b| b.label == label)
+            .unwrap_or(BANDS[5])
+    }
+}
+
+impl std::fmt::Display for Band {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.label)
+    }
+}
+
 const fn band(label: &'static str, start: f64, end: f64, step: f64) -> Band {
     Band {
         label,

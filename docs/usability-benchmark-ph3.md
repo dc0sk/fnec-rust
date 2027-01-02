@@ -33,7 +33,7 @@ benchmarks for `fnec-gui` as defined in the Phase 3 usability acceptance minima
 > | 3 | Click **Save as…** |
 > | 4 | Accept the file name in the system dialog |
 > | 5 | Click the **Sweep** tab |
-> | 6 | Enter step `1.0` (the range is 14.0–18.0 MHz in a new installation) |
+> | 6 | Enter step `0.0875` (**New antenna** sets the range to its band, 14.0–14.35 MHz) |
 > | 7 | Click **Run Sweep** |
 >
 > That is 7 actions with the default range, folder and file name; a range of one's

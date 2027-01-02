@@ -18,6 +18,7 @@ use crate::app_state::AppState;
 use crate::mesh::SceneOptions;
 use crate::plot::PlotMetric;
 use crate::radio_swr::Transformer;
+use crate::starter;
 
 /// A persisted GUI session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -32,6 +33,11 @@ pub struct Session {
     pub sweep_metric: String,
     /// Transformer label ("none", "49:1 (antenna side high)").
     pub sweep_transformer: String,
+    /// The choices of the new-antenna form, by label; the height as typed.
+    pub starter_kind: String,
+    pub starter_band: String,
+    pub starter_height: String,
+    pub starter_soil: String,
     /// Solver label ("Hallén" or "MPIE"), stored by name so an added solver does
     /// not renumber the others (FND-007).
     pub solver: String,
@@ -62,6 +68,10 @@ impl Session {
             sweep_step: state.sweep_step.clone(),
             sweep_metric: state.sweep_metric.label().to_string(),
             sweep_transformer: state.sweep_transformer.label(),
+            starter_kind: state.starter.kind.label().to_string(),
+            starter_band: state.starter.band.label.to_string(),
+            starter_height: state.starter.height.clone(),
+            starter_soil: state.starter.soil.label().to_string(),
             solver: state.solver.label().to_string(),
             cam_target: cam.target.to_array(),
             cam_distance: cam.distance,
@@ -83,6 +93,12 @@ impl Session {
         state.sweep_step = self.sweep_step.clone();
         state.sweep_metric = metric_from_label(&self.sweep_metric);
         state.sweep_transformer = Transformer::from_label(&self.sweep_transformer);
+        state.starter = starter::Choice {
+            kind: starter::Kind::from_label(&self.starter_kind),
+            band: crate::bands::Band::from_label(&self.starter_band),
+            height: self.starter_height.clone(),
+            soil: starter::Soil::from_label(&self.starter_soil),
+        };
         state.solver = solver_from_label(&self.solver);
         let cam = &mut state.viewport.camera;
         cam.target = glam::Vec3::from(self.cam_target);
