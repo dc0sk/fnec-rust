@@ -101,6 +101,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `apps/nec-cli/tests/laplace_load.rs` | 4 | End-to-end tests for the fnec-specific Laplace-domain load (`--loads-config`, BL-IMPR-016).; a Laplace load equals its LD twin on Hallén and on the MPIE; a Laplace load on a receiving junction deck equals its LD twin, and a Laplace-loaded current source on it prices as the voltage source (FND-197/198) | — |
 | `apps/nec-cli/tests/ld5_reference_limit.rs` | 2 | FND-347 — `LD 5` away from copper is the exact internal impedance on Hallén, MPIE and sinusoidal (757.88 + j2.24 at 100 S/m on the fed segment) and is not within 50 % of nec2c's surface-form 41.19 + j41.18, which is 18 times below the segment's DC resistance; the next point (δ/a = 0.92) and copper | FND-347 |
 | `apps/nec-cli/tests/feed_gap_width.rs` | 6 | a dipole reads the tube's impedance on every mesh, as do a current source, a load, a network port; loads per metre are spread over the pieces; two ports are nearly reciprocal (FND-588) | PRT-002, PH2-CHK-003 |
+| `apps/nec-cli/tests/spread_loads.rs` | 5 | a heavy load per metre on thick wire settles on the tube's reactance, a light one holds on a coarse mesh, at a joint and on a receiving antenna too; 15 segments are too few for the heavy one, pinned (FND-590) | PRT-002, PH2-CHK-003 |
 | `apps/nec-cli/tests/ld_loads.rs` | 6 | `LD` types 1/2/4 change impedance; an unsupported type and a negative one (`LD -1`, FND-292) are refused by name | PRT-002, PH2-CHK-003 |
 | `apps/nec-cli/tests/ld_loads_per_basis.rs` | 2 | `LD` on sinusoidal/pulse/continuity: feed load shifts Z by exactly Z_L on every basis and pulse-RHS mode; off-feed sinusoidal load vs nec2c (FND-124) | PRT-002 |
 | `apps/nec-cli/tests/line_comments_nec2c.rs` | 8 | FND-329 — a deck line's first byte decides whether it is a card, as nec2c 1.3.1's `load_line`: an indented `LD` loads nothing and an indented `GW` builds no wire (each within (2, 8) Ω of nec2c and far from the unfixed reading, with the indent warning naming the line); `#LD` and a `#` note between two loads or between a tapered `GW` and its `GC` are silent comments; a tab-led line is refused naming the tab, the line and both remedies, in either section; the NEC-2D COMMENTS block skips a `#` line and a space-led `CM` as nec2c's does; controls: the same cards at column 1 are cards | FND-329 |
@@ -252,7 +253,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/interior_joins.rs` | 4 | FND-192: a T drawn with its stem on a bar joint is the T (equal to the T drawn as halves, against nec2c), an X crossing at a shared joint is four arms, the merged wire list sees the junction, a plane wave on it is received exactly as on the T drawn as halves | FND-192 |
 | `crates/nec_worker/tests/gpu_exec.rs` | 2 | Worker-level GPU execution vs CPU parity | PH7-CHK-004 |
 
-Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1444 --> **1444** test
+Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1449 --> **1449** test
 functions across the `tests/` binaries listed above.
 
 ## Unit tests (in `src/`)
@@ -277,7 +278,7 @@ Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=1313 --> **1313** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=2764 --> **2764** = 1313 unit + 1444 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=2769 --> **2769** = 1313 unit + 1449 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 

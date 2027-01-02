@@ -1922,15 +1922,18 @@ fn plan_on(
 ) -> Result<PlaneWavePlan, HallenSessionError> {
     let ground = matrix_ground;
     if basis == HallenBasis::Linear {
-        let mut route = LinearRoute::new(segs, ground, freq_hz, loads)
+        let acting = crate::hallen_linear::acting_loads(segs, freq_hz, loads, lumped);
+        let mut route = LinearRoute::new(segs, ground, freq_hz, &acting)
             .map_err(|route| HallenSessionError::BasisUnimplemented { route })?;
         let mut z = route.matrix();
         if reflected == ReflectedField::SurfaceWave {
             couple_surface_wave(&mut route, &mut z, segs, ground, freq_hz)
                 .map_err(HallenSessionError::SurfaceWave)?;
         }
-        crate::stamps::stamp_hallen_load_columns(&mut z, segs, freq_hz, loads, Some(route.paths()));
+        let paths = Some(route.paths());
+        crate::stamps::stamp_hallen_load_columns(&mut z, segs, freq_hz, &acting, paths);
         route.widen_loads(&mut z, lumped);
+        route.spread_loads(&mut z, loads, lumped);
         return Ok(PlaneWavePlan {
             paths: None,
             grouped: None,
@@ -2765,8 +2768,13 @@ fn solve_hallen_routed_inner(
     // A plane wave's route is its plan's, matrix and loads included
     // ([`planewave_routed`]): nothing here is solved for it.
     let received = route.drive == HallenDrive::PlaneWave;
-    let linear = if basis == HallenBasis::Linear && !received {
-        let mut linear = LinearRoute::new(segs, &ground, freq_hz, loads)
+    let lumped = (basis == HallenBasis::Linear && !received)
+        .then(|| crate::loads::lumped_part(deck, segs, freq_hz, loads));
+    let acting = lumped
+        .as_ref()
+        .map(|lumped| crate::hallen_linear::acting_loads(segs, freq_hz, loads, lumped));
+    let linear = if let Some(acting) = &acting {
+        let mut linear = LinearRoute::new(segs, &ground, freq_hz, acting)
             .map_err(|route| HallenSessionError::BasisUnimplemented { route })?;
         *z_mat = linear.matrix();
         if reflected == ReflectedField::SurfaceWave {
@@ -2783,12 +2791,11 @@ fn solve_hallen_routed_inner(
         Some(l) => Some(l.paths()),
         None => paths.as_deref(),
     };
-    crate::stamps::stamp_hallen_load_columns(z_mat, segs, freq_hz, loads, stamp_paths);
-    if let Some(l) = &linear {
-        l.widen_loads(
-            z_mat,
-            &crate::loads::lumped_part(deck, segs, freq_hz, loads),
-        );
+    let stamped = acting.as_deref().unwrap_or(loads);
+    crate::stamps::stamp_hallen_load_columns(z_mat, segs, freq_hz, stamped, stamp_paths);
+    if let (Some(l), Some(lumped)) = (&linear, &lumped) {
+        l.widen_loads(z_mat, lumped);
+        l.spread_loads(z_mat, loads, lumped);
     }
 
     let (networks, _) =
@@ -5339,13 +5346,13 @@ pub(crate) mod linear_port_tests {
         }
     }
 
-    /// PR 7 spec §8.3, user decision D2: `LD 5` as the product lumps it, `Z = z′·h` at
-    /// each piece's node (A), against the per-metre load integrated over the hats (B),
+    /// PR 7 spec §8.3, user decision D2: `LD 5` as the product has it, `z′` times the
+    /// current at each piece's midpoint, all along the piece (A), against the per-metre load integrated over the hats (B),
     /// `∫ z′·φ_j(s′)·sin(k·|s − s′|) ds′` on the midpoint rows and the tip rows.
     ///
-    /// The control is (B)'s own rule at one point per piece: every hat but the
-    /// piece's own is 0 at its midpoint, so it is (A) exactly, and the two paths must
-    /// then agree. (B) is converged in its own points: 200 per piece answer as 400 do.
+    /// The control is (B)'s own rule for that even current: it is (A)'s closed form summed
+    /// up, so the two paths must agree. As a load at each piece's node, which it was until
+    /// FND-590, (A) was 0.085 to 0.0053 Ω from (B), and is 0.055 to 0.0030. (B) is converged in its own points: 200 per piece answer as 400 do.
     /// Neither a limit nor a reference is read.
     ///
     /// `z′` is the piece's load over its length: `build_loads` gives an `LD 5` piece,
@@ -5373,13 +5380,13 @@ pub(crate) mod linear_port_tests {
             let route =
                 PathLinear::new(segs, &crate::GroundModel::FreeSpace, F, &[]).expect("one path");
             let (cols, drawn) = route.columns();
-            let b_with = |points: u32| -> Complex64 {
+            // `even`: the current of a piece's midpoint all along it, as (A) has it.
+            let b_with = |points: u32, even: bool| -> Complex64 {
                 // Entry j of the load's share of a row at `z`.
                 let share = |z: f64, j: usize| -> Complex64 {
                     let mut sum = Complex64::new(0.0, 0.0);
-                    // One point per piece of the wires is (A): what is drawn on a tip piece
-                    // is zero at that piece's midpoint.
-                    let on = cols[j].iter().filter(|e| points > 1 || e.0 < segs.len());
+                    // What is drawn on a tip piece is zero at that piece's midpoint.
+                    let on = cols[j].iter().filter(|e| !even || e.0 < segs.len());
                     for &(p, w) in on {
                         let (piece, wire) = (&drawn[p].seg, drawn[p].piece);
                         let per_metre = a.loads[wire] / segs[wire].length;
@@ -5387,7 +5394,9 @@ pub(crate) mod linear_port_tests {
                         for q in 0..points {
                             // 0 at the piece's start, 1 at its midpoint, 2 at its end.
                             let u = (2.0 * f64::from(q) + 1.0) / f64::from(points);
-                            let phi = if u <= 1.0 {
+                            let phi = if even {
+                                w[1]
+                            } else if u <= 1.0 {
                                 w[0] + (w[1] - w[0]) * u
                             } else {
                                 w[1] + (w[2] - w[1]) * (u - 1.0)
@@ -5419,23 +5428,21 @@ pub(crate) mod linear_port_tests {
                 ONE / lu.expect("factors").solve(&y).expect("solves")[sources[0].0]
             };
             let za = a.z_in(feed);
-            let control = (b_with(1) - za).norm();
-            assert!(
-                control < 1e-6,
-                "{n}: one point per piece is (A): {control:e} Ω"
-            );
-            let b400 = b_with(400);
+            // (A) is the integral of an even current in closed form (FND-590).
+            let control = (b_with(400, true) - za).norm();
+            assert!(control < 1e-6, "{n}: an even current is (A): {control:e} Ω");
+            let b400 = b_with(400, false);
             if n == 21 {
-                let coarser = (b_with(200) - b400).norm();
+                let coarser = (b_with(200, false) - b400).norm();
                 println!("B3 {n} segments: (B) at 200 against 400 points {coarser:.1e} Ω");
                 assert!(coarser < 1e-6, "(B) is not converged: {coarser:e} Ω");
             }
             let gap = (b400 - za).norm();
-            println!("B3 {n} segments: |Z_A − Z_B| = {gap:.4} Ω (one point: {control:.1e})");
+            println!("B3 {n} segments: |Z_A − Z_B| = {gap:.4} Ω (even current: {control:.1e})");
             found.push(gap);
         }
-        // u(F9b)/2, the spec's threshold for its own meshes.
-        assert!(found.iter().all(|g| *g < 0.098), "{found:?}");
+        // The spec's threshold, u(F9b)/2 = 0.098, held for a load at the nodes too.
+        assert!(found.iter().all(|g| *g < 0.06), "{found:?}");
         assert!(
             found.windows(2).all(|w| w[1] < w[0]),
             "falls with the mesh: {found:?}"

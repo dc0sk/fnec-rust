@@ -33,6 +33,10 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   0.1 to 0.2 Ω. Coarse meshes gain most: a 1 λ wire in 5 segments is 2 % off where it was 17.
   `--hallen-basis pulse`, `--solver sinusoidal` and `--solver mpie` give what they gave. The guide
   lists what is left, under "The gap of a source".
+- **Loads per metre (`LD` 2, 3, 5) settle sooner with the mesh in the default solver** (FND-590).
+  The load's voltage is spread along the segment, and its effect at the segment's own middle was left
+  out. Copper and steel antennas move by a few tenths of a per cent of the load's share at most; a
+  heavy load per metre on thick wire moves most: 105 → 58 Ω of reactance on 45 segments where 45.3 is right.
 
 ### Fixed
 
