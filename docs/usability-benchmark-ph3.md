@@ -30,15 +30,15 @@ benchmarks for `fnec-gui` as defined in the Phase 3 usability acceptance minima
 > |---|--------|
 > | 1 | Launch `fnec-gui` |
 > | 2 | Click **New antenna** |
-> | 3 | Click **Save as…** |
-> | 4 | Accept the file name in the system dialog |
-> | 5 | Click the **Sweep** tab |
-> | 6 | Enter step `0.0875` (**New antenna** sets the range to its band, 14.0–14.35 MHz) |
-> | 7 | Click **Run Sweep** |
+> | 3 | Click the **Sweep** tab |
+> | 4 | Enter step `0.0875` (**New antenna** sets the range to its band, 14.0–14.35 MHz) |
+> | 5 | Click **Run Sweep** |
+> | 6 | **Edit** tab, **Save as…** |
+> | 7 | Accept the file name in the system dialog |
 >
-> That is 7 actions with the default range, folder and file name; a range of one's
-> own adds two, a file name of one's own one. The save step exists because the
-> Sweep tab reads the deck file. The sweep range is kept in the session file, not
+> That is 7 actions with the default range, folder and file name, and the curve is
+> there after 5; a range of one's own adds two, a file name of one's own one.
+> Until 2027-01-02 the save had to come before the sweep. The sweep range is kept in the session file, not
 > in the deck. `an_empty_window_reaches_a_five_point_sweep` takes this route
 > without a window; **nobody has timed it** (GAP-009).
 

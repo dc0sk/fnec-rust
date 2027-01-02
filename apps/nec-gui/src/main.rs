@@ -19,8 +19,8 @@ use iced::widget::{
 };
 use iced::{Border, Element, Length, Subscription, Task, Theme};
 use nec_gui::app_state::{
-    ActiveTab, AppState, CurrentsPhase, DiscardFor, Message, PatternPhase, SolvePhase, SweepPhase,
-    SweepSortCol, ViewportMsg,
+    ActiveTab, AppState, CurrentsPhase, DeckSource, DiscardFor, Message, PatternPhase, SolvePhase,
+    SweepPhase, SweepSortCol, ViewportMsg,
 };
 use nec_gui::bands::BANDS;
 use nec_gui::model_doc::{ControlEdit, ControlKind, PostSlot, WireField, WireRow};
@@ -28,8 +28,8 @@ use nec_gui::plot::PlotMetric;
 use nec_gui::radio_swr::Transformer;
 use nec_gui::session::Session;
 use nec_gui::solve::{
-    current_distribution_deck_str, deck_warnings, load_currents_path, load_geometry_path,
-    load_model_doc_path, pattern_grid_path, pattern_slice_deck_str, read_deck_text, solve_deck_str,
+    current_distribution_deck_str, deck_warnings, load_currents_str, load_geometry_str,
+    load_model_doc_path, pattern_grid_str, pattern_slice_deck_str, read_source, solve_deck_str,
     SolveResult, SweepPoint,
 };
 use nec_gui::starter::{Kind, Soil};
@@ -42,14 +42,13 @@ use std::path::PathBuf;
 /// describe a different deck from the one just solved — saved in between, or a
 /// vars file changed. `warn` is the refresh's run, when one was armed.
 fn read_deck_once(
-    path: PathBuf,
-    vars: Option<String>,
+    source: Option<DeckSource>,
     solver: nec_gui::solve::SolverKind,
     warn: Option<nec_gui::app_state::RunId>,
     use_text: impl FnOnce(Result<String, String>) -> Task<Message> + Send + 'static,
 ) -> Task<Message> {
     let mut use_text = Some(use_text);
-    Task::perform(async move { read_deck_text(&path, vars.as_deref()) }, |t| t).then(
+    Task::perform(async move { read_source(source) }, |t| t).then(
         move |text: Result<String, String>| {
             let mut tasks = Vec::with_capacity(2);
             if let Some(f) = use_text.take() {
@@ -206,12 +205,7 @@ impl FnecGui {
         let mut warnings_spawned = false;
 
         let primary = if spawn_solve {
-            let path = PathBuf::from(self.state.deck_path.clone());
-            let vars: Option<String> = if self.state.vars_path.is_empty() {
-                None
-            } else {
-                Some(self.state.vars_path.clone())
-            };
+            let source = self.state.deck_source();
             // The id is read back from the state AFTER `apply` minted it, so the
             // binary stamps tasks with the run the reducer actually issued and
             // cannot invent one — `RunId`'s field is private.
@@ -220,7 +214,7 @@ impl FnecGui {
                 .current_solve_run()
                 .expect("solve was just armed");
             warnings_spawned = true;
-            read_deck_once(path, vars, solver, warn_run, move |text| {
+            read_deck_once(source, solver, warn_run, move |text| {
                 Task::perform(
                     async move { text.and_then(|t| solve_deck_str(&t, solver)) },
                     move |r| Message::SolveComplete(run, r),
@@ -231,19 +225,14 @@ impl FnecGui {
             // SweepPhase::Running but we guard here to surface the error correctly).
             match self.state.sweep_params() {
                 Ok((start, end, step)) => {
-                    let path = PathBuf::from(self.state.deck_path.clone());
-                    let vars: Option<String> = if self.state.vars_path.is_empty() {
-                        None
-                    } else {
-                        Some(self.state.vars_path.clone())
-                    };
+                    let source = self.state.deck_source();
                     // Read + substitute now (fast, surfaces file errors early), then
                     // stream the per-frequency solves so the chart fills in live.
                     let run = self
                         .state
                         .current_sweep_run()
                         .expect("sweep was just armed");
-                    match read_deck_text(&path, vars.as_deref()) {
+                    match read_source(source) {
                         Ok(deck_text) => {
                             // The strip for a sweep is the JOB's, asked of the swept
                             // frequencies and sent by the stream (FND-344), not a
@@ -290,18 +279,13 @@ impl FnecGui {
         } else if spawn_pattern {
             match self.state.pattern_phi() {
                 Ok(phi_deg) => {
-                    let path = PathBuf::from(self.state.deck_path.clone());
-                    let vars: Option<String> = if self.state.vars_path.is_empty() {
-                        None
-                    } else {
-                        Some(self.state.vars_path.clone())
-                    };
+                    let source = self.state.deck_source();
                     let run = self
                         .state
                         .current_pattern_run()
                         .expect("pattern was just armed");
                     warnings_spawned = true;
-                    read_deck_once(path, vars, solver, warn_run, move |text| {
+                    read_deck_once(source, solver, warn_run, move |text| {
                         Task::perform(
                             async move {
                                 text.and_then(|t| pattern_slice_deck_str(&t, phi_deg, solver))
@@ -320,66 +304,46 @@ impl FnecGui {
                 }
             }
         } else if spawn_currents {
-            let path = PathBuf::from(self.state.deck_path.clone());
-            let vars: Option<String> = if self.state.vars_path.is_empty() {
-                None
-            } else {
-                Some(self.state.vars_path.clone())
-            };
+            let source = self.state.deck_source();
             let run = self
                 .state
                 .current_currents_run()
                 .expect("currents was just armed");
             warnings_spawned = true;
-            read_deck_once(path, vars, solver, warn_run, move |text| {
+            read_deck_once(source, solver, warn_run, move |text| {
                 Task::perform(
                     async move { text.and_then(|t| current_distribution_deck_str(&t, solver)) },
                     move |r| Message::CurrentsComplete(run, r),
                 )
             })
         } else if spawn_geometry {
-            let path = PathBuf::from(self.state.deck_path.clone());
-            let vars: Option<String> = if self.state.vars_path.is_empty() {
-                None
-            } else {
-                Some(self.state.vars_path.clone())
-            };
+            let source = self.state.deck_source();
             let run = self
                 .state
                 .current_geometry_run()
                 .expect("geometry load was just armed");
             Task::perform(
-                async move { load_geometry_path(&path, vars.as_deref()) },
+                async move { read_source(source).and_then(|t| load_geometry_str(&t)) },
                 move |r| Message::GeometryLoaded(run, r),
             )
         } else if spawn_currents_3d {
-            let path = PathBuf::from(self.state.deck_path.clone());
-            let vars: Option<String> = if self.state.vars_path.is_empty() {
-                None
-            } else {
-                Some(self.state.vars_path.clone())
-            };
+            let source = self.state.deck_source();
             let run = self
                 .state
                 .current_viewport_currents_run()
                 .expect("viewport currents was just armed");
             Task::perform(
-                async move { load_currents_path(&path, vars.as_deref(), solver) },
+                async move { read_source(source).and_then(|t| load_currents_str(&t, solver)) },
                 move |r| Message::CurrentsSolved(run, r),
             )
         } else if spawn_pattern_3d {
-            let path = PathBuf::from(self.state.deck_path.clone());
-            let vars: Option<String> = if self.state.vars_path.is_empty() {
-                None
-            } else {
-                Some(self.state.vars_path.clone())
-            };
+            let source = self.state.deck_source();
             let run = self
                 .state
                 .current_viewport_pattern_run()
                 .expect("viewport pattern was just armed");
             Task::perform(
-                async move { pattern_grid_path(&path, vars.as_deref(), solver) },
+                async move { read_source(source).and_then(|t| pattern_grid_str(&t, solver)) },
                 move |r| Message::Pattern3dComplete(run, r),
             )
         } else if spawn_edit_load {
@@ -519,19 +483,14 @@ impl FnecGui {
         if refresh_warnings && !warnings_spawned {
             // Nothing above read the deck (a solver switch): read it for the
             // caveats alone.
-            let path = PathBuf::from(self.state.deck_path.clone());
-            let vars: Option<String> = if self.state.vars_path.is_empty() {
-                None
-            } else {
-                Some(self.state.vars_path.clone())
-            };
+            let source = self.state.deck_source();
             let run = self
                 .state
                 .current_deck_warnings_run()
                 .expect("a caveat refresh was just armed");
             let warn = Task::perform(
                 async move {
-                    read_deck_text(&path, vars.as_deref())
+                    read_source(source)
                         .map(|t| deck_warnings(&t, solver))
                         .unwrap_or_default()
                 },
@@ -715,7 +674,7 @@ impl FnecGui {
     /// (a triangle) to prove the iced-0.13 custom-wgpu integration; later phases
     /// replace it with the wire geometry, currents, and pattern lobe.
     fn viewport_view(&self) -> Element<'_, Message> {
-        let load_btn = if self.state.deck_path.is_empty() {
+        let load_btn = if !self.state.has_deck() {
             button("Load geometry")
         } else {
             button("Load geometry").on_press(Message::LoadGeometry)
@@ -730,14 +689,14 @@ impl FnecGui {
         } else {
             button("Reset view")
         };
-        let currents_btn = if self.state.deck_path.is_empty() {
+        let currents_btn = if !self.state.has_deck() {
             button("Solve currents")
         } else {
             button("Solve currents").on_press(Message::LoadCurrents)
         };
         let currents_toggle = checkbox("Color by |I|", self.state.viewport.show_currents)
             .on_toggle(Message::ToggleCurrents);
-        let pattern_btn = if self.state.deck_path.is_empty() {
+        let pattern_btn = if !self.state.has_deck() {
             button("Solve pattern")
         } else {
             button("Solve pattern").on_press(Message::LoadPattern3d)
