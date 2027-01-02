@@ -148,6 +148,9 @@ pub struct AppState {
     pub sweep_sort_asc: bool,
     /// Sweep pipeline phase.
     pub sweep_phase: SweepPhase,
+    /// The transformer between the antenna and the 50 Ω side. It changes how solved
+    /// impedances are shown, never what is solved (GUI-CHK-011).
+    pub sweep_transformer: crate::radio_swr::Transformer,
     /// Chart metric (SWR vs |Z|) for the sweep plot.
     pub sweep_metric: crate::plot::PlotMetric,
     /// Frequency cursor as a fraction `0..=1` of the swept range (GUI-CHK-009).
@@ -383,6 +386,7 @@ impl Default for AppState {
             sweep_sort_col: SweepSortCol::FreqMhz,
             sweep_sort_asc: true,
             sweep_phase: SweepPhase::default(),
+            sweep_transformer: crate::radio_swr::Transformer::default(),
             sweep_metric: crate::plot::PlotMetric::Swr,
             sweep_cursor: 0.5,
             sweep_caveats: Vec::new(),
@@ -432,6 +436,12 @@ pub enum Message {
     SweepEndChanged(String),
     /// User edited the sweep step size.
     SweepStepChanged(String),
+    /// User clicked a band: its range goes into the three fields, nothing runs.
+    SweepBandSelected(crate::bands::Band),
+    /// User clicked Wider: twice the span, same centre, same number of points.
+    SweepWider,
+    /// User picked the transformer between the antenna and the 50 Ω side.
+    SweepTransformerSelected(crate::radio_swr::Transformer),
     /// User clicked the Run Sweep button.
     RunSweep,
     /// Background sweep task completed (batch path / error).
@@ -572,6 +582,9 @@ pub fn persists_to_session(message: &Message) -> bool {
             | Message::SweepStartChanged(_)
             | Message::SweepEndChanged(_)
             | Message::SweepStepChanged(_)
+            | Message::SweepBandSelected(_)
+            | Message::SweepWider
+            | Message::SweepTransformerSelected(_)
             | Message::SweepMetricSelected(_)
             | Message::SolverSelected(_)
             | Message::ToggleAxes(_)
@@ -848,6 +861,13 @@ impl AppState {
             Message::SweepStartChanged(s) => self.sweep_start = s.clone(),
             Message::SweepEndChanged(s) => self.sweep_end = s.clone(),
             Message::SweepStepChanged(s) => self.sweep_step = s.clone(),
+            Message::SweepBandSelected(b) => self.set_sweep_range(b.start, b.end, b.step),
+            Message::SweepWider => {
+                if let Some((start, end, step)) = self.wider_sweep() {
+                    self.set_sweep_range(start, end, step);
+                }
+            }
+            Message::SweepTransformerSelected(t) => self.sweep_transformer = *t,
             Message::RunSweep => {
                 let id = self.mint_run();
                 self.sweep_phase = SweepPhase::Running(id);
@@ -1445,6 +1465,19 @@ impl AppState {
         Ok((start, end, step))
     }
 
+    fn set_sweep_range(&mut self, start: f64, end: f64, step: f64) {
+        self.sweep_start = start.to_string();
+        self.sweep_end = end.to_string();
+        self.sweep_step = step.to_string();
+    }
+
+    /// The range the Wider button puts in the fields; `None`, and the button is
+    /// off, while they hold no range or a single point.
+    pub fn wider_sweep(&self) -> Option<(f64, f64, f64)> {
+        let (start, end, step) = self.sweep_params().ok()?;
+        crate::bands::widen(start, end, step)
+    }
+
     /// The heading of the deck-caveat strip: plain, or naming the swept range the
     /// strip was asked of (FND-344).
     pub fn deck_warnings_heading(&self) -> String {
@@ -1552,6 +1585,24 @@ impl AppState {
         let target = crate::plot::map_range(f64::from(self.sweep_cursor), 0.0, 1.0, fmin, fmax);
         let idx = crate::plot::nearest_index(&freqs, target)?;
         Some(pts[idx].clone())
+    }
+
+    /// The cursor's readout under the sweep chart; empty without a sweep.
+    pub fn sweep_cursor_text(&self) -> String {
+        self.sweep_cursor_point().map_or_else(String::new, |p| {
+            crate::radio_swr::cursor_text(&p, self.sweep_transformer)
+        })
+    }
+
+    /// What the finished sweep says about the 50 Ω side. Nothing while points still
+    /// arrive: a range that ends where the sweep has got to would read as its edge.
+    pub fn sweep_summary(&self) -> Vec<String> {
+        let (points, stopped) = match &self.sweep_phase {
+            SweepPhase::Done(pts) => (pts, false),
+            SweepPhase::Failed(_, pts) => (pts, true),
+            _ => return Vec::new(),
+        };
+        crate::radio_swr::summary(points, self.sweep_transformer, stopped)
     }
 
     /// Human-readable status line for the single-frequency tab.

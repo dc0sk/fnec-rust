@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::app_state::AppState;
 use crate::mesh::SceneOptions;
 use crate::plot::PlotMetric;
+use crate::radio_swr::Transformer;
 
 /// A persisted GUI session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -29,6 +30,8 @@ pub struct Session {
     pub sweep_step: String,
     /// Chart metric label ("SWR" or "|Z| (Ω)").
     pub sweep_metric: String,
+    /// Transformer label ("none", "49:1 (antenna side high)").
+    pub sweep_transformer: String,
     /// Solver label ("Hallén" or "MPIE"), stored by name so an added solver does
     /// not renumber the others (FND-007).
     pub solver: String,
@@ -58,6 +61,7 @@ impl Session {
             sweep_end: state.sweep_end.clone(),
             sweep_step: state.sweep_step.clone(),
             sweep_metric: state.sweep_metric.label().to_string(),
+            sweep_transformer: state.sweep_transformer.label(),
             solver: state.solver.label().to_string(),
             cam_target: cam.target.to_array(),
             cam_distance: cam.distance,
@@ -78,6 +82,7 @@ impl Session {
         state.sweep_end = self.sweep_end.clone();
         state.sweep_step = self.sweep_step.clone();
         state.sweep_metric = metric_from_label(&self.sweep_metric);
+        state.sweep_transformer = Transformer::from_label(&self.sweep_transformer);
         state.solver = solver_from_label(&self.solver);
         let cam = &mut state.viewport.camera;
         cam.target = glam::Vec3::from(self.cam_target);
@@ -173,6 +178,7 @@ mod tests {
         state.sweep_end = "7.3".into();
         state.sweep_step = "0.05".into();
         state.sweep_metric = PlotMetric::ZMag;
+        state.sweep_transformer = Transformer::To49;
         state.solver = crate::solve::SolverKind::Mpie;
         state.viewport.camera.distance = 12.5;
         state.viewport.camera.yaw = 1.23;
@@ -191,6 +197,7 @@ mod tests {
         assert_eq!(restored.sweep_end, "7.3");
         assert_eq!(restored.sweep_step, "0.05");
         assert_eq!(restored.sweep_metric, PlotMetric::ZMag);
+        assert_eq!(restored.sweep_transformer, Transformer::To49);
         assert_eq!(restored.solver, crate::solve::SolverKind::Mpie);
         assert!((restored.viewport.camera.distance - 12.5).abs() < 1e-6);
         assert!((restored.viewport.camera.yaw - 1.23).abs() < 1e-6);
@@ -214,6 +221,7 @@ mod tests {
         let session = Session::from_toml("deck_path = \"d.nec\"\n").expect("parse");
         assert_eq!(session.deck_path, "d.nec");
         assert_eq!(session.sweep_start, AppState::default().sweep_start);
+        assert_eq!(session.sweep_transformer, "none");
     }
 
     #[test]
