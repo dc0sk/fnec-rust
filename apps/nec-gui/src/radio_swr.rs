@@ -33,6 +33,7 @@ const MAX_RANGES: usize = 4;
 pub enum Transformer {
     #[default]
     None,
+    To2,
     To4,
     To6,
     To9,
@@ -41,8 +42,9 @@ pub enum Transformer {
 }
 
 impl Transformer {
-    pub const ALL: [Transformer; 6] = [
+    pub const ALL: [Transformer; 7] = [
         Transformer::None,
+        Transformer::To2,
         Transformer::To4,
         Transformer::To6,
         Transformer::To9,
@@ -54,6 +56,7 @@ impl Transformer {
     pub fn ratio(self) -> u32 {
         match self {
             Transformer::None => 1,
+            Transformer::To2 => 2,
             Transformer::To4 => 4,
             Transformer::To6 => 6,
             Transformer::To9 => 9,

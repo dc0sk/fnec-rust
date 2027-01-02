@@ -6,7 +6,7 @@
 
 use nec_gui::app_state::{
     persists_to_session, ActiveTab, AppState, CurrentsPhase, DiscardFor, Message, PatternPhase,
-    SolvePhase, SweepPhase, STARTER_DECK,
+    SolvePhase, SweepPhase,
 };
 use nec_gui::mesh::{GeometryCurrents, PatternGrid, PatternSolve, SceneGeometry};
 use nec_gui::model_doc::{ControlKind, WireField};
@@ -26,7 +26,7 @@ EN
 ";
 /// 51 segments and 4 more: the view draws the solved mesh, which divides the end
 /// segment of each free wire end in three.
-const STARTER_STATUS: &str = "67 wire segments";
+const STARTER_STATUS: &str = "39 wire segments";
 const PATH_A: &str = "/tmp/fnec-new-antenna-A.nec";
 const PATH_B: &str = "/tmp/fnec-new-antenna-B.nec";
 const PATH_C: &str = "/tmp/fnec-new-antenna-C.nec";
@@ -67,7 +67,7 @@ fn text_of(state: &AppState) -> String {
 }
 
 fn starter_text() -> String {
-    load_model_doc_str(STARTER_DECK)
+    load_model_doc_str(&AppState::default().starter.build().expect("builds").deck)
         .expect("starter")
         .to_deck_string()
         .expect("starter renders")
@@ -77,48 +77,16 @@ fn geometry() -> SceneGeometry {
     load_geometry_str(DECK_A).expect("deck A's geometry")
 }
 
-/// The starter is the corpus dipole, 10 m up: same wire length, radius, segments,
-/// feed and frequency, and the value the corpus holds for it.
-#[test]
-fn the_starter_is_the_corpus_dipole_raised_above_the_ground() {
-    let corpus = include_str!("../../../corpus/dipole-freesp-51seg.nec");
-    let starter = load_model_doc_str(STARTER_DECK).expect("starter");
-    let deck = load_model_doc_str(corpus).expect("corpus deck");
-    assert_eq!((starter.wire_count(), deck.wire_count()), (1, 1));
-    let (s, c) = (
-        starter.wires[0].to_card().expect("starter wire"),
-        deck.wires[0].to_card().expect("corpus wire"),
-    );
-    assert_eq!((s.tag, s.segments, s.radius), (c.tag, c.segments, c.radius));
-    for k in 0..3 {
-        let lift = if k == 2 { 10.0 } else { 0.0 };
-        assert!((s.start[k] - c.start[k] - lift).abs() < 1e-9, "start {k}");
-        assert!((s.end[k] - c.end[k] - lift).abs() < 1e-9, "end {k}");
-    }
-
-    let refs: serde_json::Value =
-        serde_json::from_str(include_str!("../../../corpus/reference-results.json"))
-            .expect("reference-results.json parses");
-    let z = &refs["cases"]["dipole-freesp-51seg"]["feedpoint_impedance"];
-    let (re, im) = (
-        z["real_ohm"].as_f64().expect("real_ohm"),
-        z["imag_ohm"].as_f64().expect("imag_ohm"),
-    );
-    let r = solve_deck_str(&starter_text(), SolverKind::Hallen).expect("the starter solves");
-    assert!(
-        (r.z_re - re).abs() < 0.01 && (r.z_im - im).abs() < 0.01,
-        "corpus {re} + j{im}, starter {} + j{}",
-        r.z_re,
-        r.z_im
-    );
-}
-
 /// "+ Ground" on the untouched starter gives a deck that solves; the corpus
 /// dipole's lower half would lie below the ground.
 #[test]
 fn the_starter_takes_a_ground() {
     let mut state = AppState::default();
+    state.apply(&Message::StarterSoilSelected(
+        nec_gui::starter::Soil::FreeSpace,
+    ));
     state.apply(&Message::NewDeck);
+    assert!(!text_of(&state).contains("GN"), "free space has none");
     state.apply(&Message::EditAddControl(ControlKind::Gn));
     let text = text_of(&state);
     assert!(text.contains("GN"), "{text}");
@@ -186,7 +154,10 @@ fn new_leaves_nothing_of_the_old_antenna() {
     assert!(!state.editor.history.can_undo());
     assert!(!state.editor.from_template);
     assert_eq!(state.viewport.status, STARTER_STATUS);
-    assert_eq!(state.sweep_start, "7.0", "the sweep range is the user's");
+    assert_eq!(
+        state.sweep_start, "14",
+        "the range is the new antenna's band"
+    );
 }
 
 /// Every pipeline's completion, success and failure, launched for the old antenna
@@ -669,14 +640,18 @@ fn an_empty_window_reaches_a_five_point_sweep() {
     state.apply(&Message::BrowseSaveDeck);
     let run = state.current_edit_save_run().expect("save armed");
     state.apply(&Message::DeckSaved(run, written));
-    state.apply(&Message::SweepStepChanged("1.0".into()));
+    state.apply(&Message::SweepStepChanged("0.0875".into()));
     assert!(state.can_sweep());
     let (start, end, step) = state.sweep_params().expect("range");
     let text = std::fs::read_to_string(&state.deck_path).expect("the saved file");
     std::fs::remove_dir_all(&dir).expect("remove scratch");
     let points = sweep_deck_str(&text, start, end, step, SolverKind::Hallen).expect("sweeps");
     let f: Vec<f64> = points.iter().map(|p| p.freq_mhz).collect();
-    assert_eq!(f, [14.0, 15.0, 16.0, 17.0, 18.0]);
+    assert_eq!(f.len(), 5, "{f:?}");
+    assert!(
+        (f[0] - 14.0).abs() < 1e-9 && (f[4] - 14.35).abs() < 1e-9,
+        "{f:?}"
+    );
 }
 
 /// The window has the buttons and shows the question and the note: no reducer
@@ -696,8 +671,8 @@ fn the_window_wires_the_button_the_question_and_the_note() {
     ] {
         assert!(main.contains(wired), "main.rs lacks {wired:?}");
     }
-    // FND-583: the tab bar, the editor's two button rows and, on the Sweep tab, the band
+    // FND-583: the tab bar, the editor's two button rows, the new-antenna form and, on the Sweep tab, the band
     // buttons, the inputs and the chart's pick lists wrap; a row wider than its pane
     // squeezes its last button to a sliver.
-    assert_eq!(main.matches(".wrap()").count(), 6, "rows that wrap");
+    assert_eq!(main.matches(".wrap()").count(), 7, "rows that wrap");
 }

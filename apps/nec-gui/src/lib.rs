@@ -15,6 +15,7 @@ pub mod plot;
 pub mod radio_swr;
 pub mod session;
 pub mod solve;
+pub mod starter;
 pub mod sweep_stream;
 
 #[cfg(test)]

@@ -51,7 +51,7 @@ fn done(points: Vec<SweepPoint>) -> AppState {
 
 #[test]
 fn a_transformer_divides_the_antenna_impedance_by_its_ratio() {
-    for (t, n) in Transformer::ALL.into_iter().zip([1, 4, 6, 9, 49, 64]) {
+    for (t, n) in Transformer::ALL.into_iter().zip([1, 2, 4, 6, 9, 49, 64]) {
         assert_eq!(t.ratio(), n);
         let n = f64::from(n);
         assert!((swr_at_radio(50.0 * n, 0.0, t) - 1.0).abs() < 1e-12, "{t}");
@@ -388,15 +388,6 @@ fn the_new_choices_are_saved_and_a_strange_label_opens_as_none() {
         .expect("parse")
         .apply_to(&mut state);
     assert_eq!(state.sweep_transformer, Transformer::None);
-}
-
-/// A new antenna keeps the transformer, as it keeps the solver and the range.
-#[test]
-fn a_new_antenna_keeps_the_transformer() {
-    let mut state = AppState::default();
-    state.apply(&Message::SweepTransformerSelected(Transformer::To9));
-    state.apply(&Message::NewDeck);
-    assert_eq!(state.sweep_transformer, Transformer::To9);
 }
 
 // ── A real antenna, and the window ───────────────────────────────────────────

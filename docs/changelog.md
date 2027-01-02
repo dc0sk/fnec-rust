@@ -23,6 +23,17 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   lowest swept SWR, the ranges with SWR 2 or less and their width, and says when the step is too
   coarse or the range too narrow. Buttons for the bands from 160 m to 2 m fill in the range, and
   **Wider** doubles it. Cable and transformer losses are not in the figures.
+- **A new antenna starts from its type, band and height** (GUI-CHK-012). The Edit tab of `fnec-gui`
+  builds a dipole, an inverted V, a vertical with four radials, an end-fed half wave or a delta loop
+  for a band from 160 m to 2 m, over average soil or in free space, and names the lengths to cut.
+  A height the antenna does not fit under is refused with the height it needs. **Build** also sets
+  the Sweep tab to the band and to the antenna's transformer; 2:1 joins that list.
+
+### Changed
+
+- **New antenna builds the antenna of the form's choices**, a dipole for 20 m over average soil
+  unless you choose another, and sets the sweep range and the transformer. It used to open a fixed
+  vertical dipole in free space and leave the range alone.
 
 ### Fixed
 

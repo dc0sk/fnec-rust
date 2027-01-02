@@ -194,27 +194,15 @@ pub struct AppState {
     // ── Wire-editor state (GUI-CHK-007) ────────────────────────────────────
     /// Editable deck document + editor UI status.
     pub editor: EditorState,
+    /// The choices **New antenna** builds from.
+    pub starter: crate::starter::Choice,
 }
-
-/// The antenna **New antenna** starts from: the corpus's half-wave dipole for
-/// 14.2 MHz (`dipole-freesp-51seg`), raised to a centre height of 10 m. In free
-/// space the height changes nothing; it keeps the wire above z = 0, so that
-/// **+ Ground** gives a deck that solves.
-pub const STARTER_DECK: &str = "\
-CM New antenna: half-wave dipole for 14.2 MHz
-CE
-GW 1 51 0 0 4.718 0 0 15.282 0.001
-GE 0
-EX 0 1 26 0 1 0
-FR 0 1 0 0 14.2 0
-EN
-";
 
 /// What replaces the editor's document once the user agrees to lose its unsaved
 /// changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiscardFor {
-    /// **New antenna**: the starter antenna.
+    /// **New antenna**: the antenna of the form's choices.
     New,
     /// **Load deck into editor**: the deck file.
     Load,
@@ -395,6 +383,7 @@ impl Default for AppState {
             currents_phase: CurrentsPhase::default(),
             viewport: ViewportState::default(),
             editor: EditorState::default(),
+            starter: crate::starter::Choice::default(),
         }
     }
 }
@@ -526,8 +515,13 @@ pub enum Message {
     EditWireAdd,
     /// User clicked the delete button on a wire row.
     EditWireDelete(usize),
-    /// User clicked "New antenna": start from [`STARTER_DECK`].
+    /// User clicked "New antenna" or "Build": start from the form's choices.
     NewDeck,
+    /// The form of a new antenna: type, band, height as typed, and soil.
+    StarterKindSelected(crate::starter::Kind),
+    StarterBandSelected(crate::bands::Band),
+    StarterHeightChanged(String),
+    StarterSoilSelected(crate::starter::Soil),
     /// User agreed to discard the editor's unsaved changes.
     DiscardConfirmed,
     /// User keeps the document in the editor.
@@ -577,6 +571,10 @@ pub fn persists_to_session(message: &Message) -> bool {
             | Message::VarsPathChanged(_)
             // A new antenna clears both paths, and its first save sets the deck path.
             | Message::NewDeck
+            | Message::StarterKindSelected(_)
+            | Message::StarterBandSelected(_)
+            | Message::StarterHeightChanged(_)
+            | Message::StarterSoilSelected(_)
             | Message::DiscardConfirmed
             | Message::DeckSaved(..)
             | Message::SweepStartChanged(_)
@@ -1044,8 +1042,15 @@ impl AppState {
                     self.arm_editor_load();
                 }
             }
+            Message::StarterKindSelected(k) => self.starter.kind = *k,
+            Message::StarterBandSelected(b) => self.starter.band = *b,
+            Message::StarterHeightChanged(h) => self.starter.height = h.clone(),
+            Message::StarterSoilSelected(s) => self.starter.soil = *s,
             Message::NewDeck => {
-                if self.editor.doc.dirty {
+                if self.starter.build().is_err() {
+                    // Nothing to build, so nothing to ask: the form says why.
+                    self.active_tab = ActiveTab::Editor;
+                } else if self.editor.doc.dirty {
                     self.ask_to_discard(DiscardFor::New);
                 } else {
                     self.start_new_deck();
@@ -1274,20 +1279,29 @@ impl AppState {
         self.editor_load_run = Some(id);
     }
 
-    /// Replace the document with [`STARTER_DECK`], bound to no file.
+    /// Replace the document with the antenna of the form's choices, bound to no file.
     ///
     /// Both paths are cleared, which disables every button that reads the file:
     /// until the first save there is no file to read, and the old one's numbers
     /// would stand beside the new antenna. For the same reason everything solved
-    /// or in flight goes. The solver and the sweep range are the user's and stay.
+    /// or in flight goes. The sweep range becomes the band's and the transformer
+    /// the type's, so that the next sweep shows this antenna; the solver stays.
     fn start_new_deck(&mut self) {
-        let doc = match crate::solve::load_model_doc_str(STARTER_DECK) {
+        // The form shows a refusal itself, from the same choices.
+        let Ok(built) = self.starter.build() else {
+            self.active_tab = ActiveTab::Editor;
+            return;
+        };
+        let doc = match crate::solve::load_model_doc_str(&built.deck) {
             Ok(doc) => doc,
             Err(e) => {
                 self.editor.error = Some(e);
                 return;
             }
         };
+        let band = self.starter.band;
+        self.set_sweep_range(band.start, band.end, band.step);
+        self.sweep_transformer = self.starter.kind.transformer();
         self.deck_path.clear();
         self.vars_path.clear();
         self.path_notice = None;
