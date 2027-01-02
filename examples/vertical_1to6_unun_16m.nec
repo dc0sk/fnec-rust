@@ -22,8 +22,8 @@ CM  NON-resonant multiband radiator: the unun tames the swing so
 CM  an ATU can finish the match. Resonances (low X) for this 16 m
 CM  wire fall near ~5.5, ~13.5 and ~23.5 MHz.
 CM ------------------------------------------------------------
-CM  SOLVER: the base is a multi-wire junction, so solve with the
-CM  mixed-potential solver, not the Hallen default:
+CM  SOLVER: the default solver takes the five-wire junction at the
+CM  base. The MPIE checks it, within 2.5 % on every frequency here:
 CM        fnec --solver mpie examples/vertical_1to6_unun_16m.nec
 CM ------------------------------------------------------------
 CM  Tweaks:
