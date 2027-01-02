@@ -187,6 +187,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `apps/nec-gui/tests/no_file.rs` | 11 | An antenna without a file: solved from the editor by every button, results and runs dropped by an edit, a typed path and another antenna but not by a save or an edit without effect, the note and the save's wording, one place that reads the deck | GUI-CHK-013 |
 | `apps/nec-gui/tests/radio_swr.rs` | 16 | The Sweep tab's 50 Ω side: the transformer in every view, the edges of SWR 2 against closed forms, open, hidden and poorly sampled dips, the summary's wording, the band buttons and Wider, the session, an end-fed half wave through 49:1 on both solvers, and that the window uses these functions | GUI-CHK-011 |
 | `apps/nec-gui/tests/starter.rs` | 13 | The new-antenna form: each type's shape, its impedance against nec2c, the lowest SWR near the middle of the band, the same dip on three times the segments, every type, band and height refused in words or built without a warning, the lengths it names, what Build sets and a refused choice leaves, the session | GUI-CHK-012 |
+| `apps/nec-gui/tests/trim.rs` | 12 | How much to cut: the rule against the solver for every type, which wires change and which stay, the sentence's figures, Apply once a sweep and undone, a file's old results not taken for the trimmed antenna, the user's own antenna, refusals in words | GUI-CHK-014 |
 | `apps/nec-gui/tests/solver_hints.rs` | 1 | The line beside the solver picker: every claim is solved (junction, loop, load, network, real ground on Hallén; the MPIE refuses `TL`, `NT` and ground contact) | FND-586 |
 | `crates/nec_accel/tests/gpu_hallen_solve.rs` | 1 | Gate G7: GPU Z-fill + CPU Hallén solve end-to-end | PH5-CHK-007 |
 | `crates/nec_accel/tests/gpu_microbench.rs` | 1 | Microbench separates per-dispatch time from device init | PH7-CHK-002 |
@@ -256,7 +257,7 @@ counts (measured, not estimated). Aggregate pass/fail is recorded separately in
 | `crates/nec_solver/tests/interior_joins.rs` | 4 | FND-192: a T drawn with its stem on a bar joint is the T (equal to the T drawn as halves, against nec2c), an X crossing at a shared joint is four arms, the merged wire list sees the junction, a plane wave on it is received exactly as on the T drawn as halves | FND-192 |
 | `crates/nec_worker/tests/gpu_exec.rs` | 2 | Worker-level GPU execution vs CPU parity | PH7-CHK-004 |
 
-Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1488 --> **1488** test
+Integration subtotal: <!-- COUNT:INTEGRATION-SUBTOTAL=1500 --> **1500** test
 functions across the `tests/` binaries listed above.
 
 ## Unit tests (in `src/`)
@@ -281,7 +282,7 @@ Unit subtotal: <!-- COUNT:UNIT-SUBTOTAL=1318 --> **1318** `#[test]` functions.
 
 ## Totals
 
-- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=2813 --> **2813** = 1318 unit + 1488 integration + **7 doctests**.
+- **Test functions**: <!-- COUNT:WORKSPACE-TOTAL=2825 --> **2825** = 1318 unit + 1500 integration + **7 doctests**.
 - **`cargo test --workspace` aggregate**: **1098 passing, 0 failed, 2 ignored**,
   measured 2026-09-07 — the authoritative pass count in [test-results.md](test-results.md).
 

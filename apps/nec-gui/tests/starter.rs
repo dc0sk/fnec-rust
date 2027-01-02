@@ -19,6 +19,7 @@ fn choice(kind: Kind, band: &str, height: &str, soil: Soil) -> Choice {
         band,
         height: height.into(),
         soil,
+        trim: 1.0,
     }
 }
 

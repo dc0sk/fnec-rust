@@ -8,6 +8,7 @@
 //! `update` function.  Integration tests call it directly without a display.
 
 use crate::solve::{CurrentPoint, PatternPoint, SolveResult, SweepPoint};
+use crate::starter::Choice;
 
 /// Active view tab.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -195,7 +196,14 @@ pub struct AppState {
     /// Editable deck document + editor UI status.
     pub editor: EditorState,
     /// The choices **New antenna** builds from.
-    pub starter: crate::starter::Choice,
+    pub starter: Choice,
+    // ── Trimming (GUI-CHK-014) ─────────────────────────────────────────────
+    /// Where the lowest SWR is wanted, in MHz as typed.
+    pub trim_wanted: String,
+    /// Where the user's own antenna has it, as typed.
+    pub trim_measured: String,
+    /// The built antenna that the sweep on screen is of, if it is of one.
+    sweep_of: Option<Choice>,
 }
 
 /// What replaces the editor's document once the user agrees to lose its unsaved
@@ -228,6 +236,9 @@ pub struct EditorState {
     /// The text at the last edit or load, `None` if it did not render: what a run
     /// of an antenna without a file has solved.
     solved_text: Option<String>,
+    /// The antennas built into this document, each with its text: the one whose
+    /// text the editor holds is the antenna on the table, also after an undo.
+    builds: Vec<(Choice, String)>,
     /// Undo/redo history for the wire table.
     pub history: crate::model_doc::EditHistory,
     /// Whether a deck has been loaded into the editor yet.
@@ -396,7 +407,10 @@ impl Default for AppState {
             currents_phase: CurrentsPhase::default(),
             viewport: ViewportState::default(),
             editor: EditorState::default(),
-            starter: crate::starter::Choice::default(),
+            starter: Choice::default(),
+            trim_wanted: String::new(),
+            trim_measured: String::new(),
+            sweep_of: None,
         }
     }
 }
@@ -535,6 +549,12 @@ pub enum Message {
     StarterBandSelected(crate::bands::Band),
     StarterHeightChanged(String),
     StarterSoilSelected(crate::starter::Soil),
+    /// The frequency the lowest SWR is wanted at, as typed.
+    TrimWantedChanged(String),
+    /// The frequency the user's own antenna has it at, as typed.
+    TrimMeasuredChanged(String),
+    /// User clicked Apply: cut the model as the trim line says.
+    TrimApply,
     /// User agreed to discard the editor's unsaved changes.
     DiscardConfirmed,
     /// User keeps the document in the editor.
@@ -886,6 +906,7 @@ impl AppState {
             }
             Message::SweepTransformerSelected(t) => self.sweep_transformer = *t,
             Message::RunSweep => {
+                self.sweep_of = self.built_antenna_to_solve().cloned();
                 let id = self.mint_run();
                 self.sweep_phase = SweepPhase::Running(id);
                 // Without this, a caveat from the *previous* deck outlives its
@@ -1065,6 +1086,9 @@ impl AppState {
             Message::StarterBandSelected(b) => self.starter.band = *b,
             Message::StarterHeightChanged(h) => self.starter.height = h.clone(),
             Message::StarterSoilSelected(s) => self.starter.soil = *s,
+            Message::TrimWantedChanged(f) => self.trim_wanted = f.clone(),
+            Message::TrimMeasuredChanged(f) => self.trim_measured = f.clone(),
+            Message::TrimApply => self.apply_trim(),
             Message::NewDeck => {
                 if self.starter.build().is_err() {
                     // Nothing to build, so nothing to ask: the form says why.
@@ -1107,6 +1131,7 @@ impl AppState {
                 self.editor.from_template = !self.vars_path.is_empty();
                 self.editor.doc = doc.clone();
                 self.editor.saved_text = doc.to_deck_string().ok();
+                self.editor.builds.clear();
                 self.editor.history.reset();
                 self.editor.loaded = true;
                 self.editor.error = None;
@@ -1332,8 +1357,15 @@ impl AppState {
         self.vars_path.clear();
         self.path_notice = None;
         self.discard_results_of_another_deck();
+        self.trim_wanted = format!("{}", band.centre());
+        self.trim_measured.clear();
+        let text = doc.to_deck_string().ok();
         self.editor = EditorState {
-            saved_text: doc.to_deck_string().ok(),
+            builds: text
+                .iter()
+                .map(|t| (self.starter.clone(), t.clone()))
+                .collect(),
+            saved_text: text,
             doc,
             loaded: true,
             ..EditorState::default()
@@ -1343,6 +1375,147 @@ impl AppState {
         if let Some((c, r)) = self.viewport.fit_bounds {
             self.viewport.camera.fit(c, r);
         }
+    }
+
+    /// The built antenna the editor holds, unless it was edited since.
+    pub fn built_antenna(&self) -> Option<&Choice> {
+        // First, because a document of a file renders on every draw otherwise.
+        if self.editor.builds.is_empty() {
+            return None;
+        }
+        let text = self.editor.doc.to_deck_string().ok()?;
+        let (choice, _) = self.editor.builds.iter().find(|(_, t)| *t == text)?;
+        Some(choice)
+    }
+
+    /// The same, if it is also what the buttons solve: without a file, or as its
+    /// file was last saved.
+    fn built_antenna_to_solve(&self) -> Option<&Choice> {
+        let as_saved = self.editor.file_path.as_ref() == Some(&self.deck_path)
+            && !self.editor.doc.dirty
+            && self.vars_path.trim().is_empty();
+        (self.solves_editor() || as_saved)
+            .then(|| self.built_antenna())
+            .flatten()
+    }
+
+    /// Where the finished sweep has the lowest SWR of the antenna in the editor.
+    /// Worked out on each call, so that it goes with the results, the transformer
+    /// and the antenna.
+    pub fn model_dip(&self) -> Option<f64> {
+        let SweepPhase::Done(points) = &self.sweep_phase else {
+            return None;
+        };
+        if self.sweep_of.is_none() || self.sweep_of.as_ref() != self.built_antenna() {
+            return None;
+        }
+        crate::trim::lowest(points, self.sweep_transformer)
+    }
+
+    /// The trimmed antenna and what its wires need, or why there is none; `None`
+    /// without a sweep to start from.
+    fn model_trim(&self) -> Option<Result<Option<(Choice, f64)>, String>> {
+        let (choice, dip) = (self.built_antenna()?, self.model_dip()?);
+        Some(self.trim_from(dip).and_then(|f| {
+            let Some(f) = f else { return Ok(None) };
+            let mut next = choice.clone();
+            next.trim *= f;
+            if (next.trim - 1.0).abs() > crate::trim::MAX_CHANGE {
+                return Err(
+                    "That is more than a tenth away from the length for this band: build the \
+                     antenna for the other band."
+                        .into(),
+                );
+            }
+            next.build()?;
+            Ok(Some((next, f)))
+        }))
+    }
+
+    /// New length over old from `is` (MHz) to the wanted frequency.
+    fn trim_from(&self, is: f64) -> Result<Option<f64>, String> {
+        let wanted = crate::trim::parse_mhz(&self.trim_wanted)
+            .ok_or("Type the wanted frequency in MHz, for example 14.1.")?;
+        crate::trim::factor(is, wanted)
+    }
+
+    /// The line about the antenna in the editor, and whether Apply can do it.
+    pub fn model_trim_text(&self) -> (String, bool) {
+        let Some(dip) = self.model_dip() else {
+            return (
+                "Run Sweep finds where this antenna has it; if the lowest point is at an end \
+                 of the sweep, click Wider first."
+                    .into(),
+                false,
+            );
+        };
+        let start = format!("In this model it is at {dip:.3} MHz");
+        match self.model_trim() {
+            Some(Ok(Some((next, f)))) => {
+                let old = self.built_antenna().expect("model_trim has one");
+                (
+                    format!(
+                        "{start}. {}: {:.2} m instead of {:.2} m.",
+                        crate::trim::work(old, f),
+                        next.main_length(),
+                        old.main_length(),
+                    ),
+                    true,
+                )
+            }
+            Some(Ok(None)) => (format!("{start}, as wanted."), false),
+            Some(Err(e)) => (format!("{start}. {e}"), false),
+            None => (start, false),
+        }
+    }
+
+    /// The line about the user's own antenna; empty until a frequency is typed.
+    pub fn measured_trim_text(&self) -> String {
+        if self.trim_measured.trim().is_empty() {
+            return String::new();
+        }
+        let (Some(is), Some(choice)) = (
+            crate::trim::parse_mhz(&self.trim_measured),
+            self.built_antenna(),
+        ) else {
+            return "Type the measured frequency in MHz, for example 13.95.".into();
+        };
+        match self.trim_from(is) {
+            Ok(Some(f)) => {
+                let percent = (f - 1.0).abs() * 100.0;
+                let work = crate::trim::work(choice, f);
+                let careful = if f < 1.0 {
+                    " Cut a little less, then measure again."
+                } else {
+                    " Then measure again."
+                };
+                format!("{work} ({percent:.1} % of its length).{careful}")
+            }
+            Ok(None) => "It is there already.".into(),
+            Err(e) => e,
+        }
+    }
+
+    /// Cut the model as its line says: an edit like any other, so it can be undone
+    /// and an antenna with a file keeps it.
+    fn apply_trim(&mut self) {
+        let Some(Ok(Some((next, _)))) = self.model_trim() else {
+            return;
+        };
+        let Ok(doc) = next
+            .build()
+            .and_then(|b| crate::solve::load_model_doc_str(&b.deck))
+        else {
+            return;
+        };
+        let Ok(text) = doc.to_deck_string() else {
+            return;
+        };
+        self.editor.history.before_structural(&self.editor.doc);
+        self.editor.doc = doc;
+        self.editor.builds.push((next, text));
+        self.recompute_dirty();
+        self.refresh_editor_preview();
     }
 
     /// Whether the buttons that solve a deck solve the editor's antenna: it has no

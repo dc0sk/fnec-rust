@@ -824,7 +824,7 @@ impl FnecGui {
             // caveats standing next to an error with nothing to point at
             // (FND-033). The status line says how many the run got through.
             SweepPhase::Failed(_, pts) if !pts.is_empty() => self.sweep_chart_and_table(),
-            _ => text("").into(),
+            _ => self.trim_rows(),
         };
 
         // One line per distinct caveat, never one per swept point (FND-014/042).
@@ -902,6 +902,7 @@ impl FnecGui {
             chart,
             cursor_readout,
             cursor_slider,
+            self.trim_rows(),
             sweep_result_table(self),
         ]
         .spacing(8)
@@ -1273,13 +1274,55 @@ impl FnecGui {
     }
 
     // ── Wire editor (GUI-CHK-007) ─────────────────────────────────────────
+    /// How much to cut, for the built antenna in the editor and for the user's own.
+    fn trim_rows(&self) -> Element<'_, Message> {
+        if self.state.built_antenna().is_none() {
+            return column![].into();
+        }
+        let (model, can_apply) = self.state.model_trim_text();
+        let measured = self.state.measured_trim_text();
+        let field = |value, on_input: fn(String) -> Message| {
+            text_input("MHz", value)
+                .on_input(on_input)
+                .width(Length::Fixed(80.0))
+        };
+        column![
+            row![
+                text("Lowest SWR wanted at (MHz):"),
+                field(&self.state.trim_wanted, Message::TrimWantedChanged),
+                button("Apply").on_press_maybe(can_apply.then_some(Message::TrimApply)),
+            ]
+            .spacing(8)
+            .align_y(iced::Alignment::Center),
+            text(model).size(13).width(Length::Fill),
+            row![
+                text("My own antenna has it at (MHz):"),
+                field(&self.state.trim_measured, Message::TrimMeasuredChanged),
+            ]
+            .spacing(8)
+            .align_y(iced::Alignment::Center),
+        ]
+        .push_maybe((!measured.is_empty()).then(|| text(measured).size(13).width(Length::Fill)))
+        .spacing(6)
+        .into()
+    }
+
     /// The new-antenna form: its choices, and what Build gives or why it cannot.
     fn starter_form(&self) -> Element<'_, Message> {
         let choice = &self.state.starter;
         let built = choice.build();
         let build_btn = button("Build").on_press_maybe(built.is_ok().then_some(Message::NewDeck));
         let result = match built {
-            Ok(b) => text(format!("Build gives: {}", b.summary)),
+            Ok(b) => text(format!(
+                "Build gives: {}{}",
+                b.summary,
+                // The trim is the antenna's, not the form's.
+                if self.state.built_antenna().is_some_and(|a| a.trim != 1.0) {
+                    " That is without the trim of the antenna below."
+                } else {
+                    ""
+                }
+            )),
             Err(e) => text(format!("refused: {e}")),
         };
         column![

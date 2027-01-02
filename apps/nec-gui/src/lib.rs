@@ -17,6 +17,7 @@ pub mod session;
 pub mod solve;
 pub mod starter;
 pub mod sweep_stream;
+pub mod trim;
 
 #[cfg(test)]
 #[path = "../../../crates/nec_solver/tests/support/unsplit_runs.rs"]

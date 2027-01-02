@@ -31,6 +31,9 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 - **A new antenna is solved without saving it first** (GUI-CHK-013). While it has no file, Solve,
   Sweep, Pattern, Currents and the 3-D buttons solve what the editor shows, and a change to it clears
   the results of the antenna before. After the first **Save as…** they read the file, as before.
+- **The Sweep tab says how much to cut** (GUI-CHK-014). For an antenna from the new-antenna form it
+  names the centimetres that bring the lowest SWR to the frequency you want, and **Apply** changes
+  the model so. Type the frequency your own antenna shows, and it answers for that one too.
 
 ### Changed
 

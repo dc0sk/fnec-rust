@@ -147,6 +147,9 @@ pub struct Choice {
     /// As typed, in metres.
     pub height: String,
     pub soil: Soil,
+    /// Length of the wires that set the frequency, over the type's own: 1 until
+    /// the antenna is trimmed.
+    pub trim: f64,
 }
 
 impl Default for Choice {
@@ -156,6 +159,7 @@ impl Default for Choice {
             band: Band::from_label("20 m"),
             height: "10".into(),
             soil: Soil::default(),
+            trim: 1.0,
         }
     }
 }
@@ -181,6 +185,15 @@ struct Wires {
 }
 
 impl Choice {
+    /// Length of the wire that sets the frequency (m), with the trim.
+    pub fn main_length(&self) -> f64 {
+        main_length(self.kind, self.wavelength()) * self.trim
+    }
+
+    fn wavelength(&self) -> f64 {
+        nec_model::constants::C0 / (self.band.centre() * 1e6)
+    }
+
     /// The antenna, or why there is none in words for the user.
     pub fn build(&self) -> Result<Built, String> {
         let height: f64 = self
@@ -195,8 +208,8 @@ impl Choice {
             return Err(format!("The height can be at most {HEIGHT_MAX_M} m."));
         }
         let freq = self.band.centre();
-        let wavelength = nec_model::constants::C0 / (freq * 1e6);
-        let needed = needed_height(self.kind, wavelength);
+        let wavelength = self.wavelength();
+        let needed = needed_height(self.kind, wavelength, self.trim);
         if height < needed {
             return Err(format!(
                 "{} for {} needs a height of at least {needed:.2} m ({}).",
@@ -205,7 +218,7 @@ impl Choice {
                 self.kind.height_of(),
             ));
         }
-        let w = wires(self.kind, wavelength, height);
+        let w = wires(self.kind, wavelength, height, self.trim);
         let mut summary = format!("{} for {}: {}", self.kind, self.band, w.text);
         // Only a level wire can be this low: the others need more height.
         if self.soil == Soil::Average && height < LOW_WAVELENGTHS * wavelength {
@@ -241,8 +254,21 @@ impl Choice {
     }
 }
 
+/// The length that sets the frequency, before a trim: the whole dipole, a leg of
+/// the V, the upright and each radial, the long end-fed wire, once round the loop.
+fn main_length(kind: Kind, wavelength: f64) -> f64 {
+    match kind {
+        Kind::Dipole => DIPOLE * wavelength,
+        Kind::InvertedV => INVERTED_V * wavelength / 2.0,
+        Kind::Vertical => VERTICAL * wavelength,
+        Kind::EndFed => END_FED * wavelength,
+        Kind::DeltaLoop => DELTA_LOOP * wavelength,
+    }
+}
+
 /// The lowest height that fits, rounded up to a centimetre.
-fn needed_height(kind: Kind, wavelength: f64) -> f64 {
+fn needed_height(kind: Kind, wavelength: f64, trim: f64) -> f64 {
+    let wavelength = trim * wavelength;
     let m = match kind {
         Kind::Dipole | Kind::EndFed => LEVEL_MIN_M,
         Kind::InvertedV => v_drop(INVERTED_V * wavelength / 2.0) + V_END_MIN_M,
@@ -267,18 +293,16 @@ fn loop_height(side: f64) -> f64 {
     side * 60f64.to_radians().sin()
 }
 
-fn wires(kind: Kind, wavelength: f64, h: f64) -> Wires {
+fn wires(kind: Kind, wavelength: f64, h: f64, trim: f64) -> Wires {
+    let l = main_length(kind, wavelength) * trim;
     match kind {
-        Kind::Dipole => {
-            let l = DIPOLE * wavelength;
-            Wires {
-                wires: vec![(21, [-l / 2.0, 0.0, h], [l / 2.0, 0.0, h])],
-                feed: (1, 11),
-                text: format!("one wire of {l:.2} m, fed in the middle."),
-            }
-        }
+        Kind::Dipole => Wires {
+            wires: vec![(21, [-l / 2.0, 0.0, h], [l / 2.0, 0.0, h])],
+            feed: (1, 11),
+            text: format!("one wire of {l:.2} m, fed in the middle."),
+        },
         Kind::InvertedV => {
-            let leg = INVERTED_V * wavelength / 2.0;
+            let leg = l;
             let (x, z) = (leg * 30f64.to_radians().cos(), h - v_drop(leg));
             let top = [0.0, 0.0, h];
             Wires {
@@ -290,7 +314,6 @@ fn wires(kind: Kind, wavelength: f64, h: f64) -> Wires {
             }
         }
         Kind::Vertical => {
-            let l = VERTICAL * wavelength;
             let r = radial_reach(l);
             let base = [0.0, 0.0, h];
             let mut wires = vec![(11, base, [0.0, 0.0, h + l])];
@@ -308,7 +331,8 @@ fn wires(kind: Kind, wavelength: f64, h: f64) -> Wires {
             }
         }
         Kind::EndFed => {
-            let (long, short) = (END_FED * wavelength, COUNTERPOISE * wavelength);
+            // The counterpoise and the feed hardly count, and stay.
+            let (long, short) = (l, COUNTERPOISE * wavelength);
             let half_feed = END_FED_FEED * wavelength / 2.0;
             let (a, b) = ([-half_feed, 0.0, h], [half_feed, 0.0, h]);
             Wires {
@@ -321,15 +345,15 @@ fn wires(kind: Kind, wavelength: f64, h: f64) -> Wires {
             }
         }
         Kind::DeltaLoop => {
-            let side = DELTA_LOOP * wavelength / 3.0;
+            let side = l / 3.0;
             let low = h - loop_height(side);
-            let (l, r, top) = (
+            let (left, right, top) = (
                 [-side / 2.0, 0.0, low],
                 [side / 2.0, 0.0, low],
                 [0.0, 0.0, h],
             );
             Wires {
-                wires: vec![(15, l, r), (15, r, top), (15, top, l)],
+                wires: vec![(15, left, right), (15, right, top), (15, top, left)],
                 feed: (1, 8),
                 text: format!(
                     "{:.2} m of wire in three sides of {side:.2} m, point up, fed in the middle \

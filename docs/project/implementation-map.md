@@ -141,6 +141,7 @@ Serves **FR-002, PRT-004, PH3-CHK-009/010/011**.
 - `src/plot.rs`, `src/sweep_plot.rs` — sweep-chart math and its canvas (GUI-CHK-009).
 - `src/radio_swr.rs`, `src/bands.rs` — the SWR through a transformer, usable ranges and the sweep's summary; the band ranges (GUI-CHK-011).
 - `src/starter.rs` — a new antenna from its type, band, height and ground (GUI-CHK-012).
+- `src/trim.rs` — how much to cut to move the lowest SWR (GUI-CHK-014).
 - `src/sweep_stream.rs` — the streaming sweep task, extracted so its messages can be tested.
 
 ## bindings/fnec_py — Python binding

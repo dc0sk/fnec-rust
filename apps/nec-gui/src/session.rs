@@ -98,6 +98,7 @@ impl Session {
             band: crate::bands::Band::from_label(&self.starter_band),
             height: self.starter_height.clone(),
             soil: starter::Soil::from_label(&self.starter_soil),
+            trim: 1.0,
         };
         state.solver = solver_from_label(&self.solver);
         let cam = &mut state.viewport.camera;

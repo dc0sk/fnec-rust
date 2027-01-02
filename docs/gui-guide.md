@@ -192,6 +192,24 @@ which need not be the one in the fields by then:
   loaded antenna or a magnetic loop: sweep with a smaller step if you expect one.
 - **Try Wider** — the lowest point is the first or the last one.
 
+### How much to cut
+
+Under the chart, for an antenna from the form of the Edit tab that was not edited since:
+
+- **Lowest SWR wanted at** — the middle of the band, or what you type. After a sweep that has the
+  lowest point inside its range, the line below says what to add or cut and where. **Apply** changes
+  the model that way; **Undo** in the Edit tab takes it back. Click **Run Sweep** to see the result,
+  after a save if the antenna has a file.
+- **My own antenna has it at** — the frequency your analyser shows on the real one. The line says
+  what to do to that antenna. It needs no sweep, and the model stays as it is.
+
+Both use one rule: the frequency goes as one over the length. Against the solver, one application
+left under 5 % of the move in most cases, up to 10 % for a V or a loop near the ground, and more on
+2 m. So cut a little less than it says and measure again. Change every wire that is named: with the
+upright of a vertical cut and its radials left, a quarter of the move is missing. Wire folded back on
+itself counts about as cut off, but that is not modelled, nor is insulation. A move of more than a
+tenth is refused: build the antenna for the other frequency.
+
 The transformer is ideal and there is no cable. Both lose power in a real station, which makes the
 SWR at the radio look better than these figures, and a real transformer also shifts the dip a little.
 An antenna far below 50 Ω, such as a short loaded whip, needs a transformer the other way round,
