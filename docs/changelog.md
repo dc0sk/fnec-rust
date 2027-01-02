@@ -15,6 +15,12 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ## [Unreleased]
 
+### Fixed
+
+- **The example `vertical_1to6_unun_16m.nec` no longer sends you to `--solver mpie`** (FND-593). It
+  said the default solver cannot do the junction at its base. It can: the two agree within 2.5 % over
+  the sweep, and within 1 % away from the high-impedance peaks.
+
 ## [0.31.0] — 2027-01-02 — Mind the gap
 
 ### Added
