@@ -2,10 +2,66 @@
 project: fnec-rust
 doc: docs/releasenotes.md
 status: living
-last_updated: 2027-01-01
+last_updated: 2027-01-02
 ---
 
 # Release Notes
+
+## 0.31.0 — Mind the gap
+
+The default solver no longer gives a feed another gap when you cut the wire finer, and it solves
+arcs and helices.
+
+**Every result of the default solver with a source, a line or network port or a load
+changes, also in the GUI and in Python.** A bare wire lit by a plane wave reads what it did. Most
+change little: on the 52 decks of `corpus/` and `examples/` with a feed, half move by less than 0.1 %
+in impedance and two by more than 1 %. Of all 339 such decks in the repository, many of them coarse
+test meshes, 58 move by more than 1 %; the largest change is 24 %, in a deck whose segments are up
+to half a wavelength long. **Run a deck again if** its feed has a high impedance, its wire is thick,
+its mesh is coarse, or it carries a heavy load per metre.
+
+`--hallen-basis pulse`, `--solver sinusoidal` and `--solver mpie` print the numbers 0.30.0 printed on
+all of them; only a figure quoted in the coarse-mesh warning differs.
+
+**The gap of a source** (FND-588), of a `TL` or `NT` port and of a lumped load is now four wire radii
+wide, as in `--solver mpie`. It was as wide as the segment allowed, so each finer mesh was a different
+antenna. Resistance of a full-wave dipole of 5 mm radius at 200 MHz, where a solve of the tube itself
+gives 465.5 Ω:
+
+| | 3 segments | 75 segments |
+|---|---|---|
+| 0.30.0 | 593 Ω | 326 Ω |
+| 0.31.0 | 465 to 467 Ω | 465 to 467 Ω |
+
+Coarse meshes gain most: a full-wave wire in 5 segments was 17 % off in admittance and is 2 %. Some
+antennas are now further from nec2c than before, a small square loop and a T among them. On those two,
+refining nec2c's mesh moves it toward the new value. What is left, such as a source on the last
+segment of a free end, is in the command-line guide under "The gap of a source".
+
+- **Far fields** move with the currents: by under 0.001 dB on a half-wave dipole in 51 segments, and by
+  tenths of a decibel on coarse meshes, mostly toward the fine-mesh value. A long wire in segments of
+  λ/10 or longer can be further off than before; finer segments remove it.
+- **Time.** Each source, port and lumped load adds four or more pieces to the solve. A deck with dozens
+  of lumped loads can take several times as long. Past 64 loaded segments the loads keep the old gap,
+  and the run says so.
+
+**Loads per metre** (`LD` 2, 3 and 5) settle sooner with the mesh (FND-590). Copper and steel
+antennas hardly move. A dipole of thick wire with 4000 Ω of reactance per metre read 105 Ω of
+reactance on 45 segments and reads 58, where 45.3 is right; 141 segments give 47.5. On 15 segments
+no solver in fnec gets such a load right.
+
+**Arcs (`GA`) and helices (`GH`)** solve in the default solver (FND-587) and with
+`--hallen-basis pulse`, also with lines, networks, current sources, plane waves and an end on perfect
+ground. Until now only `--solver mpie` took them, and it takes none of those. A `GH` helix
+whose turns are less than three wire diameters apart gets a warning with any solver (FND-589): the
+capacitance at its feed reads about 12 % low at 1.6 diameters and 30 % low at 1.2. nec2c has the same
+error.
+
+**In the GUI,** the line beside the solver picker is right again (FND-586). It said the default solver
+could not do junctions or closed loops, and the MPIE no loads.
+
+The Python bindings move to fnec_py 0.21.0: same functions, with the new results, and arcs and helices
+in the default solver.
 
 ## 0.30.0 — A blank page
 

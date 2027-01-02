@@ -2,7 +2,7 @@
 project: fnec-rust
 doc: docs/changelog.md
 status: living
-last_updated: 2027-01-01
+last_updated: 2027-01-02
 ---
 
 # Changelog
@@ -15,11 +15,13 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ## [Unreleased]
 
+## [0.31.0] — 2027-01-02 — Mind the gap
+
 ### Added
 
 - **Arcs (`GA`) and helices (`GH`) solve in the default solver** (FND-587), and with
   `--hallen-basis pulse`. Only `--solver mpie` took them, which refuses `TL` and `NT` cards, current
-  sources, plane waves and a wire on the ground; an arc with one of those had no solver. A card
+  sources, plane waves and a wire that ends on the ground; an arc with one of those had no solver. A card
   gives the numbers its segments written as `GW` cards give. A coil
   whose turns are under three wire diameters apart gets a warning on every solver (FND-589).
 
@@ -31,8 +33,9 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   full-wave dipole of 5 mm radius fell from 593 to 326 Ω between 3 and 75 segments, and now reads
   465 to 467, for 465.5 from a solve of the tube itself. A half-wave dipole of thin wire moves by
   0.1 to 0.2 Ω. Coarse meshes gain most: a 1 λ wire in 5 segments is 2 % off where it was 17.
-  `--hallen-basis pulse`, `--solver sinusoidal` and `--solver mpie` give what they gave. The guide
-  lists what is left, under "The gap of a source".
+  `--hallen-basis pulse`, `--solver sinusoidal` and `--solver mpie` give what they gave. A deck with
+  dozens of lumped loads can take several times as long. The guide lists what is left, under "The gap
+  of a source".
 - **Loads per metre (`LD` 2, 3, 5) settle sooner with the mesh in the default solver** (FND-590).
   The load's voltage is spread along the segment, and its effect at the segment's own middle was left
   out. Copper and steel antennas move by a few tenths of a per cent of the load's share at most; a
@@ -6878,7 +6881,8 @@ Hallén path is unchanged, so the validated corpus is untouched.
      v0.8.0 and v0.9.0 were released without tags, so there is no ref to compare
      against and inventing one would be worse than the gap (FND-043). -->
 
-[Unreleased]: https://github.com/dc0sk/fnec-rust/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/dc0sk/fnec-rust/compare/v0.31.0...HEAD
+[0.31.0]: https://github.com/dc0sk/fnec-rust/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/dc0sk/fnec-rust/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/dc0sk/fnec-rust/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/dc0sk/fnec-rust/compare/v0.27.1...v0.28.0
