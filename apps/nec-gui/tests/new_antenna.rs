@@ -24,8 +24,8 @@ EX 0 1 6 0 1
 FR 0 1 0 0 21.0 0
 EN
 ";
-/// 51 segments and 4 more: the view draws the solved mesh, which divides the end
-/// segment of each free wire end in three.
+/// 21 segments and 18 more: the view draws the solved mesh, which divides the end
+/// segment of each free wire end in three and the feed's in shorter pieces.
 const STARTER_STATUS: &str = "39 wire segments";
 const PATH_A: &str = "/tmp/fnec-new-antenna-A.nec";
 const PATH_B: &str = "/tmp/fnec-new-antenna-B.nec";
@@ -141,8 +141,8 @@ fn new_leaves_nothing_of_the_old_antenna() {
         (state.deck_path.as_str(), state.vars_path.as_str()),
         ("", "")
     );
-    assert!(!state.can_solve() && !state.can_sweep());
-    assert!(!state.can_run_pattern() && !state.can_run_currents());
+    assert!(state.can_solve() && state.can_sweep(), "the new one's");
+    assert!(state.can_run_pattern() && state.can_run_currents());
     assert_eq!(state.phase, SolvePhase::Idle);
     assert_eq!(state.sweep_phase, SweepPhase::Idle);
     assert!(state.sweep_caveats.is_empty());
@@ -520,8 +520,7 @@ fn the_note_says_when_the_file_is_not_the_editors_antenna() {
 
     let mut state = AppState::default();
     state.apply(&Message::NewDeck);
-    let n = state.file_notice().expect("no file");
-    assert!(n.contains("Save as"), "{n}");
+    assert_eq!(state.file_notice(), None, "the buttons solve the editor's");
     let mut emptied = with_a();
     emptied.apply(&Message::DeckPathChanged(String::new()));
     let n = emptied.file_notice().expect("no file named");

@@ -208,6 +208,16 @@ pub enum DiscardFor {
     Load,
 }
 
+/// What Solve, Sweep, Pattern, Currents and the 3-D buttons solve.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DeckSource {
+    /// The deck file in the path box, with its vars file if one is named.
+    File { path: String, vars: Option<String> },
+    /// The antenna in the editor, which has no file yet: its text, or why it does
+    /// not render.
+    Editor(Result<String, String>),
+}
+
 /// State of the visual wire editor (GUI-CHK-007). Holds the editable document
 /// plus the last preview error and save status. The 3-D preview itself lives in
 /// [`ViewportState`]: every valid edit rebuilds `viewport.scene` from the doc.
@@ -215,6 +225,9 @@ pub enum DiscardFor {
 pub struct EditorState {
     /// The editable deck (wire table + preserved control cards).
     pub doc: crate::model_doc::ModelDoc,
+    /// The text at the last edit or load, `None` if it did not render: what a run
+    /// of an antenna without a file has solved.
+    solved_text: Option<String>,
     /// Undo/redo history for the wire table.
     pub history: crate::model_doc::EditHistory,
     /// Whether a deck has been loaded into the editor yet.
@@ -801,7 +814,13 @@ impl AppState {
         }
         match msg {
             Message::DeckPathChanged(p) => {
+                let solved_editor = self.solves_editor();
                 self.deck_path = p.clone();
+                // From the editor's antenna to a file or back: what is shown or on
+                // its way is the other one's.
+                if self.solves_editor() != solved_editor {
+                    self.discard_results_of_another_deck();
+                }
                 self.path_notice = None;
                 // A load in flight for the old path would land as the editor
                 // document for the new one — and `SaveDeck` writes that document
@@ -1219,7 +1238,8 @@ impl AppState {
                 // box, so that Solve and Sweep read the file without its path
                 // being typed. A path the user typed stays: `file_notice` says
                 // that the two differ.
-                if self.editor.file_path.is_none() && self.deck_path.trim().is_empty() {
+                let first_save = self.solves_editor();
+                if first_save {
                     self.deck_path = path.clone();
                     self.path_notice = None;
                 }
@@ -1233,6 +1253,12 @@ impl AppState {
                 // document is what was written.
                 self.editor.saved_text = self.editor.doc.to_deck_string().ok();
                 self.editor.save_status = format!("Saved to {path}");
+                if first_save {
+                    self.editor.save_status.push_str(
+                        ". Solve, Sweep, Pattern and Currents read this file from now on: \
+                         save again after a change.",
+                    );
+                }
             }
             Message::DeckSaved(_, Err(e)) => {
                 self.editor_save_run = None;
@@ -1305,10 +1331,7 @@ impl AppState {
         self.deck_path.clear();
         self.vars_path.clear();
         self.path_notice = None;
-        self.discard_solver_derived_state();
-        // The discard empties the strip but leaves a refresh in flight armed.
-        self.deck_warnings_run = None;
-        self.deck_warnings_range = None;
+        self.discard_results_of_another_deck();
         self.editor = EditorState {
             saved_text: doc.to_deck_string().ok(),
             doc,
@@ -1320,6 +1343,38 @@ impl AppState {
         if let Some((c, r)) = self.viewport.fit_bounds {
             self.viewport.camera.fit(c, r);
         }
+    }
+
+    /// Whether the buttons that solve a deck solve the editor's antenna: it has no
+    /// file of its own, and no other file is named.
+    fn solves_editor(&self) -> bool {
+        self.deck_path.trim().is_empty() && self.editor.loaded && self.editor.file_path.is_none()
+    }
+
+    /// Whether there is a deck to solve.
+    pub fn has_deck(&self) -> bool {
+        !self.deck_path.trim().is_empty() || self.solves_editor()
+    }
+
+    /// The deck the next run solves. The one place that decides it: every run and
+    /// the caveats beside it ask here.
+    pub fn deck_source(&self) -> Option<DeckSource> {
+        if self.solves_editor() {
+            return Some(DeckSource::Editor(self.editor.doc.to_deck_string()));
+        }
+        self.has_deck().then(|| DeckSource::File {
+            path: self.deck_path.clone(),
+            vars: Some(self.vars_path.clone()).filter(|v| !v.is_empty()),
+        })
+    }
+
+    /// Drop what was solved, and what is being solved, for a deck that the buttons
+    /// no longer solve.
+    fn discard_results_of_another_deck(&mut self) {
+        self.discard_solver_derived_state();
+        // The discard empties the strip but leaves a refresh in flight armed.
+        self.deck_warnings_run = None;
+        self.deck_warnings_range = None;
     }
 
     /// Says so when the buttons that solve the deck FILE would not solve what the
@@ -1337,10 +1392,12 @@ impl AppState {
                     "{READERS} read the deck file, and its box is empty; the editor holds {own}."
                 ));
             }
-            return Some(format!(
-                "{READERS} read a deck file: save the antenna first (Edit, Save as…). \
-                 Apply + Solve works without a file."
-            ));
+            // The antenna has no file, so the buttons solve the editor's.
+            return (!self.vars_path.trim().is_empty()).then(|| {
+                "The vars file is not used: the antenna in the editor has no file, and its \
+                 numbers stand as they are."
+                    .to_string()
+            });
         }
         let file = &self.deck_path;
         match &self.editor.file_path {
@@ -1398,7 +1455,14 @@ impl AppState {
         self.viewport.pending_currents = None;
         self.viewport.pending_pattern = None;
         self.viewport.pending_geometry = None;
-        match self.editor.doc.to_deck_string() {
+        let text = self.editor.doc.to_deck_string();
+        // Without a file the runs solve this text, so results of another one go. An
+        // edit that changes nothing in it, such as a second zero, keeps them.
+        if self.solves_editor() && self.editor.solved_text.as_ref() != text.as_ref().ok() {
+            self.discard_results_of_another_deck();
+        }
+        self.editor.solved_text = text.as_ref().ok().cloned();
+        match text {
             Ok(text) => match crate::solve::load_geometry_str(&text) {
                 Ok(geo) => {
                     self.editor.error = None;
@@ -1425,12 +1489,12 @@ impl AppState {
 
     /// Returns `true` when the single-frequency Solve button should be enabled.
     pub fn can_solve(&self) -> bool {
-        !self.deck_path.is_empty() && !matches!(self.phase, SolvePhase::Solving(_))
+        self.has_deck() && !matches!(self.phase, SolvePhase::Solving(_))
     }
 
     /// Returns `true` when the Run Sweep button should be enabled.
     pub fn can_sweep(&self) -> bool {
-        !self.deck_path.is_empty()
+        self.has_deck()
             && !matches!(
                 self.sweep_phase,
                 SweepPhase::Running(_) | SweepPhase::Streaming(..)
@@ -1439,7 +1503,7 @@ impl AppState {
 
     /// Returns `true` when the Run Pattern button should be enabled.
     pub fn can_run_pattern(&self) -> bool {
-        !self.deck_path.is_empty() && !matches!(self.pattern_phase, PatternPhase::Running(_))
+        self.has_deck() && !matches!(self.pattern_phase, PatternPhase::Running(_))
     }
 
     /// Parse the pattern phi angle; returns `Err` if it is not a valid float.
@@ -1451,7 +1515,7 @@ impl AppState {
 
     /// Returns `true` when the Run Currents button should be enabled.
     pub fn can_run_currents(&self) -> bool {
-        !self.deck_path.is_empty() && !matches!(self.currents_phase, CurrentsPhase::Running(_))
+        self.has_deck() && !matches!(self.currents_phase, CurrentsPhase::Running(_))
     }
 
     /// Parse sweep parameters; returns `Err` with a diagnostic if any field is
@@ -1556,7 +1620,7 @@ impl AppState {
         self.viewport.show_pattern = false;
         // Orphan the two SOLVER-derived viewport legs, so a task launched before
         // the switch cannot land afterwards and undo this discard. Geometry is
-        // deliberately NOT orphaned: it comes from the deck, `load_geometry_path`
+        // deliberately NOT orphaned: it comes from the deck, `load_geometry_str`
         // does not even take a solver, and a load in flight across a switch still
         // delivers a valid result that should land (FND-116).
         self.viewport.pending_currents = None;

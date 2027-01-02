@@ -40,8 +40,14 @@ At the top of the control pane:
   `$VAR` tokens. **Browse…** picks one.
 
 Solve, Sweep, Pattern, Currents and the 3-D buttons read the deck **file**. When
-that is not what the editor shows (no file yet, another file, or unsaved changes)
-a note under the path rows says which file they read.
+that is not what the editor shows (another file, or unsaved changes) a note under
+the path rows says which file they read.
+
+A new antenna has no file yet. Until its first **Save as…**, and while the **Deck
+file** box is empty, those buttons solve what the editor shows. Each change to the
+antenna then clears the results, because they belong to the one before it. After
+the save they read the file again: save after a change to see it in the results.
+Closing the window does not ask, so an antenna that was never saved is gone.
 
 The GUI keeps paths as text, so a path picked in a dialog that is not valid
 Unicode (a file or folder name with a byte that is not UTF-8) is refused: under
@@ -233,8 +239,8 @@ soil or with insulated wire it lies elsewhere, so cut long and trim. An end-fed
 wire on 160 m and 2 m can stay a little above SWR 2 through 49:1. The delta loop
 carries the solver's standing note about closed loops.
 
-**Build** also puts the band in the Sweep tab and picks the transformer. Save the
-antenna with **Save as…** before you sweep: the Sweep tab reads the file.
+**Build** also puts the band in the Sweep tab and picks the transformer, so **Run
+Sweep** shows the new antenna's SWR at once.
 
 **Wires (GW).** One row per wire — Tag, Segments, x1/y1/z1, x2/y2/z2, radius.
 
@@ -264,7 +270,8 @@ S/m: the parse says so in the deck's warnings, and the ground's fields show 13 a
   with A's text (FND-103).
 - **Save as…** opens a native save dialog and rebinds the document to the file it
   writes, so a later **Save deck** goes there too. A new antenna's first save also
-  fills an empty **Deck file** box, so Solve and Sweep are ready. Changing the
+  fills an empty **Deck file** box: from then on Solve and Sweep read that file,
+  and a later change needs a save before they show it. Changing the
   antenna while the dialog is open leaves the document without that file: save
   again.
 - **Apply + Solve** solves the edited in-memory deck and shows the impedance,

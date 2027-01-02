@@ -3023,7 +3023,7 @@ fn a_stale_viewport_currents_solve_cannot_undo_the_discard() {
 
 /// The deliberate ASYMMETRY, and the reason a blanket "orphan everything on
 /// discard" would be wrong: geometry comes from the deck, not from a solve —
-/// `load_geometry_path` does not even take a solver — so a load in flight across
+/// `load_geometry_str` does not even take a solver — so a load in flight across
 /// a solver switch still delivers a valid result and must land.
 #[test]
 fn a_geometry_load_survives_a_solver_switch() {

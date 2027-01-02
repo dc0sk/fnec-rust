@@ -28,6 +28,9 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
   for a band from 160 m to 2 m, over average soil or in free space, and names the lengths to cut.
   A height the antenna does not fit under is refused with the height it needs. **Build** also sets
   the Sweep tab to the band and to the antenna's transformer; 2:1 joins that list.
+- **A new antenna is solved without saving it first** (GUI-CHK-013). While it has no file, Solve,
+  Sweep, Pattern, Currents and the 3-D buttons solve what the editor shows, and a change to it clears
+  the results of the antenna before. After the first **Save as…** they read the file, as before.
 
 ### Changed
 
@@ -39,6 +42,8 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 - **The sweep chart's title and axis numbers were black on dark grey.** They have the colour of the
   other text now, and the title no longer touches the frame.
+- **Naming another deck file, or none, could leave a new antenna's results on screen as if they were
+  the file's.** They go when the buttons change from one antenna to the other.
 - **The example `vertical_1to6_unun_16m.nec` no longer sends you to `--solver mpie`** (FND-593). It
   said the default solver cannot do the junction at its base. It can: the two agree within 2.5 % over
   the sweep, and within 1 % away from the high-impedance peaks.

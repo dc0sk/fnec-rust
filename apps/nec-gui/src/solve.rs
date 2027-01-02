@@ -5,6 +5,7 @@
 //! by the GUI.  Returns every feedpoint's impedance, in deck order, the first of
 //! which is the one the chart and the headline fields show (FND-336).
 
+use crate::app_state::DeckSource;
 use nec_solver::surface_wave::GroundSolver;
 use nec_solver::validate::PivotRatio;
 use std::collections::HashMap;
@@ -319,19 +320,8 @@ pub fn solve_deck_path(
     solve_deck_str(&input, solver)
 }
 
-/// Parse a deck (with optional `$VAR` substitution) and build **only** its
-/// geometry — no solve — for the 3-D viewport (GUI-CHK-002). Cheap enough to run
-/// on every valid edit for instant visual feedback.
-pub fn load_geometry_path(
-    path: &Path,
-    vars_path: Option<&str>,
-) -> Result<crate::mesh::SceneGeometry, String> {
-    let input = read_input(path)?;
-    let input = apply_vars(&input, vars_path)?;
-    load_geometry_str(&input)
-}
-
-/// Build the viewport geometry from a raw NEC deck string.
+/// Parse a deck and build **only** its geometry — no solve — for the 3-D viewport
+/// (GUI-CHK-002). Cheap enough to run on every valid edit.
 pub fn load_geometry_str(deck_text: &str) -> Result<crate::mesh::SceneGeometry, String> {
     let parsed = parse(deck_text).map_err(|e| e.to_string())?;
     let deck = &parsed.deck;
@@ -373,17 +363,6 @@ pub fn load_model_doc_str(deck_text: &str) -> Result<crate::model_doc::ModelDoc,
 
 /// Solve a deck and return its geometry **with** per-segment current magnitudes
 /// (mA), aligned to the wire order, for current-colored 3-D display (GUI-CHK-004).
-pub fn load_currents_path(
-    path: &Path,
-    vars_path: Option<&str>,
-    solver: SolverKind,
-) -> Result<crate::mesh::GeometryCurrents, String> {
-    let input = read_input(path)?;
-    let input = apply_vars(&input, vars_path)?;
-    load_currents_str(&input, solver)
-}
-
-/// Build geometry + current magnitudes from a raw NEC deck string.
 pub fn load_currents_str(
     deck_text: &str,
     solver: SolverKind,
@@ -414,17 +393,6 @@ pub fn load_currents_str(
 
 /// Solve a deck and return its geometry plus a full-sphere far-field gain grid
 /// for the 3-D radiation-pattern lobe (GUI-CHK-005).
-pub fn pattern_grid_path(
-    path: &Path,
-    vars_path: Option<&str>,
-    solver: SolverKind,
-) -> Result<crate::mesh::PatternSolve, String> {
-    let input = read_input(path)?;
-    let input = apply_vars(&input, vars_path)?;
-    pattern_grid_str(&input, solver)
-}
-
-/// Build geometry + full-sphere pattern grid from a raw NEC deck string.
 pub fn pattern_grid_str(
     deck_text: &str,
     solver: SolverKind,
@@ -1223,6 +1191,15 @@ impl SweepJob {
 pub fn read_deck_text(path: &Path, vars_path: Option<&str>) -> Result<String, String> {
     let input = read_input(path)?;
     apply_vars(&input, vars_path)
+}
+
+/// The text of the deck that [`crate::app_state::AppState::deck_source`] named.
+pub fn read_source(source: Option<DeckSource>) -> Result<String, String> {
+    match source {
+        Some(DeckSource::File { path, vars }) => read_deck_text(Path::new(&path), vars.as_deref()),
+        Some(DeckSource::Editor(text)) => text,
+        None => Err("There is no deck to solve: name a file or build an antenna.".into()),
+    }
 }
 
 // ---------------------------------------------------------------------------

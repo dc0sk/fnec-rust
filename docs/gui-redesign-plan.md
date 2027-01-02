@@ -500,7 +500,8 @@ screenshots; changelog entry.
 
 Four steps, each useful by itself: (1) the SWR on the 50 Ω side through a transformer, with the
 usable range in words and a button a band — **done 2027-01-02**; (2) a new antenna by type, band and
-height — **done 2027-01-02** (GUI-CHK-012); (3) the length that puts it on a frequency, and how much to cut; (4) one result kept to
+height — **done 2027-01-02** (GUI-CHK-012), solved without saving it first
+(GUI-CHK-013); (3) the length that puts it on a frequency, and how much to cut; (4) one result kept to
 compare the next with.
 
 ---
