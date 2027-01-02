@@ -138,6 +138,10 @@ their range on the Sweep tab, or run `fnec` on the deck, which solves every poin
 Enter a **Start / End / Step** (MHz) and click **Run Sweep**. Results **stream
 in live** — the chart and table fill as each frequency solves.
 
+The **band** buttons (160 m to 2 m) put a band's range in the three fields, and **Wider** doubles
+the range round its centre with the same number of points. Neither starts the sweep. The ranges are
+the widest of the three ITU regions: what you may use is in your licence.
+
 The range replaces the deck's `FR` card, and expands as `fnec --sweep-config`
 expands one (`start + i·step` up to the end, which is included when it lies on
 the grid; Start = End is a single point; at most 100 000 points; a step below the
@@ -158,9 +162,33 @@ empty. The strip describes the last action until the next one refreshes it.
   feedpoints)"); every point still carries all of them, and the negative-resistance
   caveat for the sweep is decided on the net input power, as the single solve's is.
 - **SWR / |Z|** picker — choose the plotted quantity.
+- **Transformer** — the ratio between the antenna and the 50 Ω side, from 4:1 to 64:1 with the
+  antenna on the high side, or none. The SWR in the chart, the cursor line and the summary is then
+  the one on the 50 Ω side: an end-fed half wave of about 2350 Ω shows SWR 47 without one and close
+  to 1 through 49:1. It changes at once, because nothing is solved again. |Z| and the table stay the
+  antenna's own. The choice is kept for the next antenna; the chart's title always names it.
 - **Frequency slider** — scrub the cursor across the swept range; the readout
   shows the exact frequency, Z, |Z|, and SWR at the nearest point.
 - The result **table** is sortable by any column.
+
+When the sweep ends, a **summary** above the chart says what it found, for the range that was swept,
+which need not be the one in the fields by then:
+
+- **Lowest swept SWR**, its frequency and the antenna's impedance there. It is the lowest of the
+  swept points; the best frequency can lie between two of them.
+- **SWR 2 or less** — every such range and its width. The edges lie between swept points, with the
+  impedance taken as a straight line from one to the next: on six wire antennas they were within
+  0.2 kHz of a fine sweep at the steps the band buttons set, and within 4 kHz at 100 kHz. "From
+  below" and "to above" mean that the range reaches the end of the sweep and may go on.
+- **Few swept points in the dip**, **A dip may lie between …** — the step is too coarse for this
+  antenna. A dip much narrower than the step can be missed without a word, most easily with a small
+  loaded antenna or a magnetic loop: sweep with a smaller step if you expect one.
+- **Try Wider** — the lowest point is the first or the last one.
+
+The transformer is ideal and there is no cable. Both lose power in a real station, which makes the
+SWR at the radio look better than these figures, and a real transformer also shifts the dip a little.
+An antenna far below 50 Ω, such as a short loaded whip, needs a transformer the other way round,
+which is not offered.
 
 ## Pattern tab
 

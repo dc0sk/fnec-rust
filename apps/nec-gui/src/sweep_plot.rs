@@ -15,33 +15,21 @@ use iced::{Point, Rectangle, Renderer, Size, Theme};
 
 use nec_gui::app_state::Message;
 use nec_gui::plot::{self, PlotMetric};
+use nec_gui::radio_swr::{chart_title, plotted_value, Transformer};
 use nec_gui::solve::SweepPoint;
-
-/// SWR values above this are clamped for display (an infinite SWR would flatten
-/// the rest of the curve against the axis).
-const SWR_DISPLAY_MAX: f64 = 10.0;
 
 const MARGIN_LEFT: f32 = 44.0;
 const MARGIN_RIGHT: f32 = 12.0;
-const MARGIN_TOP: f32 = 12.0;
+const MARGIN_TOP: f32 = 18.0;
 const MARGIN_BOTTOM: f32 = 26.0;
 
 /// The sweep chart, rebuilt each `view()` from the current sweep result.
 pub struct SweepPlot {
     pub points: Vec<SweepPoint>,
     pub metric: PlotMetric,
+    pub transformer: Transformer,
     /// Frequency cursor as a fraction `0..=1` of the swept range.
     pub cursor_frac: f32,
-}
-
-impl SweepPlot {
-    /// The plotted y-value of a point under the current metric (SWR clamped).
-    fn value(&self, p: &SweepPoint) -> f64 {
-        match self.metric {
-            PlotMetric::Swr => plot::swr(p.z_re, p.z_im, 50.0).min(SWR_DISPLAY_MAX),
-            PlotMetric::ZMag => plot::z_mag(p.z_re, p.z_im),
-        }
-    }
 }
 
 impl canvas::Program<Message> for SweepPlot {
@@ -60,7 +48,8 @@ impl canvas::Program<Message> for SweepPlot {
         let axis_color = palette.background.strong.color;
         let grid_color = palette.background.weak.color;
         let curve_color = palette.primary.strong.color;
-        let text_color = palette.background.strong.text;
+        // The chart lies on the pane, whose background is the weak one.
+        let text_color = palette.background.weak.text;
         let cursor_color = palette.danger.strong.color;
 
         let Size {
@@ -92,7 +81,11 @@ impl canvas::Program<Message> for SweepPlot {
         }
 
         let freqs: Vec<f64> = self.points.iter().map(|p| p.freq_mhz).collect();
-        let values: Vec<f64> = self.points.iter().map(|p| self.value(p)).collect();
+        let values: Vec<f64> = self
+            .points
+            .iter()
+            .map(|p| plotted_value(self.metric, p, self.transformer))
+            .collect();
         let (fmin, fmax) = plot::finite_bounds(&freqs).unwrap_or((0.0, 1.0));
         let (mut vmin, mut vmax) = plot::finite_bounds(&values).unwrap_or((0.0, 1.0));
         // SWR floors at 1; give a flat curve some vertical breathing room.
@@ -138,7 +131,7 @@ impl canvas::Program<Message> for SweepPlot {
 
         // Axis titles.
         frame.fill_text(Text {
-            content: format!("{} vs f (MHz)", self.metric.label()),
+            content: chart_title(self.metric, self.transformer),
             position: Point::new(px0 + 4.0, 0.0),
             color: text_color,
             size: 11.0.into(),

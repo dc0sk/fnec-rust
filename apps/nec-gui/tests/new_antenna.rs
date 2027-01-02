@@ -696,7 +696,8 @@ fn the_window_wires_the_button_the_question_and_the_note() {
     ] {
         assert!(main.contains(wired), "main.rs lacks {wired:?}");
     }
-    // FND-583: the tab bar, the editor's two button rows and the sweep inputs wrap; a row
-    // wider than its pane squeezes its last button to a sliver.
-    assert_eq!(main.matches(".wrap()").count(), 4, "rows that wrap");
+    // FND-583: the tab bar, the editor's two button rows and, on the Sweep tab, the band
+    // buttons, the inputs and the chart's pick lists wrap; a row wider than its pane
+    // squeezes its last button to a sliver.
+    assert_eq!(main.matches(".wrap()").count(), 6, "rows that wrap");
 }

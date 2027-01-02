@@ -22,8 +22,10 @@ use nec_gui::app_state::{
     ActiveTab, AppState, CurrentsPhase, DiscardFor, Message, PatternPhase, SolvePhase, SweepPhase,
     SweepSortCol, ViewportMsg,
 };
+use nec_gui::bands::BANDS;
 use nec_gui::model_doc::{ControlEdit, ControlKind, PostSlot, WireField, WireRow};
 use nec_gui::plot::PlotMetric;
+use nec_gui::radio_swr::Transformer;
 use nec_gui::session::Session;
 use nec_gui::solve::{
     current_distribution_deck_str, deck_warnings, load_currents_path, load_geometry_path,
@@ -808,6 +810,22 @@ impl FnecGui {
                 .spacing(4)
                 .align_y(iced::Alignment::Center)
         };
+        // Both fill the fields and start nothing: a sweep cannot be stopped, and on
+        // a large deck it takes minutes.
+        let bands = row(BANDS.map(|b| {
+            button(text(b.label).size(13))
+                .on_press(Message::SweepBandSelected(b))
+                .padding([3, 6])
+                .into()
+        }))
+        .push(
+            button(text("Wider").size(13))
+                .on_press_maybe(self.state.wider_sweep().map(|_| Message::SweepWider))
+                .padding([3, 6]),
+        )
+        .spacing(4)
+        .wrap();
+
         let freq_inputs = row![
             field(
                 "Start (MHz):",
@@ -859,9 +877,25 @@ impl FnecGui {
         .spacing(2)
         .into();
 
-        column![freq_inputs, run_btn, status, caveat, result_section]
-            .spacing(8)
-            .into()
+        let summary = column(
+            self.state
+                .sweep_summary()
+                .into_iter()
+                .map(|line| text(line).size(13).into()),
+        )
+        .spacing(2);
+
+        column![
+            bands,
+            freq_inputs,
+            run_btn,
+            status,
+            caveat,
+            summary,
+            result_section
+        ]
+        .spacing(8)
+        .into()
     }
 
     /// The sweep chart (SWR/|Z| canvas + metric picker + frequency cursor) above
@@ -874,39 +908,27 @@ impl FnecGui {
                 Some(self.state.sweep_metric),
                 Message::SweepMetricSelected,
             ),
+            text("Transformer:"),
+            pick_list(
+                &Transformer::ALL[..],
+                Some(self.state.sweep_transformer),
+                Message::SweepTransformerSelected,
+            ),
         ]
         .spacing(8)
-        .align_y(iced::Alignment::Center);
+        .align_y(iced::Alignment::Center)
+        .wrap();
 
         let chart = canvas(sweep_plot::SweepPlot {
             points: self.state.sweep_points().to_vec(),
             metric: self.state.sweep_metric,
+            transformer: self.state.sweep_transformer,
             cursor_frac: self.state.sweep_cursor,
         })
         .width(Length::Fill)
         .height(Length::Fixed(220.0));
 
-        let cursor_readout = match self.state.sweep_cursor_point() {
-            Some(p) => {
-                let swr = nec_gui::plot::swr(p.z_re, p.z_im, 50.0);
-                let zmag = nec_gui::plot::z_mag(p.z_re, p.z_im);
-                text(format!(
-                    "cursor: {:.3} MHz   Z = {:.2} {} j{:.2} Ω   |Z| = {:.1} Ω   SWR = {}",
-                    p.freq_mhz,
-                    p.z_re,
-                    if p.z_im < 0.0 { "-" } else { "+" },
-                    p.z_im.abs(),
-                    zmag,
-                    if swr.is_finite() {
-                        format!("{swr:.2}")
-                    } else {
-                        "∞".to_string()
-                    }
-                ))
-                .width(Length::Fill)
-            }
-            None => text("").width(Length::Fill),
-        };
+        let cursor_readout = text(self.state.sweep_cursor_text()).width(Length::Fill);
 
         let cursor_slider = slider(
             0.0..=1.0,

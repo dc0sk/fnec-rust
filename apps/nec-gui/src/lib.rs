@@ -5,12 +5,14 @@
 //! the iced binary and the headless test suite.
 
 pub mod app_state;
+pub mod bands;
 pub mod camera;
 pub mod deck_write;
 pub mod dialog_path;
 pub mod mesh;
 pub mod model_doc;
 pub mod plot;
+pub mod radio_swr;
 pub mod session;
 pub mod solve;
 pub mod sweep_stream;

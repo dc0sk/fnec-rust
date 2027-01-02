@@ -15,8 +15,19 @@ from 0.13.0 and earlier predate the Keep a Changelog headings and are left as wr
 
 ## [Unreleased]
 
+### Added
+
+- **The Sweep tab of `fnec-gui` shows the SWR through a transformer and says where the antenna is
+  usable** (GUI-CHK-011). Pick 4:1, 6:1, 9:1, 49:1 or 64:1 and the chart, the cursor and the summary
+  follow without a new solve; until now every SWR was against the bare 50 Ω. A summary names the
+  lowest swept SWR, the ranges with SWR 2 or less and their width, and says when the step is too
+  coarse or the range too narrow. Buttons for the bands from 160 m to 2 m fill in the range, and
+  **Wider** doubles it. Cable and transformer losses are not in the figures.
+
 ### Fixed
 
+- **The sweep chart's title and axis numbers were black on dark grey.** They have the colour of the
+  other text now, and the title no longer touches the frame.
 - **The example `vertical_1to6_unun_16m.nec` no longer sends you to `--solver mpie`** (FND-593). It
   said the default solver cannot do the junction at its base. It can: the two agree within 2.5 % over
   the sweep, and within 1 % away from the high-impedance peaks.
